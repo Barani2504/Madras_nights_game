@@ -1,0 +1,1969 @@
+diff -ruN a/src/components/PauseModal.tsx b/src/components/PauseModal.tsx
+--- a/src/components/PauseModal.tsx	2026-12-09 08:57:13.754091136 +0000
++++ b/src/components/PauseModal.tsx	2026-12-09 08:57:13.756786537 +0000
+@@ -974,6 +974,31 @@
+ 
+                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                   <div>
++                    <div className="text-sm font-semibold text-[#eef6f8]">Near-3D Depth</div>
++                    <div className="text-xs text-[#8aa4b5]">
++                      Perspective rooftops, building walls &amp; windows, cast shadows and lifted vehicles. Turn off for a flat look on slower devices
++                    </div>
++                  </div>
++                  <button
++                    type="button"
++                    onClick={() =>
++                      onUpdateSettings({
++                        ...settings,
++                        depth25d: settings.depth25d === false ? true : false,
++                      })
++                    }
++                    className={`px-4 py-1.5 text-xs font-pixel cursor-pointer ${
++                      settings.depth25d !== false
++                        ? 'bg-[#00e5ff] text-[#04101a]'
++                        : 'bg-[#122233] text-[#9cb5c4]'
++                    }`}
++                  >
++                    {settings.depth25d !== false ? 'ON' : 'OFF'}
++                  </button>
++                </div>
++
++                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
++                  <div>
+                     <div className="text-sm font-semibold text-[#eef6f8]">Reduced Flashing (Police Strobes)</div>
+                     <div className="text-xs text-[#8aa4b5]">
+                       Replaces rapid red/blue siren strobes, neon flicker &amp; cutscene flashes with calm steady light
+diff -ruN a/src/game/__tests__/phase7Depth25d.test.ts b/src/game/__tests__/phase7Depth25d.test.ts
+--- a/src/game/__tests__/phase7Depth25d.test.ts	1970-01-01 00:00:00.000000000 +0000
++++ b/src/game/__tests__/phase7Depth25d.test.ts	2026-12-09 08:57:13.757191370 +0000
+@@ -0,0 +1,165 @@
++import { describe, expect, it } from 'vitest';
++import {
++  DEFAULT_DEPTH_CONFIG,
++  FLAT_DEPTH_CONFIG,
++  computeBuildingGeometry,
++  convexHull,
++  entitySlices,
++  forEachWindow,
++  hash01,
++  perspectiveScale,
++  projectPoint,
++  sunFromClock,
++  vehicleBodyHeight,
++  wallPoint,
++  WINDOW_GROUP_COOL,
++  WINDOW_GROUP_DARK,
++  WINDOW_GROUP_WARM,
++} from '../render/depth25d';
++import { BUILDINGS, VEHICLE_SPECS } from '../worldData';
++
++const sun = sunFromClock(12);
++const B = { id: 'test_b', x: 1000, y: 1000, w: 300, h: 200, heightOffset: 20 };
++
++describe('Phase 7 — 2.5D depth projection', () => {
++  it('perspective scale is 1 at ground level and grows with height', () => {
++    expect(perspectiveScale(0)).toBeCloseTo(1, 6);
++    expect(perspectiveScale(100)).toBeGreaterThan(1);
++    expect(perspectiveScale(200)).toBeGreaterThan(perspectiveScale(100));
++  });
++
++  it('a point directly under the camera does not move when lifted', () => {
++    const p = projectPoint(500, 400, 150, 500, 400);
++    expect(p.x).toBeCloseTo(500, 6);
++    expect(p.y).toBeCloseTo(400, 6);
++  });
++
++  it('lifted points move away from the camera centre', () => {
++    const p = projectPoint(700, 400, 120, 500, 400);
++    expect(p.x).toBeGreaterThan(700);
++    const q = projectPoint(300, 400, 120, 500, 400);
++    expect(q.x).toBeLessThan(300);
++  });
++
++  it('flat config is effectively orthographic', () => {
++    const g = computeBuildingGeometry(B, 400, 400, sun, FLAT_DEPTH_CONFIG);
++    expect(g.scale).toBeCloseTo(1, 4);
++    expect(g.roof.x).toBeCloseTo(B.x, 1);
++    expect(g.roof.w).toBeCloseTo(B.w, 1);
++  });
++
++  it('only wall faces looking toward the camera are generated', () => {
++    // Camera south of and horizontally centred on the building → only the south wall
++    const south = computeBuildingGeometry(B, 1150, 1700, sun);
++    expect(south.walls.map((w) => w.side)).toEqual(['s']);
++    // Camera north-west → north & west faces are hidden, so only south + east
++    const nw = computeBuildingGeometry(B, 600, 600, sun);
++    expect(nw.walls.map((w) => w.side).sort()).toEqual(['n', 'w']);
++    // Camera far east of the building and level with it → only the east wall
++    const east = computeBuildingGeometry(B, 2400, 1100, sun);
++    expect(east.walls.map((w) => w.side)).toEqual(['e']);
++  });
++
++  it('roof is larger than the footprint and wall quads connect ground to roof', () => {
++    const g = computeBuildingGeometry(B, 1150, 1700, sun);
++    expect(g.roof.w).toBeGreaterThan(B.w);
++    const wall = g.walls[0];
++    const bottom = wallPoint(wall, 0.5, 0);
++    const top = wallPoint(wall, 0.5, 1);
++    expect(bottom.y).toBeCloseTo(B.y + B.h, 3);
++    // roof edge of a south wall seen from the south is displaced toward the camera-far side (north)
++    expect(top.y).toBeLessThan(bottom.y);
++  });
++
++  it('shadow hull covers the footprint and extends along the sun vector', () => {
++    const g = computeBuildingGeometry(B, 1150, 1700, sun);
++    const xs = g.shadow.filter((_, i) => i % 2 === 0);
++    const ys = g.shadow.filter((_, i) => i % 2 === 1);
++    const minX = Math.min(...xs);
++    const maxX = Math.max(...xs);
++    const minY = Math.min(...ys);
++    const maxY = Math.max(...ys);
++    expect(minX).toBeLessThanOrEqual(B.x + 1e-6);
++    expect(maxX).toBeGreaterThanOrEqual(B.x + B.w - 1e-6);
++    expect(minY).toBeLessThanOrEqual(B.y + 1e-6);
++    expect(maxY).toBeGreaterThanOrEqual(B.y + B.h - 1e-6);
++    const widened = (maxX - minX) + (maxY - minY);
++    expect(widened).toBeGreaterThan(B.w + B.h);
++  });
++
++  it('convexHull of a square with an interior point drops the interior point', () => {
++    const hull = convexHull([0, 0, 10, 0, 10, 10, 0, 10, 5, 5]);
++    expect(hull.length / 2).toBe(4);
++  });
++
++  it('sun model: morning shadows point west, evening east, noon short, night dim', () => {
++    const am = sunFromClock(7.5);
++    const pm = sunFromClock(16.5);
++    const noon = sunFromClock(12);
++    const night = sunFromClock(23);
++    expect(am.dx).toBeLessThan(0);
++    expect(pm.dx).toBeGreaterThan(0);
++    expect(noon.lenPerHeight).toBeLessThan(am.lenPerHeight);
++    expect(night.daylight).toBeLessThan(0.05);
++    expect(noon.alpha).toBeGreaterThan(night.alpha);
++    expect(Math.hypot(am.dx, am.dy)).toBeCloseTo(1, 5);
++    expect(sunFromClock(12, 'heavy_monsoon').alpha).toBeLessThan(noon.alpha);
++  });
++
++  it('window generation is deterministic and lit share rises at night', () => {
++    const g = computeBuildingGeometry(B, 1150, 1700, sun);
++    const wall = g.walls[0];
++    const count = (night: number, grp: number): number => {
++      let n = 0;
++      forEachWindow(B, wall, g.height, night, grp, () => n++);
++      return n;
++    };
++    expect(count(0.9, WINDOW_GROUP_WARM)).toBe(count(0.9, WINDOW_GROUP_WARM));
++    const litNight = count(1, WINDOW_GROUP_WARM) + count(1, WINDOW_GROUP_COOL);
++    const litDay = count(0, WINDOW_GROUP_WARM) + count(0, WINDOW_GROUP_COOL);
++    expect(litNight).toBeGreaterThan(litDay);
++    // every window belongs to exactly one group
++    const all = count(0.5, WINDOW_GROUP_DARK) + count(0.5, WINDOW_GROUP_WARM) + count(0.5, WINDOW_GROUP_COOL);
++    expect(all).toBeGreaterThan(0);
++  });
++
++  it('hash01 stays in [0,1) and is stable', () => {
++    for (let i = 0; i < 200; i++) {
++      const v = hash01(1234, i, i * 3);
++      expect(v).toBeGreaterThanOrEqual(0);
++      expect(v).toBeLessThan(1);
++    }
++    expect(hash01(9, 4, 5)).toBe(hash01(9, 4, 5));
++  });
++
++  it('entity slices rise monotonically and lifted bodies move up the screen', () => {
++    const slices = entitySlices(900, 900, 24, 5, 600, 1000, 0, DEFAULT_DEPTH_CONFIG);
++    expect(slices).toHaveLength(5);
++    expect(slices[0].tone).toBe(0);
++    expect(slices[4].tone).toBe(1);
++    for (let i = 1; i < slices.length; i++) {
++      expect(Math.abs(slices[i].dx)).toBeGreaterThanOrEqual(Math.abs(slices[i - 1].dx));
++    }
++    const air = entitySlices(600, 1000, 24, 2, 600, 1000, 40);
++    expect(air[1].dy).toBeLessThan(0);
++  });
++
++  it('every real map building yields valid geometry from several camera positions', () => {
++    for (const b of BUILDINGS) {
++      for (const cam of [[0, 0], [2800, 2000], [5600, 4160], [b.x + b.w / 2, b.y + b.h + 500]]) {
++        const g = computeBuildingGeometry(b, cam[0], cam[1] + DEFAULT_DEPTH_CONFIG.tiltY, sun);
++        expect(Number.isFinite(g.roof.x) && Number.isFinite(g.roof.w) && g.roof.w > 0).toBe(true);
++        expect(g.walls.length).toBeLessThanOrEqual(2);
++        for (const w of g.walls) expect(w.pts.every(Number.isFinite)).toBe(true);
++      }
++    }
++  });
++
++  it('every vehicle kind has a sensible body height', () => {
++    for (const kind of Object.keys(VEHICLE_SPECS)) {
++      const h = vehicleBodyHeight(kind);
++      expect(h).toBeGreaterThan(8);
++      expect(h).toBeLessThan(60);
++    }
++  });
++});
+diff -ruN a/src/game/render/canvas2dRenderer.ts b/src/game/render/canvas2dRenderer.ts
+--- a/src/game/render/canvas2dRenderer.ts	2026-12-09 08:57:13.754956208 +0000
++++ b/src/game/render/canvas2dRenderer.ts	2026-12-09 08:57:13.757627012 +0000
+@@ -28,6 +28,34 @@
+   WORLD_HEIGHT,
+   WORLD_WIDTH,
+ } from '../worldData';
++import {
++  CHARACTER_HEIGHT,
++  DEFAULT_DEPTH_CONFIG,
++  Depth25Config,
++  FLAT_DEPTH_CONFIG,
++  SunLight,
++  WINDOW_GROUP_COOL,
++  WINDOW_GROUP_DARK,
++  WINDOW_GROUP_WARM,
++  BuildingGeometry,
++  computeBuildingGeometry,
++  ellipsePoly,
++  entitySlices,
++  forEachWindow,
++  liftOffset,
++  mixRgb,
++  parseRgb,
++  projectPoint,
++  rectInView,
++  rgbToCss,
++  scaleRgb,
++  shadowOffset,
++  sunFromClock,
++  vehicleBodyHeight,
++  wallBaseColor,
++  wallPoint,
++  wallSubQuad,
++} from './depth25d';
+ import { renderEnvironmentAmbient, renderLightingLayer } from './lighting';
+ import { Renderer, ViewportSize } from './renderer';
+ 
+@@ -40,6 +68,18 @@
+   private viewW = 1280;
+   private viewH = 720;
+ 
++  // ── 2.5D depth state (recomputed every frame) ──
++  private depthOn = true;
++  private depthCfg: Depth25Config = DEFAULT_DEPTH_CONFIG;
++  private sun: SunLight = sunFromClock(12);
++  private night = 0.5;
++  /** Camera ground point used by the perspective projection (screen centre + tilt). */
++  private pcx = 0;
++  private pcy = 0;
++  private readonly geoCache: Array<{ b: BuildingRect; g: BuildingGeometry }> = [];
++  private darkSource: HTMLCanvasElement | null = null;
++  private readonly scratchPoly: number[] = [];
++
+   constructor(canvas: HTMLCanvasElement, atlas?: LoadedAtlas) {
+     this.canvas = canvas;
+     this.atlas = atlas ?? null;
+@@ -103,7 +143,8 @@
+     cy: number,
+     scaleX = 1,
+     scaleY = 1,
+-    rotation = 0
++    rotation = 0,
++    dark = false
+   ): boolean {
+     if (!this.atlas) return false;
+     const entry = this.atlas.descriptor.frames[frameName];
+@@ -114,11 +155,34 @@
+     if (rotation !== 0) ctx.rotate(rotation);
+     if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
+     ctx.imageSmoothingEnabled = false;
+-    ctx.drawImage(this.atlas.source, x, y, w, h, -w / 2, -h / 2, w, h);
++    const src = dark ? this.getDarkSource() : this.atlas.source;
++    ctx.drawImage(src, x, y, w, h, -w / 2, -h / 2, w, h);
+     ctx.restore();
+     return true;
+   }
+ 
++  /** Lazily bakes a shadowed copy of the atlas used for the lower "body" slices of stacked sprites. */
++  private getDarkSource(): CanvasImageSource {
++    if (!this.atlas) throw new Error('atlas missing');
++    if (this.darkSource) return this.darkSource;
++    const src = this.atlas.source;
++    const c = document.createElement('canvas');
++    c.width = src.width;
++    c.height = src.height;
++    const cctx = c.getContext('2d');
++    if (!cctx) {
++      this.darkSource = c;
++      return c;
++    }
++    cctx.imageSmoothingEnabled = false;
++    cctx.drawImage(src, 0, 0);
++    cctx.globalCompositeOperation = 'source-atop';
++    cctx.fillStyle = 'rgba(8, 14, 28, 0.56)';
++    cctx.fillRect(0, 0, c.width, c.height);
++    this.darkSource = c;
++    return c;
++  }
++
+   public resize(width: number, height: number, dpr: number): void {
+     this.viewW = Math.max(320, Math.floor(width));
+     this.viewH = Math.max(240, Math.floor(height));
+@@ -155,6 +219,14 @@
+     const camLeft = camX - w / 2 + shakeX;
+     const camTop = camY - h / 2 + shakeY;
+ 
++    // 2.5D: perspective camera hovering above the screen centre (tilted slightly north)
++    this.depthOn = state.settings.depth25d !== false;
++    this.depthCfg = this.depthOn ? DEFAULT_DEPTH_CONFIG : FLAT_DEPTH_CONFIG;
++    this.sun = sunFromClock(state.environment.clockHours, state.environment.weather);
++    this.night = state.environment.nightLightStrength;
++    this.pcx = camLeft + w / 2;
++    this.pcy = camTop + h / 2 + this.depthCfg.tiltY;
++
+     ctx.save();
+     ctx.translate(-camLeft, -camTop);
+ 
+@@ -186,6 +258,11 @@
+     // 6. Active Objective Beacon
+     this.renderObjectiveMarker(ctx, state);
+ 
++    // 6b. 2.5D ground pass: cast shadows, wall faces with windows, wall decals & contact shadows
++    this.renderBuildingBase(ctx, camLeft, camTop, w, h);
++    this.renderPropShadows(ctx, state, camLeft, camTop, w, h);
++    this.renderEntityShadows(ctx, state, t, camLeft, camTop, w, h);
++
+     // 7. Downed Bodies (death animation sprites)
+     for (const body of state.downedBodies) {
+       if (
+@@ -295,17 +372,9 @@
+     }
+     this.renderParticles(ctx, state);
+ 
+-    // 11. Layered Building Facades, Rooftops, Props & Dual-Script Neon Signs
+-    for (const b of BUILDINGS) {
+-      if (
+-        b.x + b.w < camLeft - 120 ||
+-        b.x > camLeft + w + 120 ||
+-        b.y + b.h < camTop - 120 ||
+-        b.y > camTop + h + 120
+-      ) {
+-        continue;
+-      }
+-      this.renderBuilding(ctx, b);
++    // 11. Rooftops (perspective-scaled), rooftop props & hanging neon signs — drawn over entities
++    for (const entry of this.geoCache) {
++      this.renderBuildingRoof(ctx, entry.b, entry.g);
+     }
+ 
+     // 12. Laundry Lines, Coastal Palm Trees & Marina Lighthouse
+@@ -573,14 +642,11 @@
+     const scale = v.airTimer > 0 ? 1 + Math.sin((v.airTimer / 0.85) * Math.PI) * 0.34 : 1;
+     const frameKey = resolveVehicleFrame(v.kind, angle, 16);
+ 
+-    if (v.airTimer > 0) {
+-      ctx.fillStyle = 'rgba(2, 6, 12, 0.42)';
+-      ctx.beginPath();
+-      ctx.ellipse(vx + 12, vy + 14, spec.length * 0.45, spec.width * 0.45, angle, 0, Math.PI * 2);
+-      ctx.fill();
+-    }
+-
+-    const drawn = this.drawSprite(ctx, frameKey, vx, vy, scale, scale, 0);
++    const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
++    const bodyH = vehicleBodyHeight(v.kind);
++    const drawn = this.depthOn
++      ? this.drawStacked(ctx, frameKey, vx, vy, bodyH, 5, scale, 0, air * 46)
++      : this.drawSprite(ctx, frameKey, vx, vy, scale, scale, 0);
+     if (!drawn) {
+       ctx.save();
+       ctx.translate(vx, vy);
+@@ -721,11 +787,18 @@
+     const frameKey = resolveCharacterFrame(variant, animState, dir, npc.walkCycle ?? 0);
+     const scale = npc.role === 'boss' ? 1.35 : 1.15;
+ 
+-    this.drawSprite(ctx, frameKey, nx, ny - 4, scale, scale);
++    if (this.depthOn) {
++      this.drawStacked(ctx, frameKey, nx, ny - 4, CHARACTER_HEIGHT * (scale / 1.15), 3, scale);
++    } else {
++      this.drawSprite(ctx, frameKey, nx, ny - 4, scale, scale);
++    }
+ 
+     if (npc.hasUmbrella) {
+       const idx = (npc.umbrellaIndex ?? 0) % 6;
+-      this.drawSprite(ctx, `prop_umbrella_${idx}`, nx, ny - 6, 1.05, 1.05);
++      const lo = this.depthOn
++        ? liftOffset(nx, ny, CHARACTER_HEIGHT + 12, this.pcx, this.pcy, this.depthCfg)
++        : { x: 0, y: 0 };
++      this.drawSprite(ctx, `prop_umbrella_${idx}`, nx + lo.x, ny - 6 + lo.y, 1.05, 1.05);
+     }
+   }
+ 
+@@ -773,7 +846,11 @@
+               ? 'walk'
+               : 'idle';
+     const frameKey = resolveCharacterFrame(state.playerOutfit ?? 'kai', animState, dir, p.walkCycle);
+-    this.drawSprite(ctx, frameKey, px, py - 4, 1.2, 1.2);
++    if (this.depthOn) {
++      this.drawStacked(ctx, frameKey, px, py - 4, CHARACTER_HEIGHT * 1.05, 3, 1.2);
++    } else {
++      this.drawSprite(ctx, frameKey, px, py - 4, 1.2, 1.2);
++    }
+   }
+ 
+   private renderParticles(ctx: CanvasRenderingContext2D, state: RenderWorldState): void {
+@@ -806,65 +883,180 @@
+     ctx.globalAlpha = 1;
+   }
+ 
+-  private renderBuilding(ctx: CanvasRenderingContext2D, b: BuildingRect): void {
+-    ctx.fillStyle = 'rgba(4, 10, 17, 0.58)';
+-    ctx.fillRect(b.x + 10, b.y + 12, b.w, b.h);
+-
+-    // Lower front facade wall
+-    ctx.fillStyle = b.wallColor;
+-    ctx.fillRect(b.x, b.y, b.w, b.h);
+-
+-    // Elevated tiled rooftop
+-    const off = b.heightOffset * 0.45;
+-    const roofH = b.h - off * 0.4;
+-    const roofPat = this.patterns.get(`tile_roof_${b.district}`);
+-    ctx.fillStyle = roofPat ?? b.roofColor;
+-    ctx.fillRect(b.x, b.y - off, b.w, roofH);
++  /* ───────────────────────── 2.5D building passes ───────────────────────── */
+ 
+-    // Rooftop parapet trim
+-    ctx.strokeStyle = 'rgba(130, 175, 200, 0.22)';
+-    ctx.lineWidth = 2;
+-    ctx.strokeRect(b.x + 2, b.y - off + 2, b.w - 4, roofH - 4);
++  private fillPoly(ctx: CanvasRenderingContext2D, pts: ArrayLike<number>): void {
++    ctx.beginPath();
++    ctx.moveTo(pts[0], pts[1]);
++    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
++    ctx.closePath();
++    ctx.fill();
++  }
++
++  /** Cast shadows, ambient-occlusion skirts, wall faces, windows and wall decals (below entities). */
++  private renderBuildingBase(
++    ctx: CanvasRenderingContext2D,
++    camLeft: number,
++    camTop: number,
++    w: number,
++    h: number
++  ): void {
++    this.geoCache.length = 0;
++    const cfg = this.depthCfg;
++    const sun = this.sun;
++    const quad = new Array<number>(8);
+ 
+-    // Rooftop sprite props (AC unit & water tank)
+-    if (b.w >= 110 && roofH >= 72) {
+-      this.drawSprite(ctx, 'prop_ac_unit', b.x + 28, b.y - off + 26, 1.1, 1.1);
+-      this.drawSprite(ctx, 'prop_water_tank', b.x + b.w - 30, b.y - off + 28, 1.05, 1.05);
++    for (const b of BUILDINGS) {
++      if (!rectInView(b.x, b.y, b.w, b.h, camLeft, camTop, w, h, 320)) continue;
++      const g = computeBuildingGeometry(b, this.pcx, this.pcy, sun, cfg);
++      this.geoCache.push({ b, g });
++
++      // Cast shadow
++      ctx.fillStyle = `rgba(3, 8, 14, ${sun.alpha.toFixed(3)})`;
++      this.fillPoly(ctx, g.shadow);
++
++      // Contact / ambient-occlusion skirt around the footprint
++      ctx.fillStyle = 'rgba(2, 6, 12, 0.26)';
++      ctx.fillRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10);
++    }
++
++    if (!this.depthOn) {
++      // Flat mode: footprint block only (roof pass paints the top)
++      for (const { b } of this.geoCache) {
++        ctx.fillStyle = b.wallColor;
++        ctx.fillRect(b.x, b.y, b.w, b.h);
++      }
++      return;
+     }
+ 
+-    // Hand-painted 1987 film posters along front facade
+-    if (b.hasPosters) {
+-      for (let px = b.x + 36; px < b.x + b.w - 30; px += 58) {
+-        this.drawSprite(ctx, 'prop_posters', px, b.y + b.h - 7, 1, 1);
++    for (const { b, g } of this.geoCache) {
++      const baseCol = wallBaseColor(b);
++      // Walls far from the camera first so nearer faces overlap correctly (painter's order)
++      const walls = g.walls;
++      for (const wall of walls) {
++        const lit = scaleRgb(baseCol, wall.shade);
++        // 3 vertical bands: dark ground skirt → main face → bright top lip
++        const bands: Array<[number, number, number]> = [
++          [0, 0.1, 0.62],
++          [0.1, 0.9, 1],
++          [0.9, 1, 1.28],
++        ];
++        for (const [v0, v1, k] of bands) {
++          ctx.fillStyle = rgbToCss(scaleRgb(lit, k));
++          wallSubQuad(wall, 0, v0, 1, v1, quad);
++          this.fillPoly(ctx, quad);
++        }
++
++        // Windows (3 colour groups → 3 batched paths)
++        const dark = rgbToCss(mixRgb(scaleRgb(lit, 0.34), [34, 62, 92], 0.5));
++        const groups: Array<[number, string]> = [
++          [WINDOW_GROUP_DARK, dark],
++          [WINDOW_GROUP_WARM, '#ffcf7a'],
++          [WINDOW_GROUP_COOL, '#7fe9ff'],
++        ];
++        for (const [grp, color] of groups) {
++          ctx.fillStyle = color;
++          ctx.beginPath();
++          forEachWindow(b, wall, g.height, this.night, grp, (q) => {
++            ctx.moveTo(q[0], q[1]);
++            ctx.lineTo(q[2], q[3]);
++            ctx.lineTo(q[4], q[5]);
++            ctx.lineTo(q[6], q[7]);
++            ctx.closePath();
++          }, cfg);
++          ctx.fill();
++        }
++
++        // Ground-contact line + roof-edge highlight
++        ctx.lineWidth = 1.5;
++        ctx.strokeStyle = 'rgba(2, 6, 12, 0.55)';
++        ctx.beginPath();
++        ctx.moveTo(wall.pts[0], wall.pts[1]);
++        ctx.lineTo(wall.pts[2], wall.pts[3]);
++        ctx.stroke();
++        ctx.strokeStyle = 'rgba(190, 225, 245, 0.38)';
++        ctx.beginPath();
++        ctx.moveTo(wall.pts[6], wall.pts[7]);
++        ctx.lineTo(wall.pts[4], wall.pts[5]);
++        ctx.stroke();
++
++        // Vertical corner edges
++        ctx.strokeStyle = 'rgba(2, 6, 12, 0.35)';
++        ctx.beginPath();
++        ctx.moveTo(wall.pts[2], wall.pts[3]);
++        ctx.lineTo(wall.pts[4], wall.pts[5]);
++        ctx.moveTo(wall.pts[0], wall.pts[1]);
++        ctx.lineTo(wall.pts[6], wall.pts[7]);
++        ctx.stroke();
++      }
++
++      // Decals that live on the street-facing (south) wall
++      const south = walls.find((wl) => wl.side === 's');
++      if (south) {
++        const mapU = (worldX: number): number => (b.x + b.w - worldX) / b.w;
++        if (b.hasPosters) {
++          for (let px = b.x + 36; px < b.x + b.w - 30; px += 58) {
++            const p = wallPoint(south, mapU(px), 0.3);
++            this.drawSprite(ctx, 'prop_posters', p.x, p.y, 1, 1);
++          }
++        }
++        if (b.isTeaStall) {
++          const p = wallPoint(south, mapU(b.x + Math.min(48, b.w * 0.4)), 0.26);
++          this.drawSprite(ctx, 'prop_awning_tea', p.x, p.y, 1, 1);
++        }
+       }
+     }
++  }
+ 
+-    // Tea stall striped awning
+-    if (b.isTeaStall) {
+-      this.drawSprite(ctx, 'prop_awning_tea', b.x + Math.min(48, b.w * 0.4), b.y + b.h - 4, 1, 1);
++  private renderBuildingRoof(ctx: CanvasRenderingContext2D, b: BuildingRect, g: BuildingGeometry): void {
++    const { roof, scale: s, height } = g;
++    const roofPat = this.patterns.get(`tile_roof_${b.district}`);
++
++    ctx.save();
++    ctx.translate(roof.x, roof.y);
++    ctx.scale(s, s);
++    ctx.fillStyle = roofPat ?? b.roofColor;
++    ctx.fillRect(0, 0, b.w, b.h);
++    // Soft roof shading so the slab reads as a lit surface, not a texture
++    ctx.fillStyle = 'rgba(6, 14, 24, 0.16)';
++    ctx.fillRect(0, 0, b.w, b.h);
++    ctx.fillStyle = 'rgba(190, 225, 245, 0.10)';
++    ctx.fillRect(0, 0, b.w, 4);
++    // Parapet trim
++    ctx.strokeStyle = 'rgba(150, 195, 220, 0.34)';
++    ctx.lineWidth = 2;
++    ctx.strokeRect(2, 2, b.w - 4, b.h - 4);
++    ctx.strokeStyle = 'rgba(2, 6, 12, 0.4)';
++    ctx.lineWidth = 1.2;
++    ctx.strokeRect(6, 6, b.w - 12, b.h - 12);
++    ctx.restore();
++
++    // Rooftop props sit above the roof plane, so they get their own (slightly higher) projection
++    if (b.w >= 110 && b.h >= 72) {
++      const ac = projectPoint(b.x + 28, b.y + 26, height + 9, this.pcx, this.pcy, this.depthCfg);
++      const tank = projectPoint(b.x + b.w - 30, b.y + 28, height + 14, this.pcx, this.pcy, this.depthCfg);
++      this.drawSprite(ctx, 'prop_ac_unit', ac.x, ac.y, 1.1 * s, 1.1 * s);
++      this.drawSprite(ctx, 'prop_water_tank', tank.x, tank.y, 1.05 * s, 1.05 * s);
+     }
+ 
+     if (b.label) {
++      const c = projectPoint(b.x + b.w / 2, b.y + b.h * 0.56, height, this.pcx, this.pcy, this.depthCfg);
+       ctx.fillStyle = 'rgba(230, 241, 245, 0.46)';
+       ctx.font = '700 11px "Silkscreen", monospace';
+       ctx.textAlign = 'center';
+-      ctx.fillText(b.label, b.x + b.w / 2, b.y - off + roofH * 0.56);
++      ctx.fillText(b.label, c.x, c.y);
+     }
+ 
+     if (b.neonSign) {
+       const sign = b.neonSign;
+-      const sx =
+-        sign.side === 'left'
+-          ? b.x - 6
+-          : sign.side === 'right'
+-            ? b.x + b.w + 6
+-            : b.x + b.w / 2;
+-      const sy =
+-        sign.side === 'top'
+-          ? b.y - off - 6
+-          : sign.side === 'bottom'
+-            ? b.y + b.h + 4
+-            : b.y + b.h / 2;
++      const wx =
++        sign.side === 'left' ? b.x - 6 : sign.side === 'right' ? b.x + b.w + 6 : b.x + b.w / 2;
++      const wy =
++        sign.side === 'top' ? b.y - 6 : sign.side === 'bottom' ? b.y + b.h + 4 : b.y + b.h / 2;
++      // Blade sign hanging at ~55% of the building height
++      const sp = projectPoint(wx, wy, height * 0.55, this.pcx, this.pcy, this.depthCfg);
++      const sx = sp.x;
++      const sy = sp.y;
+ 
+       ctx.save();
+       ctx.font = '700 10px "Silkscreen", monospace';
+@@ -887,6 +1079,113 @@
+     }
+   }
+ 
++  /** Palm, lighthouse and street-lamp shadows. */
++  private renderPropShadows(
++    ctx: CanvasRenderingContext2D,
++    state: RenderWorldState,
++    camLeft: number,
++    camTop: number,
++    w: number,
++    h: number
++  ): void {
++    const sun = this.sun;
++    ctx.fillStyle = `rgba(3, 8, 14, ${(sun.alpha * 0.9).toFixed(3)})`;
++    const off = { x: 0, y: 0 };
++    for (const palm of PALM_TREES) {
++      if (!rectInView(palm.x - 40, palm.y - 40, 80, 80, camLeft, camTop, w, h, 60)) continue;
++      shadowOffset(52, sun, off);
++      const poly = ellipsePoly(palm.x + off.x * 0.6, palm.y + 18 + off.y * 0.6, 24 * (palm.r / 22), 11 * (palm.r / 22), 0, 14, this.scratchPoly);
++      this.fillPoly(ctx, poly);
++    }
++    const lh = LANDMARKS.lighthouse;
++    if (lh && rectInView(lh.x - 160, lh.y - 160, 320, 320, camLeft, camTop, w, h, 40)) {
++      shadowOffset(150, sun, off);
++      ctx.beginPath();
++      ctx.moveTo(lh.x - 16, lh.y + 40);
++      ctx.lineTo(lh.x + 16, lh.y + 40);
++      ctx.lineTo(lh.x + 16 + off.x, lh.y + 40 + off.y);
++      ctx.lineTo(lh.x - 16 + off.x, lh.y + 40 + off.y);
++      ctx.closePath();
++      ctx.fill();
++    }
++    void state;
++  }
++
++  /** Soft contact + cast shadows for vehicles, pedestrians and the player. */
++  private renderEntityShadows(
++    ctx: CanvasRenderingContext2D,
++    state: RenderWorldState,
++    t: number,
++    camLeft: number,
++    camTop: number,
++    w: number,
++    h: number
++  ): void {
++    const sun = this.sun;
++    const off = { x: 0, y: 0 };
++    const a = Math.min(0.62, sun.alpha + 0.12);
++
++    for (const v of state.vehicles) {
++      const vx = lerp(v.prevX, v.x, t);
++      const vy = lerp(v.prevY, v.y, t);
++      if (!rectInView(vx - 60, vy - 60, 120, 120, camLeft, camTop, w, h, 40)) continue;
++      const spec = VEHICLE_SPECS[v.kind];
++      const ang = lerpAngle(v.prevAngle, v.angle, t);
++      const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
++      shadowOffset(vehicleBodyHeight(v.kind) * (0.7 + air * 2.4), sun, off);
++      const grow = 1 + air * 0.12;
++      const poly = ellipsePoly(
++        vx + off.x,
++        vy + off.y,
++        (spec.length * 0.5 + 3) * grow,
++        (spec.width * 0.5 + 2) * grow,
++        ang,
++        16,
++        this.scratchPoly
++      );
++      ctx.fillStyle = `rgba(2, 6, 12, ${(a * (1 - air * 0.4)).toFixed(3)})`;
++      this.fillPoly(ctx, poly);
++    }
++
++    ctx.fillStyle = `rgba(2, 6, 12, ${a.toFixed(3)})`;
++    for (const npc of state.npcs) {
++      const nx = lerp(npc.prevX, npc.x, t);
++      const ny = lerp(npc.prevY, npc.y, t);
++      if (!rectInView(nx - 20, ny - 20, 40, 40, camLeft, camTop, w, h, 30)) continue;
++      shadowOffset(CHARACTER_HEIGHT * 0.9, sun, off);
++      this.fillPoly(ctx, ellipsePoly(nx + off.x, ny + 4 + off.y, 9, 5.5, 0, 12, this.scratchPoly));
++    }
++    if (state.mode !== 'TITLE_DEMO' && state.player.vehicleId === null) {
++      const p = state.player;
++      const px = lerp(p.prevX, p.x, t);
++      const py = lerp(p.prevY, p.y, t);
++      shadowOffset(CHARACTER_HEIGHT * 0.9, sun, off);
++      this.fillPoly(ctx, ellipsePoly(px + off.x, py + 4 + off.y, 10, 6, 0, 12, this.scratchPoly));
++    }
++  }
++
++  /** Draws a sprite as a stack of slices so a flat top-down sprite gains visible body thickness. */
++  private drawStacked(
++    ctx: CanvasRenderingContext2D,
++    frame: string,
++    x: number,
++    y: number,
++    height: number,
++    slices: number,
++    scale: number,
++    rotation = 0,
++    lift = 0
++  ): boolean {
++    const stack = entitySlices(x, y, height, slices, this.pcx, this.pcy, lift, this.depthCfg);
++    let drawn = false;
++    for (let i = 0; i < stack.length; i++) {
++      const sl = stack[i];
++      const top = i === stack.length - 1;
++      drawn = this.drawSprite(ctx, frame, x + sl.dx, y + sl.dy, scale, scale, rotation, !top) || drawn;
++    }
++    return drawn;
++  }
++
+   private renderCityDetails(ctx: CanvasRenderingContext2D, worldTime: number): void {
+     ctx.strokeStyle = 'rgba(200, 220, 230, 0.35)';
+     ctx.lineWidth = 1;
+@@ -907,12 +1206,18 @@
+     for (const palm of PALM_TREES) {
+       const sway = Math.sin(worldTime * 2.2 + palm.x * 0.02) * 3;
+       const scale = palm.r / 24;
+-      this.drawSprite(ctx, 'prop_palm_tree', palm.x + sway, palm.y, scale, scale);
++      const lo = this.depthOn
++        ? liftOffset(palm.x, palm.y, 44, this.pcx, this.pcy, this.depthCfg)
++        : { x: 0, y: 0 };
++      this.drawSprite(ctx, 'prop_palm_tree', palm.x + sway + lo.x, palm.y + lo.y, scale, scale);
+     }
+ 
+     const lh = LANDMARKS.lighthouse;
+     if (lh) {
+-      this.drawSprite(ctx, 'prop_lighthouse', lh.x, lh.y + 38, 1.05, 1.05);
++      const lo = this.depthOn
++        ? liftOffset(lh.x, lh.y, 90, this.pcx, this.pcy, this.depthCfg)
++        : { x: 0, y: 0 };
++      this.drawSprite(ctx, 'prop_lighthouse', lh.x + lo.x, lh.y + 38 + lo.y, 1.05, 1.05);
+     }
+   }
+ 
+diff -ruN a/src/game/render/depth25d.ts b/src/game/render/depth25d.ts
+--- a/src/game/render/depth25d.ts	1970-01-01 00:00:00.000000000 +0000
++++ b/src/game/render/depth25d.ts	2026-12-09 08:57:13.757753764 +0000
+@@ -0,0 +1,546 @@
++/**
++ * depth25d.ts — Shared "near-3D" projection & geometry for the top-down renderers.
++ *
++ * The simulation stays 100% 2D (collision, AI, input all use flat world X/Y).
++ * Only the *drawing* is lifted into 2.5D with a true perspective projection from a
++ * virtual camera hovering `camHeight` px above the screen centre:
++ *
++ *      screenPoint = C + (P - C) * D / (D - h)
++ *
++ *   C = camera ground position, P = world point, h = point height, D = camera height.
++ *
++ * Consequences (all physically consistent, no hand-tuned offsets):
++ *   • Rooftops are scaled up and pushed *away* from the screen centre, so walls
++ *     facing the camera become visible and the city "leans" as you drive past it.
++ *   • Only wall faces that look toward the camera are drawn.
++ *   • Cars / people / palms get a small height-based lift + a light-direction shadow.
++ *
++ * Pure math, zero DOM / Pixi imports, zero Math.random → deterministic & unit-testable.
++ */
++
++import type { BuildingRect } from '../types';
++
++export interface Depth25Config {
++  /** Virtual camera height above the ground plane (px). Larger = flatter. */
++  camHeight: number;
++  /**
++   * The camera "looks" slightly north: its ground point sits `tiltY` px below the screen centre.
++   * That gives the classic 3/4 look (south walls visible, objects lean north) and makes even
++   * things at screen centre — like the player's car — show visible thickness.
++   */
++  tiltY: number;
++  /** Building height = heightBase + heightOffset * heightPerOffset (px). */
++  heightBase: number;
++  heightPerOffset: number;
++  /** Windows are generated per wall: one column roughly every `windowPitch` px. */
++  windowPitch: number;
++  /** Vertical window pitch in px. */
++  floorPitch: number;
++}
++
++export const DEFAULT_DEPTH_CONFIG: Readonly<Depth25Config> = {
++  camHeight: 1500,
++  tiltY: 330,
++  heightBase: 80,
++  heightPerOffset: 4.5,
++  windowPitch: 30,
++  floorPitch: 34,
++};
++
++/** "Depth off" — practically orthographic: no leaning roofs, no visible walls. */
++export const FLAT_DEPTH_CONFIG: Readonly<Depth25Config> = {
++  ...DEFAULT_DEPTH_CONFIG,
++  camHeight: 1e9,
++  tiltY: 0,
++};
++
++/* ------------------------------------------------------------------ */
++/* Colour helpers                                                      */
++/* ------------------------------------------------------------------ */
++
++export type Rgb = [number, number, number];
++
++export function parseRgb(color: string, fallback: Rgb = [22, 34, 48]): Rgb {
++  if (color.startsWith('#')) {
++    let c = color.slice(1);
++    if (c.length === 3) c = c.split('').map((ch) => ch + ch).join('');
++    if (c.length === 6) {
++      const n = Number.parseInt(c, 16);
++      if (!Number.isNaN(n)) return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
++    }
++  }
++  return fallback;
++}
++
++export function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
++  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
++}
++
++export function scaleRgb(c: Rgb, k: number): Rgb {
++  return [Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k)];
++}
++
++export function rgbToHex(c: Rgb): number {
++  return (
++    (Math.round(Math.max(0, Math.min(255, c[0]))) << 16) |
++    (Math.round(Math.max(0, Math.min(255, c[1]))) << 8) |
++    Math.round(Math.max(0, Math.min(255, c[2])))
++  );
++}
++
++export function rgbToCss(c: Rgb): string {
++  return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
++}
++
++/* ------------------------------------------------------------------ */
++/* Deterministic hashing (no Math.random in src/game)                   */
++/* ------------------------------------------------------------------ */
++
++export function hashString(s: string): number {
++  let h = 2166136261 >>> 0;
++  for (let i = 0; i < s.length; i++) {
++    h ^= s.charCodeAt(i);
++    h = Math.imul(h, 16777619) >>> 0;
++  }
++  return h >>> 0;
++}
++
++/** Stateless 0..1 hash from a seed + integer lattice coordinates. */
++export function hash01(seed: number, a: number, b: number): number {
++  let h = (seed ^ Math.imul(a + 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35)) >>> 0;
++  h ^= h >>> 15;
++  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
++  h ^= h >>> 12;
++  h = Math.imul(h, 0x297a2d39) >>> 0;
++  h ^= h >>> 15;
++  return (h >>> 0) / 4294967296;
++}
++
++/* ------------------------------------------------------------------ */
++/* Projection                                                          */
++/* ------------------------------------------------------------------ */
++
++export function perspectiveScale(height: number, cfg: Depth25Config = DEFAULT_DEPTH_CONFIG): number {
++  const d = cfg.camHeight;
++  return d / Math.max(1, d - height);
++}
++
++export function buildingHeight(
++  b: Pick<BuildingRect, 'heightOffset'>,
++  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
++): number {
++  return cfg.heightBase + b.heightOffset * cfg.heightPerOffset;
++}
++
++export interface Pt {
++  x: number;
++  y: number;
++}
++
++export function projectPoint(
++  x: number,
++  y: number,
++  height: number,
++  camX: number,
++  camY: number,
++  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG,
++  out: Pt = { x: 0, y: 0 }
++): Pt {
++  const s = perspectiveScale(height, cfg);
++  out.x = camX + (x - camX) * s;
++  out.y = camY + (y - camY) * s;
++  return out;
++}
++
++/** Screen-space displacement of a point lifted to `height` (what you add to its ground pos). */
++export function liftOffset(
++  x: number,
++  y: number,
++  height: number,
++  camX: number,
++  camY: number,
++  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG,
++  out: Pt = { x: 0, y: 0 }
++): Pt {
++  const k = perspectiveScale(height, cfg) - 1;
++  out.x = (x - camX) * k;
++  out.y = (y - camY) * k;
++  return out;
++}
++
++/* ------------------------------------------------------------------ */
++/* Lighting → shadow direction                                         */
++/* ------------------------------------------------------------------ */
++
++export interface SunLight {
++  /** Unit direction a shadow is cast toward. */
++  dx: number;
++  dy: number;
++  /** Shadow length per px of object height. */
++  lenPerHeight: number;
++  /** 0..1 opacity of cast shadows. */
++  alpha: number;
++  /** 0..1 how "daytime" the scene is (drives wall brightness & window glow). */
++  daylight: number;
++}
++
++function smoothstep(a: number, b: number, x: number): number {
++  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
++  return t * t * (3 - 2 * t);
++}
++
++/**
++ * Sun/moon model. Morning sun is east (shadow → west), evening sun is west
++ * (shadow → east), noon shadows are short and point south. Night uses a weak,
++ * fixed "street glow" key light so buildings still ground themselves.
++ */
++export function sunFromClock(
++  clockHours: number,
++  weather: 'clear' | 'drizzle' | 'heavy_monsoon' | string = 'clear'
++): SunLight {
++  const h = ((clockHours % 24) + 24) % 24;
++  const daylight = smoothstep(5.2, 7.2, h) * (1 - smoothstep(17.2, 19.2, h));
++
++  // Sun arc 6h → 18h : angle 0 → π
++  const arc = Math.max(0, Math.min(1, (h - 6) / 12)) * Math.PI;
++  const dayDx = -Math.cos(arc);
++  const dayDy = 0.42 + 0.3 * Math.sin(arc);
++  const dayLen = 0.3 + 0.9 * Math.abs(Math.cos(arc));
++
++  // Night key light (neon spill from the south-west)
++  const nightDx = 0.55;
++  const nightDy = 0.84;
++  const nightLen = 0.34;
++
++  let dx = nightDx + (dayDx - nightDx) * daylight;
++  let dy = nightDy + (dayDy - nightDy) * daylight;
++  const norm = Math.hypot(dx, dy) || 1;
++  dx /= norm;
++  dy /= norm;
++
++  const lenPerHeight = nightLen + (dayLen - nightLen) * daylight;
++  const weatherK = weather === 'heavy_monsoon' ? 0.5 : weather === 'drizzle' ? 0.78 : 1;
++  const alpha = (0.3 + 0.24 * daylight) * weatherK;
++
++  return { dx, dy, lenPerHeight, alpha, daylight };
++}
++
++/* ------------------------------------------------------------------ */
++/* Convex hull (for swept shadow volumes)                              */
++/* ------------------------------------------------------------------ */
++
++export function convexHull(points: number[]): number[] {
++  const n = points.length / 2;
++  const idx: number[] = [];
++  for (let i = 0; i < n; i++) idx.push(i);
++  idx.sort((a, b) => points[a * 2] - points[b * 2] || points[a * 2 + 1] - points[b * 2 + 1]);
++  const cross = (o: number, a: number, b: number): number =>
++    (points[a * 2] - points[o * 2]) * (points[b * 2 + 1] - points[o * 2 + 1]) -
++    (points[a * 2 + 1] - points[o * 2 + 1]) * (points[b * 2] - points[o * 2]);
++  const lower: number[] = [];
++  for (const i of idx) {
++    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], i) <= 0) lower.pop();
++    lower.push(i);
++  }
++  const upper: number[] = [];
++  for (let k = idx.length - 1; k >= 0; k--) {
++    const i = idx[k];
++    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], i) <= 0) upper.pop();
++    upper.push(i);
++  }
++  lower.pop();
++  upper.pop();
++  const hull = lower.concat(upper);
++  const out: number[] = [];
++  for (const i of hull) out.push(points[i * 2], points[i * 2 + 1]);
++  return out;
++}
++
++/* ------------------------------------------------------------------ */
++/* Building geometry                                                   */
++/* ------------------------------------------------------------------ */
++
++export type WallSide = 'n' | 's' | 'e' | 'w';
++
++export interface WallQuad {
++  side: WallSide;
++  /** base0, base1, roof1, roof0 as x,y pairs (8 numbers). base = ground, roof = top edge. */
++  pts: number[];
++  /** Edge length on the ground (px) */
++  length: number;
++  /** 0.4..1.1 sun-facing brightness multiplier */
++  shade: number;
++}
++
++export interface BuildingGeometry {
++  height: number;
++  scale: number;
++  roof: { x: number; y: number; w: number; h: number };
++  walls: WallQuad[];
++  /** Flat x,y polygon of the cast shadow on the ground (convex hull). */
++  shadow: number[];
++}
++
++const SIDE_NORMAL: Record<WallSide, Pt> = {
++  n: { x: 0, y: -1 },
++  s: { x: 0, y: 1 },
++  e: { x: 1, y: 0 },
++  w: { x: -1, y: 0 },
++};
++
++export function computeBuildingGeometry(
++  b: Pick<BuildingRect, 'x' | 'y' | 'w' | 'h' | 'heightOffset'>,
++  camX: number,
++  camY: number,
++  sun: SunLight,
++  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
++): BuildingGeometry {
++  const height = buildingHeight(b, cfg);
++  const s = perspectiveScale(height, cfg);
++
++  const x0 = b.x;
++  const y0 = b.y;
++  const x1 = b.x + b.w;
++  const y1 = b.y + b.h;
++
++  const rx0 = camX + (x0 - camX) * s;
++  const ry0 = camY + (y0 - camY) * s;
++  const rx1 = camX + (x1 - camX) * s;
++  const ry1 = camY + (y1 - camY) * s;
++
++  const walls: WallQuad[] = [];
++  const sunX = -sun.dx;
++  const sunY = -sun.dy;
++
++  const pushWall = (side: WallSide, visible: boolean, pts: number[], length: number): void => {
++    if (!visible) return;
++    const n = SIDE_NORMAL[side];
++    const lambert = Math.max(0, n.x * sunX + n.y * sunY);
++    const shade = 0.5 + 0.5 * lambert * (0.55 + 0.45 * sun.daylight) + 0.06 * (1 - sun.daylight);
++    walls.push({ side, pts, length, shade });
++  };
++
++  // north wall: ground edge (x0,y0)→(x1,y0)
++  pushWall('n', camY < y0, [x0, y0, x1, y0, rx1, ry0, rx0, ry0], b.w);
++  // south wall: ground edge (x1,y1)→(x0,y1)
++  pushWall('s', camY > y1, [x1, y1, x0, y1, rx0, ry1, rx1, ry1], b.w);
++  // east wall: ground edge (x1,y0)→(x1,y1)
++  pushWall('e', camX > x1, [x1, y0, x1, y1, rx1, ry1, rx1, ry0], b.h);
++  // west wall: ground edge (x0,y1)→(x0,y0)
++  pushWall('w', camX < x0, [x0, y1, x0, y0, rx0, ry0, rx0, ry1], b.h);
++
++  // Shadow volume = footprint swept along the shadow vector
++  const sl = height * sun.lenPerHeight;
++  const sx = sun.dx * sl;
++  const sy = sun.dy * sl;
++  const shadow = convexHull([
++    x0, y0, x1, y0, x1, y1, x0, y1,
++    x0 + sx, y0 + sy, x1 + sx, y0 + sy, x1 + sx, y1 + sy, x0 + sx, y1 + sy,
++  ]);
++
++  return {
++    height,
++    scale: s,
++    roof: { x: rx0, y: ry0, w: rx1 - rx0, h: ry1 - ry0 },
++    walls,
++    shadow,
++  };
++}
++
++/** Bilinear point on a wall quad: u along the edge (0..1), v up the wall (0 ground … 1 roof). */
++export function wallPoint(wall: WallQuad, u: number, v: number, out: Pt = { x: 0, y: 0 }): Pt {
++  const p = wall.pts;
++  const bx = p[0] + (p[2] - p[0]) * u;
++  const by = p[1] + (p[3] - p[1]) * u;
++  const tx = p[6] + (p[4] - p[6]) * u;
++  const ty = p[7] + (p[5] - p[7]) * u;
++  out.x = bx + (tx - bx) * v;
++  out.y = by + (ty - by) * v;
++  return out;
++}
++
++/** Sub-quad of a wall between (u0,v0) and (u1,v1) as 8 numbers. */
++export function wallSubQuad(
++  wall: WallQuad,
++  u0: number,
++  v0: number,
++  u1: number,
++  v1: number,
++  out: number[] = new Array<number>(8)
++): number[] {
++  const a = wallPoint(wall, u0, v0);
++  out[0] = a.x;
++  out[1] = a.y;
++  const b = wallPoint(wall, u1, v0);
++  out[2] = b.x;
++  out[3] = b.y;
++  const c = wallPoint(wall, u1, v1);
++  out[4] = c.x;
++  out[5] = c.y;
++  const d = wallPoint(wall, u0, v1);
++  out[6] = d.x;
++  out[7] = d.y;
++  return out;
++}
++
++/* ------------------------------------------------------------------ */
++/* Wall colours & windows                                              */
++/* ------------------------------------------------------------------ */
++
++const WALL_LIFT: Rgb = [96, 122, 148];
++
++/** Base wall colour for a building (lifted out of the near-black palette so faces read as volume). */
++export function wallBaseColor(b: Pick<BuildingRect, 'wallColor'>): Rgb {
++  return mixRgb(parseRgb(b.wallColor), WALL_LIFT, 0.4);
++}
++
++export const WINDOW_GROUP_DARK = 0;
++export const WINDOW_GROUP_WARM = 1;
++export const WINDOW_GROUP_COOL = 2;
++
++/**
++ * Enumerates window quads on a wall belonging to one colour group.
++ * Lit chance rises with darkness; lit windows alternate warm tungsten / cool fluorescent.
++ */
++export function forEachWindow(
++  b: Pick<BuildingRect, 'id'>,
++  wall: WallQuad,
++  height: number,
++  nightStrength: number,
++  group: number,
++  cb: (quad: number[]) => void,
++  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
++): void {
++  const cols = Math.max(1, Math.min(22, Math.floor(wall.length / cfg.windowPitch)));
++  const floors = Math.max(1, Math.min(7, Math.floor(height / cfg.floorPitch) - 1));
++  const seed = hashString(`${b.id}:${wall.side}`);
++  const litChance = 0.12 + 0.62 * Math.max(0, Math.min(1, nightStrength));
++  const quad = new Array<number>(8);
++
++  const winU = 0.46 / cols;
++  const v0Base = 0.16;
++  const vSpan = 0.74;
++
++  for (let f = 0; f < floors; f++) {
++    for (let c = 0; c < cols; c++) {
++      const r = hash01(seed, c, f);
++      const lit = r < litChance;
++      const warm = hash01(seed, c + 97, f + 13) < 0.62;
++      const g = lit ? (warm ? WINDOW_GROUP_WARM : WINDOW_GROUP_COOL) : WINDOW_GROUP_DARK;
++      if (g !== group) continue;
++      const uC = (c + 0.5) / cols;
++      const vLo = v0Base + (f / floors) * vSpan + 0.02;
++      const vHi = v0Base + ((f + 0.58) / floors) * vSpan;
++      wallSubQuad(wall, uC - winU * 0.5, vLo, uC + winU * 0.5, vHi, quad);
++      cb(quad);
++    }
++  }
++}
++
++/* ------------------------------------------------------------------ */
++/* Entity (vehicle / character / prop) helpers                         */
++/* ------------------------------------------------------------------ */
++
++export interface Slice {
++  dx: number;
++  dy: number;
++  /** 0..1 brightness (0 = darkest bottom layer, 1 = lit top layer) */
++  tone: number;
++}
++
++/**
++ * "Stacked sprite" slices that fake a solid body of `height` px using a flat sprite.
++ * Slice 0 sits on the ground; the last slice is the roof. `lift` raises the whole stack (jumps).
++ */
++export function entitySlices(
++  x: number,
++  y: number,
++  height: number,
++  count: number,
++  camX: number,
++  camY: number,
++  lift = 0,
++  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
++): Slice[] {
++  const out: Slice[] = [];
++  const n = Math.max(1, count);
++  for (let i = 0; i < n; i++) {
++    const t = n === 1 ? 1 : i / (n - 1);
++    const h = height * t + lift;
++    const k = perspectiveScale(h, cfg) - 1;
++    out.push({ dx: (x - camX) * k, dy: (y - camY) * k - lift * 0.55, tone: t });
++  }
++  return out;
++}
++
++/** Polygon approximating an oriented ellipse — used for contact / cast shadows. */
++export function ellipsePoly(
++  cx: number,
++  cy: number,
++  rx: number,
++  ry: number,
++  angle: number,
++  segments = 14,
++  out: number[] = []
++): number[] {
++  out.length = 0;
++  const ca = Math.cos(angle);
++  const sa = Math.sin(angle);
++  for (let i = 0; i < segments; i++) {
++    const a = (i / segments) * Math.PI * 2;
++    const ex = Math.cos(a) * rx;
++    const ey = Math.sin(a) * ry;
++    out.push(cx + ex * ca - ey * sa, cy + ex * sa + ey * ca);
++  }
++  return out;
++}
++
++/** Shadow centre offset for an object of `height` under the current sun. */
++export function shadowOffset(height: number, sun: SunLight, out: Pt = { x: 0, y: 0 }): Pt {
++  const l = height * sun.lenPerHeight;
++  out.x = sun.dx * l;
++  out.y = sun.dy * l;
++  return out;
++}
++
++/** True when a rect (with margin) overlaps the viewport. Roofs lean, so callers pass a generous margin. */
++export function rectInView(
++  x: number,
++  y: number,
++  w: number,
++  h: number,
++  viewLeft: number,
++  viewTop: number,
++  viewW: number,
++  viewH: number,
++  margin: number
++): boolean {
++  return !(
++    x + w < viewLeft - margin ||
++    x > viewLeft + viewW + margin ||
++    y + h < viewTop - margin ||
++    y > viewTop + viewH + margin
++  );
++}
++
++/* ------------------------------------------------------------------ */
++/* Per-kind body heights (world px)                                    */
++/* ------------------------------------------------------------------ */
++
++const VEHICLE_HEIGHTS: Record<string, number> = {
++  rusty_sedan: 24,
++  taxi: 24,
++  police_cruiser: 25,
++  sports_coupe: 18,
++  auto_rickshaw: 28,
++  scooter: 16,
++  armoured_van: 36,
++  gold_truck: 38,
++  speedboat: 13,
++};
++
++export function vehicleBodyHeight(kind: string): number {
++  return VEHICLE_HEIGHTS[kind] ?? 24;
++}
++
++export const CHARACTER_HEIGHT = 20;
+diff -ruN a/src/game/render/pixiRenderer.ts b/src/game/render/pixiRenderer.ts
+--- a/src/game/render/pixiRenderer.ts	2026-12-09 08:57:13.754995037 +0000
++++ b/src/game/render/pixiRenderer.ts	2026-12-09 08:57:13.757710948 +0000
+@@ -19,6 +19,7 @@
+   resolveVehicleFrame,
+ } from '../assets';
+ import { RenderWorldState, lerp, lerpAngle } from '../simTypes';
++import type { BuildingRect } from '../types';
+ import {
+   BAY_EAST_X,
+   BUILDINGS,
+@@ -37,6 +38,34 @@
+   WORLD_WIDTH,
+ } from '../worldData';
+ import { Renderer, ViewportSize } from './renderer';
++import {
++  BuildingGeometry,
++  CHARACTER_HEIGHT,
++  DEFAULT_DEPTH_CONFIG,
++  Depth25Config,
++  FLAT_DEPTH_CONFIG,
++  SunLight,
++  WINDOW_GROUP_COOL,
++  WINDOW_GROUP_DARK,
++  WINDOW_GROUP_WARM,
++  computeBuildingGeometry,
++  ellipsePoly,
++  entitySlices,
++  forEachWindow,
++  liftOffset,
++  mixRgb,
++  parseRgb,
++  projectPoint,
++  rectInView,
++  rgbToHex,
++  scaleRgb,
++  shadowOffset,
++  sunFromClock,
++  vehicleBodyHeight,
++  wallBaseColor,
++  wallPoint,
++  wallSubQuad,
++} from './depth25d';
+ 
+ const CRT_FRAGMENT_SHADER = `
+ in vec2 vTextureCoord;
+@@ -133,6 +162,19 @@
+   }
+ }
+ 
++interface BuildingView {
++  b: BuildingRect;
++  roofGroup: Container;
++  roof: TilingSprite;
++  trim: Graphics;
++  ac?: Sprite;
++  tank?: Sprite;
++  label?: Text;
++  posters: Array<{ spr: Sprite; worldX: number }>;
++  awning?: { spr: Sprite; worldX: number };
++  sign?: { group: Container; halo: Sprite; wx: number; wy: number };
++}
++
+ interface NeonLightRef {
+   halo: Sprite;
+   reflection: Sprite;
+@@ -166,6 +208,20 @@
+   private readonly bulletGraphics = new Graphics();
+   private readonly particleLayer = new Container();
+   private readonly buildingLayer = new Container();
++  // 2.5D ground-level layers (below entities)
++  private readonly shadowGfx = new Graphics();
++  private readonly wallGfx = new Graphics();
++  private readonly wallDecalLayer = new Container();
++  private readonly entityShadowGfx = new Graphics();
++  private readonly buildingViews: BuildingView[] = [];
++  private readonly playerSlices: Sprite[] = [];
++  private lighthouseSprite: Sprite | null = null;
++  private depthOn = true;
++  private depthCfg: Depth25Config = DEFAULT_DEPTH_CONFIG;
++  private sun: SunLight = sunFromClock(12);
++  private night = 0.5;
++  private pcx = 0;
++  private pcy = 0;
+   private readonly laundryGraphics = new Graphics();
+   private readonly lightingLayer = new Container();
+   private readonly waypointGraphics = new Graphics();
+@@ -228,6 +284,10 @@
+       this.puddleLayer,
+       this.rampLayer,
+       this.reelLayer,
++      this.shadowGfx,
++      this.wallGfx,
++      this.wallDecalLayer,
++      this.entityShadowGfx,
+       this.bodyLayer,
+       this.vehicleLayer,
+       this.npcRingGraphics,
+@@ -257,6 +317,13 @@
+     this.particlePool = new SpritePool(this.particleLayer, this.tex('fx_particle_dot'));
+     this.dynamicLightPool = new SpritePool(this.lightingLayer, glowTex);
+ 
++    for (let i = 0; i < 2; i++) {
++      const slice = new Sprite(this.tex('char_kai_idle_s'));
++      slice.anchor.set(0.5);
++      slice.scale.set(1.2);
++      this.characterLayer.addChild(slice);
++      this.playerSlices.push(slice);
++    }
+     this.playerSprite = new Sprite(this.tex('char_kai_idle_s'));
+     this.playerSprite.anchor.set(0.5);
+     this.playerSprite.scale.set(1.2);
+@@ -401,75 +468,65 @@
+       this.reelSprites.push({ id: reel.id, x: reel.x, y: reel.y, spr });
+     }
+ 
+-    // 5. Layered Building Facades, Tiled Rooftops, Rooftop Props, Posters, Awnings & Dual-Script Neon Signs
+-    const wallAndShadowGfx = new Graphics();
+-    this.buildingLayer.addChild(wallAndShadowGfx);
+-
+-    const roofContainer = new Container();
++    // 5. Buildings: every roof, prop and sign is a *dynamic* view re-projected each frame
++    //    (perspective lean). Walls & shadows are drawn per-frame into wallGfx / shadowGfx.
++    const roofLayer = new Container();
+     const detailContainer = new Container();
+     const signContainer = new Container();
+-    this.buildingLayer.addChild(roofContainer, detailContainer, signContainer);
++    this.buildingLayer.addChild(roofLayer, detailContainer, signContainer);
+ 
+     const glowTex = this.tex('fx_glow_soft');
+ 
+     for (const b of BUILDINGS) {
+-      const off = b.heightOffset * 0.45;
+-      const roofH = b.h - off * 0.4;
++      const roofGroup = new Container();
++      roofLayer.addChild(roofGroup);
+ 
+-      // Drop shadow & front extruded wall
+-      wallAndShadowGfx.rect(b.x + 10, b.y + 12, b.w, b.h).fill({ color: 0x040a11, alpha: 0.56 });
+-      wallAndShadowGfx.rect(b.x, b.y, b.w, b.h).fill(parseCssColorToHex(b.wallColor, 0x162230));
+-
+-      // Tiled Rooftop
+       const roof = new TilingSprite({
+         texture: this.tex(`tile_roof_${b.district}`),
+         width: b.w,
+-        height: roofH,
++        height: b.h,
+       });
+-      roof.position.set(b.x, b.y - off);
+-      roofContainer.addChild(roof);
++      roofGroup.addChild(roof);
+ 
+-      // Rooftop parapet trim
++      // Roof shading + parapet trim, authored in local (unscaled) roof space
+       const trim = new Graphics();
+-      trim
+-        .rect(b.x + 2, b.y - off + 2, b.w - 4, roofH - 4)
+-        .stroke({ color: 0x82afc8, alpha: 0.22, width: 2 });
+-      detailContainer.addChild(trim);
++      trim.rect(0, 0, b.w, b.h).fill({ color: 0x060e18, alpha: 0.16 });
++      trim.rect(0, 0, b.w, 4).fill({ color: 0xbee1f5, alpha: 0.1 });
++      trim.rect(2, 2, b.w - 4, b.h - 4).stroke({ color: 0x96c3dc, alpha: 0.34, width: 2 });
++      trim.rect(6, 6, b.w - 12, b.h - 12).stroke({ color: 0x02060c, alpha: 0.4, width: 1.2 });
++      roofGroup.addChild(trim);
++
++      const view: BuildingView = { b, roofGroup, roof, trim, posters: [] };
+ 
+-      // Rooftop AC unit & Water Tank sprites
+-      if (b.w >= 110 && roofH >= 72) {
++      if (b.w >= 110 && b.h >= 72) {
+         const ac = new Sprite(this.tex('prop_ac_unit'));
+         ac.anchor.set(0.5);
+-        ac.position.set(b.x + 28, b.y - off + 26);
+-        ac.scale.set(1.1);
+-        detailContainer.addChild(ac);
+-
++        roofGroup.addChild(ac);
++        view.ac = ac;
+         const tank = new Sprite(this.tex('prop_water_tank'));
+         tank.anchor.set(0.5);
+-        tank.position.set(b.x + b.w - 30, b.y - off + 28);
+-        tank.scale.set(1.05);
+-        detailContainer.addChild(tank);
++        roofGroup.addChild(tank);
++        view.tank = tank;
+       }
+ 
+-      // 1987 Hand-Painted Film Posters
+       if (b.hasPosters) {
+         for (let px = b.x + 36; px < b.x + b.w - 30; px += 58) {
+           const poster = new Sprite(this.tex('prop_posters'));
+           poster.anchor.set(0.5);
+-          poster.position.set(px, b.y + b.h - 7);
+-          detailContainer.addChild(poster);
++          poster.visible = false;
++          this.wallDecalLayer.addChild(poster);
++          view.posters.push({ spr: poster, worldX: px });
+         }
+       }
+ 
+-      // Tea Stall Striped Awning
+       if (b.isTeaStall) {
+         const awning = new Sprite(this.tex('prop_awning_tea'));
+         awning.anchor.set(0.5);
+-        awning.position.set(b.x + Math.min(48, b.w * 0.4), b.y + b.h - 4);
+-        detailContainer.addChild(awning);
++        awning.visible = false;
++        this.wallDecalLayer.addChild(awning);
++        view.awning = { spr: awning, worldX: b.x + Math.min(48, b.w * 0.4) };
+       }
+ 
+-      // Rooftop Landmark Label
+       if (b.label) {
+         const lbl = new Text({
+           text: b.label,
+@@ -482,27 +539,20 @@
+         });
+         lbl.alpha = 0.46;
+         lbl.anchor.set(0.5);
+-        lbl.position.set(b.x + b.w / 2, b.y - off + roofH * 0.54);
+-        detailContainer.addChild(lbl);
++        roofGroup.addChild(lbl);
++        view.label = lbl;
+       }
+ 
+-      // Hanging Dual-Script Neon Sign + Bloom Halo + Wet-Road Reflection
++      // Hanging Dual-Script Neon Blade Sign + Bloom Halo + Wet-Road Reflection
+       if (b.neonSign) {
+         const sign = b.neonSign;
+         const signHex = parseCssColorToHex(sign.color, 0xff2e88);
+-        const sx =
+-          sign.side === 'left'
+-            ? b.x - 6
+-            : sign.side === 'right'
+-              ? b.x + b.w + 6
+-              : b.x + b.w / 2;
+-        const sy =
+-          sign.side === 'top'
+-            ? b.y - off - 6
+-            : sign.side === 'bottom'
+-              ? b.y + b.h + 4
+-              : b.y + b.h / 2;
++        const wx =
++          sign.side === 'left' ? b.x - 6 : sign.side === 'right' ? b.x + b.w + 6 : b.x + b.w / 2;
++        const wy =
++          sign.side === 'top' ? b.y - 6 : sign.side === 'bottom' ? b.y + b.h + 4 : b.y + b.h / 2;
+ 
++        const group = new Container();
+         const mainTxt = new Text({
+           text: sign.text,
+           style: {
+@@ -518,13 +568,13 @@
+ 
+         const frame = new Graphics();
+         frame
+-          .rect(sx - boxW / 2, sy - 11, boxW, boxH)
++          .rect(-boxW / 2, -11, boxW, boxH)
+           .fill(0x040a11)
+           .stroke({ color: signHex, width: 1.8 });
+-        signContainer.addChild(frame);
++        group.addChild(frame);
+ 
+-        mainTxt.position.set(sx, sy - 2);
+-        signContainer.addChild(mainTxt);
++        mainTxt.position.set(0, -2);
++        group.addChild(mainTxt);
+ 
+         if (sign.subText) {
+           const subTxt = new Text({
+@@ -537,30 +587,31 @@
+             },
+           });
+           subTxt.anchor.set(0.5);
+-          subTxt.position.set(sx, sy + 9);
+-          signContainer.addChild(subTxt);
++          subTxt.position.set(0, 9);
++          group.addChild(subTxt);
+         }
++        signContainer.addChild(group);
+ 
+-        // Additive Neon Bloom Halo
+         const halo = new Sprite(glowTex);
+         halo.anchor.set(0.5);
+-        halo.position.set(sx, sy);
+         halo.tint = signHex;
+         halo.scale.set(1.5);
+         halo.alpha = 0.45;
+         this.lightingLayer.addChild(halo);
+ 
+-        // Wet-Road Elongated Neon Reflection
+         const reflection = new Sprite(glowTex);
+         reflection.anchor.set(0.5);
+-        reflection.position.set(sx, sy + 42);
++        reflection.position.set(wx, wy + 42);
+         reflection.tint = signHex;
+         reflection.scale.set(1.35, 0.85);
+         reflection.alpha = 0.36;
+         this.wetReflectionLayer.addChild(reflection);
+ 
+-        this.neonLightRefs.push({ halo, reflection, seed: sx * 0.13 + sy * 0.07 });
++        this.neonLightRefs.push({ halo, reflection, seed: wx * 0.13 + wy * 0.07 });
++        view.sign = { group, halo, wx, wy };
+       }
++
++      this.buildingViews.push(view);
+     }
+ 
+     // 6. Coastal Palms & Marina Lighthouse
+@@ -581,6 +632,7 @@
+       lhSpr.position.set(lh.x, lh.y + 38);
+       lhSpr.scale.set(1.05);
+       detailContainer.addChild(lhSpr);
++      this.lighthouseSprite = lhSpr;
+     }
+ 
+     // 7. Static Streetlamp Glow Pools (Sodium Amber / Neon Film Street)
+@@ -625,6 +677,150 @@
+     }
+   }
+ 
++  /** Re-projects every visible building: cast shadows, wall faces + windows, roofs, props, signs. */
++  private updateBuildings(camLeft: number, camTop: number, w: number, h: number): void {
++    const cfg = this.depthCfg;
++    const sun = this.sun;
++    const sg = this.shadowGfx;
++    const wg = this.wallGfx;
++    sg.clear();
++    wg.clear();
++
++    const visible: Array<{ v: BuildingView; g: BuildingGeometry }> = [];
++    for (const v of this.buildingViews) {
++      const b = v.b;
++      const inView = rectInView(b.x, b.y, b.w, b.h, camLeft, camTop, w, h, 320);
++      v.roofGroup.visible = inView;
++      if (v.sign) v.sign.group.visible = inView;
++      for (const p of v.posters) p.spr.visible = false;
++      if (v.awning) v.awning.spr.visible = false;
++      if (!inView) continue;
++
++      const g = computeBuildingGeometry(b, this.pcx, this.pcy, sun, cfg);
++      visible.push({ v, g });
++
++      sg.poly(g.shadow).fill({ color: 0x030810, alpha: sun.alpha });
++      sg.rect(b.x - 5, b.y - 5, b.w + 10, b.h + 10).fill({ color: 0x02060c, alpha: 0.26 });
++    }
++
++    const darkGroupAlpha = 0.92;
++    for (const { v, g } of visible) {
++      const b = v.b;
++
++      if (!this.depthOn) {
++        wg.rect(b.x, b.y, b.w, b.h).fill(parseCssColorToHex(b.wallColor, 0x162230));
++      } else {
++        const baseCol = wallBaseColor(b);
++        for (const wall of g.walls) {
++          const lit = scaleRgb(baseCol, wall.shade);
++          const bands: Array<[number, number, number]> = [
++            [0, 0.1, 0.62],
++            [0.1, 0.9, 1],
++            [0.9, 1, 1.28],
++          ];
++          for (const [v0, v1, k] of bands) {
++            wg.poly(wallSubQuad(wall, 0, v0, 1, v1, new Array<number>(8))).fill(
++              rgbToHex(scaleRgb(lit, k))
++            );
++          }
++
++          const darkWin = rgbToHex(mixRgb(scaleRgb(lit, 0.34), [34, 62, 92], 0.5));
++          const groups: Array<[number, number, number]> = [
++            [WINDOW_GROUP_DARK, darkWin, darkGroupAlpha],
++            [WINDOW_GROUP_WARM, 0xffcf7a, 1],
++            [WINDOW_GROUP_COOL, 0x7fe9ff, 1],
++          ];
++          for (const [grp, color, alpha] of groups) {
++            let any = false;
++            forEachWindow(b, wall, g.height, this.night, grp, (q) => {
++              wg.poly(q.slice());
++              any = true;
++            }, cfg);
++            if (any) wg.fill({ color, alpha });
++          }
++
++          const p = wall.pts;
++          wg.moveTo(p[0], p[1]).lineTo(p[2], p[3]).stroke({ color: 0x02060c, alpha: 0.55, width: 1.5 });
++          wg.moveTo(p[6], p[7]).lineTo(p[4], p[5]).stroke({ color: 0xbee1f5, alpha: 0.38, width: 1.5 });
++          wg
++            .moveTo(p[2], p[3])
++            .lineTo(p[4], p[5])
++            .moveTo(p[0], p[1])
++            .lineTo(p[6], p[7])
++            .stroke({ color: 0x02060c, alpha: 0.35, width: 1.5 });
++        }
++
++        // Decals on the street-facing wall
++        const south = g.walls.find((wl) => wl.side === 's');
++        if (south) {
++          const mapU = (worldX: number): number => (b.x + b.w - worldX) / b.w;
++          for (const poster of v.posters) {
++            const pt = wallPoint(south, mapU(poster.worldX), 0.3);
++            poster.spr.position.set(pt.x, pt.y);
++            poster.spr.visible = true;
++          }
++          if (v.awning) {
++            const pt = wallPoint(south, mapU(v.awning.worldX), 0.26);
++            v.awning.spr.position.set(pt.x, pt.y);
++            v.awning.spr.visible = true;
++          }
++        }
++      }
++
++      // Roof slab (perspective scaled & shifted)
++      const s = g.scale;
++      v.roof.position.set(g.roof.x, g.roof.y);
++      v.roof.width = g.roof.w;
++      v.roof.height = g.roof.h;
++      v.roof.tileScale.set(s);
++      v.trim.position.set(g.roof.x, g.roof.y);
++      v.trim.scale.set(s);
++
++      if (v.ac && v.tank) {
++        const ac = projectPoint(b.x + 28, b.y + 26, g.height + 9, this.pcx, this.pcy, cfg);
++        const tank = projectPoint(b.x + b.w - 30, b.y + 28, g.height + 14, this.pcx, this.pcy, cfg);
++        v.ac.position.set(ac.x, ac.y);
++        v.ac.scale.set(1.1 * s);
++        v.tank.position.set(tank.x, tank.y);
++        v.tank.scale.set(1.05 * s);
++      }
++      if (v.label) {
++        const c = projectPoint(b.x + b.w / 2, b.y + b.h * 0.54, g.height, this.pcx, this.pcy, cfg);
++        v.label.position.set(c.x, c.y);
++      }
++      if (v.sign) {
++        const sp = projectPoint(v.sign.wx, v.sign.wy, g.height * 0.55, this.pcx, this.pcy, cfg);
++        v.sign.group.position.set(sp.x, sp.y);
++        v.sign.halo.position.set(sp.x, sp.y);
++      }
++    }
++  }
++
++  /** Palm / lighthouse cast shadows. */
++  private updatePropShadows(camLeft: number, camTop: number, w: number, h: number): void {
++    const sun = this.sun;
++    const g = this.entityShadowGfx;
++    for (const palm of PALM_TREES) {
++      if (!rectInView(palm.x - 40, palm.y - 40, 80, 80, camLeft, camTop, w, h, 60)) continue;
++      const off = shadowOffset(52, sun);
++      const k = palm.r / 22;
++      g.poly(ellipsePoly(palm.x + off.x * 0.6, palm.y + 18 + off.y * 0.6, 24 * k, 11 * k, 0, 14)).fill({
++        color: 0x030810,
++        alpha: sun.alpha * 0.9,
++      });
++    }
++    const lh = LANDMARKS.lighthouse;
++    if (lh && rectInView(lh.x - 160, lh.y - 160, 320, 320, camLeft, camTop, w, h, 40)) {
++      const off = shadowOffset(150, sun);
++      g.poly([
++        lh.x - 16, lh.y + 40,
++        lh.x + 16, lh.y + 40,
++        lh.x + 16 + off.x, lh.y + 40 + off.y,
++        lh.x - 16 + off.x, lh.y + 40 + off.y,
++      ]).fill({ color: 0x030810, alpha: sun.alpha * 0.9 });
++    }
++  }
++
+   public render(state: RenderWorldState, alpha: number): void {
+     if (this.disposed) return;
+ 
+@@ -647,6 +843,17 @@
+ 
+     this.worldContainer.position.set(-camLeft, -camTop);
+ 
++    // 2.5D: perspective camera above the screen centre (tilted slightly north)
++    this.depthOn = state.settings.depth25d !== false;
++    this.depthCfg = this.depthOn ? DEFAULT_DEPTH_CONFIG : FLAT_DEPTH_CONFIG;
++    this.sun = sunFromClock(env.clockHours, env.weather);
++    this.night = env.nightLightStrength;
++    this.pcx = camLeft + w / 2;
++    this.pcy = camTop + h / 2 + this.depthCfg.tiltY;
++    this.updateBuildings(camLeft, camTop, w, h);
++    this.entityShadowGfx.clear();
++    this.updatePropShadows(camLeft, camTop, w, h);
++
+     // 2. Animated Marina Bay Water Tiles
+     const waterTex = this.tex(Math.floor(state.worldTime * 2) % 2 === 0 ? 'tile_water_0' : 'tile_water_1');
+     for (const wt of this.waterTiles) {
+@@ -820,11 +1027,40 @@
+       const spec = VEHICLE_SPECS[v.kind];
+       const scale = v.airTimer > 0 ? 1 + Math.sin((v.airTimer / 0.85) * Math.PI) * 0.34 : 1;
+ 
+-      const spr = this.vehiclePool.acquire(this.tex(resolveVehicleFrame(v.kind, vAngle, 16)));
+-      spr.position.set(vx, vy);
+-      spr.scale.set(scale);
+-      spr.tint = v.hitFlash > 0 ? 0xffffff : 0xffffff;
+-      spr.alpha = v.hitFlash > 0 ? 0.72 : 1;
++      const vehTex = this.tex(resolveVehicleFrame(v.kind, vAngle, 16));
++      const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
++      const bodyH = vehicleBodyHeight(v.kind);
++
++      // Cast shadow stays on the ground even while airborne
++      const so = shadowOffset(bodyH * (0.7 + air * 2.4), this.sun);
++      const grow = 1 + air * 0.12;
++      this.entityShadowGfx
++        .poly(
++          ellipsePoly(
++            vx + so.x,
++            vy + so.y,
++            (spec.length * 0.5 + 3) * grow,
++            (spec.width * 0.5 + 2) * grow,
++            vAngle,
++            16
++          )
++        )
++        .fill({ color: 0x02060c, alpha: Math.min(0.62, this.sun.alpha + 0.12) * (1 - air * 0.4) });
++
++      // Stacked slices → solid body thickness from a flat pre-rotated sprite
++      const stack = this.depthOn
++        ? entitySlices(vx, vy, bodyH, 5, this.pcx, this.pcy, air * 46, this.depthCfg)
++        : [{ dx: 0, dy: 0, tone: 1 }];
++      for (let si = 0; si < stack.length; si++) {
++        const sl = stack[si];
++        const top = si === stack.length - 1;
++        const spr = this.vehiclePool.acquire(vehTex);
++        spr.position.set(vx + sl.dx, vy + sl.dy);
++        spr.scale.set(scale);
++        const g = top ? 255 : 88 + Math.round(sl.tone * 60);
++        spr.tint = (g << 16) | (Math.min(255, g + 6) << 8) | Math.min(255, g + 16);
++        spr.alpha = top && v.hitFlash > 0 ? 0.72 : 1;
++      }
+ 
+       // Dynamic Headlight Cone
+       if (lightStr > 0.14) {
+@@ -967,17 +1203,33 @@
+             : moving
+               ? 'walk'
+               : 'idle';
+-      const spr = this.charPool.acquire(
+-        this.tex(resolveCharacterFrame(variant, animState, dir, npc.walkCycle ?? 0))
+-      );
+-      spr.position.set(nx, ny - 4);
+-      spr.scale.set(npc.role === 'boss' ? 1.35 : 1.15);
++      const charTex = this.tex(resolveCharacterFrame(variant, animState, dir, npc.walkCycle ?? 0));
++      const charScale = npc.role === 'boss' ? 1.35 : 1.15;
++      const cso = shadowOffset(CHARACTER_HEIGHT * 0.9, this.sun);
++      this.entityShadowGfx
++        .poly(ellipsePoly(nx + cso.x, ny + 4 + cso.y, 9, 5.5, 0, 12))
++        .fill({ color: 0x02060c, alpha: Math.min(0.62, this.sun.alpha + 0.12) });
++      const cStack = this.depthOn
++        ? entitySlices(nx, ny - 4, CHARACTER_HEIGHT * (charScale / 1.15), 3, this.pcx, this.pcy, 0, this.depthCfg)
++        : [{ dx: 0, dy: 0, tone: 1 }];
++      for (let si = 0; si < cStack.length; si++) {
++        const sl = cStack[si];
++        const top = si === cStack.length - 1;
++        const spr = this.charPool.acquire(charTex);
++        spr.position.set(nx + sl.dx, ny - 4 + sl.dy);
++        spr.scale.set(charScale);
++        const g = top ? 255 : 92 + Math.round(sl.tone * 50);
++        spr.tint = (g << 16) | (Math.min(255, g + 6) << 8) | Math.min(255, g + 16);
++      }
+ 
+       if (npc.hasUmbrella) {
+         const umb = this.umbrellaPool.acquire(
+           this.tex(`prop_umbrella_${(npc.umbrellaIndex ?? 0) % 6}`)
+         );
+-        umb.position.set(nx, ny - 6);
++        const lo = this.depthOn
++          ? liftOffset(nx, ny, CHARACTER_HEIGHT + 12, this.pcx, this.pcy, this.depthCfg)
++          : { x: 0, y: 0 };
++        umb.position.set(nx + lo.x, ny - 6 + lo.y);
+         umb.scale.set(1.05);
+       }
+     }
+@@ -1021,9 +1273,28 @@
+       this.playerSprite.texture = this.tex(
+         resolveCharacterFrame(state.playerOutfit ?? 'kai', animState, dir, p.walkCycle)
+       );
+-      this.playerSprite.position.set(px, py - 4);
++      const pTex = this.playerSprite.texture;
++      const pso = shadowOffset(CHARACTER_HEIGHT * 0.9, this.sun);
++      this.entityShadowGfx
++        .poly(ellipsePoly(px + pso.x, py + 4 + pso.y, 10, 6, 0, 12))
++        .fill({ color: 0x02060c, alpha: Math.min(0.62, this.sun.alpha + 0.12) });
++      const pStack = this.depthOn
++        ? entitySlices(px, py - 4, CHARACTER_HEIGHT * 1.05, 3, this.pcx, this.pcy, 0, this.depthCfg)
++        : [{ dx: 0, dy: 0, tone: 1 }];
++      for (let si = 0; si < this.playerSlices.length; si++) {
++        const slice = this.playerSlices[si];
++        const sl = pStack[si] ?? pStack[0];
++        slice.visible = this.depthOn;
++        slice.texture = pTex;
++        slice.position.set(px + sl.dx, py - 4 + sl.dy);
++        const g = 92 + Math.round(sl.tone * 50);
++        slice.tint = (g << 16) | (Math.min(255, g + 6) << 8) | Math.min(255, g + 16);
++      }
++      const pTop = pStack[pStack.length - 1];
++      this.playerSprite.position.set(px + pTop.dx, py - 4 + pTop.dy);
+     } else {
+       this.playerSprite.visible = false;
++      for (const slice of this.playerSlices) slice.visible = false;
+     }
+ 
+     // 10. Molotov Fire Zones, Thrown Projectiles, Bullets & Sprite Particles
+@@ -1093,7 +1364,18 @@
+ 
+     // 11. Animated Coastal Palms & Hanging Laundry Lines
+     for (const palm of this.palmSprites) {
+-      palm.spr.x = palm.baseX + Math.sin(state.worldTime * 2.2 + palm.baseX * 0.02) * 3;
++      const lo = this.depthOn
++        ? liftOffset(palm.baseX, palm.y, 44, this.pcx, this.pcy, this.depthCfg)
++        : { x: 0, y: 0 };
++      palm.spr.x = palm.baseX + Math.sin(state.worldTime * 2.2 + palm.baseX * 0.02) * 3 + lo.x;
++      palm.spr.y = palm.y + lo.y;
++    }
++    const lhPos = LANDMARKS.lighthouse;
++    if (this.lighthouseSprite && lhPos) {
++      const lo = this.depthOn
++        ? liftOffset(lhPos.x, lhPos.y, 90, this.pcx, this.pcy, this.depthCfg)
++        : { x: 0, y: 0 };
++      this.lighthouseSprite.position.set(lhPos.x + lo.x, lhPos.y + 38 + lo.y);
+     }
+ 
+     this.laundryGraphics.clear();
+diff -ruN a/src/game/save.ts b/src/game/save.ts
+--- a/src/game/save.ts	2026-12-09 08:57:13.755060479 +0000
++++ b/src/game/save.ts	2026-12-09 08:57:13.757785742 +0000
+@@ -89,6 +89,7 @@
+   sfxVolume: 0.9,
+   radioVolume: 0.8,
+   screenShake: true,
++  depth25d: true,
+   colorblindMode: 'none',
+   reducedFlashing: false,
+   touchControls: 'auto',
+@@ -574,6 +575,7 @@
+       radioVolume: clampUnit(parsed.radioVolume, DEFAULT_SETTINGS.radioVolume ?? 0.8),
+       screenShake:
+         typeof parsed.screenShake === 'boolean' ? parsed.screenShake : DEFAULT_SETTINGS.screenShake,
++      depth25d: typeof parsed.depth25d === 'boolean' ? parsed.depth25d : DEFAULT_SETTINGS.depth25d,
+       colorblindMode:
+         typeof parsed.colorblindMode === 'string' &&
+         cbModes.includes(parsed.colorblindMode as ColorblindMode)
+diff -ruN a/src/game/types.ts b/src/game/types.ts
+--- a/src/game/types.ts	2026-12-09 08:57:13.755346619 +0000
++++ b/src/game/types.ts	2026-12-09 08:57:13.758090663 +0000
+@@ -331,6 +331,8 @@
+   sfxVolume?: number; // 0..1
+   radioVolume?: number; // 0..1
+   screenShake?: boolean;
++  /** Near-3D depth: perspective rooftops, wall faces, cast shadows, lifted sprites (default on). */
++  depth25d?: boolean;
+   colorblindMode?: ColorblindMode;
+   reducedFlashing?: boolean;
+   touchControls?: TouchControlsMode;

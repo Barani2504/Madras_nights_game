@@ -1,31 +1,50 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CutsceneOverlay } from './components/CutsceneOverlay';
 import { GameHud } from './components/GameHud';
+import { LoadingScreen } from './components/LoadingScreen';
 import { PauseModal, PauseTab } from './components/PauseModal';
 import {
   FinaleOverlay,
   MissionPassedOverlay,
   PlayerDownOverlay,
 } from './components/ResultOverlays';
+import { ShopModal, ShopViewState } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
+import { TouchControls } from './components/TouchControls';
+import { AssetPreloadProgress, preloadMarinaAssets } from './game/assets';
 import { MarinaAudio } from './game/audio';
 import { MarinaEngine } from './game/engine';
 import { MAIN_MISSIONS } from './game/missions';
+import { Canvas2DRenderer } from './game/render/canvas2dRenderer';
+import { PixiRenderer } from './game/render/pixiRenderer';
+import { Renderer } from './game/render/renderer';
 import {
-  hasSavedProgress,
-  loadSaveState,
+  autosaveState,
+  DEFAULT_SAVE,
+  deleteSlotSave,
+  getActiveSlotId,
+  hasAnySavedSlot,
+  importSlotJson,
+  listSaveSlots,
   loadSettings,
-  persistSaveState,
+  loadSlotSave,
   persistSettings,
-  resetSaveState,
+  saveToSlot,
+  setActiveSlotId,
 } from './game/save';
 import {
+  ControlAction,
   DialogueLine,
   GameScreen,
   GameSettings,
   HudSnapshot,
+  KaiOutfitId,
   MissionData,
+  SaveSlotId,
+  SaveSlotMetadata,
   SaveState,
+  ShopEntrance,
+  VehicleKind,
   WeaponId,
 } from './game/types';
 import { FILM_REELS, RADIO_STATIONS, STUNT_RAMPS } from './game/worldData';
@@ -74,6 +93,7 @@ interface ActiveCutscene {
   mission: MissionData;
   lines: DialogueLine[];
   phase: 'intro' | 'outro';
+  goldEarned?: boolean;
 }
 
 export default function App() {
@@ -83,24 +103,55 @@ export default function App() {
 
   const [screen, setScreen] = useState<GameScreen>('TITLE');
   const [pauseTab, setPauseTab] = useState<PauseTab>('missions');
-  const [save, setSave] = useState<SaveState>(() => loadSaveState());
+  const [activeSlotId, setActiveSlot] = useState<SaveSlotId>(() => getActiveSlotId());
+  const [saveSlots, setSaveSlots] = useState<SaveSlotMetadata[]>(() => listSaveSlots());
+  const [save, setSave] = useState<SaveState>(() => loadSlotSave(getActiveSlotId()));
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
-  const [hasSave, setHasSave] = useState<boolean>(() => hasSavedProgress());
+  const [hasSave, setHasSave] = useState<boolean>(() => hasAnySavedSlot());
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
 
   const [activeCutscene, setActiveCutscene] = useState<ActiveCutscene | null>(null);
+  const [activeShop, setActiveShop] = useState<ShopEntrance | null>(null);
+  const [shopViewState, setShopViewState] = useState<ShopViewState | null>(null);
   const [lastMission, setLastMission] = useState<MissionData | null>(null);
-  const [passedInfo, setPassedInfo] = useState<{ mission: MissionData; cash: number } | null>(null);
+  const [passedInfo, setPassedInfo] = useState<{
+    mission: MissionData;
+    cash: number;
+    goldEarned?: boolean;
+  } | null>(null);
+  const [downInfo, setDownInfo] = useState<{
+    failDetail?: string;
+    hasCheckpoint: boolean;
+  }>({ hasCheckpoint: false });
+  const [loadingProgress, setLoadingProgress] = useState<AssetPreloadProgress>({
+    stage: 'Initializing Neon Monsoon 1987...',
+    percent: 4,
+  });
+  const [assetsReady, setAssetsReady] = useState(false);
+
+  const rendererPref = settings.rendererPreference ?? 'webgl';
 
   // Refs for stable callbacks inside engine
   const screenRef = useRef<GameScreen>(screen);
   screenRef.current = screen;
+  const saveRef = useRef<SaveState>(save);
+  saveRef.current = save;
+  const activeSlotRef = useRef<SaveSlotId>(activeSlotId);
+  activeSlotRef.current = activeSlotId;
+  const settingsRef = useRef<GameSettings>(settings);
+  settingsRef.current = settings;
+
+  const refreshSlots = useCallback(() => {
+    setSaveSlots(listSaveSlots());
+    setHasSave(hasAnySavedSlot());
+  }, []);
 
   const launchMission = useCallback((mission: MissionData) => {
     audioRef.current?.unlock();
+    void audioRef.current?.loadAudioManifest();
     setLastMission(mission);
     if (mission.introCutscene && mission.introCutscene.length > 0) {
-      engineRef.current?.setMode('PAUSED');
+      engineRef.current?.startCutscene(mission.startMarker, mission.introCutscene[0]);
       setActiveCutscene({
         mission,
         lines: mission.introCutscene,
@@ -114,71 +165,151 @@ export default function App() {
     }
   }, []);
 
-  // Mount isolated Canvas 60fps Engine once
+  // Preload texture atlas + initialize PixiJS WebGL renderer (falling back gracefully to Canvas 2D)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const audio = new MarinaAudio();
-    audio.setMuted(settings.muted);
-    audio.setRadioEnabled(settings.radioEnabled);
-    audioRef.current = audio;
+    let cancelled = false;
+    let engineInstance: MarinaEngine | null = null;
+    let audioInstance: MarinaAudio | null = null;
 
-    const engine = new MarinaEngine(canvas, audio, save, settings, {
-      onHudUpdate: (snap) => setHud(snap),
-      onMissionPassed: (mission, cashEarned) => {
-        engine.setMode('PAUSED');
-        if (mission.id === 'm25_last_broadcast') {
-          setScreen('FINALE');
-        } else {
-          setPassedInfo({ mission, cash: cashEarned });
-          setScreen('MISSION_PASSED');
-        }
-      },
-      onStartOutroCutscene: (mission) => {
-        engine.setMode('PAUSED');
-        setActiveCutscene({
-          mission,
-          lines: mission.outroCutscene ?? [],
-          phase: 'outro',
-        });
-        setScreen('CUTSCENE');
-      },
-      onPlayerDown: (reason) => {
-        setScreen(reason);
-      },
-      onSaveChanged: (nextSave) => {
-        setSave(nextSave);
-        persistSaveState(nextSave);
-        setHasSave(true);
-      },
-      onTogglePause: () => {
-        if (screenRef.current === 'PLAYING') {
-          setPauseTab('missions');
-          engine.setMode('PAUSED');
-          setScreen('PAUSED');
-        }
-      },
-      onToggleMap: () => {
-        if (screenRef.current === 'PLAYING') {
-          setPauseTab('map');
-          engine.setMode('PAUSED');
-          setScreen('PAUSED');
-        }
-      },
-    });
+    const boot = async () => {
+      const atlas = await preloadMarinaAssets((p) => {
+        if (!cancelled) setLoadingProgress(p);
+      });
+      if (cancelled) return;
 
-    engineRef.current = engine;
+      const rect = canvas.parentElement?.getBoundingClientRect();
+      const w = Math.max(320, Math.floor(rect?.width ?? window.innerWidth));
+      const h = Math.max(240, Math.floor(rect?.height ?? window.innerHeight));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      let activeRenderer: Renderer;
+      if (rendererPref === 'webgl') {
+        try {
+          setLoadingProgress({ stage: 'Starting PixiJS WebGL renderer...', percent: 96 });
+          activeRenderer = await PixiRenderer.create(canvas, atlas, w, h, dpr);
+        } catch {
+          activeRenderer = new Canvas2DRenderer(canvas, atlas);
+        }
+      } else {
+        activeRenderer = new Canvas2DRenderer(canvas, atlas);
+      }
+
+      if (cancelled) {
+        activeRenderer.dispose();
+        return;
+      }
+
+      const audio = new MarinaAudio();
+      audio.setMuted(settingsRef.current.muted);
+      audio.setRadioEnabled(settingsRef.current.radioEnabled);
+      audio.setVolumes({
+        master: settingsRef.current.masterVolume,
+        music: settingsRef.current.musicVolume,
+        sfx: settingsRef.current.sfxVolume,
+        radio: settingsRef.current.radioVolume,
+      });
+      audioRef.current = audio;
+      audioInstance = audio;
+
+      const engine = new MarinaEngine(
+        canvas,
+        audio,
+        saveRef.current,
+        settingsRef.current,
+        {
+          onHudUpdate: (snap) => setHud(snap),
+          onMissionPassed: (mission, cashEarned, goldEarned) => {
+            engine.setMode('PAUSED');
+            if (mission.id === 'm25_last_broadcast') {
+              setScreen('FINALE');
+            } else {
+              setPassedInfo({ mission, cash: cashEarned, goldEarned });
+              setScreen('MISSION_PASSED');
+            }
+          },
+          onStartOutroCutscene: (mission, goldEarned) => {
+            const outroLines = mission.outroCutscene ?? [];
+            engine.startCutscene(
+              mission.objectives[mission.objectives.length - 1]?.targetMarker ?? mission.startMarker,
+              outroLines[0]
+            );
+            setActiveCutscene({
+              mission,
+              lines: outroLines,
+              phase: 'outro',
+              goldEarned,
+            });
+            setScreen('CUTSCENE');
+          },
+          onPlayerDown: (reason, failDetail, hasCheckpoint) => {
+            setDownInfo({ failDetail, hasCheckpoint: Boolean(hasCheckpoint) });
+            setScreen(reason);
+          },
+          onSaveChanged: (nextSave) => {
+            setSave(nextSave);
+            const targetSlot =
+              activeSlotRef.current === 'autosave' ? 'slot_1' : activeSlotRef.current;
+            saveToSlot(targetSlot, nextSave);
+            autosaveState(nextSave);
+            engine.triggerAutosavePulse();
+            setSaveSlots(listSaveSlots());
+            setHasSave(true);
+          },
+          onAutosave: (nextSave) => {
+            autosaveState(nextSave);
+            setSaveSlots(listSaveSlots());
+          },
+          onTogglePause: () => {
+            if (screenRef.current === 'PLAYING') {
+              setPauseTab('missions');
+              engine.setMode('PAUSED');
+              setScreen('PAUSED');
+            }
+          },
+          onToggleMap: () => {
+            if (screenRef.current === 'PLAYING') {
+              setPauseTab('map');
+              engine.setMode('PAUSED');
+              setScreen('PAUSED');
+            }
+          },
+          onOpenShop: (shop) => {
+            if (screenRef.current === 'PLAYING') {
+              setActiveShop(shop);
+              setShopViewState(engine.getShopViewState());
+            }
+          },
+        },
+        activeRenderer,
+        atlas
+      );
+
+      // Sync mode if user switched renderer backend while paused or playing
+      if (screenRef.current === 'PLAYING') {
+        engine.setMode('PLAYING');
+      } else if (screenRef.current !== 'TITLE') {
+        engine.setMode('PAUSED');
+      }
+
+      engineRef.current = engine;
+      engineInstance = engine;
+      setLoadingProgress({ stage: 'Welcome to Marina', percent: 100 });
+      setAssetsReady(true);
+    };
+
+    void boot();
 
     return () => {
-      engine.dispose();
-      audio.dispose();
+      cancelled = true;
+      engineInstance?.dispose();
+      audioInstance?.dispose();
       engineRef.current = null;
       audioRef.current = null;
     };
-    // Intentionally initialize engine once on mount
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [rendererPref]);
 
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     setSettings(next);
@@ -195,14 +326,86 @@ export default function App() {
     });
   }, []);
 
-  const handleNewGame = useCallback(() => {
-    audioRef.current?.unlock();
-    const fresh = resetSaveState();
-    setSave(fresh);
-    setHasSave(false);
-    engineRef.current?.updateSave(fresh);
-    launchMission(MAIN_MISSIONS[0]);
-  }, [launchMission]);
+  const handleNewGame = useCallback(
+    (slotId?: SaveSlotId) => {
+      audioRef.current?.unlock();
+      const targetSlot: SaveSlotId =
+        slotId && slotId !== 'autosave'
+          ? slotId
+          : activeSlotRef.current === 'autosave'
+            ? 'slot_1'
+            : activeSlotRef.current;
+      const fresh: SaveState = {
+        ...DEFAULT_SAVE,
+        completedMissionIds: [],
+        completedSideIds: [],
+        goldMedalMissionIds: [],
+        unlockedWeapons: ['fists'],
+        collectedReels: [],
+        completedJumps: [],
+        storedVehicles: ['rusty_sedan'],
+        ownedOutfits: ['kai'],
+      };
+      setActiveSlot(targetSlot);
+      setActiveSlotId(targetSlot);
+      saveToSlot(targetSlot, fresh);
+      autosaveState(fresh);
+      setSave(fresh);
+      refreshSlots();
+      engineRef.current?.updateSave(fresh);
+      launchMission(MAIN_MISSIONS[0]);
+    },
+    [launchMission, refreshSlots]
+  );
+
+  const handleLoadSlot = useCallback(
+    (slotId: SaveSlotId) => {
+      audioRef.current?.unlock();
+      const loaded = loadSlotSave(slotId);
+      setActiveSlot(slotId);
+      setActiveSlotId(slotId);
+      setSave(loaded);
+      engineRef.current?.updateSave(loaded);
+      refreshSlots();
+      const idx = Math.min(MAIN_MISSIONS.length - 1, loaded.currentMissionIndex);
+      launchMission(MAIN_MISSIONS[idx]);
+    },
+    [launchMission, refreshSlots]
+  );
+
+  const handleSaveToSlot = useCallback(
+    (slotId: SaveSlotId) => {
+      if (slotId === 'autosave') return;
+      saveToSlot(slotId, saveRef.current);
+      setActiveSlot(slotId);
+      setActiveSlotId(slotId);
+      engineRef.current?.triggerAutosavePulse();
+      refreshSlots();
+    },
+    [refreshSlots]
+  );
+
+  const handleDeleteSlot = useCallback(
+    (slotId: SaveSlotId) => {
+      deleteSlotSave(slotId);
+      refreshSlots();
+    },
+    [refreshSlots]
+  );
+
+  const handleImportSlot = useCallback(
+    (slotId: SaveSlotId, rawJson: string): boolean => {
+      const imported = importSlotJson(slotId, rawJson);
+      if (!imported) return false;
+      setActiveSlot(slotId);
+      setActiveSlotId(slotId);
+      setSave(imported);
+      engineRef.current?.updateSave(imported);
+      refreshSlots();
+      return true;
+    },
+    [refreshSlots]
+  );
 
   const handleContinueStory = useCallback(() => {
     audioRef.current?.unlock();
@@ -222,21 +425,32 @@ export default function App() {
     if (!activeCutscene) return;
     const { mission, phase } = activeCutscene;
     setActiveCutscene(null);
+    engineRef.current?.endCutscene();
 
     if (phase === 'intro') {
       engineRef.current?.startMission(mission);
       engineRef.current?.setMode('PLAYING');
       setScreen('PLAYING');
     } else {
+      engineRef.current?.setMode('PAUSED');
       // Outro complete -> show Finale for Mission 25, or Mission Passed tally
       if (mission.id === 'm25_last_broadcast') {
         setScreen('FINALE');
       } else {
-        setPassedInfo({ mission, cash: mission.rewardCash });
+        const bonus = activeCutscene.goldEarned ? 500 : 0;
+        setPassedInfo({
+          mission,
+          cash: mission.rewardCash + bonus,
+          goldEarned: activeCutscene.goldEarned,
+        });
         setScreen('MISSION_PASSED');
       }
     }
   }, [activeCutscene]);
+
+  const handleCutsceneLineChange = useCallback((line: DialogueLine) => {
+    engineRef.current?.advanceCutsceneBeat(line);
+  }, []);
 
   const handleResume = useCallback(() => {
     engineRef.current?.setMode('PLAYING');
@@ -254,6 +468,20 @@ export default function App() {
     }
   }, [passedInfo, launchMission, handleFreeRoam]);
 
+  const handleRetryCheckpoint = useCallback(() => {
+    const resumed = engineRef.current?.retryMissionFromCheckpoint();
+    if (resumed) {
+      engineRef.current?.setMode('PLAYING');
+      setScreen('PLAYING');
+    } else if (lastMission) {
+      engineRef.current?.startMission(lastMission);
+      engineRef.current?.setMode('PLAYING');
+      setScreen('PLAYING');
+    } else {
+      handleFreeRoam();
+    }
+  }, [lastMission, handleFreeRoam]);
+
   const handleRetryMission = useCallback(() => {
     if (lastMission) {
       engineRef.current?.startMission(lastMission);
@@ -264,115 +492,237 @@ export default function App() {
     }
   }, [lastMission, handleFreeRoam]);
 
-  const handleRespawnGarage = useCallback(() => {
+  const handleRespawnRecovery = useCallback(() => {
     setLastMission(null);
-    engineRef.current?.respawnAtGarage();
+    if (screenRef.current === 'BUSTED') {
+      engineRef.current?.respawnAtPoliceStation();
+    } else if (screenRef.current === 'WASTED') {
+      engineRef.current?.respawnAtHospital();
+    } else {
+      engineRef.current?.startFreeRoam();
+    }
     engineRef.current?.setMode('PLAYING');
     setScreen('PLAYING');
   }, []);
 
+  const refreshShopState = useCallback(() => {
+    if (engineRef.current) {
+      setShopViewState(engineRef.current.getShopViewState());
+    }
+  }, []);
+
+  const handleCloseShop = useCallback(() => {
+    setActiveShop(null);
+    setShopViewState(null);
+    engineRef.current?.setMode('PLAYING');
+    setScreen('PLAYING');
+  }, []);
+
+  const handleSafehouseSave = useCallback(() => {
+    engineRef.current?.safehouseSaveAndRest();
+    refreshShopState();
+  }, [refreshShopState]);
+
+  const handleStoreVehicle = useCallback(() => {
+    engineRef.current?.safehouseStoreCurrentVehicle();
+    refreshShopState();
+  }, [refreshShopState]);
+
+  const handleRetrieveVehicle = useCallback(
+    (kind: VehicleKind) => {
+      engineRef.current?.safehouseRetrieveVehicle(kind);
+      refreshShopState();
+    },
+    [refreshShopState]
+  );
+
+  const handleBuyWeaponItem = useCallback(
+    (
+      item: 'pipe' | 'pistol' | 'smg' | 'shotgun' | 'molotov' | 'grenade' | 'armour' | 'medkit'
+    ) => {
+      engineRef.current?.buyWeaponShopItem(item);
+      refreshShopState();
+    },
+    [refreshShopState]
+  );
+
+  const handleGarageService = useCallback(
+    (service: 'repair' | 'respray' | 'turbo') => {
+      engineRef.current?.performGarageService(service);
+      refreshShopState();
+    },
+    [refreshShopState]
+  );
+
+  const handleSelectOutfit = useCallback(
+    (outfitId: KaiOutfitId, cost: number) => {
+      engineRef.current?.selectOrBuyOutfit(outfitId, cost);
+      refreshShopState();
+    },
+    [refreshShopState]
+  );
+
   const handleResetSave = useCallback(() => {
-    const fresh = resetSaveState();
+    const slotToClear = activeSlotRef.current;
+    deleteSlotSave(slotToClear);
+    const fresh: SaveState = {
+      ...DEFAULT_SAVE,
+      completedMissionIds: [],
+      completedSideIds: [],
+      goldMedalMissionIds: [],
+      unlockedWeapons: ['fists'],
+      collectedReels: [],
+      completedJumps: [],
+      storedVehicles: ['rusty_sedan'],
+      ownedOutfits: ['kai'],
+    };
     setSave(fresh);
-    setHasSave(false);
+    refreshSlots();
     engineRef.current?.updateSave(fresh);
     engineRef.current?.setMode('TITLE_DEMO');
     setScreen('TITLE');
-  }, []);
+  }, [refreshSlots]);
 
   const handleReturnTitle = useCallback(() => {
     engineRef.current?.setMode('TITLE_DEMO');
+    refreshSlots();
     setScreen('TITLE');
-  }, []);
+  }, [refreshSlots]);
 
   const handleSelectEpilogue = useCallback(
     (choice: 'drive_out' | 'stay_rebuild') => {
       const updated: SaveState = { ...save, epilogueChoice: choice };
       setSave(updated);
-      persistSaveState(updated);
+      const targetSlot = activeSlotRef.current === 'autosave' ? 'slot_1' : activeSlotRef.current;
+      saveToSlot(targetSlot, updated);
+      autosaveState(updated);
+      refreshSlots();
       engineRef.current?.updateSave(updated);
     },
-    [save]
+    [save, refreshSlots]
   );
 
   const handleSelectWeapon = useCallback((w: WeaponId) => {
     engineRef.current?.selectWeapon(w);
   }, []);
 
+  const handleTouchStick = useCallback((x: number, y: number) => {
+    engineRef.current?.setVirtualStick(x, y);
+  }, []);
+
+  const handleTouchHold = useCallback((action: ControlAction, pressed: boolean) => {
+    engineRef.current?.setVirtualAction(action, pressed);
+  }, []);
+
+  const handleTouchTap = useCallback((action: ControlAction) => {
+    engineRef.current?.triggerVirtualAction(action);
+  }, []);
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#060d14]">
-      {/* Isolated Full-Viewport 60fps Canvas Container */}
+      {/* Isolated Full-Viewport 60fps Canvas Container (fresh DOM canvas per renderer backend) */}
       <div className="absolute inset-0">
         <canvas
+          key={rendererPref}
           ref={canvasRef}
           className="block w-full h-full cursor-crosshair"
         />
       </div>
 
+      {/* Boot-time Asset Atlas Loading Screen */}
+      {!assetsReady && <LoadingScreen progress={loadingProgress} />}
+
       {/* Subtle Soft Vignette */}
       <div className="fixed inset-0 pointer-events-none mn-vignette z-[5]" />
 
-      {/* Toggleable CRT Scanlines Filter (GDD Section 2.1) */}
-      {settings.crtScanlines && (
+      {/* Toggleable CRT Scanlines CSS Fallback (WebGL uses native GLSL CRT Shader!) */}
+      {settings.crtScanlines && hud.rendererKind !== 'webgl' && (
         <div className="fixed inset-0 pointer-events-none mn-scanlines z-[6]" />
       )}
 
       {/* Title Screen over Live Looping Night-City Scene */}
-      {screen === 'TITLE' && (
+      {assetsReady && screen === 'TITLE' && (
         <TitleScreen
           hasSave={hasSave}
           muted={settings.muted}
+          locale={settings.locale}
+          activeSlotId={activeSlotId}
+          saveSlots={saveSlots}
           onContinue={handleContinueStory}
           onNewGame={handleNewGame}
+          onLoadSlot={handleLoadSlot}
+          onDeleteSlot={handleDeleteSlot}
           onFreeRoam={handleFreeRoam}
           onToggleMute={handleToggleMute}
         />
       )}
 
-      {/* Active Gameplay HUD */}
+      {/* Active Gameplay HUD & Touch Controls */}
       {screen === 'PLAYING' && (
-        <GameHud
-          hud={hud}
-          muted={settings.muted}
-          onTogglePause={() => {
-            setPauseTab('missions');
-            engineRef.current?.setMode('PAUSED');
-            setScreen('PAUSED');
-          }}
-          onToggleMap={() => {
-            setPauseTab('map');
-            engineRef.current?.setMode('PAUSED');
-            setScreen('PAUSED');
-          }}
-          onCycleRadio={() => engineRef.current?.cycleRadio()}
-          onToggleMute={handleToggleMute}
-          onSelectWeapon={handleSelectWeapon}
-        />
+        <>
+          <GameHud
+            hud={hud}
+            muted={settings.muted}
+            settings={settings}
+            onTogglePause={() => {
+              setPauseTab('missions');
+              engineRef.current?.setMode('PAUSED');
+              setScreen('PAUSED');
+            }}
+            onToggleMap={() => {
+              setPauseTab('map');
+              engineRef.current?.setMode('PAUSED');
+              setScreen('PAUSED');
+            }}
+            onCycleRadio={() => engineRef.current?.cycleRadio()}
+            onToggleMute={handleToggleMute}
+            onSelectWeapon={handleSelectWeapon}
+          />
+          <TouchControls
+            mode={settings.touchControls ?? 'auto'}
+            inVehicle={hud.inVehicle}
+            onStickChange={handleTouchStick}
+            onHoldAction={handleTouchHold}
+            onTapAction={handleTouchTap}
+          />
+        </>
       )}
 
-      {/* Cinematics on a Budget (Letterbox + Expressive Cast Portraits) */}
+      {/* Live Cutscenes (Camera Pans, Scripted NPCs, Shake, Transitions & Skippable) */}
       {screen === 'CUTSCENE' && activeCutscene && (
         <CutsceneOverlay
           missionTitle={activeCutscene.mission.title}
           missionSubtitle={activeCutscene.mission.subtitle}
           lines={activeCutscene.lines}
+          locale={settings.locale}
+          textSpeed={settings.textSpeed}
+          subtitlesEnabled={settings.subtitlesEnabled}
+          subtitleSize={settings.subtitleSize}
+          reducedFlashing={settings.reducedFlashing}
+          onLineChange={handleCutsceneLineChange}
           onTypeTick={() => audioRef.current?.playTypeTick()}
           onComplete={handleCutsceneComplete}
         />
       )}
 
-      {/* Pause Menu / City Map / Mission Log / Settings */}
+      {/* Pause Menu / City Map / Mission Log / Controls / Save Slots / Settings */}
       {screen === 'PAUSED' && (
         <PauseModal
           initialTab={pauseTab}
           hud={hud}
           save={save}
           settings={settings}
+          activeSlotId={activeSlotId}
+          saveSlots={saveSlots}
           onClose={handleResume}
           onStartMission={(m) => launchMission(m)}
           onFreeRoam={handleFreeRoam}
           onSetCustomWaypoint={(pt) => engineRef.current?.setCustomWaypoint(pt)}
           onUpdateSettings={handleUpdateSettings}
+          onSaveToSlot={handleSaveToSlot}
+          onLoadSlot={handleLoadSlot}
+          onDeleteSlot={handleDeleteSlot}
+          onImportSlot={handleImportSlot}
           onResetSave={handleResetSave}
           onReturnTitle={handleReturnTitle}
         />
@@ -383,6 +733,8 @@ export default function App() {
         <MissionPassedOverlay
           mission={passedInfo.mission}
           cashEarned={passedInfo.cash}
+          goldEarned={passedInfo.goldEarned}
+          locale={settings.locale}
           hasNextMission={Boolean(passedInfo.mission.nextMissionId)}
           onNextMission={handleNextMission}
           onFreeRoam={() => {
@@ -392,13 +744,32 @@ export default function App() {
         />
       )}
 
-      {/* WASTED / BUSTED */}
-      {(screen === 'WASTED' || screen === 'BUSTED') && (
+      {/* Shop / Safehouse Modal */}
+      {activeShop && shopViewState && (
+        <ShopModal
+          shop={activeShop}
+          state={shopViewState}
+          onClose={handleCloseShop}
+          onSafehouseSave={handleSafehouseSave}
+          onStoreVehicle={handleStoreVehicle}
+          onRetrieveVehicle={handleRetrieveVehicle}
+          onBuyWeaponItem={handleBuyWeaponItem}
+          onGarageService={handleGarageService}
+          onSelectOutfit={handleSelectOutfit}
+        />
+      )}
+
+      {/* WASTED / BUSTED / MISSION FAILED */}
+      {(screen === 'WASTED' || screen === 'BUSTED' || screen === 'MISSION_FAILED') && (
         <PlayerDownOverlay
           kind={screen}
+          failReason={downInfo.failDetail}
+          locale={settings.locale}
           hasActiveMission={lastMission !== null}
+          hasCheckpoint={downInfo.hasCheckpoint}
+          onRetryCheckpoint={handleRetryCheckpoint}
           onRetryMission={handleRetryMission}
-          onRespawnGarage={handleRespawnGarage}
+          onRespawnRecovery={handleRespawnRecovery}
         />
       )}
 

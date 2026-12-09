@@ -1,11 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { Map, Pause, Radio, Volume2, VolumeX } from 'lucide-react';
-import { HudSnapshot, WeaponId } from '../game/types';
+import { Gamepad2, Map, Pause, Radio, Save, Volume2, VolumeX } from 'lucide-react';
+import {
+  AccessiblePalette,
+  DEFAULT_KEY_BINDINGS,
+  formatKeyLabel,
+  getAccessiblePalette,
+} from '../game/accessibility';
+import { getTextSpeedConfig, t } from '../game/i18n';
+import { GameSettings, HudSnapshot, WeaponId } from '../game/types';
 import { BAY_EAST_X, ROADS, SEA_START_Y, WEAPONS } from '../game/worldData';
 
 interface GameHudProps {
   hud: HudSnapshot;
   muted: boolean;
+  settings?: GameSettings;
   onTogglePause: () => void;
   onToggleMap: () => void;
   onCycleRadio: () => void;
@@ -16,12 +24,20 @@ interface GameHudProps {
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   muted,
+  settings,
   onTogglePause,
   onToggleMap,
   onCycleRadio,
   onToggleMute,
   onSelectWeapon,
 }) => {
+  const locale = settings?.locale ?? 'en';
+  const subtitlesEnabled = settings?.subtitlesEnabled !== false;
+  const subtitleSize = settings?.subtitleSize ?? 'normal';
+  const textSpeed = settings?.textSpeed ?? 'normal';
+  const reducedFlashing = Boolean(settings?.reducedFlashing);
+  const palette = getAccessiblePalette(settings?.colorblindMode);
+  const dodgeKeyLabel = formatKeyLabel(settings?.keyBindings?.dodge ?? DEFAULT_KEY_BINDINGS.dodge);
   // Animated ticking cash counter (GDD Section 2.1)
   const [displayCash, setDisplayCash] = useState(hud.cash);
   useEffect(() => {
@@ -37,20 +53,25 @@ export const GameHud: React.FC<GameHudProps> = ({
     return () => window.clearTimeout(timer);
   }, [hud.cash, displayCash]);
 
-  // Typewriter reveal whenever objective text changes
+  // Typewriter reveal whenever objective text changes (respects textSpeed option)
   const [typedObjective, setTypedObjective] = useState('');
   useEffect(() => {
     const full = hud.objectiveText ?? '';
     setTypedObjective('');
     if (!full) return;
+    const cfg = getTextSpeedConfig(textSpeed);
+    if (cfg.instant) {
+      setTypedObjective(full);
+      return;
+    }
     let i = 0;
     const id = window.setInterval(() => {
-      i += 2;
+      i += cfg.charsPerTick;
       setTypedObjective(full.slice(0, i));
       if (i >= full.length) window.clearInterval(id);
-    }, 20);
+    }, cfg.intervalMs);
     return () => window.clearInterval(id);
-  }, [hud.objectiveText]);
+  }, [hud.objectiveText, textSpeed]);
 
   const weaponInfo = WEAPONS[hud.weapon];
 
@@ -75,10 +96,33 @@ export const GameHud: React.FC<GameHudProps> = ({
                   </span>
                 )}
               </div>
+              {hud.goldHint && (
+                <div className="mt-1 text-[10px] font-mono-num text-[#9cb5c4]">
+                  <span className="text-[#ffd166]">★ GOLD:</span> {hud.goldHint}
+                </div>
+              )}
             </div>
           ) : (
             <div className="bg-[#07111a]/80 border border-[#00e5ff]/20 px-3 py-1.5 text-xs font-mono-num text-[#9cb5c4]">
-              FREE ROAM · {hud.reelsCount}/{hud.totalReels} REELS · {hud.jumpsCount}/{hud.totalJumps} JUMPS
+              FREE ROAM · {hud.completionPct ?? 0}% · {hud.reelsCount}/{hud.totalReels} REELS · {hud.jumpsCount}/{hud.totalJumps} JUMPS
+            </div>
+          )}
+
+          {/* Quiet Autosave / Gamepad indicator row */}
+          {((hud.autosavePulse ?? 0) > 0 || hud.gamepadConnected) && (
+            <div className="flex items-center gap-2 text-[10px] font-mono-num">
+              {(hud.autosavePulse ?? 0) > 0 && (
+                <div className="flex items-center gap-1.5 bg-[#07111a]/90 border border-[#00e5ff]/35 px-2.5 py-1 text-[#00e5ff]">
+                  <Save className="w-3 h-3" />
+                  <span>AUTOSAVED</span>
+                </div>
+              )}
+              {hud.gamepadConnected && (
+                <div className="flex items-center gap-1.5 bg-[#07111a]/88 border border-[#ffd166]/35 px-2.5 py-1 text-[#ffd166]">
+                  <Gamepad2 className="w-3 h-3" />
+                  <span>GAMEPAD</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -100,18 +144,83 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
         </div>
 
-        {/* Top-Center: Boss Bar OR Toast Notification */}
+        {/* Top-Center: Boss Bar, Stealth Meter, VIP Health & Toast */}
         <div className="flex flex-col items-center gap-2">
           {hud.bossHpPct !== null && hud.bossName && (
             <div className="bg-[#07111a]/92 border border-[#ffd166]/55 px-4 py-2 min-w-[260px] md:min-w-[340px]">
-              <div className="flex items-center justify-between text-[11px] font-pixel text-[#ffd166] mb-1">
-                <span>{hud.bossName}</span>
+              <div className="flex items-center justify-between gap-3 text-[11px] font-pixel text-[#ffd166] mb-1">
+                <span>
+                  {hud.bossName}
+                  {hud.bossPhase ? ` · PHASE ${hud.bossPhase}` : ''}
+                </span>
                 <span className="font-mono-num">{hud.bossHpPct}%</span>
               </div>
               <div className="w-full h-2.5 bg-[#1b2936]">
                 <div
                   className="h-full bg-[#ff2e88] transition-all duration-150"
                   style={{ width: `${hud.bossHpPct}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {hud.stealthAlertPct !== null && hud.stealthAlertPct !== undefined && (
+            <div className="bg-[#07111a]/92 border border-[#00e5ff]/45 px-4 py-1.5 min-w-[220px]">
+              <div className="flex items-center justify-between text-[10px] font-pixel mb-1">
+                <span
+                  style={{
+                    color:
+                      hud.stealthAlertPct >= 65
+                        ? palette.stealthAlert
+                        : hud.stealthAlertPct >= 25
+                          ? palette.stealthWarn
+                          : palette.stealthSafe,
+                  }}
+                >
+                  {hud.stealthAlertPct >= 65
+                    ? 'GUARD ALERT!'
+                    : hud.stealthAlertPct >= 25
+                      ? 'SUSPICIOUS'
+                      : 'STEALTH · HIDDEN'}
+                </span>
+                <span className="font-mono-num text-[#eef6f8]">{hud.stealthAlertPct}%</span>
+              </div>
+              <div className="w-full h-1.5 bg-[#1b2936]">
+                <div
+                  className="h-full transition-all duration-100"
+                  style={{
+                    width: `${hud.stealthAlertPct}%`,
+                    backgroundColor:
+                      hud.stealthAlertPct >= 65
+                        ? palette.stealthAlert
+                        : hud.stealthAlertPct >= 25
+                          ? palette.stealthWarn
+                          : palette.stealthSafe,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {hud.vipHpPct !== null && hud.vipHpPct !== undefined && hud.vipName && (
+            <div
+              className="bg-[#07111a]/92 border px-4 py-1.5 min-w-[240px]"
+              style={{ borderColor: `${palette.ally}88` }}
+            >
+              <div
+                className="flex items-center justify-between text-[10px] font-pixel mb-1"
+                style={{ color: palette.ally }}
+              >
+                <span>ESCORT · {hud.vipName}</span>
+                <span className="font-mono-num">{hud.vipHpPct}%</span>
+              </div>
+              <div className="w-full h-2 bg-[#1b2936]">
+                <div
+                  className="h-full transition-all duration-150"
+                  style={{
+                    width: `${hud.vipHpPct}%`,
+                    backgroundColor: hud.vipHpPct < 35 ? palette.healthLow : palette.ally,
+                  }}
                 />
               </div>
             </div>
@@ -182,7 +291,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                   className="h-full transition-all duration-150"
                   style={{
                     width: `${Math.max(0, (hud.health / hud.maxHealth) * 100)}%`,
-                    backgroundColor: hud.health < 30 ? '#ff3b5c' : '#ff2e88',
+                    backgroundColor: hud.health < 30 ? palette.healthLow : palette.health,
                   }}
                 />
               </div>
@@ -196,26 +305,39 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
               <div className="w-full h-1.5 bg-[#1a2936]">
                 <div
-                  className="h-full bg-[#00e5ff] transition-all duration-150"
-                  style={{ width: `${Math.max(0, (hud.armour / hud.maxArmour) * 100)}%` }}
+                  className="h-full transition-all duration-150"
+                  style={{
+                    width: `${Math.max(0, (hud.armour / hud.maxArmour) * 100)}%`,
+                    backgroundColor: palette.armour,
+                  }}
                 />
               </div>
             </div>
           </div>
 
-          {/* Wanted Stars (flashing red & blue when active!) */}
+          {/* Wanted Stars (flashing red & blue, or calm steady highlight when reducedFlashing is enabled) */}
           {hud.wantedLevel > 0 && (
             <div className="flex items-center gap-1.5 bg-[#07111a]/90 border border-[#ff3b5c]/45 px-2.5 py-1">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <span
-                  key={star}
-                  className={`text-base leading-none ${
-                    star <= hud.wantedLevel ? 'animate-siren' : 'text-[#253746]'
-                  }`}
-                >
-                  ★
-                </span>
-              ))}
+              {[1, 2, 3, 4, 5].map((star) => {
+                const active = star <= hud.wantedLevel;
+                return (
+                  <span
+                    key={star}
+                    className={`text-base leading-none ${
+                      active && !reducedFlashing ? 'animate-siren' : ''
+                    }`}
+                    style={
+                      !active
+                        ? { color: '#253746' }
+                        : reducedFlashing
+                          ? { color: palette.wantedSteady }
+                          : undefined
+                    }
+                  >
+                    ★
+                  </span>
+                );
+              })}
             </div>
           )}
 
@@ -229,24 +351,38 @@ export const GameHud: React.FC<GameHudProps> = ({
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-1 pointer-events-auto bg-[#07111a]/88 border border-[#00e5ff]/20 p-1">
-              {hud.unlockedWeapons.map((wid, idx) => {
-                const active = hud.weapon === wid;
-                return (
-                  <button
-                    key={wid}
-                    type="button"
-                    onClick={() => onSelectWeapon(wid)}
-                    className={`px-2 py-1 text-[11px] font-mono-num transition-colors cursor-pointer whitespace-nowrap ${
-                      active
-                        ? 'bg-[#ff2e88] text-white font-bold'
-                        : 'text-[#8aa4b5] hover:text-white'
-                    }`}
-                  >
-                    {idx + 1}:{WEAPONS[wid].name.split(' ')[0]}
-                  </button>
-                );
-              })}
+            <div className="flex flex-col items-end gap-1.5">
+              <div className="flex flex-wrap justify-end items-center gap-1 max-w-xs pointer-events-auto bg-[#07111a]/88 border border-[#00e5ff]/20 p-1">
+                {hud.unlockedWeapons.map((wid, idx) => {
+                  const active = hud.weapon === wid;
+                  return (
+                    <button
+                      key={wid}
+                      type="button"
+                      onClick={() => onSelectWeapon(wid)}
+                      className={`px-2 py-1 text-[11px] font-mono-num transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-[#ff2e88] text-white font-bold'
+                          : 'text-[#8aa4b5] hover:text-white'
+                      }`}
+                    >
+                      {idx + 1}:{WEAPONS[wid].name.split(' ')[0]}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="bg-[#07111a]/84 border border-[#00e5ff]/20 px-2.5 py-1 flex items-center gap-2 text-[10px] font-mono-num text-[#9cb5c4]">
+                <span>ROLL [{dodgeKeyLabel}/RMB]</span>
+                <div className="w-12 h-1.5 bg-[#1a2936]">
+                  <div
+                    className="h-full transition-all duration-100"
+                    style={{
+                      width: `${Math.round((1 - (hud.dodgeCooldownPct ?? 0)) * 100)}%`,
+                      backgroundColor: (hud.dodgeCooldownPct ?? 0) <= 0.02 ? palette.armour : palette.gold,
+                    }}
+                  />
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -257,15 +393,32 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* Circular Minimap with District Name (GDD Section 2.1) */}
         <div className="flex flex-col items-center gap-1.5 shrink-0">
           <div className="relative w-36 h-36 md:w-40 md:h-40 rounded-full overflow-hidden border-2 border-[#00e5ff]/60 bg-[#06131f] shadow-[0_0_24px_rgba(0,229,255,0.2)]">
-            <CircularMinimap hud={hud} />
+            <CircularMinimap hud={hud} palette={palette} />
           </div>
           <div className="bg-[#07111a]/90 border border-[#00e5ff]/25 px-3 py-0.5 text-[11px] font-pixel text-[#00e5ff] tracking-wide">
             {hud.districtLabel}
           </div>
         </div>
 
-        {/* Bottom-Centre Mission Text with Typewriter Effect + Prompt */}
+        {/* Bottom-Centre Live Subtitles + Mission Text with Typewriter Effect + Prompt */}
         <div className="flex-1 flex flex-col items-center gap-2 max-w-2xl mx-auto mb-1">
+          {subtitlesEnabled && hud.subtitleText && (
+            <div className="w-full bg-[#040b12]/90 border-l-2 border-[#ffd166] px-4 py-2 text-center">
+              {hud.subtitleSpeaker && (
+                <span className="font-pixel text-[11px] text-[#ffd166] mr-2">
+                  {hud.subtitleSpeaker}:
+                </span>
+              )}
+              <span
+                className={`text-[#eef6f8] ${
+                  subtitleSize === 'large' ? 'text-base md:text-lg' : 'text-xs md:text-sm'
+                }`}
+              >
+                {hud.subtitleText}
+              </span>
+            </div>
+          )}
+
           {hud.nearbyPrompt && (
             <div className="bg-[#07111a]/90 border border-[#ffd166]/45 px-3.5 py-1 text-xs font-mono-num text-[#ffd166]">
               {hud.nearbyPrompt}
@@ -281,17 +434,25 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
         </div>
 
-        {/* Right balance spacer showing active weapon or radio freq quietly */}
-        <div className="hidden md:flex flex-col items-end justify-end w-36 text-right text-[11px] font-mono-num text-[#8aa4b5]">
+        {/* Right balance spacer showing active weapon, clock, weather & radio freq quietly */}
+        <div className="hidden md:flex flex-col items-end justify-end w-44 text-right text-[11px] font-mono-num text-[#8aa4b5]">
           <div style={{ color: weaponInfo.color }}>{weaponInfo.name}</div>
           <div>{hud.radioStation.freq} · {hud.radioStation.name}</div>
+          {hud.clockLabel && hud.weatherLabel && (
+            <div className="text-[#6d8a9c]">
+              {hud.clockLabel} · {hud.weatherLabel} · {t(locale, 'hud.hp')} {hud.health}
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-const CircularMinimap: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
+const CircularMinimap: React.FC<{ hud: HudSnapshot; palette: AccessiblePalette }> = ({
+  hud,
+  palette,
+}) => {
   // Zoomed local view centered on the player (radius ~950 world units)
   const scale = 0.082;
   const cx = 80;
@@ -338,27 +499,38 @@ const CircularMinimap: React.FC<{ hud: HudSnapshot }> = ({ hud }) => {
         />
       ))}
 
-      {/* Blips (enemies, police, allies, reels) */}
+      {/* Blips (enemies, police, allies, reels) using accessible colourblind palette */}
       {hud.minimapBlips.map((b, idx) => {
         const bx = toMapX(b.x);
         const by = toMapY(b.y);
         if (Math.hypot(bx - cx, by - cy) > 74) return null;
         const fill =
           b.kind === 'enemy'
-            ? '#ff2e88'
+            ? palette.enemy
             : b.kind === 'police'
-              ? '#38bdf8'
+              ? palette.police
               : b.kind === 'ally'
-                ? '#10b981'
-                : '#ffd166';
+                ? palette.ally
+                : palette.target;
         return <circle key={idx} cx={bx} cy={by} r={b.kind === 'reel' ? 2.2 : 3.2} fill={fill} />;
       })}
 
       {/* Mission / Custom Waypoint */}
       {wpPin && (
         <g>
-          <circle cx={wpPin.x} cy={wpPin.y} r="6.5" fill={hud.activeMissionTitle ? '#00e5ff' : '#ffd166'} fillOpacity="0.28" />
-          <circle cx={wpPin.x} cy={wpPin.y} r="3.8" fill={hud.activeMissionTitle ? '#00e5ff' : '#ffd166'} />
+          <circle
+            cx={wpPin.x}
+            cy={wpPin.y}
+            r="6.5"
+            fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+            fillOpacity="0.28"
+          />
+          <circle
+            cx={wpPin.x}
+            cy={wpPin.y}
+            r="3.8"
+            fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+          />
         </g>
       )}
 

@@ -4,6 +4,7 @@ export type GameScreen =
   | 'CUTSCENE'
   | 'PAUSED'
   | 'MISSION_PASSED'
+  | 'MISSION_FAILED'
   | 'WASTED'
   | 'BUSTED'
   | 'FINALE';
@@ -23,6 +24,19 @@ export type CharacterId =
   | 'shopkeeper';
 
 export type Expression = 'neutral' | 'tense' | 'warm';
+export type LocaleId = 'en' | 'ta' | 'hi';
+export type TextSpeed = 'slow' | 'normal' | 'fast' | 'instant';
+export type MusicIntensity = 'calm' | 'tension' | 'chase';
+
+export interface CutsceneActorMove {
+  actorId: string;
+  name?: string;
+  role?: 'ally' | 'enemy' | 'police' | 'boss' | 'civilian';
+  shirtColor?: string;
+  fromOffset?: { x: number; y: number };
+  toOffset: { x: number; y: number };
+  speed?: number;
+}
 
 export interface DialogueLine {
   speaker: CharacterId;
@@ -30,9 +44,26 @@ export interface DialogueLine {
   expression: Expression;
   text: string;
   stageDirection?: string;
+  /** Optional landmark ID for live cutscene camera pan */
+  cameraTarget?: string;
+  /** Optional offset from camera target */
+  cameraOffset?: { x: number; y: number };
+  /** Optional screen shake impulse when line begins */
+  screenShake?: number;
+  /** Optional visual transition when entering this line */
+  transition?: 'cut' | 'fade' | 'flash';
+  /** Optional scripted NPC movements in live world during this beat */
+  actorMoves?: CutsceneActorMove[];
 }
 
-export type WeaponId = 'fists' | 'pipe' | 'pistol' | 'smg';
+export type WeaponId =
+  | 'fists'
+  | 'pipe'
+  | 'pistol'
+  | 'smg'
+  | 'shotgun'
+  | 'molotov'
+  | 'grenade';
 
 export interface WeaponDef {
   id: WeaponId;
@@ -42,6 +73,8 @@ export interface WeaponDef {
   cooldown: number; // seconds
   spread: number; // radians
   isMelee: boolean;
+  isThrown?: boolean;
+  pellets?: number;
   ammoPerClip: number;
   color: string;
 }
@@ -54,7 +87,8 @@ export type VehicleKind =
   | 'police_cruiser'
   | 'armoured_van'
   | 'scooter'
-  | 'gold_truck';
+  | 'gold_truck'
+  | 'speedboat';
 
 export interface VehicleSpec {
   kind: VehicleKind;
@@ -70,7 +104,16 @@ export interface VehicleSpec {
   primaryColor: string;
   accentColor: string;
   hasSiren?: boolean;
+  isBoat?: boolean;
 }
+
+export type EnemyArchetype =
+  | 'grunt'
+  | 'bruiser'
+  | 'sniper'
+  | 'enforcer'
+  | 'boss_captain'
+  | 'boss_rathnavel';
 
 export type ObjectiveType =
   | 'GO_TO'
@@ -80,7 +123,20 @@ export type ObjectiveType =
   | 'ESCAPE_WANTED'
   | 'SURVIVE_TIME'
   | 'INTERACT'
-  | 'RACE_CHECKPOINTS';
+  | 'RACE_CHECKPOINTS'
+  | 'STEALTH'
+  | 'DEFEND_WAVES'
+  | 'ESCORT'
+  | 'FOLLOW'
+  | 'TIMED_MULTI_DELIVERY';
+
+export interface GoldMedalCriteria {
+  description: string;
+  maxTimeSec?: number;
+  minHpPct?: number;
+  noSpotted?: boolean;
+  maxWanted?: number;
+}
 
 export interface ObjectiveData {
   type: ObjectiveType;
@@ -90,12 +146,28 @@ export interface ObjectiveData {
   waypoints?: string[];
   /** Number of enemies to spawn, seconds to survive, or wanted stars to trigger */
   value?: number;
+  /** Number of waves for DEFEND_WAVES */
+  waves?: number;
+  /** Marks this objective as a mission checkpoint */
+  checkpoint?: boolean;
+  /** If true, getting spotted during STEALTH immediately fails the mission */
+  failOnSpotted?: boolean;
+  /** VIP / follow target display name */
+  vipName?: string;
+  /** Max allowed distance before losing the FOLLOW target */
+  followMaxDist?: number;
   /** Optional wanted level set when objective starts */
   triggerWanted?: number;
   /** Spawn vehicle kind if mission provides one */
   spawnVehicle?: VehicleKind;
   /** Optional enemy archetype label */
-  enemyGroup?: 'loan_sharks' | 'zafar_gang' | 'rathnavel_guards' | 'police' | 'boss_rathnavel';
+  enemyGroup?:
+    | 'loan_sharks'
+    | 'zafar_gang'
+    | 'rathnavel_guards'
+    | 'police'
+    | 'boss_captain'
+    | 'boss_rathnavel';
   /** Optional ally assistance (e.g., Zafar's men in Port Siege) */
   withAllies?: boolean;
   /** Optional time limit in seconds */
@@ -117,6 +189,7 @@ export interface MissionData {
   objectives: ObjectiveData[];
   rewardCash: number;
   unlocksWeapon?: WeaponId;
+  goldCriteria?: GoldMedalCriteria;
   nextMissionId?: string;
 }
 
@@ -150,6 +223,23 @@ export interface LandmarkMarker {
   y: number;
   icon?: 'garage' | 'radio' | 'cinema' | 'club' | 'dock' | 'lighthouse' | 'villa' | 'bazaar' | 'prison' | 'police';
 }
+
+export type ShopKind = 'safehouse' | 'weapon' | 'garage' | 'clothing';
+
+export interface ShopEntrance {
+  id: string;
+  kind: ShopKind;
+  name: string;
+  subtitle: string;
+  district: DistrictId;
+  x: number;
+  y: number;
+  color: string;
+  accent: string;
+  radius: number;
+}
+
+export type KaiOutfitId = 'kai' | 'kai_pink' | 'kai_amber' | 'kai_stealth';
 
 export interface StuntRamp {
   id: string;
@@ -190,22 +280,79 @@ export interface RadioStation {
   accent: string;
 }
 
+export type ControlAction =
+  | 'moveUp'
+  | 'moveDown'
+  | 'moveLeft'
+  | 'moveRight'
+  | 'interact'
+  | 'fire'
+  | 'sprint'
+  | 'dodge'
+  | 'handbrake'
+  | 'weaponNext'
+  | 'radioNext'
+  | 'horn'
+  | 'pause'
+  | 'map';
+
+export type KeyBindings = Record<ControlAction, string>;
+
+export type ColorblindMode = 'none' | 'deuteranopia' | 'protanopia' | 'tritanopia';
+export type TouchControlsMode = 'auto' | 'on' | 'off';
+export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'autosave';
+
+export interface SaveSlotMetadata {
+  slotId: SaveSlotId;
+  version: number;
+  savedAt: string | null;
+  label: string;
+  isEmpty: boolean;
+  isAutosave: boolean;
+  cash: number;
+  completedMissions: number;
+  currentMissionIndex: number;
+  completionPct: number;
+}
+
 export interface GameSettings {
   crtScanlines: boolean;
   rainIntensity: 'light' | 'monsoon' | 'storm';
   muted: boolean;
   radioEnabled: boolean;
   sandboxUnlockAll: boolean;
+  rendererPreference?: 'webgl' | 'canvas2d';
+  locale?: LocaleId;
+  subtitlesEnabled?: boolean;
+  subtitleSize?: 'normal' | 'large';
+  textSpeed?: TextSpeed;
+  masterVolume?: number; // 0..1
+  musicVolume?: number; // 0..1
+  sfxVolume?: number; // 0..1
+  radioVolume?: number; // 0..1
+  screenShake?: boolean;
+  /** Near-3D depth: perspective rooftops, wall faces, cast shadows, lifted sprites (default on). */
+  depth25d?: boolean;
+  colorblindMode?: ColorblindMode;
+  reducedFlashing?: boolean;
+  touchControls?: TouchControlsMode;
+  keyBindings?: KeyBindings;
 }
 
 export interface SaveState {
+  version?: number;
   cash: number;
   completedMissionIds: string[];
+  completedSideIds?: string[];
+  goldMedalMissionIds?: string[];
   currentMissionIndex: number; // 0..24
   unlockedWeapons: WeaponId[];
   collectedReels: string[];
   completedJumps: string[];
   respect: number;
+  storedVehicles?: VehicleKind[];
+  ownedOutfits?: KaiOutfitId[];
+  equippedOutfit?: KaiOutfitId;
   epilogueChoice?: 'drive_out' | 'stay_rebuild';
 }
 
@@ -251,4 +398,20 @@ export interface HudSnapshot {
   toastText: string | null;
   bossHpPct: number | null;
   bossName: string | null;
+  bossPhase?: number | null;
+  stealthAlertPct?: number | null;
+  vipHpPct?: number | null;
+  vipName?: string | null;
+  dodgeCooldownPct?: number;
+  goldHint?: string | null;
+  completionPct?: number;
+  clockLabel?: string;
+  weatherLabel?: string;
+  rendererKind?: 'webgl' | 'canvas2d';
+  subtitleText?: string | null;
+  subtitleSpeaker?: string | null;
+  musicIntensity?: MusicIntensity;
+  gamepadConnected?: boolean;
+  autosavePulse?: number;
+  activeSlotId?: SaveSlotId;
 }

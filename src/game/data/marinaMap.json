@@ -1,0 +1,2765 @@
+{
+  "format": "marina-map-v1",
+  "version": 2,
+  "name": "Marina Coast 1987 (Expanded)",
+  "width": 5600,
+  "height": 4160,
+  "tileSize": 32,
+  "seaStartY": 3420,
+  "bayEastX": 5040,
+  "districtSplitX": 2640,
+  "districtSplitY": 1940,
+  "roads": [
+    {
+      "x": 180,
+      "y": 260,
+      "w": 4820,
+      "h": 120,
+      "orientation": "h",
+      "name": "North Bazaar Ring"
+    },
+    {
+      "x": 180,
+      "y": 820,
+      "w": 4820,
+      "h": 120,
+      "orientation": "h",
+      "name": "Spice Alley Avenue"
+    },
+    {
+      "x": 180,
+      "y": 1380,
+      "w": 4820,
+      "h": 120,
+      "orientation": "h",
+      "name": "Film Street Boulevard"
+    },
+    {
+      "x": 180,
+      "y": 1940,
+      "w": 4820,
+      "h": 132,
+      "orientation": "h",
+      "name": "Central Port Causeway"
+    },
+    {
+      "x": 180,
+      "y": 2520,
+      "w": 4820,
+      "h": 120,
+      "orientation": "h",
+      "name": "Harbour Row Avenue"
+    },
+    {
+      "x": 180,
+      "y": 3020,
+      "w": 4820,
+      "h": 120,
+      "orientation": "h",
+      "name": "Sea-Front Drive"
+    },
+    {
+      "x": 180,
+      "y": 3300,
+      "w": 4820,
+      "h": 96,
+      "orientation": "h",
+      "name": "Marina Promenade"
+    },
+    {
+      "x": 220,
+      "y": 260,
+      "w": 120,
+      "h": 3136,
+      "orientation": "v",
+      "name": "West Dock Road"
+    },
+    {
+      "x": 860,
+      "y": 260,
+      "w": 120,
+      "h": 3136,
+      "orientation": "v",
+      "name": "Old Town Spine"
+    },
+    {
+      "x": 1480,
+      "y": 260,
+      "w": 120,
+      "h": 3136,
+      "orientation": "v",
+      "name": "Market Cross"
+    },
+    {
+      "x": 2080,
+      "y": 260,
+      "w": 120,
+      "h": 3136,
+      "orientation": "v",
+      "name": "Bazaar Link Road"
+    },
+    {
+      "x": 2640,
+      "y": 260,
+      "w": 132,
+      "h": 3136,
+      "orientation": "v",
+      "name": "Regal Avenue"
+    },
+    {
+      "x": 3340,
+      "y": 260,
+      "w": 120,
+      "h": 3136,
+      "orientation": "v",
+      "name": "Cinema Parade"
+    },
+    {
+      "x": 4040,
+      "y": 260,
+      "w": 120,
+      "h": 3136,
+      "orientation": "v",
+      "name": "Radio Tower Way"
+    },
+    {
+      "x": 4780,
+      "y": 260,
+      "w": 120,
+      "h": 3136,
+      "orientation": "v",
+      "name": "Marina Cliff Highway"
+    },
+    {
+      "x": 520,
+      "y": 3380,
+      "w": 96,
+      "h": 520,
+      "orientation": "v",
+      "name": "Lighthouse Pier"
+    }
+  ],
+  "buildings": [
+    {
+      "id": "zafar_warehouse_b",
+      "x": 380,
+      "y": 420,
+      "w": 440,
+      "h": 223,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 20,
+      "label": "ZAFAR'S WAREHOUSE",
+      "neonSign": {
+        "text": "SPICE EXPORTS",
+        "subText": "மசாலா",
+        "color": "#ff9e3d",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "old_chai_1",
+      "x": 380,
+      "y": 679,
+      "w": 198,
+      "h": 101,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 12,
+      "neonSign": {
+        "text": "CHAI 24H",
+        "color": "#ffd166",
+        "side": "right"
+      },
+      "isTeaStall": true
+    },
+    {
+      "id": "old_poster_1",
+      "x": 609,
+      "y": 679,
+      "w": 211,
+      "h": 101,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 14,
+      "hasPosters": true
+    },
+    {
+      "id": "zafar_fort_b",
+      "x": 1020,
+      "y": 420,
+      "w": 420,
+      "h": 245,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 26,
+      "label": "ZAFAR'S FORT",
+      "neonSign": {
+        "text": "OLD TOWN FORT",
+        "subText": "கோட்டை",
+        "color": "#ff5c5c",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "rival_garage_b",
+      "x": 1640,
+      "y": 420,
+      "w": 400,
+      "h": 230,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 18,
+      "label": "KOVIL RIVAL GARAGE",
+      "neonSign": {
+        "text": "KOVIL MOTORS",
+        "color": "#ff9e3d",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "blk_3_0_a",
+      "x": 2240,
+      "y": 420,
+      "w": 152,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 14,
+      "hasPosters": false,
+      "isTeaStall": false
+    },
+    {
+      "id": "blk_3_0_b",
+      "x": 2434,
+      "y": 420,
+      "w": 166,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 16
+    },
+    {
+      "id": "blk_3_0_c",
+      "x": 2240,
+      "y": 622,
+      "w": 360,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 16,
+      "hasPosters": true
+    },
+    {
+      "id": "regal_cinema_b",
+      "x": 2812,
+      "y": 420,
+      "w": 488,
+      "h": 259,
+      "district": "film_street",
+      "roofColor": "#261c3d",
+      "wallColor": "#151026",
+      "heightOffset": 28,
+      "label": "REGAL CINEMA",
+      "neonSign": {
+        "text": "REGAL 70MM",
+        "subText": "ரீகல் சினிமா",
+        "color": "#ff2e88",
+        "side": "bottom"
+      },
+      "hasPosters": true,
+      "isLandmark": true
+    },
+    {
+      "id": "radio_marina_b",
+      "x": 3500,
+      "y": 420,
+      "w": 500,
+      "h": 259,
+      "district": "film_street",
+      "roofColor": "#261c3d",
+      "wallColor": "#151026",
+      "heightOffset": 30,
+      "label": "RADIO MARINA 98.4",
+      "neonSign": {
+        "text": "RADIO MARINA 98.4",
+        "subText": "வானொலி",
+        "color": "#00e5ff",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "film_studios_b",
+      "x": 4200,
+      "y": 420,
+      "w": 540,
+      "h": 266,
+      "district": "film_street",
+      "roofColor": "#261c3d",
+      "wallColor": "#151026",
+      "heightOffset": 24,
+      "label": "MARINA FILM STUDIOS",
+      "neonSign": {
+        "text": "SUNDARAM STUDIOS",
+        "subText": "ஸ்டுடியோ",
+        "color": "#ffd166",
+        "side": "bottom"
+      },
+      "hasPosters": true
+    },
+    {
+      "id": "blk_0_1_a",
+      "x": 380,
+      "y": 980,
+      "w": 191,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 17,
+      "hasPosters": false,
+      "isTeaStall": true
+    },
+    {
+      "id": "blk_0_1_b",
+      "x": 613,
+      "y": 980,
+      "w": 207,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 16
+    },
+    {
+      "id": "blk_0_1_c",
+      "x": 380,
+      "y": 1182,
+      "w": 440,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 16,
+      "hasPosters": true
+    },
+    {
+      "id": "clothing_shop_b",
+      "x": 1020,
+      "y": 980,
+      "w": 202,
+      "h": 173,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 16,
+      "label": "LAKSHMI SILKS",
+      "neonSign": {
+        "text": "LAKSHMI CLOTHIERS",
+        "subText": "ஆடைகள்",
+        "color": "#ff2e88",
+        "side": "bottom"
+      },
+      "hasPosters": true,
+      "isLandmark": true
+    },
+    {
+      "id": "old_bazaar_tea",
+      "x": 1247,
+      "y": 980,
+      "w": 193,
+      "h": 173,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 14,
+      "isTeaStall": true
+    },
+    {
+      "id": "old_bazaar_main",
+      "x": 1020,
+      "y": 1189,
+      "w": 420,
+      "h": 151,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 16,
+      "label": "OLD TOWN BAZAAR",
+      "neonSign": {
+        "text": "BAZAAR LANE",
+        "subText": "பஜார்",
+        "color": "#ff9e3d",
+        "side": "top"
+      },
+      "hasPosters": true
+    },
+    {
+      "id": "blk_2_1_a",
+      "x": 1640,
+      "y": 980,
+      "w": 171,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 14,
+      "hasPosters": false,
+      "isTeaStall": false
+    },
+    {
+      "id": "blk_2_1_b",
+      "x": 1853,
+      "y": 980,
+      "w": 187,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 16
+    },
+    {
+      "id": "blk_2_1_c",
+      "x": 1640,
+      "y": 1182,
+      "w": 400,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 16,
+      "hasPosters": true
+    },
+    {
+      "id": "blk_3_1_a",
+      "x": 2240,
+      "y": 980,
+      "w": 152,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 17,
+      "hasPosters": true,
+      "isTeaStall": true
+    },
+    {
+      "id": "blk_3_1_b",
+      "x": 2434,
+      "y": 980,
+      "w": 166,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 16,
+      "neonSign": {
+        "text": "TAILORS & TEA",
+        "color": "#00e5ff",
+        "side": "bottom"
+      }
+    },
+    {
+      "id": "blk_3_1_c",
+      "x": 2240,
+      "y": 1182,
+      "w": 360,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 16,
+      "hasPosters": false
+    },
+    {
+      "id": "weapon_shop_b",
+      "x": 2812,
+      "y": 980,
+      "w": 254,
+      "h": 187,
+      "district": "film_street",
+      "roofColor": "#1e233b",
+      "wallColor": "#121526",
+      "heightOffset": 18,
+      "label": "RAJAN ARMS",
+      "neonSign": {
+        "text": "RAJAN ARMS & GEAR",
+        "subText": "ஆயுதக் கடை",
+        "color": "#ff9e3d",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "star_video_b",
+      "x": 3095,
+      "y": 980,
+      "w": 205,
+      "h": 187,
+      "district": "film_street",
+      "roofColor": "#1e233b",
+      "wallColor": "#121526",
+      "heightOffset": 14,
+      "neonSign": {
+        "text": "STAR VIDEO",
+        "color": "#ffd166",
+        "side": "bottom"
+      },
+      "hasPosters": true
+    },
+    {
+      "id": "film_press_b",
+      "x": 2812,
+      "y": 1203,
+      "w": 488,
+      "h": 137,
+      "district": "film_street",
+      "roofColor": "#1e233b",
+      "wallColor": "#121526",
+      "heightOffset": 18,
+      "label": "MARINA CHRONICLE",
+      "neonSign": {
+        "text": "CHRONICLE PRESS",
+        "color": "#00e5ff",
+        "side": "top"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "neon_lotus_b",
+      "x": 3500,
+      "y": 980,
+      "w": 500,
+      "h": 259,
+      "district": "film_street",
+      "roofColor": "#1e233b",
+      "wallColor": "#121526",
+      "heightOffset": 24,
+      "label": "NEON LOTUS CLUB",
+      "neonSign": {
+        "text": "NEON LOTUS",
+        "subText": "நியான் லோட்டஸ்",
+        "color": "#ff2e88",
+        "side": "bottom"
+      },
+      "hasPosters": true,
+      "isLandmark": true
+    },
+    {
+      "id": "film_6_1_top",
+      "x": 4200,
+      "y": 980,
+      "w": 540,
+      "h": 162,
+      "district": "film_street",
+      "roofColor": "#1e233b",
+      "wallColor": "#121526",
+      "heightOffset": 20,
+      "hasPosters": true,
+      "neonSign": {
+        "text": "CINE PALACE",
+        "color": "#00e5ff",
+        "side": "bottom"
+      }
+    },
+    {
+      "id": "film_6_1_bot",
+      "x": 4200,
+      "y": 1181,
+      "w": 540,
+      "h": 158,
+      "district": "film_street",
+      "roofColor": "#2b1d3d",
+      "wallColor": "#181024",
+      "heightOffset": 18,
+      "hasPosters": true
+    },
+    {
+      "id": "blk_0_2_a",
+      "x": 380,
+      "y": 1540,
+      "w": 191,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 20,
+      "hasPosters": true,
+      "isTeaStall": false
+    },
+    {
+      "id": "blk_0_2_b",
+      "x": 613,
+      "y": 1540,
+      "w": 207,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 16
+    },
+    {
+      "id": "blk_0_2_c",
+      "x": 380,
+      "y": 1742,
+      "w": 440,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 16,
+      "hasPosters": false
+    },
+    {
+      "id": "blk_1_2_a",
+      "x": 1020,
+      "y": 1540,
+      "w": 181,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 14,
+      "hasPosters": false,
+      "isTeaStall": false
+    },
+    {
+      "id": "blk_1_2_b",
+      "x": 1243,
+      "y": 1540,
+      "w": 197,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 16
+    },
+    {
+      "id": "blk_1_2_c",
+      "x": 1020,
+      "y": 1742,
+      "w": 420,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 16,
+      "hasPosters": true
+    },
+    {
+      "id": "press_2_b",
+      "x": 1640,
+      "y": 1540,
+      "w": 400,
+      "h": 223,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 18,
+      "label": "COASTAL EXPRESS",
+      "neonSign": {
+        "text": "COASTAL GAZETTE",
+        "color": "#00e5ff",
+        "side": "bottom"
+      },
+      "hasPosters": true,
+      "isLandmark": true
+    },
+    {
+      "id": "blk_3_2_a",
+      "x": 2240,
+      "y": 1540,
+      "w": 152,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#2d2236",
+      "wallColor": "#1b1424",
+      "heightOffset": 20,
+      "hasPosters": false,
+      "isTeaStall": false
+    },
+    {
+      "id": "blk_3_2_b",
+      "x": 2434,
+      "y": 1540,
+      "w": 166,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#272033",
+      "wallColor": "#161321",
+      "heightOffset": 16
+    },
+    {
+      "id": "blk_3_2_c",
+      "x": 2240,
+      "y": 1742,
+      "w": 360,
+      "h": 158,
+      "district": "old_town",
+      "roofColor": "#242c38",
+      "wallColor": "#141a24",
+      "heightOffset": 16,
+      "hasPosters": true
+    },
+    {
+      "id": "film_4_2_top",
+      "x": 2812,
+      "y": 1540,
+      "w": 488,
+      "h": 162,
+      "district": "film_street",
+      "roofColor": "#2b1d3d",
+      "wallColor": "#181024",
+      "heightOffset": 20,
+      "hasPosters": true,
+      "neonSign": {
+        "text": "CASSETTE KING",
+        "color": "#ffd166",
+        "side": "bottom"
+      }
+    },
+    {
+      "id": "film_4_2_bot",
+      "x": 2812,
+      "y": 1741,
+      "w": 488,
+      "h": 158,
+      "district": "film_street",
+      "roofColor": "#1e233b",
+      "wallColor": "#121526",
+      "heightOffset": 18,
+      "hasPosters": true
+    },
+    {
+      "id": "film_5_2_top",
+      "x": 3500,
+      "y": 1540,
+      "w": 500,
+      "h": 162,
+      "district": "film_street",
+      "roofColor": "#2b1d3d",
+      "wallColor": "#181024",
+      "heightOffset": 20,
+      "hasPosters": true,
+      "neonSign": {
+        "text": "DISCO 87",
+        "color": "#00e5ff",
+        "side": "bottom"
+      }
+    },
+    {
+      "id": "film_5_2_bot",
+      "x": 3500,
+      "y": 1741,
+      "w": 500,
+      "h": 158,
+      "district": "film_street",
+      "roofColor": "#2b1d3d",
+      "wallColor": "#181024",
+      "heightOffset": 18,
+      "hasPosters": true
+    },
+    {
+      "id": "film_disco_b",
+      "x": 4200,
+      "y": 1540,
+      "w": 248,
+      "h": 180,
+      "district": "film_street",
+      "roofColor": "#2b1d3d",
+      "wallColor": "#181024",
+      "heightOffset": 16,
+      "neonSign": {
+        "text": "SYNTH RECORDS",
+        "color": "#ff2e88",
+        "side": "bottom"
+      },
+      "hasPosters": true
+    },
+    {
+      "id": "film_tea_b",
+      "x": 4492,
+      "y": 1540,
+      "w": 248,
+      "h": 180,
+      "district": "film_street",
+      "roofColor": "#2b1d3d",
+      "wallColor": "#181024",
+      "heightOffset": 14,
+      "neonSign": {
+        "text": "MIDNIGHT CHAI",
+        "color": "#ff9e3d",
+        "side": "bottom"
+      },
+      "isTeaStall": true
+    },
+    {
+      "id": "prison_b",
+      "x": 380,
+      "y": 2112,
+      "w": 440,
+      "h": 265,
+      "district": "harbour_row",
+      "roofColor": "#1d2a38",
+      "wallColor": "#111922",
+      "heightOffset": 26,
+      "label": "CENTRAL PRISON",
+      "neonSign": {
+        "text": "MARINA CENTRAL JAIL",
+        "color": "#ff5c5c",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "gears_garage_b",
+      "x": 1020,
+      "y": 2112,
+      "w": 235,
+      "h": 191,
+      "district": "harbour_row",
+      "roofColor": "#1d2a38",
+      "wallColor": "#111922",
+      "heightOffset": 18,
+      "label": "GEARS' GARAGE",
+      "neonSign": {
+        "text": "GEARS' SAFEHOUSE",
+        "subText": "கேரேஜ்",
+        "color": "#00e5ff",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "murugan_tea_b",
+      "x": 1280,
+      "y": 2112,
+      "w": 160,
+      "h": 191,
+      "district": "harbour_row",
+      "roofColor": "#1d2a38",
+      "wallColor": "#111922",
+      "heightOffset": 12,
+      "neonSign": {
+        "text": "MURUGAN TEA",
+        "color": "#ffd166",
+        "side": "bottom"
+      },
+      "isTeaStall": true
+    },
+    {
+      "id": "harbour_mod_b",
+      "x": 1020,
+      "y": 2340,
+      "w": 420,
+      "h": 140,
+      "district": "harbour_row",
+      "roofColor": "#1d2a38",
+      "wallColor": "#111922",
+      "heightOffset": 16,
+      "label": "MARINA AUTO WORKS",
+      "neonSign": {
+        "text": "AUTO REPAIR & TUNE",
+        "color": "#ff9e3d",
+        "side": "top"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "customs_yard_b",
+      "x": 1640,
+      "y": 2112,
+      "w": 400,
+      "h": 239,
+      "district": "harbour_row",
+      "roofColor": "#1d2a38",
+      "wallColor": "#111922",
+      "heightOffset": 20,
+      "label": "CUSTOMS BONDED YARD",
+      "neonSign": {
+        "text": "PORT CUSTOMS",
+        "color": "#ff9e3d",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "blk_3_3_a",
+      "x": 2240,
+      "y": 2112,
+      "w": 152,
+      "h": 161,
+      "district": "harbour_row",
+      "roofColor": "#1d2a38",
+      "wallColor": "#111922",
+      "heightOffset": 14,
+      "hasPosters": true,
+      "isTeaStall": false
+    },
+    {
+      "id": "blk_3_3_b",
+      "x": 2434,
+      "y": 2112,
+      "w": 166,
+      "h": 161,
+      "district": "harbour_row",
+      "roofColor": "#222c38",
+      "wallColor": "#131a24",
+      "heightOffset": 16
+    },
+    {
+      "id": "blk_3_3_c",
+      "x": 2240,
+      "y": 2317,
+      "w": 360,
+      "h": 163,
+      "district": "harbour_row",
+      "roofColor": "#192834",
+      "wallColor": "#0f1821",
+      "heightOffset": 16,
+      "hasPosters": false
+    },
+    {
+      "id": "police_depot_b",
+      "x": 2812,
+      "y": 2112,
+      "w": 488,
+      "h": 265,
+      "district": "marina_hills",
+      "roofColor": "#1f2d3b",
+      "wallColor": "#121c26",
+      "heightOffset": 24,
+      "label": "MARINA POLICE DEPOT",
+      "neonSign": {
+        "text": "POLICE HQ",
+        "subText": "காவல் நிலையம்",
+        "color": "#29b6f6",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "commissioner_villa_b",
+      "x": 3500,
+      "y": 2112,
+      "w": 500,
+      "h": 265,
+      "district": "marina_hills",
+      "roofColor": "#1f2d3b",
+      "wallColor": "#121c26",
+      "heightOffset": 26,
+      "label": "COMMISSIONER'S VILLA",
+      "neonSign": {
+        "text": "NAIDU RESIDENCE",
+        "color": "#ffd166",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "hills_6_3",
+      "x": 4224,
+      "y": 2132,
+      "w": 492,
+      "h": 328,
+      "district": "marina_hills",
+      "roofColor": "#1f2d3b",
+      "wallColor": "#121c26",
+      "heightOffset": 20,
+      "label": "CLIFFSIDE ESTATES",
+      "neonSign": {
+        "text": "MARINA HEIGHTS",
+        "color": "#ffd166",
+        "side": "bottom"
+      }
+    },
+    {
+      "id": "rathnavel_office_b",
+      "x": 380,
+      "y": 2680,
+      "w": 440,
+      "h": 198,
+      "district": "harbour_row",
+      "roofColor": "#222c38",
+      "wallColor": "#131a24",
+      "heightOffset": 24,
+      "label": "RATHNAVEL'S PORT OFFICE",
+      "neonSign": {
+        "text": "MAHARAJA SHIPPING",
+        "subText": "துறைமுகம்",
+        "color": "#ffd166",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "sundari_dock_b",
+      "x": 1020,
+      "y": 2680,
+      "w": 420,
+      "h": 186,
+      "district": "harbour_row",
+      "roofColor": "#222c38",
+      "wallColor": "#131a24",
+      "heightOffset": 22,
+      "label": "SUNDARI DOCK WAREHOUSE",
+      "neonSign": {
+        "text": "SUNDARI DOCK NO.4",
+        "color": "#00e5ff",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "fish_market_b",
+      "x": 1640,
+      "y": 2680,
+      "w": 400,
+      "h": 192,
+      "district": "harbour_row",
+      "roofColor": "#222c38",
+      "wallColor": "#131a24",
+      "heightOffset": 16,
+      "label": "HARBOUR FISH MARKET",
+      "neonSign": {
+        "text": "FISH MARKET",
+        "subText": "மீன் சந்தை",
+        "color": "#00e5ff",
+        "side": "bottom"
+      },
+      "isTeaStall": true,
+      "isLandmark": true
+    },
+    {
+      "id": "press_3_b",
+      "x": 2240,
+      "y": 2680,
+      "w": 360,
+      "h": 192,
+      "district": "harbour_row",
+      "roofColor": "#222c38",
+      "wallColor": "#131a24",
+      "heightOffset": 18,
+      "label": "PORT TELEGRAPH DESK",
+      "neonSign": {
+        "text": "PORT TELEGRAPH",
+        "color": "#ffd166",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "marina_hospital_b",
+      "x": 2812,
+      "y": 2680,
+      "w": 488,
+      "h": 204,
+      "district": "marina_hills",
+      "roofColor": "#25273c",
+      "wallColor": "#151626",
+      "heightOffset": 22,
+      "label": "MARINA GENERAL HOSPITAL",
+      "neonSign": {
+        "text": "GENERAL HOSPITAL +",
+        "subText": "மருத்துவமனை",
+        "color": "#ff3b5c",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "seafront_villa_b",
+      "x": 3500,
+      "y": 2680,
+      "w": 500,
+      "h": 198,
+      "district": "marina_hills",
+      "roofColor": "#25273c",
+      "wallColor": "#151626",
+      "heightOffset": 18,
+      "label": "SEA-FRONT CLUB",
+      "neonSign": {
+        "text": "MARINA BAY PALMS",
+        "color": "#00e5ff",
+        "side": "bottom"
+      }
+    },
+    {
+      "id": "east_boatshed_b",
+      "x": 4200,
+      "y": 2680,
+      "w": 540,
+      "h": 192,
+      "district": "marina_hills",
+      "roofColor": "#25273c",
+      "wallColor": "#151626",
+      "heightOffset": 18,
+      "label": "EAST CLIFF BOAT SHED",
+      "neonSign": {
+        "text": "CLIFF MARINA",
+        "color": "#ff9e3d",
+        "side": "bottom"
+      },
+      "isLandmark": true
+    },
+    {
+      "id": "seafront_1",
+      "x": 1036,
+      "y": 3164,
+      "w": 388,
+      "h": 112,
+      "district": "harbour_row",
+      "roofColor": "#192834",
+      "wallColor": "#0f1821",
+      "heightOffset": 14,
+      "isTeaStall": true,
+      "hasPosters": false
+    },
+    {
+      "id": "seafront_3",
+      "x": 2256,
+      "y": 3164,
+      "w": 328,
+      "h": 112,
+      "district": "harbour_row",
+      "roofColor": "#192834",
+      "wallColor": "#0f1821",
+      "heightOffset": 14,
+      "isTeaStall": true,
+      "hasPosters": false
+    },
+    {
+      "id": "seafront_4",
+      "x": 2828,
+      "y": 3164,
+      "w": 456,
+      "h": 112,
+      "district": "marina_hills",
+      "roofColor": "#292238",
+      "wallColor": "#171324",
+      "heightOffset": 14,
+      "isTeaStall": false,
+      "hasPosters": true
+    },
+    {
+      "id": "seafront_6",
+      "x": 4216,
+      "y": 3164,
+      "w": 508,
+      "h": 112,
+      "district": "marina_hills",
+      "roofColor": "#292238",
+      "wallColor": "#171324",
+      "heightOffset": 14,
+      "isTeaStall": false,
+      "hasPosters": false,
+      "neonSign": {
+        "text": "BEACH PAVILION",
+        "color": "#00e5ff",
+        "side": "top"
+      }
+    }
+  ],
+  "landmarks": [
+    {
+      "id": "prison_gate",
+      "name": "Central Prison Gate",
+      "district": "harbour_row",
+      "x": 590,
+      "y": 2450,
+      "icon": "prison"
+    },
+    {
+      "id": "gears_garage",
+      "name": "Gears' Garage (Safehouse)",
+      "district": "harbour_row",
+      "x": 1150,
+      "y": 2330,
+      "icon": "garage"
+    },
+    {
+      "id": "sundari_dock",
+      "name": "Sundari Dock & Warehouses",
+      "district": "harbour_row",
+      "x": 1220,
+      "y": 2940,
+      "icon": "dock"
+    },
+    {
+      "id": "fish_market",
+      "name": "Harbour Fish Market",
+      "district": "harbour_row",
+      "x": 1840,
+      "y": 2940,
+      "icon": "dock"
+    },
+    {
+      "id": "lighthouse",
+      "name": "Marina Lighthouse",
+      "district": "harbour_row",
+      "x": 568,
+      "y": 3820,
+      "icon": "lighthouse"
+    },
+    {
+      "id": "rathnavel_office",
+      "name": "Rathnavel's Port Office",
+      "district": "harbour_row",
+      "x": 590,
+      "y": 2940,
+      "icon": "dock"
+    },
+    {
+      "id": "old_town_bazaar",
+      "name": "Old Town Bazaar",
+      "district": "old_town",
+      "x": 1220,
+      "y": 1175,
+      "icon": "bazaar"
+    },
+    {
+      "id": "zafar_warehouse",
+      "name": "Zafar's Spice Warehouse",
+      "district": "old_town",
+      "x": 600,
+      "y": 660,
+      "icon": "bazaar"
+    },
+    {
+      "id": "zafar_fort",
+      "name": "Zafar's Old Town Fort",
+      "district": "old_town",
+      "x": 1220,
+      "y": 710,
+      "icon": "bazaar"
+    },
+    {
+      "id": "rival_garage",
+      "name": "Kovil Rival Garage",
+      "district": "old_town",
+      "x": 1840,
+      "y": 710,
+      "icon": "garage"
+    },
+    {
+      "id": "shop_1",
+      "name": "Murugan Tea & Provisions",
+      "district": "harbour_row",
+      "x": 1360,
+      "y": 2330,
+      "icon": "bazaar"
+    },
+    {
+      "id": "shop_2",
+      "name": "Lakshmi Silk & Jackets",
+      "district": "old_town",
+      "x": 1120,
+      "y": 1175,
+      "icon": "bazaar"
+    },
+    {
+      "id": "shop_3",
+      "name": "Star Video & Cassettes",
+      "district": "film_street",
+      "x": 3200,
+      "y": 1190,
+      "icon": "cinema"
+    },
+    {
+      "id": "regal_cinema",
+      "name": "Regal Cinema",
+      "district": "film_street",
+      "x": 3050,
+      "y": 720,
+      "icon": "cinema"
+    },
+    {
+      "id": "neon_lotus",
+      "name": "Neon Lotus Nightclub",
+      "district": "film_street",
+      "x": 3750,
+      "y": 1290,
+      "icon": "club"
+    },
+    {
+      "id": "radio_marina",
+      "name": "Radio Marina 98.4 Station",
+      "district": "film_street",
+      "x": 3750,
+      "y": 720,
+      "icon": "radio"
+    },
+    {
+      "id": "film_rooftops",
+      "name": "Film Street Neon Alley",
+      "district": "film_street",
+      "x": 3050,
+      "y": 1190,
+      "icon": "cinema"
+    },
+    {
+      "id": "press_1",
+      "name": "Marina Chronicle Press",
+      "district": "film_street",
+      "x": 3050,
+      "y": 1360,
+      "icon": "cinema"
+    },
+    {
+      "id": "press_2",
+      "name": "Coastal Express Gazette",
+      "district": "old_town",
+      "x": 1840,
+      "y": 1820,
+      "icon": "bazaar"
+    },
+    {
+      "id": "press_3",
+      "name": "Port Telegraph Desk",
+      "district": "harbour_row",
+      "x": 2420,
+      "y": 2940,
+      "icon": "dock"
+    },
+    {
+      "id": "police_depot",
+      "name": "Marina Police Depot",
+      "district": "marina_hills",
+      "x": 3050,
+      "y": 2450,
+      "icon": "police"
+    },
+    {
+      "id": "commissioner_villa",
+      "name": "Commissioner Naidu's Villa",
+      "district": "marina_hills",
+      "x": 3750,
+      "y": 2450,
+      "icon": "villa"
+    },
+    {
+      "id": "marina_hospital",
+      "name": "Marina General Hospital",
+      "district": "marina_hills",
+      "x": 3050,
+      "y": 2950,
+      "icon": "villa"
+    },
+    {
+      "id": "seafront_start",
+      "name": "Marina Promenade Start",
+      "district": "marina_hills",
+      "x": 4620,
+      "y": 3348,
+      "icon": "villa"
+    },
+    {
+      "id": "highway_convoy",
+      "name": "Cliff Highway Overpass",
+      "district": "marina_hills",
+      "x": 4840,
+      "y": 1680,
+      "icon": "dock"
+    },
+    {
+      "id": "smuggle_1",
+      "name": "North Pier Container Yard",
+      "district": "harbour_row",
+      "x": 560,
+      "y": 3180,
+      "icon": "dock"
+    },
+    {
+      "id": "smuggle_2",
+      "name": "East Cliff Boat Shed",
+      "district": "marina_hills",
+      "x": 4460,
+      "y": 2950,
+      "icon": "dock"
+    },
+    {
+      "id": "smuggle_3",
+      "name": "Customs Bonded Yard",
+      "district": "harbour_row",
+      "x": 1840,
+      "y": 2410,
+      "icon": "dock"
+    },
+    {
+      "id": "race_cp1",
+      "name": "Promenade Turn",
+      "district": "harbour_row",
+      "x": 2140,
+      "y": 3348
+    },
+    {
+      "id": "race_cp2",
+      "name": "West Dock Straight",
+      "district": "harbour_row",
+      "x": 280,
+      "y": 2000
+    },
+    {
+      "id": "race_cp3",
+      "name": "Film Street Chicane",
+      "district": "film_street",
+      "x": 2706,
+      "y": 1440
+    },
+    {
+      "id": "race_cp4",
+      "name": "Cliff Highway Sprint",
+      "district": "marina_hills",
+      "x": 4840,
+      "y": 2000
+    },
+    {
+      "id": "race_finish",
+      "name": "Marina Sea-Front Finish",
+      "district": "marina_hills",
+      "x": 3400,
+      "y": 3348
+    },
+    {
+      "id": "weapon_shop",
+      "name": "Rajan Arms & Surplus",
+      "district": "film_street",
+      "x": 2940,
+      "y": 1190,
+      "icon": "bazaar"
+    },
+    {
+      "id": "garage_mod",
+      "name": "Marina Auto Works",
+      "district": "harbour_row",
+      "x": 1220,
+      "y": 2500,
+      "icon": "garage"
+    },
+    {
+      "id": "sundari_pier_water",
+      "name": "Sundari Pier Mooring",
+      "district": "harbour_row",
+      "x": 1340,
+      "y": 3478,
+      "icon": "dock"
+    },
+    {
+      "id": "bay_buoy_1",
+      "name": "South Bay Marker Buoy",
+      "district": "harbour_row",
+      "x": 2050,
+      "y": 3740,
+      "icon": "dock"
+    },
+    {
+      "id": "lighthouse_dock_water",
+      "name": "Lighthouse Breakwater Buoy",
+      "district": "harbour_row",
+      "x": 760,
+      "y": 3880,
+      "icon": "lighthouse"
+    },
+    {
+      "id": "bay_buoy_2",
+      "name": "Promenade Deep-Water Buoy",
+      "district": "marina_hills",
+      "x": 3580,
+      "y": 3760,
+      "icon": "dock"
+    },
+    {
+      "id": "bay_east_cove",
+      "name": "East Cliff Smuggler Cove",
+      "district": "marina_hills",
+      "x": 5260,
+      "y": 2680,
+      "icon": "dock"
+    }
+  ],
+  "shops": [
+    {
+      "id": "safehouse_garage",
+      "kind": "safehouse",
+      "name": "Gears' Garage (Safehouse)",
+      "subtitle": "Save Progress · Vehicle Storage · Rest & Clear Heat",
+      "district": "harbour_row",
+      "x": 1150,
+      "y": 2330,
+      "color": "#00e5ff"
+    },
+    {
+      "id": "weapon_shop",
+      "kind": "weapon",
+      "name": "Rajan Arms & Surplus",
+      "subtitle": "Weapons · Kevlar Armour · Medkits",
+      "district": "film_street",
+      "x": 2940,
+      "y": 1190,
+      "color": "#ff9e3d"
+    },
+    {
+      "id": "garage_mod",
+      "kind": "garage",
+      "name": "Marina Auto Works",
+      "subtitle": "Repair Hull & Tires · Respray · Turbo Engine Tune",
+      "district": "harbour_row",
+      "x": 1220,
+      "y": 2500,
+      "color": "#ffd166"
+    },
+    {
+      "id": "clothing_shop",
+      "kind": "clothing",
+      "name": "Lakshmi Silk & Jackets",
+      "subtitle": "1987 Marina Streetwear & Outfits",
+      "district": "old_town",
+      "x": 1120,
+      "y": 1175,
+      "color": "#ff2e88"
+    }
+  ],
+  "stuntRamps": [
+    {
+      "id": "jump_1",
+      "name": "Harbour Crane Leap",
+      "x": 1180,
+      "y": 3348,
+      "angle": 0,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "jump_2",
+      "name": "Film Street Neon Launch",
+      "x": 2706,
+      "y": 1680,
+      "angle": -1.5707963267948966,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "jump_3",
+      "name": "Cliff Highway Overdrive",
+      "x": 4840,
+      "y": 2320,
+      "angle": 1.5707963267948966,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "jump_4",
+      "name": "Old Town Bazaar Hop",
+      "x": 1840,
+      "y": 880,
+      "angle": 3.141592653589793,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "jump_5",
+      "name": "Promenade Sea Spray",
+      "x": 3560,
+      "y": 3348,
+      "angle": 0,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "jump_6",
+      "name": "Lighthouse Pier Boost",
+      "x": 568,
+      "y": 3580,
+      "angle": 1.5707963267948966,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "jump_7",
+      "name": "Causeway Express Leap",
+      "x": 3740,
+      "y": 2006,
+      "angle": 0,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "jump_8",
+      "name": "Studio Gate Jump",
+      "x": 4100,
+      "y": 880,
+      "angle": -1.5707963267948966,
+      "length": 56,
+      "width": 38
+    },
+    {
+      "id": "ramp_09",
+      "name": "Cliffside Overpass Jump",
+      "x": 920,
+      "y": 1843,
+      "angle": 1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_10",
+      "name": "Pier Approach Launch",
+      "x": 3400,
+      "y": 2945,
+      "angle": 1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_11",
+      "name": "Monsoon Canal Leap",
+      "x": 920,
+      "y": 2733,
+      "angle": -1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_12",
+      "name": "Lotus Plaza Ramp",
+      "x": 2706,
+      "y": 2343,
+      "angle": -1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_13",
+      "name": "Radio Tower Sprint",
+      "x": 992,
+      "y": 1440,
+      "angle": 0,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_14",
+      "name": "Spice Market Flyover",
+      "x": 3400,
+      "y": 2330,
+      "angle": 1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_15",
+      "name": "Depot Exit Boost",
+      "x": 4100,
+      "y": 2458,
+      "angle": 1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_16",
+      "name": "Coastal Boulevard Jump",
+      "x": 3212,
+      "y": 880,
+      "angle": 3.142,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_17",
+      "name": "Lighthouse Approach Leap",
+      "x": 4279,
+      "y": 1440,
+      "angle": 3.142,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_18",
+      "name": "East Cove Launch",
+      "x": 4293,
+      "y": 2006,
+      "angle": 3.142,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_19",
+      "name": "Dockside Container Hop",
+      "x": 472,
+      "y": 2580,
+      "angle": 3.142,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_20",
+      "name": "Hilltop Villa Crest",
+      "x": 2706,
+      "y": 569,
+      "angle": 1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_21",
+      "name": "Midnight Expressway Jump",
+      "x": 4840,
+      "y": 3079,
+      "angle": 1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_22",
+      "name": "Regal Alley Catapult",
+      "x": 3400,
+      "y": 1314,
+      "angle": -1.571,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_23",
+      "name": "Fish Market Ramp",
+      "x": 1529,
+      "y": 2580,
+      "angle": 0,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_24",
+      "name": "Grand Seawall Vault",
+      "x": 2484,
+      "y": 3080,
+      "angle": 0,
+      "length": 74,
+      "width": 34
+    },
+    {
+      "id": "ramp_25",
+      "name": "Dawn Horizon Leap",
+      "x": 1035,
+      "y": 880,
+      "angle": 3.142,
+      "length": 74,
+      "width": 34
+    }
+  ],
+  "filmReels": [
+    {
+      "id": "reel_1",
+      "x": 568,
+      "y": 3740,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_2",
+      "x": 1000,
+      "y": 2450,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_3",
+      "x": 2040,
+      "y": 3200,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_4",
+      "x": 600,
+      "y": 760,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_5",
+      "x": 1220,
+      "y": 760,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_6",
+      "x": 1840,
+      "y": 1880,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_7",
+      "x": 3050,
+      "y": 760,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_8",
+      "x": 3750,
+      "y": 760,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_9",
+      "x": 4460,
+      "y": 1320,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_10",
+      "x": 3750,
+      "y": 2480,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_11",
+      "x": 3050,
+      "y": 2480,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_12",
+      "x": 4460,
+      "y": 3220,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_13",
+      "x": 4928,
+      "y": 2587,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_14",
+      "x": 1550,
+      "y": 2100,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_15",
+      "x": 4012,
+      "y": 945,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_16",
+      "x": 4928,
+      "y": 1978,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_17",
+      "x": 4642,
+      "y": 2492,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_18",
+      "x": 3912,
+      "y": 1352,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_19",
+      "x": 1513,
+      "y": 232,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_20",
+      "x": 832,
+      "y": 3104,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_21",
+      "x": 4437,
+      "y": 232,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_22",
+      "x": 4158,
+      "y": 2992,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_23",
+      "x": 1041,
+      "y": 232,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_24",
+      "x": 3341,
+      "y": 792,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_25",
+      "x": 2800,
+      "y": 2940,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_26",
+      "x": 4012,
+      "y": 3263,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_27",
+      "x": 368,
+      "y": 2462,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_28",
+      "x": 2723,
+      "y": 408,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_29",
+      "x": 2357,
+      "y": 2992,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_30",
+      "x": 4188,
+      "y": 1920,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_31",
+      "x": 2052,
+      "y": 2577,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_32",
+      "x": 1452,
+      "y": 2944,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_33",
+      "x": 2154,
+      "y": 2100,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_34",
+      "x": 2698,
+      "y": 2100,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_35",
+      "x": 1628,
+      "y": 929,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_36",
+      "x": 3766,
+      "y": 2992,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_37",
+      "x": 4846,
+      "y": 968,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_38",
+      "x": 1628,
+      "y": 3242,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_39",
+      "x": 309,
+      "y": 1912,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_40",
+      "x": 3488,
+      "y": 2040,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_41",
+      "x": 635,
+      "y": 232,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_42",
+      "x": 4928,
+      "y": 2880,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_43",
+      "x": 989,
+      "y": 1352,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_44",
+      "x": 3454,
+      "y": 408,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_45",
+      "x": 4928,
+      "y": 1531,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_46",
+      "x": 4752,
+      "y": 3112,
+      "district": "marina_hills"
+    },
+    {
+      "id": "reel_47",
+      "x": 368,
+      "y": 1413,
+      "district": "old_town"
+    },
+    {
+      "id": "reel_48",
+      "x": 4928,
+      "y": 473,
+      "district": "film_street"
+    },
+    {
+      "id": "reel_49",
+      "x": 2612,
+      "y": 2572,
+      "district": "harbour_row"
+    },
+    {
+      "id": "reel_50",
+      "x": 3312,
+      "y": 3001,
+      "district": "marina_hills"
+    }
+  ],
+  "laundryLines": [
+    {
+      "x1": 2392,
+      "y1": 462,
+      "x2": 2434,
+      "y2": 472
+    },
+    {
+      "x1": 2392,
+      "y1": 524,
+      "x2": 2434,
+      "y2": 512
+    },
+    {
+      "x1": 571,
+      "y1": 1022,
+      "x2": 613,
+      "y2": 1032
+    },
+    {
+      "x1": 571,
+      "y1": 1084,
+      "x2": 613,
+      "y2": 1072
+    },
+    {
+      "x1": 1811,
+      "y1": 1022,
+      "x2": 1853,
+      "y2": 1032
+    },
+    {
+      "x1": 1811,
+      "y1": 1084,
+      "x2": 1853,
+      "y2": 1072
+    },
+    {
+      "x1": 2392,
+      "y1": 1022,
+      "x2": 2434,
+      "y2": 1032
+    },
+    {
+      "x1": 2392,
+      "y1": 1084,
+      "x2": 2434,
+      "y2": 1072
+    },
+    {
+      "x1": 571,
+      "y1": 1582,
+      "x2": 613,
+      "y2": 1592
+    },
+    {
+      "x1": 571,
+      "y1": 1644,
+      "x2": 613,
+      "y2": 1632
+    },
+    {
+      "x1": 1201,
+      "y1": 1582,
+      "x2": 1243,
+      "y2": 1592
+    },
+    {
+      "x1": 1201,
+      "y1": 1644,
+      "x2": 1243,
+      "y2": 1632
+    },
+    {
+      "x1": 2392,
+      "y1": 1582,
+      "x2": 2434,
+      "y2": 1592
+    },
+    {
+      "x1": 2392,
+      "y1": 1644,
+      "x2": 2434,
+      "y2": 1632
+    },
+    {
+      "x1": 2392,
+      "y1": 2154,
+      "x2": 2434,
+      "y2": 2164
+    },
+    {
+      "x1": 2392,
+      "y1": 2216,
+      "x2": 2434,
+      "y2": 2204
+    }
+  ],
+  "streetLamps": [
+    {
+      "x": 206,
+      "y": 248,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 206,
+      "y": 808,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 206,
+      "y": 1368,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 206,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 206,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 206,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 206,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 846,
+      "y": 248,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 846,
+      "y": 808,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 846,
+      "y": 1368,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 846,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 846,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 846,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 846,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1466,
+      "y": 248,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1466,
+      "y": 808,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1466,
+      "y": 1368,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1466,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1466,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1466,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1466,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2066,
+      "y": 248,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2066,
+      "y": 808,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2066,
+      "y": 1368,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2066,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2066,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2066,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2066,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2626,
+      "y": 248,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 2626,
+      "y": 808,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 2626,
+      "y": 1368,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 2626,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2626,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2626,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2626,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3326,
+      "y": 248,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 3326,
+      "y": 808,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 3326,
+      "y": 1368,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 3326,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3326,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3326,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3326,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4026,
+      "y": 248,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 4026,
+      "y": 808,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 4026,
+      "y": 1368,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 4026,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4026,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4026,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4026,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4766,
+      "y": 248,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 4766,
+      "y": 808,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 4766,
+      "y": 1368,
+      "color": "#ff2e88"
+    },
+    {
+      "x": 4766,
+      "y": 1928,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4766,
+      "y": 2508,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4766,
+      "y": 3008,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4766,
+      "y": 3288,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 360,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 660,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 960,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1260,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1560,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 1860,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2160,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2460,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 2760,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3060,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3360,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3660,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 3960,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4260,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4560,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 4860,
+      "y": 3404,
+      "color": "#ff9e3d"
+    },
+    {
+      "x": 512,
+      "y": 3440,
+      "color": "#ffd166"
+    },
+    {
+      "x": 624,
+      "y": 3440,
+      "color": "#ffd166"
+    },
+    {
+      "x": 512,
+      "y": 3530,
+      "color": "#ffd166"
+    },
+    {
+      "x": 624,
+      "y": 3530,
+      "color": "#ffd166"
+    },
+    {
+      "x": 512,
+      "y": 3620,
+      "color": "#ffd166"
+    },
+    {
+      "x": 624,
+      "y": 3620,
+      "color": "#ffd166"
+    },
+    {
+      "x": 512,
+      "y": 3710,
+      "color": "#ffd166"
+    },
+    {
+      "x": 624,
+      "y": 3710,
+      "color": "#ffd166"
+    },
+    {
+      "x": 512,
+      "y": 3800,
+      "color": "#ffd166"
+    },
+    {
+      "x": 624,
+      "y": 3800,
+      "color": "#ffd166"
+    }
+  ],
+  "palmTrees": [
+    {
+      "x": 2160,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 2360,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 2560,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 2760,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 2960,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 3160,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 3360,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 3560,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 3760,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 3960,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 4160,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 4360,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 4560,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 4760,
+      "y": 3408,
+      "r": 22
+    },
+    {
+      "x": 3510,
+      "y": 2460,
+      "r": 21
+    },
+    {
+      "x": 3980,
+      "y": 2460,
+      "r": 21
+    },
+    {
+      "x": 3510,
+      "y": 2120,
+      "r": 21
+    },
+    {
+      "x": 3980,
+      "y": 2120,
+      "r": 21
+    },
+    {
+      "x": 4210,
+      "y": 2460,
+      "r": 21
+    },
+    {
+      "x": 4720,
+      "y": 2460,
+      "r": 21
+    },
+    {
+      "x": 4210,
+      "y": 2960,
+      "r": 21
+    },
+    {
+      "x": 4720,
+      "y": 2960,
+      "r": 21
+    }
+  ],
+  "vehicleSpawns": [
+    {
+      "kind": "rusty_sedan",
+      "x": 620,
+      "y": 2480,
+      "angle": 0
+    },
+    {
+      "kind": "auto_rickshaw",
+      "x": 1120,
+      "y": 2560,
+      "angle": 0
+    },
+    {
+      "kind": "taxi",
+      "x": 1540,
+      "y": 2006,
+      "angle": 1.5707963267948966
+    },
+    {
+      "kind": "scooter",
+      "x": 1220,
+      "y": 1420,
+      "angle": 0
+    },
+    {
+      "kind": "sports_coupe",
+      "x": 3750,
+      "y": 1420,
+      "angle": 3.141592653589793
+    },
+    {
+      "kind": "police_cruiser",
+      "x": 3050,
+      "y": 2550,
+      "angle": 0
+    },
+    {
+      "kind": "auto_rickshaw",
+      "x": 3050,
+      "y": 880,
+      "angle": 0
+    },
+    {
+      "kind": "taxi",
+      "x": 4100,
+      "y": 3348,
+      "angle": 3.141592653589793
+    },
+    {
+      "kind": "armoured_van",
+      "x": 3250,
+      "y": 2550,
+      "angle": 0
+    },
+    {
+      "kind": "sports_coupe",
+      "x": 4460,
+      "y": 2560,
+      "angle": 0
+    },
+    {
+      "kind": "scooter",
+      "x": 2140,
+      "y": 880,
+      "angle": 1.5707963267948966
+    },
+    {
+      "kind": "rusty_sedan",
+      "x": 1840,
+      "y": 2980,
+      "angle": 0
+    },
+    {
+      "kind": "speedboat",
+      "x": 1340,
+      "y": 3478,
+      "angle": 0
+    }
+  ]
+}

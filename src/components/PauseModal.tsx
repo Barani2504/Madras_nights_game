@@ -1,31 +1,76 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Lock, MapPin, Play, RotateCcw, X } from 'lucide-react';
+import {
+  Check,
+  Download,
+  Gamepad2,
+  HardDrive,
+  Lock,
+  MapPin,
+  Play,
+  RotateCcw,
+  Save,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  COLORBLIND_LABELS,
+  CONTROL_ACTION_LABELS,
+  CONTROL_ACTION_ORDER,
+  DEFAULT_KEY_BINDINGS,
+  formatKeyLabel,
+  normalizeKeyName,
+} from '../game/accessibility';
+import { getDistrictLabel, getDistrictSubtitle, LOCALE_LABELS, t } from '../game/i18n';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from '../game/missions';
-import { GameSettings, HudSnapshot, MissionData, SaveState } from '../game/types';
+import { computeCompletionStats, exportSlotJson } from '../game/save';
+import {
+  ColorblindMode,
+  ControlAction,
+  GameSettings,
+  HudSnapshot,
+  LocaleId,
+  MissionData,
+  SaveSlotId,
+  SaveSlotMetadata,
+  SaveState,
+  TextSpeed,
+  TouchControlsMode,
+} from '../game/types';
 import {
   BAY_EAST_X,
   BUILDINGS,
   DISTRICT_LABELS,
-  DISTRICT_SUBTITLES,
+  DISTRICT_SPLIT_X,
+  DISTRICT_SPLIT_Y,
+  FILM_REELS,
   LANDMARKS,
   ROADS,
   SEA_START_Y,
+  SHOPS,
+  STUNT_RAMPS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../game/worldData';
 
-export type PauseTab = 'map' | 'missions' | 'settings';
+export type PauseTab = 'map' | 'missions' | 'controls' | 'saves' | 'settings';
 
 interface PauseModalProps {
   initialTab: PauseTab;
   hud: HudSnapshot;
   save: SaveState;
   settings: GameSettings;
+  activeSlotId: SaveSlotId;
+  saveSlots: SaveSlotMetadata[];
   onClose: () => void;
   onStartMission: (mission: MissionData) => void;
   onFreeRoam: () => void;
   onSetCustomWaypoint: (pt: { x: number; y: number } | null) => void;
   onUpdateSettings: (next: GameSettings) => void;
+  onSaveToSlot: (slotId: SaveSlotId) => void;
+  onLoadSlot: (slotId: SaveSlotId) => void;
+  onDeleteSlot: (slotId: SaveSlotId) => void;
+  onImportSlot: (slotId: SaveSlotId, rawJson: string) => boolean;
   onResetSave: () => void;
   onReturnTitle: () => void;
 }
@@ -43,23 +88,54 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   hud,
   save,
   settings,
+  activeSlotId,
+  saveSlots,
   onClose,
   onStartMission,
   onFreeRoam,
   onSetCustomWaypoint,
   onUpdateSettings,
+  onSaveToSlot,
+  onLoadSlot,
+  onDeleteSlot,
+  onImportSlot,
   onResetSave,
   onReturnTitle,
 }) => {
   const [tab, setTab] = useState<PauseTab>(initialTab);
   const [missionFilter, setMissionFilter] = useState<'main' | 'side'>('main');
+  const [listeningAction, setListeningAction] = useState<ControlAction | null>(null);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const [importText, setImportText] = useState('');
+  const [importTargetSlot, setImportTargetSlot] = useState<SaveSlotId | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
 
+  // Key rebinding capture or Escape to close pause modal
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (listeningAction) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.key === 'Escape') {
+          setListeningAction(null);
+          return;
+        }
+        const normalized = normalizeKeyName(e.key);
+        const current = settings.keyBindings ?? DEFAULT_KEY_BINDINGS;
+        onUpdateSettings({
+          ...settings,
+          keyBindings: {
+            ...current,
+            [listeningAction]: normalized,
+          },
+        });
+        setListeningAction(null);
+        return;
+      }
+
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -67,18 +143,27 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [listeningAction, settings, onUpdateSettings, onClose]);
 
   const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const rx = (e.clientX - rect.left) / rect.width;
     const ry = (e.clientY - rect.top) / rect.height;
-    const wx = Math.max(220, Math.min(BAY_EAST_X - 40, rx * WORLD_WIDTH));
-    const wy = Math.max(260, Math.min(2660, ry * WORLD_HEIGHT));
+    const wx = Math.max(150, Math.min(BAY_EAST_X - 40, rx * WORLD_WIDTH));
+    const wy = Math.max(160, Math.min(WORLD_HEIGHT - 120, ry * WORLD_HEIGHT));
     onSetCustomWaypoint({ x: wx, y: wy });
   };
 
+  const locale = settings.locale ?? 'en';
   const completedCount = save.completedMissionIds.length;
+  const goldEligibleCount = MAIN_MISSIONS.filter((m) => Boolean(m.goldCriteria)).length;
+  const completion = computeCompletionStats(save, {
+    storyTotal: MAIN_MISSIONS.length,
+    sideTotal: SIDE_MISSIONS.length,
+    reelsTotal: FILM_REELS.length,
+    jumpsTotal: STUNT_RAMPS.length,
+    goldTotal: goldEligibleCount,
+  });
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-4 md:p-8 bg-[#030810]/85">
@@ -88,38 +173,56 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           <div>
             <div className="font-pixel text-lg text-[#eef6f8] tracking-wide">MARINA NIGHTS</div>
             <div className="text-xs font-mono-num text-[#8aa4b5]">
-              {completedCount}/25 Story Missions · ₹{save.cash.toLocaleString('en-IN')} · {save.collectedReels.length}/{hud.totalReels} Film Reels
+              {t(locale, 'pause.complete', { pct: completion.totalPct })} · {completedCount}/25 Story · ₹{save.cash.toLocaleString('en-IN')} · {save.collectedReels.length}/{hud.totalReels} Reels
             </div>
           </div>
 
           {/* Functional Segmented Tab Bar */}
-          <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+          <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
             <button
               type="button"
               onClick={() => setTab('missions')}
-              className={`px-4 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-3 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'missions' ? 'bg-[#ff2e88] text-white' : 'text-[#9cb5c4] hover:text-white'
               }`}
             >
-              Mission Log
+              {t(locale, 'pause.tabMissions')}
             </button>
             <button
               type="button"
               onClick={() => setTab('map')}
-              className={`px-4 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-3 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'map' ? 'bg-[#ff2e88] text-white' : 'text-[#9cb5c4] hover:text-white'
               }`}
             >
-              City Map
+              {t(locale, 'pause.tabMap')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('controls')}
+              className={`px-3 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                tab === 'controls' ? 'bg-[#ff2e88] text-white' : 'text-[#9cb5c4] hover:text-white'
+              }`}
+            >
+              CONTROLS
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('saves')}
+              className={`px-3 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                tab === 'saves' ? 'bg-[#ff2e88] text-white' : 'text-[#9cb5c4] hover:text-white'
+              }`}
+            >
+              SAVES
             </button>
             <button
               type="button"
               onClick={() => setTab('settings')}
-              className={`px-4 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`px-3 py-2 text-xs font-pixel transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 tab === 'settings' ? 'bg-[#ff2e88] text-white' : 'text-[#9cb5c4] hover:text-white'
               }`}
             >
-              Settings
+              {t(locale, 'pause.tabSettings')}
             </button>
           </div>
 
@@ -129,7 +232,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 bg-[#00e5ff] hover:bg-[#3df0ff] text-[#04101a] font-pixel text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              Resume
+              {t(locale, 'pause.resume')}
             </button>
             <button
               type="button"
@@ -170,13 +273,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     {/* Marina Bay water */}
                     <rect width={WORLD_WIDTH} height={WORLD_HEIGHT} fill="#061724" />
                     {/* Land mass */}
-                    <rect x={180} y={250} width={BAY_EAST_X - 180} height={SEA_START_Y - 250} fill="#10212e" />
+                    <rect x={120} y={140} width={BAY_EAST_X - 120} height={SEA_START_Y - 140} fill="#10212e" />
 
                     {/* District subtle color zones */}
-                    <rect x={180} y={250} width={1680} height={1090} fill="#ff9e3d" fillOpacity="0.06" />
-                    <rect x={1860} y={250} width={1560} height={1170} fill="#ff2e88" fillOpacity="0.07" />
-                    <rect x={180} y={1340} width={1680} height={1020} fill="#00e5ff" fillOpacity="0.05" />
-                    <rect x={1860} y={1420} width={1560} height={940} fill="#ffd166" fillOpacity="0.05" />
+                    <rect x={120} y={140} width={DISTRICT_SPLIT_X - 120} height={DISTRICT_SPLIT_Y - 140} fill="#ff9e3d" fillOpacity="0.06" />
+                    <rect x={DISTRICT_SPLIT_X} y={140} width={BAY_EAST_X - DISTRICT_SPLIT_X} height={DISTRICT_SPLIT_Y - 140} fill="#ff2e88" fillOpacity="0.07" />
+                    <rect x={120} y={DISTRICT_SPLIT_Y} width={DISTRICT_SPLIT_X - 120} height={SEA_START_Y - DISTRICT_SPLIT_Y} fill="#00e5ff" fillOpacity="0.05" />
+                    <rect x={DISTRICT_SPLIT_X} y={DISTRICT_SPLIT_Y} width={BAY_EAST_X - DISTRICT_SPLIT_X} height={SEA_START_Y - DISTRICT_SPLIT_Y} fill="#ffd166" fillOpacity="0.05" />
 
                     {/* Roads */}
                     {ROADS.map((r, i) => (
@@ -199,19 +302,19 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     ))}
 
                     {/* District watermarks */}
-                    <text x={820} y={760} fill="#ff9e3d" fillOpacity="0.65" fontSize="96" fontFamily="Silkscreen, monospace" textAnchor="middle">
+                    <text x={(120 + DISTRICT_SPLIT_X) / 2} y={(140 + DISTRICT_SPLIT_Y) / 2} fill="#ff9e3d" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       OLD TOWN
                     </text>
-                    <text x={2640} y={760} fill="#ff2e88" fillOpacity="0.65" fontSize="96" fontFamily="Silkscreen, monospace" textAnchor="middle">
+                    <text x={(DISTRICT_SPLIT_X + BAY_EAST_X) / 2} y={(140 + DISTRICT_SPLIT_Y) / 2} fill="#ff2e88" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       FILM STREET
                     </text>
-                    <text x={960} y={1820} fill="#00e5ff" fillOpacity="0.65" fontSize="96" fontFamily="Silkscreen, monospace" textAnchor="middle">
+                    <text x={(120 + DISTRICT_SPLIT_X) / 2} y={(DISTRICT_SPLIT_Y + SEA_START_Y) / 2} fill="#00e5ff" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       HARBOUR ROW
                     </text>
-                    <text x={2700} y={1840} fill="#ffd166" fillOpacity="0.65" fontSize="96" fontFamily="Silkscreen, monospace" textAnchor="middle">
+                    <text x={(DISTRICT_SPLIT_X + BAY_EAST_X) / 2} y={(DISTRICT_SPLIT_Y + SEA_START_Y) / 2} fill="#ffd166" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       MARINA HILLS
                     </text>
-                    <text x={1820} y={2660} fill="#38bdf8" fillOpacity="0.55" fontSize="82" fontFamily="Silkscreen, monospace" textAnchor="middle">
+                    <text x={BAY_EAST_X / 2} y={SEA_START_Y + 420} fill="#38bdf8" fillOpacity="0.55" fontSize="110" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       MARINA BAY
                     </text>
 
@@ -220,10 +323,23 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       .filter((lm) => lm.icon)
                       .map((lm) => (
                         <g key={lm.id}>
-                          <circle cx={lm.x} cy={lm.y} r="32" fill="#07111a" stroke="#00e5ff" strokeWidth="8" />
-                          <circle cx={lm.x} cy={lm.y} r="12" fill="#eef6f8" />
+                          <circle cx={lm.x} cy={lm.y} r="36" fill="#07111a" stroke="#00e5ff" strokeWidth="8" />
+                          <circle cx={lm.x} cy={lm.y} r="14" fill="#eef6f8" />
                         </g>
                       ))}
+
+                    {/* Shops & Safehouse Diamond Pins */}
+                    {SHOPS.map((shop) => (
+                      <g key={shop.id}>
+                        <polygon
+                          points={`${shop.x},${shop.y - 54} ${shop.x + 54},${shop.y} ${shop.x},${shop.y + 54} ${shop.x - 54},${shop.y}`}
+                          fill="#07111a"
+                          stroke={shop.accent}
+                          strokeWidth="12"
+                        />
+                        <circle cx={shop.x} cy={shop.y} r="16" fill={shop.accent} />
+                      </g>
+                    ))}
 
                     {/* Active Objective Waypoint */}
                     {hud.waypointX !== null && hud.waypointY !== null && (
@@ -231,21 +347,21 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         <circle
                           cx={hud.waypointX}
                           cy={hud.waypointY}
-                          r="78"
+                          r="92"
                           fill={hud.activeMissionTitle ? '#00e5ff' : '#ffd166'}
                           fillOpacity="0.28"
                         />
                         <circle
                           cx={hud.waypointX}
                           cy={hud.waypointY}
-                          r="36"
+                          r="42"
                           fill={hud.activeMissionTitle ? '#00e5ff' : '#ffd166'}
                         />
                       </g>
                     )}
 
                     {/* Player Position */}
-                    <circle cx={hud.playerX} cy={hud.playerY} r="44" fill="#ff2e88" stroke="#ffffff" strokeWidth="14" />
+                    <circle cx={hud.playerX} cy={hud.playerY} r="54" fill="#ff2e88" stroke="#ffffff" strokeWidth="16" />
                   </svg>
                 </div>
               </div>
@@ -253,13 +369,30 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               {/* Right Column: District Guide & Quick Landmarks */}
               <div className="space-y-5">
                 <div>
-                  <h3 className="font-pixel text-xs text-[#00e5ff] mb-3">FOUR DISTRICTS OF MARINA</h3>
+                  <h3 className="font-pixel text-xs text-[#00e5ff] mb-3">{t(locale, 'pause.fourDistricts')}</h3>
                   <div className="space-y-3 text-sm">
                     {(['harbour_row', 'old_town', 'film_street', 'marina_hills'] as const).map((d) => (
                       <div key={d} className="pb-2.5 border-b border-[#00e5ff]/10">
-                        <div className="font-semibold text-[#eef6f8]">{DISTRICT_LABELS[d]}</div>
-                        <div className="text-xs text-[#8aa4b5]">{DISTRICT_SUBTITLES[d]}</div>
+                        <div className="font-semibold text-[#eef6f8]">{getDistrictLabel(locale, d)}</div>
+                        <div className="text-xs text-[#8aa4b5]">{getDistrictSubtitle(locale, d)}</div>
                       </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="font-pixel text-xs text-[#ff2e88] mb-2">SHOPS &amp; SAFEHOUSE</h3>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {SHOPS.map((shop) => (
+                      <button
+                        key={shop.id}
+                        type="button"
+                        onClick={() => onSetCustomWaypoint({ x: shop.x, y: shop.y })}
+                        className="flex items-center justify-between px-3 py-1.5 text-xs text-left bg-[#0d1c2b] hover:bg-[#142b40] text-[#cfe4ee] transition-colors cursor-pointer"
+                      >
+                        <span className="truncate">{shop.name}</span>
+                        <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: shop.accent }} />
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -267,9 +400,10 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 <div>
                   <h3 className="font-pixel text-xs text-[#ffd166] mb-2">QUICK GPS PINS</h3>
                   <div className="grid grid-cols-1 gap-1.5">
-                    {['gears_garage', 'radio_marina', 'regal_cinema', 'neon_lotus', 'sundari_dock', 'lighthouse', 'zafar_fort', 'commissioner_villa'].map(
+                    {['marina_hospital', 'police_depot', 'radio_marina', 'regal_cinema', 'neon_lotus', 'sundari_dock', 'lighthouse', 'zafar_fort', 'commissioner_villa'].map(
                       (key) => {
                         const lm = LANDMARKS[key];
+                        if (!lm) return null;
                         return (
                           <button
                             key={key}
@@ -292,6 +426,54 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           {/* ================= MISSION LOG (25 MAIN + SIDE ACTIVITIES) ================= */}
           {tab === 'missions' && (
             <div className="space-y-5">
+              {/* City Completion Tracker */}
+              <div className="bg-[#08131f] border border-[#00e5ff]/25 p-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-pixel text-xs text-[#00e5ff]">MARINA COMPLETION TRACKER</div>
+                    <div className="text-[11px] text-[#8aa4b5]">
+                      Story 40% · Side Activities 15% · Film Reels 15% · Stunt Jumps 15% · Gold Medals 15%
+                    </div>
+                  </div>
+                  <div className="font-mono-num text-2xl font-bold text-[#ffd166]">
+                    {completion.totalPct}%
+                  </div>
+                </div>
+                <div className="w-full h-2 bg-[#142332]">
+                  <div
+                    className="h-full bg-[#00e5ff] transition-all duration-300"
+                    style={{ width: `${completion.totalPct}%` }}
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs font-mono-num">
+                  {[
+                    { label: 'STORY', done: completion.storyDone, total: completion.storyTotal, color: '#ff2e88' },
+                    { label: 'SIDE JOBS', done: completion.sideDone, total: completion.sideTotal, color: '#00e5ff' },
+                    { label: 'FILM REELS', done: completion.reelsDone, total: completion.reelsTotal, color: '#ffd166' },
+                    { label: 'STUNT JUMPS', done: completion.jumpsDone, total: completion.jumpsTotal, color: '#ff9e3d' },
+                    { label: 'GOLD MEDALS', done: completion.goldDone, total: completion.goldTotal, color: '#10b981' },
+                  ].map((stat) => (
+                    <div key={stat.label} className="bg-[#0d1c2b] border border-white/5 px-2.5 py-2">
+                      <div className="flex items-center justify-between text-[10px] text-[#8aa4b5]">
+                        <span>{stat.label}</span>
+                        <span className="text-[#eef6f8]">
+                          {stat.done}/{stat.total}
+                        </span>
+                      </div>
+                      <div className="w-full h-1 bg-[#18293a] mt-1.5">
+                        <div
+                          className="h-full"
+                          style={{
+                            width: `${Math.min(100, (stat.done / Math.max(1, stat.total)) * 100)}%`,
+                            backgroundColor: stat.color,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
                   <button
@@ -348,6 +530,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
                           {actMissions.map((m) => {
                             const done = save.completedMissionIds.includes(m.id);
+                            const gold = (save.goldMedalMissionIds ?? []).includes(m.id);
                             const unlocked =
                               settings.sandboxUnlockAll ||
                               m.number <= save.currentMissionIndex + 1 ||
@@ -368,9 +551,18 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                                     </span>
                                     <span className="truncate">{m.title}</span>
                                     {done && <Check className="w-4 h-4 text-[#10b981] shrink-0" />}
+                                    {gold && (
+                                      <span
+                                        title="Gold Medal Earned"
+                                        className="text-xs font-mono-num text-[#ffd166] shrink-0"
+                                      >
+                                        ★
+                                      </span>
+                                    )}
                                   </div>
                                   <div className="text-xs text-[#8aa4b5] mt-0.5 truncate">
                                     {DISTRICT_LABELS[m.district]} · Reward ₹{m.rewardCash.toLocaleString('en-IN')}
+                                    {m.goldCriteria && !gold ? ` · Gold: ${m.goldCriteria.description}` : ''}
                                   </div>
                                 </div>
 
@@ -396,27 +588,332 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {SIDE_MISSIONS.map((m) => (
+                  {SIDE_MISSIONS.map((m) => {
+                    const sideDone = (save.completedSideIds ?? []).includes(m.id);
+                    return (
+                      <div
+                        key={m.id}
+                        className="flex items-center justify-between gap-3 px-4 py-3.5 bg-[#0e1c2b] border border-[#00e5ff]/20 hover:border-[#ffd166]/55 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-sm font-semibold text-[#eef6f8]">
+                            <span className="truncate">{m.title}</span>
+                            {sideDone && <Check className="w-4 h-4 text-[#10b981] shrink-0" />}
+                          </div>
+                          <div className="text-xs text-[#8aa4b5] mt-0.5">
+                            {m.subtitle} · ₹{m.rewardCash.toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onStartMission(m)}
+                          className="flex items-center gap-1.5 px-3.5 py-2 bg-[#00e5ff] hover:bg-[#3df0ff] text-[#04101a] text-xs font-pixel cursor-pointer shrink-0 whitespace-nowrap"
+                        >
+                          <Play className="w-3 h-3" />
+                          <span>{sideDone ? 'Replay' : 'Start'}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ================= CONTROLS (KEY REBINDING, GAMEPAD & TOUCH) ================= */}
+          {tab === 'controls' && (
+            <div className="space-y-6">
+              {/* Gamepad & Touch Device Row */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="bg-[#08131f] border border-[#00e5ff]/25 p-4 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 font-pixel text-xs text-[#00e5ff]">
+                      <Gamepad2 className="w-4 h-4" />
+                      <span>GAMEPAD SUPPORT</span>
+                    </div>
+                    <span
+                      className={`text-[11px] font-mono-num ${
+                        hud.gamepadConnected ? 'text-[#10b981]' : 'text-[#8aa4b5]'
+                      }`}
+                    >
+                      {hud.gamepadConnected ? 'CONNECTED' : 'STANDBY'}
+                    </span>
+                  </div>
+                  <div className="text-xs text-[#9cb5c4] leading-relaxed">
+                    Left Stick / D-Pad: Move &amp; Steer · Right Stick: Aim · RT: Fire / Gas · LT: Brake ·
+                    X: Enter / Interact · B: Roll / Drift · Y: Weapon · RB: Radio · LB: Horn · Start: Pause
+                  </div>
+                </div>
+
+                <div className="bg-[#08131f] border border-[#00e5ff]/25 p-4 flex flex-col justify-between gap-3">
+                  <div>
+                    <div className="font-pixel text-xs text-[#00e5ff]">MOBILE TOUCH CONTROLS</div>
+                    <div className="text-xs text-[#8aa4b5] mt-1">
+                      Virtual thumbstick and action buttons (Auto detects touch screens)
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20 self-start">
+                    {(['auto', 'on', 'off'] as TouchControlsMode[]).map((tm) => (
+                      <button
+                        key={tm}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, touchControls: tm })}
+                        className={`px-3 py-1 text-xs uppercase cursor-pointer ${
+                          (settings.touchControls ?? 'auto') === tm
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {tm}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Keyboard Rebinding List */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-pixel text-xs text-[#ffd166]">KEYBOARD REBINDING</h3>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Click any binding and press a new key (Esc cancels). Arrow keys remain active as movement backup.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        keyBindings: { ...DEFAULT_KEY_BINDINGS },
+                      })
+                    }
+                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs border border-[#00e5ff]/30 text-[#00e5ff] hover:bg-[#00e5ff]/10 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reset Default Keys</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                  {CONTROL_ACTION_ORDER.map((action) => {
+                    const meta = CONTROL_ACTION_LABELS[action];
+                    const bindings = settings.keyBindings ?? DEFAULT_KEY_BINDINGS;
+                    const isListening = listeningAction === action;
+                    return (
+                      <div
+                        key={action}
+                        className={`flex items-center justify-between gap-3 px-3.5 py-2.5 border ${
+                          isListening
+                            ? 'bg-[#1a132b] border-[#ff2e88]'
+                            : 'bg-[#0d1c2b] border-[#00e5ff]/15'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#eef6f8]">{meta.label}</div>
+                          <div className="text-[11px] text-[#7e98aa] truncate">{meta.hint}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setListeningAction(isListening ? null : action)}
+                          className={`px-3 py-1.5 text-xs font-mono-num min-w-[82px] text-center cursor-pointer shrink-0 ${
+                            isListening
+                              ? 'bg-[#ff2e88] text-white'
+                              : 'bg-[#060f18] border border-[#00e5ff]/35 text-[#00e5ff] hover:border-[#00e5ff]'
+                          }`}
+                        >
+                          {isListening ? 'PRESS KEY...' : formatKeyLabel(bindings[action])}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ================= MULTIPLE SAVE SLOTS & MIGRATIONS ================= */}
+          {tab === 'saves' && (
+            <div className="max-w-3xl space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-pixel text-xs text-[#00e5ff]">SAVE SLOTS &amp; AUTOSAVE</h3>
+                  <div className="text-xs text-[#8aa4b5]">
+                    Versioned Schema v3 with automatic legacy migration and periodic 45s autosave.
+                  </div>
+                </div>
+                {saveNotice && (
+                  <div className="text-xs font-mono-num text-[#ffd166] bg-[#08131f] border border-[#ffd166]/40 px-3 py-1">
+                    {saveNotice}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                {saveSlots.map((slot) => {
+                  const isActive = slot.slotId === activeSlotId;
+                  return (
                     <div
-                      key={m.id}
-                      className="flex items-center justify-between gap-3 px-4 py-3.5 bg-[#0e1c2b] border border-[#00e5ff]/20 hover:border-[#ffd166]/55 transition-colors"
+                      key={slot.slotId}
+                      className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 border ${
+                        isActive
+                          ? 'bg-[#102336] border-[#00e5ff]/55'
+                          : 'bg-[#08131f] border-[#00e5ff]/18'
+                      }`}
                     >
                       <div className="min-w-0">
-                        <div className="text-sm font-semibold text-[#eef6f8]">{m.title}</div>
-                        <div className="text-xs text-[#8aa4b5] mt-0.5">
-                          {m.subtitle} · ₹{m.rewardCash.toLocaleString('en-IN')}
+                        <div className="flex items-center gap-2 text-xs font-pixel text-[#eef6f8]">
+                          <HardDrive className="w-3.5 h-3.5 text-[#00e5ff]" />
+                          <span>{slot.label.toUpperCase()}</span>
+                          {isActive && (
+                            <span className="text-[10px] font-mono-num text-[#00e5ff]">ACTIVE</span>
+                          )}
+                          {slot.isAutosave && (
+                            <span className="text-[10px] font-mono-num text-[#ffd166]">AUTO</span>
+                          )}
+                          {!slot.isEmpty && (
+                            <span className="text-[10px] font-mono-num text-[#6d8a9c]">
+                              v{slot.version}
+                            </span>
+                          )}
                         </div>
+                        {slot.isEmpty ? (
+                          <div className="text-xs font-mono-num text-[#6d8a9c] mt-1">
+                            Empty slot
+                          </div>
+                        ) : (
+                          <div className="text-xs font-mono-num text-[#9cb5c4] mt-1">
+                            {slot.completedMissions}/25 Story · ₹{slot.cash.toLocaleString('en-IN')} ·{' '}
+                            {slot.completionPct}% ·{' '}
+                            {slot.savedAt ? new Date(slot.savedAt).toLocaleString() : 'Saved'}
+                          </div>
+                        )}
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onStartMission(m)}
-                        className="flex items-center gap-1.5 px-3.5 py-2 bg-[#00e5ff] hover:bg-[#3df0ff] text-[#04101a] text-xs font-pixel cursor-pointer shrink-0 whitespace-nowrap"
-                      >
-                        <Play className="w-3 h-3" />
-                        <span>Start</span>
-                      </button>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {!slot.isAutosave && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSaveToSlot(slot.slotId);
+                              setSaveNotice(`Saved progress to ${slot.label}.`);
+                            }}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-[#ff2e88] hover:bg-[#ff4796] text-white font-pixel text-[11px] cursor-pointer"
+                          >
+                            <Save className="w-3 h-3" />
+                            <span>SAVE</span>
+                          </button>
+                        )}
+                        {!slot.isEmpty && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onLoadSlot(slot.slotId);
+                              setSaveNotice(`Loaded ${slot.label}.`);
+                            }}
+                            className="flex items-center gap-1 px-3 py-1.5 bg-[#00e5ff] hover:bg-[#3df0ff] text-[#04101a] font-pixel text-[11px] cursor-pointer"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>LOAD</span>
+                          </button>
+                        )}
+                        {!slot.isEmpty && (
+                          <button
+                            type="button"
+                            title="Copy JSON Backup"
+                            onClick={() => {
+                              const json = exportSlotJson(slot.slotId);
+                              if (navigator.clipboard?.writeText) {
+                                void navigator.clipboard.writeText(json);
+                                setSaveNotice(`Copied ${slot.label} JSON backup to clipboard.`);
+                              } else {
+                                setImportTargetSlot(slot.slotId);
+                                setImportText(json);
+                              }
+                            }}
+                            className="p-1.5 border border-[#00e5ff]/30 text-[#00e5ff] hover:bg-[#00e5ff]/10 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!slot.isAutosave && (
+                          <button
+                            type="button"
+                            title="Import JSON into Slot"
+                            onClick={() => {
+                              setImportTargetSlot(slot.slotId);
+                              setImportText('');
+                            }}
+                            className="p-1.5 border border-[#ffd166]/35 text-[#ffd166] hover:bg-[#ffd166]/10 cursor-pointer"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        {!slot.isEmpty && (
+                          <button
+                            type="button"
+                            title="Delete Slot"
+                            onClick={() => {
+                              onDeleteSlot(slot.slotId);
+                              setSaveNotice(`Deleted ${slot.label}.`);
+                            }}
+                            className="p-1.5 border border-[#ff3b5c]/35 text-[#ff3b5c] hover:bg-[#ff3b5c]/15 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  ))}
+                  );
+                })}
+              </div>
+
+              {importTargetSlot && (
+                <div className="bg-[#060f18] border border-[#ffd166]/40 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-xs font-pixel text-[#ffd166]">
+                    <span>IMPORT SAVE JSON INTO {importTargetSlot.toUpperCase()}</span>
+                    <button
+                      type="button"
+                      onClick={() => setImportTargetSlot(null)}
+                      className="text-[#8aa4b5] hover:text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <textarea
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                    rows={4}
+                    placeholder="Paste exported Marina Nights save JSON (v1/v2/v3 supported)..."
+                    className="w-full bg-[#040a11] border border-[#00e5ff]/25 p-2.5 text-xs font-mono-num text-[#eef6f8] focus:outline-none focus:border-[#00e5ff]"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setImportTargetSlot(null)}
+                      className="px-3 py-1.5 text-xs text-[#8aa4b5] hover:text-white cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const ok = onImportSlot(importTargetSlot, importText);
+                        setSaveNotice(
+                          ok
+                            ? `Imported and migrated save into ${importTargetSlot.toUpperCase()}.`
+                            : 'Invalid save JSON — please verify the pasted backup.'
+                        );
+                        if (ok) {
+                          setImportTargetSlot(null);
+                          setImportText('');
+                        }
+                      }}
+                      className="px-4 py-1.5 bg-[#00e5ff] text-[#04101a] font-pixel text-xs cursor-pointer"
+                    >
+                      IMPORT &amp; MIGRATE
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -424,14 +921,16 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
           {/* ================= SETTINGS ================= */}
           {tab === 'settings' && (
-            <div className="max-w-xl space-y-6">
+            <div className="max-w-2xl space-y-6">
               <div className="space-y-4">
-                <h3 className="font-pixel text-xs text-[#00e5ff]">VISUAL &amp; WEATHER</h3>
+                <h3 className="font-pixel text-xs text-[#00e5ff]">VISUAL &amp; ACCESSIBILITY</h3>
 
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
-                    <div className="text-sm font-semibold text-[#eef6f8]">CRT Scanline Filter</div>
-                    <div className="text-xs text-[#8aa4b5]">1987 broadcast monitor scanline overlay</div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">CRT Broadcast Shader</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      1987 scanlines, phosphor curvature &amp; vignette ({hud.rendererKind === 'webgl' ? 'WebGL GLSL' : 'CSS fallback'})
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -450,8 +949,135 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Screen Shake</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Camera impact shake on crashes, explosions, gunfire &amp; cutscenes
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        screenShake: settings.screenShake === false ? true : false,
+                      })
+                    }
+                    className={`px-4 py-1.5 text-xs font-pixel cursor-pointer ${
+                      settings.screenShake !== false
+                        ? 'bg-[#00e5ff] text-[#04101a]'
+                        : 'bg-[#122233] text-[#9cb5c4]'
+                    }`}
+                  >
+                    {settings.screenShake !== false ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Near-3D Depth</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Perspective rooftops, building walls &amp; windows, cast shadows and lifted vehicles. Turn off for a flat look on slower devices
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        depth25d: settings.depth25d === false ? true : false,
+                      })
+                    }
+                    className={`px-4 py-1.5 text-xs font-pixel cursor-pointer ${
+                      settings.depth25d !== false
+                        ? 'bg-[#00e5ff] text-[#04101a]'
+                        : 'bg-[#122233] text-[#9cb5c4]'
+                    }`}
+                  >
+                    {settings.depth25d !== false ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Reduced Flashing (Police Strobes)</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Replaces rapid red/blue siren strobes, neon flicker &amp; cutscene flashes with calm steady light
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        reducedFlashing: !settings.reducedFlashing,
+                      })
+                    }
+                    className={`px-4 py-1.5 text-xs font-pixel cursor-pointer ${
+                      settings.reducedFlashing
+                        ? 'bg-[#00e5ff] text-[#04101a]'
+                        : 'bg-[#122233] text-[#9cb5c4]'
+                    }`}
+                  >
+                    {settings.reducedFlashing ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Colourblind-Safe Palette</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      {COLORBLIND_LABELS[settings.colorblindMode ?? 'none'].desc}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['none', 'deuteranopia', 'protanopia', 'tritanopia'] as ColorblindMode[]).map(
+                      (cb) => (
+                        <button
+                          key={cb}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, colorblindMode: cb })}
+                          className={`px-2.5 py-1 text-xs cursor-pointer ${
+                            (settings.colorblindMode ?? 'none') === cb
+                              ? 'bg-[#ff2e88] text-white font-semibold'
+                              : 'text-[#8aa4b5] hover:text-white'
+                          }`}
+                        >
+                          {COLORBLIND_LABELS[cb].label}
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Graphics Renderer</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Active: {hud.rendererKind === 'webgl' ? 'PixiJS WebGL (Hardware)' : 'Canvas 2D (Fallback)'}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['webgl', 'canvas2d'] as const).map((pref) => (
+                      <button
+                        key={pref}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, rendererPreference: pref })}
+                        className={`px-3 py-1 text-xs cursor-pointer ${
+                          (settings.rendererPreference ?? 'webgl') === pref
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {pref === 'webgl' ? 'WebGL' : 'Canvas 2D'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">Monsoon Rain Intensity</div>
-                    <div className="text-xs text-[#8aa4b5]">Adjust falling rain particle density</div>
+                    <div className="text-xs text-[#8aa4b5]">Adjusts weather cycle bias &amp; rain audio</div>
                   </div>
                   <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
                     {(['light', 'monsoon', 'storm'] as const).map((lvl) => (
@@ -473,7 +1099,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               </div>
 
               <div className="space-y-4">
-                <h3 className="font-pixel text-xs text-[#00e5ff]">AUDIO &amp; RADIO</h3>
+                <h3 className="font-pixel text-xs text-[#00e5ff]">AUDIO MIXER &amp; RADIO</h3>
 
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
@@ -493,10 +1119,50 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   </button>
                 </div>
 
+                {/* Volume Sliders: Master, Music, SFX, Radio */}
+                {(
+                  [
+                    { key: 'masterVolume', label: 'Master Volume', fallback: 0.85 },
+                    { key: 'musicVolume', label: 'Adaptive Music Volume', fallback: 0.75 },
+                    { key: 'sfxVolume', label: 'SFX & Ambience Volume', fallback: 0.9 },
+                    { key: 'radioVolume', label: 'FM Radio Volume', fallback: 0.8 },
+                  ] as const
+                ).map((slider) => {
+                  const val = Math.round(((settings[slider.key] ?? slider.fallback) as number) * 100);
+                  return (
+                    <div
+                      key={slider.key}
+                      className="flex items-center justify-between gap-4 py-1.5 border-b border-[#00e5ff]/10"
+                    >
+                      <span className="text-xs font-semibold text-[#cfe4ee] w-44">
+                        {slider.label}
+                      </span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={5}
+                        value={val}
+                        aria-label={slider.label}
+                        onChange={(e) =>
+                          onUpdateSettings({
+                            ...settings,
+                            [slider.key]: Number(e.target.value) / 100,
+                          })
+                        }
+                        className="flex-1 accent-[#00e5ff] cursor-pointer"
+                      />
+                      <span className="text-xs font-mono-num text-[#00e5ff] w-10 text-right">
+                        {val}%
+                      </span>
+                    </div>
+                  );
+                })}
+
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
-                    <div className="text-sm font-semibold text-[#eef6f8]">FM Radio Music</div>
-                    <div className="text-xs text-[#8aa4b5]">Press R in-game to switch stations</div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">{t(locale, 'settings.radioMusic')}</div>
+                    <div className="text-xs text-[#8aa4b5]">Press R in-game to switch stations (auto-layers calm/tension/chase)</div>
                   </div>
                   <button
                     type="button"
@@ -509,8 +1175,105 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         : 'bg-[#122233] text-[#9cb5c4]'
                     }`}
                   >
-                    {settings.radioEnabled ? 'ON' : 'OFF'}
+                    {settings.radioEnabled ? t(locale, 'settings.on') : t(locale, 'settings.off')}
                   </button>
+                </div>
+              </div>
+
+              {/* STORY, SUBTITLES & LANGUAGE */}
+              <div className="space-y-4">
+                <h3 className="font-pixel text-xs text-[#00e5ff]">{t(locale, 'settings.storyHeader')}</h3>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">{t(locale, 'settings.subtitlesTitle')}</div>
+                    <div className="text-xs text-[#8aa4b5]">{t(locale, 'settings.subtitlesDesc')}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        subtitlesEnabled: settings.subtitlesEnabled === false ? true : false,
+                      })
+                    }
+                    className={`px-4 py-1.5 text-xs font-pixel cursor-pointer ${
+                      settings.subtitlesEnabled !== false
+                        ? 'bg-[#00e5ff] text-[#04101a]'
+                        : 'bg-[#122233] text-[#9cb5c4]'
+                    }`}
+                  >
+                    {settings.subtitlesEnabled !== false ? t(locale, 'settings.on') : t(locale, 'settings.off')}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">{t(locale, 'settings.subtitleSizeTitle')}</div>
+                    <div className="text-xs text-[#8aa4b5]">{t(locale, 'settings.subtitleSizeDesc')}</div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['normal', 'large'] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, subtitleSize: sz })}
+                        className={`px-3 py-1 text-xs capitalize cursor-pointer ${
+                          (settings.subtitleSize ?? 'normal') === sz
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">{t(locale, 'settings.textSpeedTitle')}</div>
+                    <div className="text-xs text-[#8aa4b5]">{t(locale, 'settings.textSpeedDesc')}</div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['slow', 'normal', 'fast', 'instant'] as TextSpeed[]).map((spd) => (
+                      <button
+                        key={spd}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, textSpeed: spd })}
+                        className={`px-2.5 py-1 text-xs capitalize cursor-pointer ${
+                          (settings.textSpeed ?? 'normal') === spd
+                            ? 'bg-[#ff2e88] text-white font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {spd}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">{t(locale, 'settings.languageTitle')}</div>
+                    <div className="text-xs text-[#8aa4b5]">{t(locale, 'settings.languageDesc')}</div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20 shrink-0">
+                    {(['en', 'ta', 'hi'] as LocaleId[]).map((loc) => (
+                      <button
+                        key={loc}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, locale: loc })}
+                        className={`px-2.5 py-1 text-xs cursor-pointer whitespace-nowrap ${
+                          locale === loc
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {LOCALE_LABELS[loc].split(' ')[0]}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -520,7 +1283,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   onClick={onReturnTitle}
                   className="px-4 py-2 text-xs font-semibold border border-[#00e5ff]/30 text-[#eef6f8] hover:bg-[#122638] cursor-pointer"
                 >
-                  Return to Title Screen
+                  {t(locale, 'settings.returnTitle')}
                 </button>
                 <button
                   type="button"
@@ -528,7 +1291,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#ff3b5c] hover:bg-[#ff3b5c]/10 border border-[#ff3b5c]/35 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>Reset Save Data</span>
+                  <span>{t(locale, 'settings.resetSave')}</span>
                 </button>
               </div>
             </div>

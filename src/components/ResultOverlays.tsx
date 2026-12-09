@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { MissionData } from '../game/types';
+import { t } from '../game/i18n';
+import { LocaleId, MissionData } from '../game/types';
 import { WEAPONS } from '../game/worldData';
 
 interface MissionPassedProps {
   mission: MissionData;
   cashEarned: number;
+  goldEarned?: boolean;
+  locale?: LocaleId;
   hasNextMission: boolean;
   onNextMission: () => void;
   onFreeRoam: () => void;
@@ -13,6 +16,8 @@ interface MissionPassedProps {
 export const MissionPassedOverlay: React.FC<MissionPassedProps> = ({
   mission,
   cashEarned,
+  goldEarned,
+  locale = 'en',
   hasNextMission,
   onNextMission,
   onFreeRoam,
@@ -50,21 +55,32 @@ export const MissionPassedOverlay: React.FC<MissionPassedProps> = ({
     <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#030810]/80">
       <div className="w-full max-w-md bg-[#0a1520] border border-[#ffd166]/55 p-8 text-center shadow-[0_0_50px_rgba(255,209,102,0.18)]">
         <div className="text-xs font-mono-num text-[#00e5ff] tracking-widest mb-2">
-          {mission.isSide ? 'SIDE ACTIVITY COMPLETE' : `MISSION ${mission.number} OF 25`}
+          {mission.isSide
+            ? t(locale, 'result.sideComplete')
+            : t(locale, 'result.missionOf', { num: mission.number })}
         </div>
         <h2 className="font-pixel text-2xl md:text-3xl text-[#ffd166] tracking-wider mb-1">
-          MISSION PASSED
+          {t(locale, 'result.missionPassed')}
         </h2>
         <div className="text-sm text-[#cfe4ee] mb-6">{mission.title}</div>
 
         <div className="py-4 my-4 border-y border-[#00e5ff]/20 space-y-2">
-          <div className="text-xs font-mono-num text-[#8aa4b5]">REWARD TALLY</div>
+          <div className="text-xs font-mono-num text-[#8aa4b5]">{t(locale, 'result.rewardTally')}</div>
           <div className="font-mono-num text-3xl font-bold text-[#ffd166]">
             +₹{tally.toLocaleString('en-IN')}
           </div>
+          {goldEarned ? (
+            <div className="text-xs font-pixel text-[#ffd166] bg-[#ffd166]/12 border border-[#ffd166]/40 py-1.5 px-3 inline-block">
+              {t(locale, 'result.goldEarned')}
+            </div>
+          ) : mission.goldCriteria ? (
+            <div className="text-[11px] font-mono-num text-[#8aa4b5] pt-1">
+              {t(locale, 'result.goldTarget', { desc: mission.goldCriteria.description })}
+            </div>
+          ) : null}
           {mission.unlocksWeapon && (
             <div className="text-xs font-pixel text-[#00e5ff] pt-1">
-              WEAPON UNLOCKED: {WEAPONS[mission.unlocksWeapon].name}
+              {t(locale, 'result.weaponUnlocked', { name: WEAPONS[mission.unlocksWeapon].name })}
             </div>
           )}
         </div>
@@ -76,7 +92,7 @@ export const MissionPassedOverlay: React.FC<MissionPassedProps> = ({
               onClick={onNextMission}
               className="w-full sm:w-auto px-6 py-3 bg-[#ff2e88] hover:bg-[#ff4796] text-white font-pixel text-xs cursor-pointer whitespace-nowrap"
             >
-              Next Mission
+              {t(locale, 'result.nextMission')}
             </button>
           )}
           <button
@@ -84,7 +100,7 @@ export const MissionPassedOverlay: React.FC<MissionPassedProps> = ({
             onClick={onFreeRoam}
             className="w-full sm:w-auto px-6 py-3 bg-[#122334] hover:bg-[#1a324a] border border-[#00e5ff]/35 text-[#eef6f8] font-pixel text-xs cursor-pointer whitespace-nowrap"
           >
-            Continue Free Roam
+            {t(locale, 'result.continueFreeRoam')}
           </button>
         </div>
       </div>
@@ -93,54 +109,86 @@ export const MissionPassedOverlay: React.FC<MissionPassedProps> = ({
 };
 
 interface DownOverlayProps {
-  kind: 'WASTED' | 'BUSTED';
+  kind: 'WASTED' | 'BUSTED' | 'MISSION_FAILED';
+  failReason?: string | null;
+  locale?: LocaleId;
   hasActiveMission: boolean;
+  hasCheckpoint?: boolean;
+  onRetryCheckpoint?: () => void;
   onRetryMission: () => void;
-  onRespawnGarage: () => void;
+  onRespawnRecovery: () => void;
 }
 
 export const PlayerDownOverlay: React.FC<DownOverlayProps> = ({
   kind,
+  failReason,
+  locale = 'en',
   hasActiveMission,
+  hasCheckpoint,
+  onRetryCheckpoint,
   onRetryMission,
-  onRespawnGarage,
+  onRespawnRecovery,
 }) => {
-  const accent = kind === 'WASTED' ? '#ff3b5c' : '#38bdf8';
+  const accent =
+    kind === 'WASTED' ? '#ff3b5c' : kind === 'BUSTED' ? '#38bdf8' : '#ff9e3d';
+  const heading = kind === 'MISSION_FAILED' ? t(locale, 'result.missionFailed') : kind;
+
+  const fallbackText =
+    kind === 'WASTED'
+      ? t(locale, 'result.wastedDesc')
+      : kind === 'BUSTED'
+        ? t(locale, 'result.bustedDesc')
+        : t(locale, 'result.failedDefault');
 
   return (
     <div className="fixed inset-0 z-30 flex items-center justify-center p-6 bg-[#03050a]/88">
       <div
-        className="w-full max-w-md bg-[#09121c] p-8 text-center border"
+        className="w-full max-w-lg bg-[#09121c] p-8 text-center border"
         style={{ borderColor: `${accent}80` }}
       >
         <h2
-          className="font-pixel text-4xl tracking-widest mb-3"
+          className="font-pixel text-3xl md:text-4xl tracking-widest mb-3"
           style={{ color: accent }}
         >
-          {kind}
+          {heading}
         </h2>
-        <p className="text-sm text-[#9cb5c4] mb-7">
-          {kind === 'WASTED'
-            ? "Marina General patched you up before the monsoon washed out the streets."
-            : "Inspector Rao's squad brought you in. Gears paid your bail at the Harbour Row desk."}
+        <p className="text-sm text-[#dbeaf2] mb-2">
+          {failReason || fallbackText}
         </p>
+        {failReason && kind !== 'MISSION_FAILED' && (
+          <p className="text-xs text-[#8aa4b5] mb-6">{fallbackText}</p>
+        )}
+        {(!failReason || kind === 'MISSION_FAILED') && <div className="mb-6" />}
 
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
+        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3">
+          {hasCheckpoint && onRetryCheckpoint && (
+            <button
+              type="button"
+              onClick={onRetryCheckpoint}
+              className="w-full sm:w-auto px-6 py-3 bg-[#00e5ff] hover:bg-[#3df0ff] text-[#04101a] font-pixel text-xs cursor-pointer whitespace-nowrap"
+            >
+              {t(locale, 'result.retryCheckpoint')}
+            </button>
+          )}
           {hasActiveMission && (
             <button
               type="button"
               onClick={onRetryMission}
               className="w-full sm:w-auto px-6 py-3 bg-[#ff2e88] hover:bg-[#ff4796] text-white font-pixel text-xs cursor-pointer whitespace-nowrap"
             >
-              Retry Mission
+              {hasCheckpoint ? t(locale, 'result.restartMission') : t(locale, 'result.retryMission')}
             </button>
           )}
           <button
             type="button"
-            onClick={onRespawnGarage}
+            onClick={onRespawnRecovery}
             className="w-full sm:w-auto px-6 py-3 bg-[#122334] hover:bg-[#1a324a] border border-[#00e5ff]/35 text-[#eef6f8] font-pixel text-xs cursor-pointer whitespace-nowrap"
           >
-            Respawn at Garage
+            {kind === 'WASTED'
+              ? t(locale, 'result.wakeHospital')
+              : kind === 'BUSTED'
+                ? t(locale, 'result.releasePolice')
+                : t(locale, 'result.returnFreeRoam')}
           </button>
         </div>
       </div>
