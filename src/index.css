@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --mn-bg: #060d14;
+    --mn-surface: #0c1824;
+    --mn-surface-elev: #122233;
+    --mn-border: rgba(0, 229, 255, 0.16);
+    --mn-pink: #ff2e88;
+    --mn-cyan: #00e5ff;
+    --mn-amber: #ff9e3d;
+    --mn-gold: #ffd166;
+    --mn-text: #eef6f8;
+    --mn-muted: #8aa4b5;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--mn-bg);
+    color: var(--mn-text);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+}
+
+.font-pixel {
+  font-family: 'Silkscreen', monospace;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Optional subtle CRT scanline overlay (toggleable in Settings) */
+.mn-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.18) 3px,
+    rgba(0, 0, 0, 0.18) 4px
+  );
+}
+
+/* Soft screen vignette */
+.mn-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(6, 13, 20, 0) 58%,
+    rgba(3, 8, 14, 0.68) 100%
+  );
+}
+
+@keyframes siren-flash {
+  0%, 49% {
+    color: #ff3b5c;
+    filter: drop-shadow(0 0 6px rgba(255, 59, 92, 0.85));
+  }
+  50%, 100% {
+    color: #29b6f6;
+    filter: drop-shadow(0 0 6px rgba(41, 182, 246, 0.85));
+  }
+}
+
+.animate-siren {
+  animation: siren-flash 0.55s steps(2, end) infinite;
+}
+
+/* Custom sleek scrollbars for Mission Log / Settings */
+.mn-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.mn-scroll::-webkit-scrollbar-track {
+  background: rgba(6, 13, 20, 0.5);
+}
+.mn-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 229, 255, 0.28);
+  border-radius: 3px;
+}
+.mn-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 46, 136, 0.55);
+}

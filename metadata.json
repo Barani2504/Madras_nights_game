@@ -1,0 +1,6 @@
+{
+  "name": "Marina Nights",
+  "description": "A top-down 2D Neon Monsoon 1987 open-world crime game set in the coastal port city of Marina.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
