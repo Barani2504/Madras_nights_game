@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Gamepad2, Map, Pause, Radio, Save, Volume2, VolumeX } from 'lucide-react';
+import { Gamepad2, Map, Pause, Radio, Save, Video, Volume2, VolumeX } from 'lucide-react';
 import {
   AccessiblePalette,
   DEFAULT_KEY_BINDINGS,
@@ -7,6 +7,7 @@ import {
   getAccessiblePalette,
 } from '../game/accessibility';
 import { getTextSpeedConfig, t } from '../game/i18n';
+import { VICE_CAMERA_PRESET_LABELS } from '../game/render/viceCamera';
 import { GameSettings, HudSnapshot, WeaponId } from '../game/types';
 import { BAY_EAST_X, ROADS, SEA_START_Y, WEAPONS } from '../game/worldData';
 
@@ -17,6 +18,7 @@ interface GameHudProps {
   onTogglePause: () => void;
   onToggleMap: () => void;
   onCycleRadio: () => void;
+  onCycleCamera: () => void;
   onToggleMute: () => void;
   onSelectWeapon: (w: WeaponId) => void;
 }
@@ -28,6 +30,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTogglePause,
   onToggleMap,
   onCycleRadio,
+  onCycleCamera,
   onToggleMute,
   onSelectWeapon,
 }) => {
@@ -244,6 +247,18 @@ export const GameHud: React.FC<GameHudProps> = ({
             <div className="flex items-center gap-1 pointer-events-auto">
               <button
                 type="button"
+                onClick={onCycleCamera}
+                title={
+                  hud.rendererKind === 'webgl3d'
+                    ? `Cycle Camera View (V) · ${VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']}`
+                    : 'Switch to 3D Vice City Camera (V)'
+                }
+                className="p-2 bg-[#07111a]/88 hover:bg-[#122638] border border-[#00e5ff]/25 text-[#ffd166] transition-colors cursor-pointer"
+              >
+                <Video className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
                 onClick={onCycleRadio}
                 title="Cycle Radio Station (R)"
                 className="p-2 bg-[#07111a]/88 hover:bg-[#122638] border border-[#00e5ff]/25 text-[#00e5ff] transition-colors cursor-pointer"
@@ -435,12 +450,17 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
 
         {/* Right balance spacer showing active weapon, clock, weather & radio freq quietly */}
-        <div className="hidden md:flex flex-col items-end justify-end w-44 text-right text-[11px] font-mono-num text-[#8aa4b5]">
+        <div className="hidden md:flex flex-col items-end justify-end w-48 text-right text-[11px] font-mono-num text-[#8aa4b5]">
           <div style={{ color: weaponInfo.color }}>{weaponInfo.name}</div>
           <div>{hud.radioStation.freq} · {hud.radioStation.name}</div>
           {hud.clockLabel && hud.weatherLabel && (
             <div className="text-[#6d8a9c]">
               {hud.clockLabel} · {hud.weatherLabel} · {t(locale, 'hud.hp')} {hud.health}
+            </div>
+          )}
+          {hud.rendererKind === 'webgl3d' && (
+            <div className="text-[10px] text-[#00e5ff]/75">
+              V: {VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']} · RMB Drag: Look
             </div>
           )}
         </div>

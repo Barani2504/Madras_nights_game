@@ -301,6 +301,8 @@ export type KeyBindings = Record<ControlAction, string>;
 export type ColorblindMode = 'none' | 'deuteranopia' | 'protanopia' | 'tritanopia';
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'autosave';
+export type CameraViewMode = 'third_person' | 'top_down';
+export type ViceCameraPreset = 'chase_close' | 'chase_far' | 'cinematic_low' | 'tactical_high';
 
 export interface SaveSlotMetadata {
   slotId: SaveSlotId;
@@ -321,6 +323,10 @@ export interface GameSettings {
   muted: boolean;
   radioEnabled: boolean;
   sandboxUnlockAll: boolean;
+  /** Primary camera perspective: 3D Vice City behind-the-back chase camera or classic top-down. */
+  cameraMode?: CameraViewMode;
+  /** Active 3D chase camera distance/angle preset (cycled with V). */
+  cameraPreset?: ViceCameraPreset;
   rendererPreference?: 'webgl' | 'canvas2d';
   locale?: LocaleId;
   subtitlesEnabled?: boolean;
@@ -407,7 +413,9 @@ export interface HudSnapshot {
   completionPct?: number;
   clockLabel?: string;
   weatherLabel?: string;
-  rendererKind?: 'webgl' | 'canvas2d';
+  rendererKind?: 'webgl' | 'canvas2d' | 'webgl3d';
+  cameraMode?: CameraViewMode;
+  cameraPreset?: ViceCameraPreset;
   subtitleText?: string | null;
   subtitleSpeaker?: string | null;
   musicIntensity?: MusicIntensity;

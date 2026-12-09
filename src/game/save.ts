@@ -1,5 +1,6 @@
 import { DEFAULT_KEY_BINDINGS, sanitizeKeyBindings } from './accessibility';
 import {
+  CameraViewMode,
   ColorblindMode,
   GameSettings,
   KaiOutfitId,
@@ -8,6 +9,7 @@ import {
   SaveState,
   TouchControlsMode,
   VehicleKind,
+  ViceCameraPreset,
   WeaponId,
 } from './types';
 
@@ -79,6 +81,8 @@ export const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
   radioEnabled: true,
   sandboxUnlockAll: false,
+  cameraMode: 'third_person',
+  cameraPreset: 'chase_close',
   rendererPreference: 'webgl',
   locale: 'en',
   subtitlesEnabled: true,
@@ -537,9 +541,26 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     const cbModes: readonly ColorblindMode[] = ['none', 'deuteranopia', 'protanopia', 'tritanopia'];
     const touchModes: readonly TouchControlsMode[] = ['auto', 'on', 'off'];
+    const camModes: readonly CameraViewMode[] = ['third_person', 'top_down'];
+    const camPresets: readonly ViceCameraPreset[] = [
+      'chase_close',
+      'chase_far',
+      'cinematic_low',
+      'tactical_high',
+    ];
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      cameraMode:
+        typeof parsed.cameraMode === 'string' &&
+        camModes.includes(parsed.cameraMode as CameraViewMode)
+          ? (parsed.cameraMode as CameraViewMode)
+          : DEFAULT_SETTINGS.cameraMode,
+      cameraPreset:
+        typeof parsed.cameraPreset === 'string' &&
+        camPresets.includes(parsed.cameraPreset as ViceCameraPreset)
+          ? (parsed.cameraPreset as ViceCameraPreset)
+          : DEFAULT_SETTINGS.cameraPreset,
       rainIntensity:
         parsed.rainIntensity === 'light' ||
         parsed.rainIntensity === 'monsoon' ||

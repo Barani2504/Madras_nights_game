@@ -18,6 +18,7 @@ import { MAIN_MISSIONS } from './game/missions';
 import { Canvas2DRenderer } from './game/render/canvas2dRenderer';
 import { PixiRenderer } from './game/render/pixiRenderer';
 import { Renderer } from './game/render/renderer';
+import { ThreeRenderer } from './game/render/threeRenderer';
 import {
   autosaveState,
   DEFAULT_SAVE,
@@ -129,6 +130,7 @@ export default function App() {
   });
   const [assetsReady, setAssetsReady] = useState(false);
 
+  const cameraMode = settings.cameraMode ?? 'third_person';
   const rendererPref = settings.rendererPreference ?? 'webgl';
 
   // Refs for stable callbacks inside engine
@@ -186,7 +188,22 @@ export default function App() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       let activeRenderer: Renderer;
-      if (rendererPref === 'webgl') {
+      if (cameraMode === 'third_person') {
+        try {
+          setLoadingProgress({ stage: 'Building 3D Vice City coastline...', percent: 96 });
+          activeRenderer = new ThreeRenderer(canvas, w, h, dpr);
+        } catch {
+          if (rendererPref === 'webgl') {
+            try {
+              activeRenderer = await PixiRenderer.create(canvas, atlas, w, h, dpr);
+            } catch {
+              activeRenderer = new Canvas2DRenderer(canvas, atlas);
+            }
+          } else {
+            activeRenderer = new Canvas2DRenderer(canvas, atlas);
+          }
+        }
+      } else if (rendererPref === 'webgl') {
         try {
           setLoadingProgress({ stage: 'Starting PixiJS WebGL renderer...', percent: 96 });
           activeRenderer = await PixiRenderer.create(canvas, atlas, w, h, dpr);
@@ -282,6 +299,10 @@ export default function App() {
               setShopViewState(engine.getShopViewState());
             }
           },
+          onSettingsChanged: (nextSettings) => {
+            setSettings(nextSettings);
+            persistSettings(nextSettings);
+          },
         },
         activeRenderer,
         atlas
@@ -309,7 +330,7 @@ export default function App() {
       engineRef.current = null;
       audioRef.current = null;
     };
-  }, [rendererPref]);
+  }, [cameraMode, rendererPref]);
 
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     setSettings(next);
@@ -623,7 +644,7 @@ export default function App() {
       {/* Isolated Full-Viewport 60fps Canvas Container (fresh DOM canvas per renderer backend) */}
       <div className="absolute inset-0">
         <canvas
-          key={rendererPref}
+          key={`${cameraMode}_${rendererPref}`}
           ref={canvasRef}
           className="block w-full h-full cursor-crosshair"
         />
@@ -675,6 +696,7 @@ export default function App() {
               setScreen('PAUSED');
             }}
             onCycleRadio={() => engineRef.current?.cycleRadio()}
+            onCycleCamera={() => engineRef.current?.cycleCameraPreset()}
             onToggleMute={handleToggleMute}
             onSelectWeapon={handleSelectWeapon}
           />

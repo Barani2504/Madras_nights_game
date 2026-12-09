@@ -3,6 +3,11 @@ import { MarinaAudio } from './audio';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from './missions';
 import { Canvas2DRenderer } from './render/canvas2dRenderer';
 import { Renderer } from './render/renderer';
+import {
+  cameraRelativeMove,
+  cycleViceCameraPreset,
+  VICE_CAMERA_PRESET_LABELS,
+} from './render/viceCamera';
 import { SeededRng } from './rng';
 import { computeCompletionStats } from './save';
 import {
@@ -87,6 +92,7 @@ export interface EngineCallbacks {
   onToggleMap: () => void;
   onOpenShop?: (shop: ShopEntrance) => void;
   onStartOutroCutscene: (mission: MissionData, goldEarned?: boolean) => void;
+  onSettingsChanged?: (settings: GameSettings) => void;
 }
 
 /**
@@ -260,6 +266,10 @@ export class MarinaEngine {
         },
         onSelectWeapon: (w) => this.selectWeapon(w),
         onDodgeRoll: () => this.triggerDodgeRoll(),
+        onCycleCamera: () => this.cycleCameraPreset(),
+        onCameraOrbit: (deltaYaw, deltaPitch) => {
+          this.renderer.adjustCameraOrbit?.(deltaYaw, deltaPitch);
+        },
       },
       this.settings.keyBindings
     );
@@ -326,6 +336,27 @@ export class MarinaEngine {
     this.environment.syncFromSettings(settings);
     this.envState = this.environment.getState();
     this.audio.setWeatherAudio(this.envState.rainAudioGain, this.envState.rainAudioFreq);
+    this.emitHud();
+  }
+
+  public cycleCameraPreset(): void {
+    if ((this.settings.cameraMode ?? 'third_person') === 'top_down') {
+      const next: GameSettings = {
+        ...this.settings,
+        cameraMode: 'third_person',
+        cameraPreset: this.settings.cameraPreset ?? 'chase_close',
+      };
+      this.settings = next;
+      this.callbacks.onSettingsChanged?.(next);
+      this.showToast('Camera: 3D Vice City View');
+      this.emitHud();
+      return;
+    }
+    const nextPreset = cycleViceCameraPreset(this.settings.cameraPreset ?? 'chase_close');
+    const next: GameSettings = { ...this.settings, cameraPreset: nextPreset };
+    this.settings = next;
+    this.callbacks.onSettingsChanged?.(next);
+    this.showToast(`Camera: ${VICE_CAMERA_PRESET_LABELS[nextPreset]}`);
     this.emitHud();
   }
 
@@ -1131,7 +1162,10 @@ export class MarinaEngine {
     if (this.player.vehicleId !== null) return;
     if ((this.player.dodgeCooldown ?? 0) > 0) return;
 
-    const move = this.input.getMoveVector();
+    const rawMove = this.input.getMoveVector();
+    const move = this.renderer.isThirdPerson?.()
+      ? cameraRelativeMove(rawMove.x, rawMove.y, this.renderer.getCameraYaw?.() ?? 0)
+      : rawMove;
     let dx = move.x;
     let dy = move.y;
 
@@ -1174,10 +1208,19 @@ export class MarinaEngine {
       }
     }
 
-    const move = this.input.getMoveVector();
+    const is3d = Boolean(this.renderer.isThirdPerson?.());
+    const rawMove = this.input.getMoveVector();
+    const camYaw = is3d ? (this.renderer.getCameraYaw?.() ?? 0) : 0;
+    const move = is3d ? cameraRelativeMove(rawMove.x, rawMove.y, camYaw) : rawMove;
     const ix = move.x;
     const iy = move.y;
     const mag = Math.hypot(ix, iy);
+
+    // Classic Vice City gentle camera follow while running sideways on foot
+    if (is3d && Math.abs(rawMove.x) > 0.15 && !this.input.isActionHeld('fire')) {
+      this.renderer.adjustCameraOrbit?.(rawMove.x * dt * 0.78, 0);
+    }
+
     if ((this.player.dodgeTimer ?? 0) > 0) {
       this.player.vx = (this.player.dodgeDirX ?? Math.cos(this.player.angle)) * 395;
       this.player.vy = (this.player.dodgeDirY ?? Math.sin(this.player.angle)) * 395;
@@ -1202,12 +1245,21 @@ export class MarinaEngine {
 
     const padAim = this.input.getAimVector();
     if (padAim) {
-      this.player.angle = Math.atan2(padAim.y, padAim.x);
+      const aimVec = is3d ? cameraRelativeMove(padAim.x, padAim.y, camYaw) : padAim;
+      this.player.angle = Math.atan2(aimVec.y, aimVec.x);
     } else if (this.input.shouldUseMouseAim()) {
-      const vp = this.renderer.getViewportSize();
-      const worldMouseX = this.cam.x - vp.width / 2 + this.input.mouseScreenX;
-      const worldMouseY = this.cam.y - vp.height / 2 + this.input.mouseScreenY;
-      this.player.angle = Math.atan2(worldMouseY - this.player.y, worldMouseX - this.player.x);
+      const projected = this.renderer.screenToWorld?.(
+        this.input.mouseScreenX,
+        this.input.mouseScreenY
+      );
+      if (projected) {
+        this.player.angle = Math.atan2(projected.y - this.player.y, projected.x - this.player.x);
+      } else {
+        const vp = this.renderer.getViewportSize();
+        const worldMouseX = this.cam.x - vp.width / 2 + this.input.mouseScreenX;
+        const worldMouseY = this.cam.y - vp.height / 2 + this.input.mouseScreenY;
+        this.player.angle = Math.atan2(worldMouseY - this.player.y, worldMouseX - this.player.x);
+      }
     } else if (mag > 0.12) {
       this.player.angle = Math.atan2(iy, ix);
     }
@@ -1776,8 +1828,8 @@ export class MarinaEngine {
       }
     } else if (!nearbyPrompt && activeVeh) {
       nearbyPrompt = VEHICLE_SPECS[activeVeh.kind].isBoat
-        ? 'WASD Pilot Boat · Space Brake · F Dock & Exit'
-        : 'Space Drift · H Horn · F Exit Vehicle';
+        ? 'WASD Pilot Boat · Space Brake · V Camera · F Dock & Exit'
+        : 'Space Drift · H Horn · V Camera · F Exit Vehicle';
     }
 
     const wp = this.getCurrentWaypoint();
@@ -1867,6 +1919,8 @@ export class MarinaEngine {
       clockLabel: this.envState.clockLabel,
       weatherLabel: this.envState.weatherLabel,
       rendererKind: this.renderer.kind,
+      cameraMode: this.settings.cameraMode ?? 'third_person',
+      cameraPreset: this.settings.cameraPreset ?? 'chase_close',
       subtitleText: this.subtitleText,
       subtitleSpeaker: this.subtitleSpeaker,
       musicIntensity: this.audio.getMusicIntensity(),

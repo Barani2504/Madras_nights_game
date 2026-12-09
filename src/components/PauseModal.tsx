@@ -23,8 +23,10 @@ import {
 } from '../game/accessibility';
 import { getDistrictLabel, getDistrictSubtitle, LOCALE_LABELS, t } from '../game/i18n';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from '../game/missions';
+import { VICE_CAMERA_PRESETS, VICE_CAMERA_PRESET_LABELS } from '../game/render/viceCamera';
 import { computeCompletionStats, exportSlotJson } from '../game/save';
 import {
+  CameraViewMode,
   ColorblindMode,
   ControlAction,
   GameSettings,
@@ -925,6 +927,68 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               <div className="space-y-4">
                 <h3 className="font-pixel text-xs text-[#00e5ff]">VISUAL &amp; ACCESSIBILITY</h3>
 
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Camera View</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      3D Vice City behind-the-back / chase camera (RMB drag to look, V to cycle) or classic overhead top-down
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(
+                      [
+                        { id: 'third_person', label: '3D Vice City' },
+                        { id: 'top_down', label: 'Top-Down 2D' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            ...settings,
+                            cameraMode: opt.id as CameraViewMode,
+                          })
+                        }
+                        className={`px-3 py-1 text-xs cursor-pointer ${
+                          (settings.cameraMode ?? 'third_person') === opt.id
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {(settings.cameraMode ?? 'third_person') === 'third_person' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                    <div>
+                      <div className="text-sm font-semibold text-[#eef6f8]">3D Chase Camera Angle</div>
+                      <div className="text-xs text-[#8aa4b5]">
+                        Press <span className="text-[#ffd166] font-mono-num">V</span> anytime in-game to cycle chase distances
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                      {VICE_CAMERA_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, cameraPreset: preset })}
+                          className={`px-2.5 py-1 text-xs cursor-pointer ${
+                            (settings.cameraPreset ?? 'chase_close') === preset
+                              ? 'bg-[#ff2e88] text-white font-semibold'
+                              : 'text-[#8aa4b5] hover:text-white'
+                          }`}
+                        >
+                          {VICE_CAMERA_PRESET_LABELS[preset]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">CRT Broadcast Shader</div>
@@ -1053,7 +1117,12 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">Graphics Renderer</div>
                     <div className="text-xs text-[#8aa4b5]">
-                      Active: {hud.rendererKind === 'webgl' ? 'PixiJS WebGL (Hardware)' : 'Canvas 2D (Fallback)'}
+                      Active:{' '}
+                      {hud.rendererKind === 'webgl3d'
+                        ? 'Three.js WebGL 3D (Vice City View)'
+                        : hud.rendererKind === 'webgl'
+                          ? 'PixiJS WebGL (Top-Down Hardware)'
+                          : 'Canvas 2D (Fallback)'}
                     </div>
                   </div>
                   <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">

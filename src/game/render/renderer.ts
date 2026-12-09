@@ -7,10 +7,11 @@ export interface ViewportSize {
 
 /**
  * Swappable rendering backend interface.
- * Canvas2DRenderer is the default/fallback implementation; Phase 2 plugs in PixiJS WebGL here.
+ * Supports Three.js 3D Vice City Chase View ('webgl3d'), PixiJS Top-Down ('webgl'),
+ * and Canvas 2D fallback ('canvas2d').
  */
 export interface Renderer {
-  readonly kind: 'canvas2d' | 'webgl';
+  readonly kind: 'canvas2d' | 'webgl' | 'webgl3d';
   resize(width: number, height: number, dpr: number): void;
   getViewportSize(): ViewportSize;
   /**
@@ -18,4 +19,12 @@ export interface Renderer {
    */
   render(state: RenderWorldState, alpha: number): void;
   dispose(): void;
+  /** True when the renderer presents a 3D third-person behind-the-back view (GTA Vice City style). */
+  isThirdPerson?(): boolean;
+  /** Current horizontal camera look heading in 2D world radians (0 = East, +PI/2 = South). */
+  getCameraYaw?(): number;
+  /** Applies user mouse/gamepad orbit deltas in 3D third-person mode. */
+  adjustCameraOrbit?(deltaYaw: number, deltaPitch: number): void;
+  /** Projects screen pixel coordinates onto the 2D simulation world plane for mouse aiming. */
+  screenToWorld?(screenX: number, screenY: number): { x: number; y: number } | null;
 }

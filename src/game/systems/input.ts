@@ -13,6 +13,8 @@ export interface InputCallbacks {
   onCycleWeapon: (dir: 1 | -1) => void;
   onSelectWeapon: (weapon: WeaponId) => void;
   onDodgeRoll?: () => void;
+  onCycleCamera?: () => void;
+  onCameraOrbit?: (deltaYaw: number, deltaPitch: number) => void;
 }
 
 export interface DriveInput {
@@ -60,9 +62,16 @@ export class InputManager {
   private readonly boundBlur: () => void;
   private readonly boundMouseMove: (e: MouseEvent) => void;
   private readonly boundMouseDown: (e: MouseEvent) => void;
-  private readonly boundMouseUp: () => void;
+  private readonly boundMouseUp: (e: MouseEvent) => void;
   private readonly boundWheel: (e: WheelEvent) => void;
   private readonly boundContextMenu: (e: MouseEvent) => void;
+  private rmbDown = false;
+  private rmbStartX = 0;
+  private rmbStartY = 0;
+  private rmbLastX = 0;
+  private rmbLastY = 0;
+  private rmbDragged = false;
+  private rmbDownTime = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -85,7 +94,7 @@ export class InputManager {
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     window.addEventListener('blur', this.boundBlur);
-    canvas.addEventListener('mousemove', this.boundMouseMove);
+    window.addEventListener('mousemove', this.boundMouseMove);
     canvas.addEventListener('mousedown', this.boundMouseDown);
     window.addEventListener('mouseup', this.boundMouseUp);
     canvas.addEventListener('wheel', this.boundWheel, { passive: true });
@@ -106,6 +115,8 @@ export class InputManager {
     this.virtualStickX = 0;
     this.virtualStickY = 0;
     this.mouseDown = false;
+    this.rmbDown = false;
+    this.rmbDragged = false;
     this.gamepadFire = false;
     this.gamepadSprint = false;
     this.gamepadHandbrake = false;
@@ -349,13 +360,17 @@ export class InputManager {
       this.callbacks.onUnlockAudio();
       this.callbacks.onHorn();
     }
+    if (edge(11)) {
+      this.callbacks.onUnlockAudio();
+      this.callbacks.onCycleCamera?.();
+    }
   }
 
   public dispose(): void {
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     window.removeEventListener('blur', this.boundBlur);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
+    window.removeEventListener('mousemove', this.boundMouseMove);
     this.canvas.removeEventListener('mousedown', this.boundMouseDown);
     window.removeEventListener('mouseup', this.boundMouseUp);
     this.canvas.removeEventListener('wheel', this.boundWheel);
@@ -430,6 +445,10 @@ export class InputManager {
       this.callbacks.onDodgeRoll?.();
       return;
     }
+    if (key === 'v' && !e.repeat) {
+      this.callbacks.onCycleCamera?.();
+      return;
+    }
     if (key === '1') this.callbacks.onSelectWeapon('fists');
     if (key === '2') this.callbacks.onSelectWeapon('pipe');
     if (key === '3') this.callbacks.onSelectWeapon('pistol');
@@ -453,6 +472,19 @@ export class InputManager {
     this.mouseScreenX = e.clientX - rect.left;
     this.mouseScreenY = e.clientY - rect.top;
     this.lastAimSource = 'mouse';
+
+    if (this.rmbDown && this.callbacks.getMode() === 'PLAYING') {
+      const dx = e.clientX - this.rmbLastX;
+      const dy = e.clientY - this.rmbLastY;
+      this.rmbLastX = e.clientX;
+      this.rmbLastY = e.clientY;
+      if (!this.rmbDragged && Math.hypot(e.clientX - this.rmbStartX, e.clientY - this.rmbStartY) >= 6) {
+        this.rmbDragged = true;
+      }
+      if (this.rmbDragged) {
+        this.callbacks.onCameraOrbit?.(dx * 0.0062, -dy * 0.0042);
+      }
+    }
   }
 
   private handleMouseDown(e: MouseEvent): void {
@@ -460,7 +492,13 @@ export class InputManager {
     this.callbacks.onUnlockAudio();
     this.lastAimSource = 'mouse';
     if (e.button === 2) {
-      this.callbacks.onDodgeRoll?.();
+      this.rmbDown = true;
+      this.rmbStartX = e.clientX;
+      this.rmbStartY = e.clientY;
+      this.rmbLastX = e.clientX;
+      this.rmbLastY = e.clientY;
+      this.rmbDragged = false;
+      this.rmbDownTime = performance.now();
       return;
     }
     if (e.button !== 0) return;
@@ -473,8 +511,20 @@ export class InputManager {
     }
   }
 
-  private handleMouseUp(): void {
-    this.mouseDown = false;
+  private handleMouseUp(e: MouseEvent): void {
+    if (e.button === 2 && this.rmbDown) {
+      const wasDragged = this.rmbDragged;
+      const elapsed = performance.now() - this.rmbDownTime;
+      this.rmbDown = false;
+      this.rmbDragged = false;
+      if (!wasDragged && elapsed < 280 && this.callbacks.getMode() === 'PLAYING') {
+        this.callbacks.onDodgeRoll?.();
+      }
+      return;
+    }
+    if (e.button === 0) {
+      this.mouseDown = false;
+    }
   }
 
   private handleWheel(e: WheelEvent): void {
