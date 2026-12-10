@@ -166,17 +166,21 @@ export class SkyAtmosphere {
     this.moonMat.opacity = nightVis * 0.92;
     this.moonMesh.position.set(lunar.dirX * 3100, lunar.dirY * 3100, lunar.dirZ * 3100);
 
-    // Periodic real-sky PMREM IBL refresh (~every 15 in-game minutes, GPU only)
+    // Periodic real-sky PMREM IBL refresh (~every 15 in-game minutes, GPU only; guarded against GPU quirks)
     const iblBucket = Math.floor(clockHours * 4) * 10 + (heavyStorm ? 2 : overcast ? 1 : 0);
     if (enableDynamicIbl && iblBucket !== this.lastIblBucket) {
       this.lastIblBucket = iblBucket;
-      applySkyUniforms(this.pmremSky);
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const nextRT = pmrem.fromScene(this.pmremScene, 0.05);
-      pmrem.dispose();
-      if (this.currentEnvRT) this.currentEnvRT.dispose();
-      this.currentEnvRT = nextRT;
-      scene.environment = nextRT.texture;
+      try {
+        applySkyUniforms(this.pmremSky);
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const nextRT = pmrem.fromScene(this.pmremScene, 0.05);
+        pmrem.dispose();
+        if (this.currentEnvRT) this.currentEnvRT.dispose();
+        this.currentEnvRT = nextRT;
+        scene.environment = nextRT.texture;
+      } catch (err) {
+        console.warn('[SkyAtmosphere] Dynamic PMREM refresh skipped:', err);
+      }
     }
 
     // Physical lighting intensities & Kelvin-calibrated colours
@@ -206,8 +210,8 @@ export class SkyAtmosphere {
     const hemiGroundHex = solar.daylight < 0.15 ? 0x181f29 : 0x4a453c;
     const hemiIntensity = (0.52 + solar.daylight * 0.75) * (heavyStorm ? 0.85 : 1.0);
 
-    // Subtle physical eye-adaptation exposure (slightly lifted at night for legibility, controlled at noon)
-    const exposure = solar.daylight < 0.2 ? 1.14 : isTwilight ? 1.08 : 1.0;
+    // Skin-safe AgX eye-adaptation exposure (keeps South Indian skin tones rich at noon without blowing out, legible at night)
+    const exposure = solar.daylight < 0.2 ? 1.05 : isTwilight ? 1.01 : 0.94;
 
     return {
       solar,

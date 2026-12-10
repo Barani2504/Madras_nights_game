@@ -1,23 +1,92 @@
 import * as THREE from 'three';
 import type { CharacterSpriteVariant } from '../assets/palette';
+import {
+  generateCharacterFaceCanvas,
+  type CharacterFaceOptions,
+} from '../assets/proceduralAtlas';
 import type { VehicleKind, WeaponId } from '../types';
 import { VEHICLE_SPECS } from '../worldData';
+
+export type MadrasOutfitStyle =
+  | 'shirt'
+  | 'lungi'
+  | 'saree'
+  | 'bush_shirt'
+  | 'khaki_police'
+  | 'auto_driver_khaki';
+
+export type MadrasHairStyle =
+  | 'short_crop'
+  | 'side_parted'
+  | 'bun'
+  | 'long_braid'
+  | 'turban'
+  | 'police_cap';
+
+export type MadrasVehicleArchetype =
+  | 'ambassador'
+  | 'padmini'
+  | 'maruti800'
+  | 'auto_rickshaw'
+  | 'chetak_scooter'
+  | 'enfield_bullet'
+  | 'contessa'
+  | 'police_jeep'
+  | 'mtc_bus'
+  | 'tata_lorry'
+  | 'swat_van'
+  | 'speedboat';
+
+export interface CharacterVariation {
+  outfitStyle: MadrasOutfitStyle;
+  hairStyle: MadrasHairStyle;
+  skinHex: string;
+  skinInt: number;
+  hairInt: number;
+  shirtInt: number;
+  pantsInt: number;
+  accentInt: number;
+  heightScale: number;
+  moustache: 'none' | 'thin' | 'bushy';
+  sunglasses: boolean;
+  bindi: boolean;
+  ageLines: boolean;
+}
+
+export interface ThreeModelTextures {
+  clothNormalMap?: THREE.Texture;
+  carFlakeNormalMap?: THREE.Texture;
+  carWearRoughnessMap?: THREE.Texture;
+  tireTreadNormalMap?: THREE.Texture;
+  createTnNumberPlateTexture?: (plateText: string, isCommercial?: boolean) => THREE.CanvasTexture;
+}
 
 export interface VehicleRig {
   group: THREE.Group;
   bodyPivot: THREE.Group;
+  proceduralRoot: THREE.Group;
   kind: VehicleKind;
-  wheels: THREE.Mesh[];
+  archetype: MadrasVehicleArchetype;
+  wheels: THREE.Object3D[];
   frontWheelPivots: THREE.Group[];
   chassisMat: THREE.MeshPhysicalMaterial;
   brakeLightMat: THREE.MeshStandardMaterial;
+  headlightMat: THREE.MeshStandardMaterial;
+  indicatorLeftMat: THREE.MeshStandardMaterial;
+  indicatorRightMat: THREE.MeshStandardMaterial;
+  glassMat: THREE.MeshPhysicalMaterial;
   baseColor: THREE.Color;
+  baseRoughness: number;
+  baseClearcoat: number;
+  baseClearcoatRoughness: number;
   headlightCones: THREE.Mesh[];
   lightbarRed?: THREE.Mesh;
   lightbarBlue?: THREE.Mesh;
   sirenRedMat?: THREE.MeshStandardMaterial;
   sirenBlueMat?: THREE.MeshStandardMaterial;
   wakeMesh?: THREE.Mesh;
+  glbRoot?: THREE.Object3D | null;
+  isGlbReplaced?: boolean;
   // Kinematic suspension state (zero per-frame allocations)
   prevSpeed: number;
   prevAngle: number;
@@ -29,12 +98,19 @@ export interface VehicleRig {
 export interface CharacterRig {
   group: THREE.Group;
   bodyGroup: THREE.Group;
+  proceduralRoot: THREE.Group;
+  pelvisGroup: THREE.Group;
   torsoGroup: THREE.Group;
+  shoulderGroup: THREE.Group;
   headGroup: THREE.Group;
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
+  leftKnee: THREE.Group;
+  rightKnee: THREE.Group;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  leftElbow: THREE.Group;
+  rightElbow: THREE.Group;
   weaponGroup: THREE.Group;
   weaponMeshes: {
     pipe: THREE.Object3D;
@@ -50,6 +126,13 @@ export interface CharacterRig {
   shirtMat: THREE.MeshStandardMaterial;
   pantsMat: THREE.MeshStandardMaterial;
   baseShirtColor: THREE.Color;
+  outfitStyle: MadrasOutfitStyle;
+  hairStyle: MadrasHairStyle;
+  heightScale: number;
+  glbMixer?: THREE.AnimationMixer | null;
+  glbClips?: THREE.AnimationClip[];
+  glbRoot?: THREE.Object3D | null;
+  isGlbReplaced?: boolean;
 }
 
 export interface LighthouseRig {
@@ -71,6 +154,14 @@ export interface StreetlampGeometries {
   lensGeo: THREE.BufferGeometry;
 }
 
+/** Deterministic unsigned 32-bit hash (zero Math.random). */
+function hashSeed(seed: number, salt: number): number {
+  let h = Math.imul((seed | 0) ^ 0x9e3779b9, 2654435761) ^ Math.imul(salt | 0, 2246822519);
+  h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+  h = (h ^ (h >>> 13)) >>> 0;
+  return h;
+}
+
 function parseHex(css: string, fallback: number): number {
   if (css.startsWith('#')) {
     const clean = css.slice(1);
@@ -79,6 +170,324 @@ function parseHex(css: string, fallback: number): number {
     if (!Number.isNaN(n)) return n;
   }
   return fallback;
+}
+
+const SOUTH_INDIAN_SKIN_TONES: ReadonlyArray<{ hex: string; int: number }> = [
+  { hex: '#c78d62', int: 0xc78d62 },
+  { hex: '#b5794f', int: 0xb5794f },
+  { hex: '#9e633c', int: 0x9e633c },
+  { hex: '#87502e', int: 0x87502e },
+  { hex: '#d19b72', int: 0xd19b72 },
+  { hex: '#78462a', int: 0x78462a },
+];
+
+const MADRAS_SHIRT_COLORS = [
+  0xd8d3c6, // crisp Madras cotton ivory
+  0x4f788f, // coastal slate blue
+  0xc97b42, // warm marigold ochre
+  0x2e7a6d, // Bay teal
+  0xa84852, // muted rose-crimson
+  0x667d54, // tropical sage
+  0xb8964c, // mustard linen
+  0x575b78, // evening indigo
+];
+
+const MADRAS_SAREE_COLORS = [
+  0xb8334e, // Kanchipuram crimson silk
+  0x1d6f78, // peacock blue-green
+  0xc47e2b, // temple turmeric gold
+  0x7a346e, // deep aubergine silk
+  0x2c6e49, // banana-leaf green
+  0xc95542, // vermilion coral
+];
+
+const MADRAS_LUNGI_COLORS = [
+  0x2b4a62, // classic indigo check
+  0x6d323a, // maroon Madras plaid
+  0x2f5e48, // bottle green check
+  0xdfd8c6, // white cotton veshti
+];
+
+const MADRAS_CAR_PAINTS = [
+  0xd6cfc0, // classic cream Ambassador
+  0x23384c, // coastal slate navy
+  0x7c2d2e, // maroon enamel
+  0x3b594b, // British racing / Madras olive green
+  0xc48b3b, // ochre vintage sedan
+  0x5e6770, // steel grey
+  0x354d6b, // Maruti sky-steel blue
+];
+
+/**
+ * Deterministically maps (seed, variant) to a 1987 Madras character outfit, skin tone,
+ * sculpted hair style, facial features, and +-6% height scale. Zero Math.random().
+ */
+export function resolveCharacterVariation(
+  seed: number,
+  variant: CharacterSpriteVariant,
+  isBoss = false
+): CharacterVariation {
+  const h0 = hashSeed(seed, 11);
+  const h1 = hashSeed(seed, 29);
+  const h2 = hashSeed(seed, 47);
+  const h3 = hashSeed(seed, 71);
+
+  const skin = SOUTH_INDIAN_SKIN_TONES[h0 % SOUTH_INDIAN_SKIN_TONES.length] ?? SOUTH_INDIAN_SKIN_TONES[0];
+  // +-6% height scale (0.94 .. 1.06)
+  const rawHeight = 0.94 + ((h3 % 121) / 1000);
+
+  if (variant.startsWith('kai')) {
+    const shirtMap: Record<string, number> = {
+      kai: 0x1e8ca6,
+      kai_amber: 0xc9732e,
+      kai_pink: 0xb8336a,
+      kai_stealth: 0x26313d,
+    };
+    const pantsMap: Record<string, number> = {
+      kai: 0x1c2530,
+      kai_amber: 0x242b33,
+      kai_pink: 0x1d1d2b,
+      kai_stealth: 0x141a21,
+    };
+    return {
+      outfitStyle: 'shirt',
+      hairStyle: 'side_parted',
+      skinHex: '#b87d52',
+      skinInt: 0xb87d52,
+      hairInt: 0x141214,
+      shirtInt: shirtMap[variant] ?? 0x1e8ca6,
+      pantsInt: pantsMap[variant] ?? 0x1c2530,
+      accentInt: 0xd4a24c,
+      heightScale: 1.01,
+      moustache: 'thin',
+      sunglasses: true,
+      bindi: false,
+      ageLines: false,
+    };
+  }
+
+  if (variant === 'police') {
+    return {
+      outfitStyle: 'khaki_police',
+      hairStyle: 'police_cap',
+      skinHex: skin.hex,
+      skinInt: skin.int,
+      hairInt: 0x181618,
+      shirtInt: 0xb59b68,
+      pantsInt: 0x8f794f,
+      accentInt: 0x3b2416, // Sam Browne leather belt
+      heightScale: rawHeight,
+      moustache: (h1 % 10) < 8 ? 'bushy' : 'thin',
+      sunglasses: (h2 % 4) === 0,
+      bindi: false,
+      ageLines: (h2 % 3) === 0,
+    };
+  }
+
+  if (variant === 'boss_rathnavel' || isBoss) {
+    return {
+      outfitStyle: 'bush_shirt',
+      hairStyle: 'side_parted',
+      skinHex: '#a86f46',
+      skinInt: 0xa86f46,
+      hairInt: 0x6f7378, // distinguished salt-and-pepper cinema villain hair
+      shirtInt: 0xe6dec8,
+      pantsInt: 0xd8d0ba,
+      accentInt: 0x8c1c2c, // crimson silk cravat/tie
+      heightScale: 1.06,
+      moustache: 'bushy',
+      sunglasses: true,
+      bindi: false,
+      ageLines: true,
+    };
+  }
+
+  if (variant === 'ally') {
+    return {
+      outfitStyle: 'bush_shirt',
+      hairStyle: 'side_parted',
+      skinHex: skin.hex,
+      skinInt: skin.int,
+      hairInt: 0x181516,
+      shirtInt: 0x287a60,
+      pantsInt: 0x222c33,
+      accentInt: 0xc9963e,
+      heightScale: rawHeight,
+      moustache: 'thin',
+      sunglasses: false,
+      bindi: false,
+      ageLines: false,
+    };
+  }
+
+  if (variant === 'enemy_guard' || variant === 'enemy_shark' || variant === 'enemy_zafar') {
+    const enemyShirt =
+      variant === 'enemy_guard' ? 0x8f2938 : variant === 'enemy_shark' ? 0x6b3a7d : 0xa66328;
+    const outfit: MadrasOutfitStyle = (h1 % 3) === 0 ? 'bush_shirt' : 'shirt';
+    return {
+      outfitStyle: outfit,
+      hairStyle: (h2 % 2) === 0 ? 'side_parted' : 'short_crop',
+      skinHex: skin.hex,
+      skinInt: skin.int,
+      hairInt: 0x151314,
+      shirtInt: enemyShirt,
+      pantsInt: 0x1d2229,
+      accentInt: 0xc98a2e,
+      heightScale: rawHeight,
+      moustache: (h1 % 2) === 0 ? 'bushy' : 'thin',
+      sunglasses: (h2 % 3) === 0,
+      bindi: false,
+      ageLines: (h3 % 3) === 0,
+    };
+  }
+
+  // Rich 1987 Madras pedestrian variety: sarees, lungis, bush-shirts, auto-driver khaki, collared shirts
+  if (variant === 'civilian_b') {
+    const isSaree = (h1 % 10) < 7;
+    if (isSaree) {
+      const sareeCol = MADRAS_SAREE_COLORS[h2 % MADRAS_SAREE_COLORS.length] ?? 0xb8334e;
+      return {
+        outfitStyle: 'saree',
+        hairStyle: (h0 % 2) === 0 ? 'bun' : 'long_braid',
+        skinHex: skin.hex,
+        skinInt: skin.int,
+        hairInt: 0x121012,
+        shirtInt: sareeCol,
+        pantsInt: sareeCol,
+        accentInt: 0xd4a53d, // woven gold zari border
+        heightScale: Math.max(0.94, rawHeight - 0.03),
+        moustache: 'none',
+        sunglasses: false,
+        bindi: true,
+        ageLines: (h3 % 4) === 0,
+      };
+    }
+  }
+
+  const roll = h1 % 10;
+  let outfitStyle: MadrasOutfitStyle = 'shirt';
+  if (roll < 3) outfitStyle = 'lungi';
+  else if (roll < 5) outfitStyle = 'bush_shirt';
+  else if (roll === 5) outfitStyle = 'auto_driver_khaki';
+  else if (roll === 6) outfitStyle = 'saree';
+
+  if (outfitStyle === 'saree') {
+    const sareeCol = MADRAS_SAREE_COLORS[h2 % MADRAS_SAREE_COLORS.length] ?? 0x1d6f78;
+    return {
+      outfitStyle: 'saree',
+      hairStyle: (h0 % 2) === 0 ? 'bun' : 'long_braid',
+      skinHex: skin.hex,
+      skinInt: skin.int,
+      hairInt: 0x121012,
+      shirtInt: sareeCol,
+      pantsInt: sareeCol,
+      accentInt: 0xd8aa42,
+      heightScale: Math.max(0.94, rawHeight - 0.03),
+      moustache: 'none',
+      sunglasses: false,
+      bindi: true,
+      ageLines: (h3 % 4) === 0,
+    };
+  }
+
+  if (outfitStyle === 'auto_driver_khaki') {
+    return {
+      outfitStyle: 'auto_driver_khaki',
+      hairStyle: (h2 % 5) === 0 ? 'turban' : 'short_crop',
+      skinHex: skin.hex,
+      skinInt: skin.int,
+      hairInt: 0x171416,
+      shirtInt: 0xb09664,
+      pantsInt: 0x262d36,
+      accentInt: 0xe6b422,
+      heightScale: rawHeight,
+      moustache: 'bushy',
+      sunglasses: false,
+      bindi: false,
+      ageLines: (h3 % 3) === 0,
+    };
+  }
+
+  const shirtInt = MADRAS_SHIRT_COLORS[h2 % MADRAS_SHIRT_COLORS.length] ?? 0x4f788f;
+  const pantsInt =
+    outfitStyle === 'lungi'
+      ? MADRAS_LUNGI_COLORS[h0 % MADRAS_LUNGI_COLORS.length] ?? 0x2b4a62
+      : (h0 % 2) === 0
+        ? 0x242c36
+        : 0x3a322c;
+
+  let hairStyle: MadrasHairStyle = (h2 % 2) === 0 ? 'side_parted' : 'short_crop';
+  if (outfitStyle === 'lungi' && (h3 % 5) === 0) {
+    hairStyle = 'turban';
+  }
+
+  return {
+    outfitStyle,
+    hairStyle,
+    skinHex: skin.hex,
+    skinInt: skin.int,
+    hairInt: (h3 % 8) === 0 ? 0x5c6066 : 0x161315,
+    shirtInt,
+    pantsInt,
+    accentInt: 0xd4c6a8,
+    heightScale: rawHeight,
+    moustache: (h1 % 3) === 0 ? 'bushy' : (h1 % 3) === 1 ? 'thin' : 'none',
+    sunglasses: (h3 % 9) === 0,
+    bindi: false,
+    ageLines: (h3 % 5) === 0,
+  };
+}
+
+/**
+ * Deterministically selects one of the 10 iconic 1987 Madras vehicle silhouettes (+ SWAT van & speedboat)
+ * from (kind, seed) while preserving all existing VehicleKind physics & collision footprints.
+ */
+export function resolveVehicleArchetype(kind: VehicleKind, seed = 0): MadrasVehicleArchetype {
+  const h = hashSeed(seed, 97);
+  switch (kind) {
+    case 'speedboat':
+      return 'speedboat';
+    case 'auto_rickshaw':
+      return 'auto_rickshaw';
+    case 'sports_coupe':
+      return 'contessa';
+    case 'gold_truck':
+      return 'tata_lorry';
+    case 'scooter':
+      return (h % 2) === 0 ? 'chetak_scooter' : 'enfield_bullet';
+    case 'taxi':
+      return (h % 2) === 0 ? 'ambassador' : 'padmini';
+    case 'police_cruiser':
+      return (h % 2) === 0 ? 'ambassador' : 'police_jeep';
+    case 'armoured_van':
+      return (h % 3) === 0 ? 'swat_van' : 'mtc_bus';
+    case 'rusty_sedan':
+    default: {
+      const m = h % 3;
+      if (m === 0) return 'ambassador';
+      if (m === 1) return 'padmini';
+      return 'maruti800';
+    }
+  }
+}
+
+/** Deterministic 1987 Madras license plate text, e.g. "TN 01 A 4821". */
+export function formatMadrasPlate(seed: number, archetype: MadrasVehicleArchetype): {
+  text: string;
+  isCommercial: boolean;
+} {
+  const h = hashSeed(seed, 131);
+  const seriesLetters = 'ABCDEFGHKLMNPRST';
+  const letter = seriesLetters[h % seriesLetters.length] ?? 'A';
+  const num = 1000 + ((h >>> 6) % 8999);
+  const isCommercial =
+    archetype === 'auto_rickshaw' ||
+    archetype === 'mtc_bus' ||
+    archetype === 'tata_lorry';
+  return {
+    text: `TN 01 ${letter} ${num}`,
+    isCommercial,
+  };
 }
 
 /**
@@ -96,7 +505,8 @@ function mergeSimpleGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeomet
   const normals = new Float32Array(totalVerts * 3);
   let offset = 0;
 
-  for (const g of nonIndexed) {
+  for (let gi = 0; gi < nonIndexed.length; gi++) {
+    const g = nonIndexed[gi];
     if (!g.attributes.normal) g.computeVertexNormals();
     const pos = g.attributes.position;
     const norm = g.attributes.normal;
@@ -110,7 +520,7 @@ function mergeSimpleGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeomet
       normals[idx + 2] = norm.getZ(i);
     }
     offset += pos.count;
-    if (g !== geos[nonIndexed.indexOf(g)]) {
+    if (g !== geos[gi]) {
       g.dispose();
     }
   }
@@ -122,10 +532,9 @@ function mergeSimpleGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeomet
 }
 
 /**
- * Builds realistic curved coastal coconut palm tree geometries (curved trunk + 10 arching pinnate fronds + coconuts).
+ * Builds realistic curved coastal coconut palm tree geometries (curved trunk + 11 arching pinnate fronds + coconuts).
  */
 export function createCurvedPalmGeometries(): PalmInstancedGeometries {
-  // Gently curved slender tropical palm trunk
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 0, 0),
     new THREE.Vector3(2.8, 18, 1.2),
@@ -133,13 +542,12 @@ export function createCurvedPalmGeometries(): PalmInstancedGeometries {
     new THREE.Vector3(9.0, 62, 3.0),
   ]);
   const trunkGeo = new THREE.TubeGeometry(curve, 12, 3.0, 8, false);
-  // Taper trunk realistically from sturdy base (~4.6) to slender crown neck (~2.1)
   const tPos = trunkGeo.attributes.position;
   for (let i = 0; i < tPos.count; i++) {
     const y = tPos.getY(i);
     const t = Math.max(0, Math.min(1, y / 62));
     const center = curve.getPoint(t);
-    const scale = 1.48 - t * 0.78 + Math.sin(t * 28) * 0.06; // subtle bark growth rings
+    const scale = 1.48 - t * 0.78 + Math.sin(t * 28) * 0.06;
     tPos.setXYZ(
       i,
       center.x + (tPos.getX(i) - center.x) * scale,
@@ -149,7 +557,6 @@ export function createCurvedPalmGeometries(): PalmInstancedGeometries {
   }
   trunkGeo.computeVertexNormals();
 
-  // Build 10 arching tapered palm fronds radiating in two natural tiers from crown top (9, 62, 3)
   const frondGeos: THREE.BufferGeometry[] = [];
   const crownX = 9.0;
   const crownY = 62.0;
@@ -167,7 +574,7 @@ export function createCurvedPalmGeometries(): PalmInstancedGeometries {
       const dist = s * length;
       const archY = Math.sin(s * Math.PI * 0.72) * lift - s * s * droop;
       const wScale = Math.sin(Math.pow(s, 0.7) * Math.PI) * width;
-      const vDrop = Math.abs(lateral) * 2.2; // natural V-fold along palm leaflet spine
+      const vDrop = Math.abs(lateral) * 2.2;
       return [
         crownX + cosY * dist + sideX * lateral * wScale,
         crownY + archY - vDrop,
@@ -178,13 +585,11 @@ export function createCurvedPalmGeometries(): PalmInstancedGeometries {
     for (let i = 0; i < segs; i++) {
       const s0 = i / segs;
       const s1 = (i + 1) / segs;
-      // Left leaflet strip
       const c0 = pt(s0, 0);
       const l0 = pt(s0, -1);
       const c1 = pt(s1, 0);
       const l1 = pt(s1, -1);
       verts.push(...c0, ...l0, ...c1, ...l0, ...l1, ...c1);
-      // Right leaflet strip
       const r0 = pt(s0, 1);
       const r1 = pt(s1, 1);
       verts.push(...c0, ...c1, ...r0, ...r0, ...c1, ...r1);
@@ -196,12 +601,10 @@ export function createCurvedPalmGeometries(): PalmInstancedGeometries {
     return g;
   };
 
-  // Lower drooping canopy tier (6 long fronds)
   for (let i = 0; i < 6; i++) {
     const yaw = (i / 6) * Math.PI * 2 + 0.15;
     frondGeos.push(makeFrond(yaw, 34, 10, 18, 5.2));
   }
-  // Upper reaching canopy tier (5 shorter upright fronds)
   for (let i = 0; i < 5; i++) {
     const yaw = (i / 5) * Math.PI * 2 + 0.55;
     frondGeos.push(makeFrond(yaw, 25, 16, 8, 4.4));
@@ -210,7 +613,6 @@ export function createCurvedPalmGeometries(): PalmInstancedGeometries {
   const crownGeo = mergeSimpleGeometries(frondGeos);
   for (const g of frondGeos) g.dispose();
 
-  // Clustered coconuts right below the crown
   const cocoParts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * Math.PI * 2;
@@ -225,7 +627,7 @@ export function createCurvedPalmGeometries(): PalmInstancedGeometries {
 }
 
 /**
- * Builds realistic galvanized cobra-head highway streetlamp geometries (pole + curved mast arm + fixture + glowing lens).
+ * Builds realistic galvanized cobra-head highway streetlamp geometries.
  */
 export function createCobraStreetlampGeometries(): StreetlampGeometries {
   const poleGeo = new THREE.CylinderGeometry(1.0, 1.75, 52, 8);
@@ -249,12 +651,12 @@ export function createCobraStreetlampGeometries(): StreetlampGeometries {
 }
 
 /**
- * Builds a beveled extruded automotive profile along local +X (front) centered in Z (width).
+ * Builds a smoothly beveled extruded automotive profile along local +X (front) centered in Z (width).
  */
 function buildExtrudedProfile(
   pts: Array<[number, number]>,
   width: number,
-  bevelSize = 1.2
+  bevelSize = 1.25
 ): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(pts[0][0], pts[0][1]);
@@ -268,22 +670,37 @@ function buildExtrudedProfile(
     depth: innerDepth,
     bevelEnabled: bevelSize > 0,
     bevelThickness: bevelSize,
-    bevelSize: bevelSize * 0.75,
-    bevelSegments: 2,
+    bevelSize: bevelSize * 0.72,
+    bevelSegments: 3,
   });
   geo.translate(0, 0, -innerDepth / 2);
   geo.computeVertexNormals();
   return geo;
 }
 
-/** Shared reusable geometries & materials for realistic composite 3D vehicles and articulated characters. */
+/**
+ * Shared reusable geometries & materials for realistic composite 1987 Madras 3D vehicles
+ * and 7.5-heads-tall anatomical characters (with clean procedural-to-GLB attachment hooks).
+ */
 export class ThreeModelFactory {
   private readonly geos: THREE.BufferGeometry[] = [];
   private readonly mats: THREE.Material[] = [];
+  private readonly textures: THREE.Texture[] = [];
+  private readonly faceMatCache = new Map<string, THREE.MeshStandardMaterial>();
+  private readonly skinMatCache = new Map<number, THREE.MeshStandardMaterial>();
+  private readonly hairMatCache = new Map<number, THREE.MeshStandardMaterial>();
+  private readonly plateMatCache = new Map<string, THREE.MeshStandardMaterial>();
 
+  private readonly clothNormalMap?: THREE.Texture;
+  private readonly carFlakeNormalMap?: THREE.Texture;
+  private readonly carWearRoughnessMap?: THREE.Texture;
+  private readonly createTnPlateTex?: (plateText: string, isCommercial?: boolean) => THREE.CanvasTexture;
+
+  // Shared automotive geometries & materials
   private readonly wheelGeo: THREE.CylinderGeometry;
   private readonly rimOuterGeo: THREE.CylinderGeometry;
   private readonly rimHubGeo: THREE.CylinderGeometry;
+  private readonly wheelArchGeo: THREE.TorusGeometry;
   private readonly headlightConeGeo: THREE.ConeGeometry;
   private readonly tireMat: THREE.MeshStandardMaterial;
   private readonly rimMat: THREE.MeshStandardMaterial;
@@ -292,38 +709,58 @@ export class ThreeModelFactory {
   private readonly exhaustMat: THREE.MeshStandardMaterial;
   private readonly glassMat: THREE.MeshPhysicalMaterial;
   private readonly interiorMat: THREE.MeshStandardMaterial;
+  private readonly seatFabricMat: THREE.MeshStandardMaterial;
+  private readonly driverSilhouetteMat: THREE.MeshStandardMaterial;
   private readonly headlightMat: THREE.MeshStandardMaterial;
   private readonly headlightBeamMat: THREE.MeshBasicMaterial;
-  private readonly licensePlateMat: THREE.MeshStandardMaterial;
+  private readonly licensePlateFallbackMat: THREE.MeshStandardMaterial;
   private readonly teakMat: THREE.MeshStandardMaterial;
+  private readonly canvasCanopyMat: THREE.MeshStandardMaterial;
   private readonly contactShadowGeo: THREE.PlaneGeometry;
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
 
-  // Shared realistic organic character geometries
+  // Shared 7.5-heads anatomical character geometries (23.5 wu adult = 1.74 m)
   private readonly thighGeo: THREE.CapsuleGeometry;
-  private readonly shoeGeo: THREE.BoxGeometry;
+  private readonly calfGeo: THREE.CapsuleGeometry;
+  private readonly shoeSoleGeo: THREE.BoxGeometry;
+  private readonly shoeUpperGeo: THREE.SphereGeometry;
   private readonly upperArmGeo: THREE.CapsuleGeometry;
   private readonly forearmGeo: THREE.CapsuleGeometry;
-  private readonly torsoGeo: THREE.CylinderGeometry;
+  private readonly deltoidGeo: THREE.SphereGeometry;
+  private readonly handPalmGeo: THREE.BoxGeometry;
+  private readonly handThumbGeo: THREE.BoxGeometry;
+  private readonly torsoChestGeo: THREE.CylinderGeometry;
+  private readonly torsoWaistGeo: THREE.CylinderGeometry;
   private readonly pelvisGeo: THREE.CylinderGeometry;
   private readonly beltGeo: THREE.CylinderGeometry;
   private readonly collarGeo: THREE.CylinderGeometry;
   private readonly neckGeo: THREE.CylinderGeometry;
-  private readonly headGeo: THREE.SphereGeometry;
-  private readonly hairCapGeo: THREE.SphereGeometry;
+  private readonly headCraniumGeo: THREE.SphereGeometry;
+  private readonly jawGeo: THREE.SphereGeometry;
+  private readonly noseGeo: THREE.ConeGeometry;
+  private readonly earGeo: THREE.SphereGeometry;
+  private readonly browRidgeGeo: THREE.BoxGeometry;
+  private readonly hairShortGeo: THREE.SphereGeometry;
+  private readonly hairPompadourGeo: THREE.SphereGeometry;
+  private readonly hairBunGeo: THREE.SphereGeometry;
+  private readonly hairBraidGeo: THREE.CapsuleGeometry;
+  private readonly turbanBaseGeo: THREE.TorusGeometry;
+  private readonly turbanCrownGeo: THREE.SphereGeometry;
   private readonly shadesGeo: THREE.BoxGeometry;
+  private readonly lungiSkirtGeo: THREE.CylinderGeometry;
+  private readonly sareeSkirtGeo: THREE.CylinderGeometry;
   private readonly umbrellaDomeGeo: THREE.ConeGeometry;
   private readonly umbrellaPoleGeo: THREE.CylinderGeometry;
   private readonly ringGeo: THREE.RingGeometry;
-  private readonly skinMat: THREE.MeshStandardMaterial;
-  private readonly hairMat: THREE.MeshStandardMaterial;
   private readonly shoeMat: THREE.MeshStandardMaterial;
   private readonly leatherMat: THREE.MeshStandardMaterial;
   private readonly weaponMetalMat: THREE.MeshStandardMaterial;
   private readonly woodStockMat: THREE.MeshStandardMaterial;
   private readonly flameTipMat: THREE.MeshStandardMaterial;
+  private readonly jasmineMat: THREE.MeshStandardMaterial;
+  private readonly brassMat: THREE.MeshStandardMaterial;
 
-  constructor(contactShadowTex: THREE.CanvasTexture) {
+  constructor(contactShadowTex: THREE.CanvasTexture, extraTextures: ThreeModelTextures = {}) {
     const g = <T extends THREE.BufferGeometry>(geo: T): T => {
       this.geos.push(geo);
       return geo;
@@ -333,50 +770,72 @@ export class ThreeModelFactory {
       return mat;
     };
 
-    // High-segment automotive tires & alloy rims
-    this.wheelGeo = g(new THREE.CylinderGeometry(5.8, 5.8, 4.4, 18));
-    this.rimOuterGeo = g(new THREE.CylinderGeometry(3.7, 3.7, 4.7, 14));
-    this.rimHubGeo = g(new THREE.CylinderGeometry(1.5, 1.5, 5.0, 8));
+    this.clothNormalMap = extraTextures.clothNormalMap;
+    this.carFlakeNormalMap = extraTextures.carFlakeNormalMap;
+    this.carWearRoughnessMap = extraTextures.carWearRoughnessMap;
+    this.createTnPlateTex = extraTextures.createTnNumberPlateTexture;
 
-    this.headlightConeGeo = g(new THREE.ConeGeometry(22, 115, 14, 1, true));
-    this.headlightConeGeo.translate(0, -57.5, 0);
+    // Automotive tires with tread normal map & sculpted alloy/steel rims
+    this.wheelGeo = g(new THREE.CylinderGeometry(5.6, 5.6, 4.3, 20));
+    this.rimOuterGeo = g(new THREE.CylinderGeometry(3.6, 3.6, 4.6, 16));
+    this.rimHubGeo = g(new THREE.CylinderGeometry(1.5, 1.5, 4.9, 10));
+    this.wheelArchGeo = g(new THREE.TorusGeometry(6.6, 0.85, 6, 14, Math.PI));
+
+    this.headlightConeGeo = g(new THREE.ConeGeometry(23, 122, 14, 1, true));
+    this.headlightConeGeo.translate(0, -61, 0);
     this.headlightConeGeo.rotateZ(Math.PI / 2);
 
     this.tireMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x13161a, roughness: 0.92, metalness: 0.04 })
+      new THREE.MeshStandardMaterial({
+        color: 0x15181c,
+        roughness: 0.9,
+        metalness: 0.04,
+        normalMap: extraTextures.tireTreadNormalMap ?? null,
+        normalScale: new THREE.Vector2(0.95, 0.95),
+      })
     );
     this.rimMat = m(
       new THREE.MeshStandardMaterial({ color: 0xd8e0e6, roughness: 0.2, metalness: 0.9 })
     );
     this.chromeMat = m(
-      new THREE.MeshStandardMaterial({ color: 0xe6edf2, roughness: 0.14, metalness: 0.96 })
+      new THREE.MeshStandardMaterial({ color: 0xe6edf2, roughness: 0.12, metalness: 0.96 })
     );
     this.darkTrimMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x1a2026, roughness: 0.72, metalness: 0.22 })
+      new THREE.MeshStandardMaterial({ color: 0x181e24, roughness: 0.72, metalness: 0.22 })
     );
     this.exhaustMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x8e99a3, roughness: 0.28, metalness: 0.88 })
+      new THREE.MeshStandardMaterial({ color: 0x909ba6, roughness: 0.26, metalness: 0.88 })
     );
     this.interiorMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x11151a, roughness: 0.9, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ color: 0x12161c, roughness: 0.9, metalness: 0.04 })
     );
+    this.seatFabricMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x3b2c24, roughness: 0.88, metalness: 0.02 })
+    );
+    this.driverSilhouetteMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x1c222a, roughness: 0.85, metalness: 0.04 })
+    );
+    // Translucent reflective car glass (opacity: 0.35, clearcoat + env map) so interior & driver show through!
     this.glassMat = m(
       new THREE.MeshPhysicalMaterial({
-        color: 0x0e1c28,
-        roughness: 0.07,
-        metalness: 0.12,
+        color: 0x122634,
+        roughness: 0.05,
+        metalness: 0.08,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.05,
+        clearcoatRoughness: 0.04,
+        transparent: true,
+        opacity: 0.35,
         reflectivity: 0.95,
-        envMapIntensity: 1.8,
+        envMapIntensity: 2.0,
+        depthWrite: false,
       })
     );
     this.headlightMat = m(
       new THREE.MeshStandardMaterial({
         color: 0xfff8e0,
         emissive: 0xfff0c4,
-        emissiveIntensity: 2.2,
-        roughness: 0.15,
+        emissiveIntensity: 2.3,
+        roughness: 0.14,
         metalness: 0.1,
       })
     );
@@ -384,17 +843,26 @@ export class ThreeModelFactory {
       new THREE.MeshBasicMaterial({
         color: 0xfff0c2,
         transparent: true,
-        opacity: 0.12,
+        opacity: 0.13,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
       })
     );
-    this.licensePlateMat = m(
-      new THREE.MeshStandardMaterial({ color: 0xe8e4d5, roughness: 0.45, metalness: 0.2 })
+    this.licensePlateFallbackMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xeef2f5, roughness: 0.42, metalness: 0.18 })
     );
     this.teakMat = m(
       new THREE.MeshStandardMaterial({ color: 0x7a4c28, roughness: 0.42, metalness: 0.08 })
+    );
+    this.canvasCanopyMat = m(
+      new THREE.MeshStandardMaterial({
+        color: 0x26292e,
+        roughness: 0.92,
+        metalness: 0.02,
+        normalMap: this.clothNormalMap ?? null,
+        normalScale: new THREE.Vector2(0.8, 0.8),
+      })
     );
 
     this.contactShadowGeo = g(new THREE.PlaneGeometry(1, 1));
@@ -403,47 +871,83 @@ export class ThreeModelFactory {
       new THREE.MeshBasicMaterial({
         map: contactShadowTex,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.8,
         depthWrite: false,
       })
     );
 
-    // Organic sculpted character sub-geometries
-    this.thighGeo = g(new THREE.CapsuleGeometry(1.75, 6.4, 5, 8));
-    this.thighGeo.translate(0, -4.6, 0);
-    this.shoeGeo = g(new THREE.BoxGeometry(4.4, 2.0, 2.6));
-    this.shoeGeo.translate(0.9, -8.8, 0);
+    // 7.5-heads anatomical human geometry library (adult = 23.5 wu = 1.74 m)
+    this.thighGeo = g(new THREE.CapsuleGeometry(1.42, 3.2, 5, 10));
+    this.thighGeo.translate(0, -2.5, 0);
+    this.calfGeo = g(new THREE.CapsuleGeometry(1.12, 3.0, 5, 10));
+    this.calfGeo.translate(0, -2.3, 0);
+    this.shoeSoleGeo = g(new THREE.BoxGeometry(3.8, 0.85, 2.05));
+    this.shoeSoleGeo.translate(0.75, -4.45, 0);
+    this.shoeUpperGeo = g(new THREE.SphereGeometry(1.18, 10, 8));
+    this.shoeUpperGeo.scale(1.65, 0.72, 0.88);
+    this.shoeUpperGeo.translate(0.9, -3.9, 0);
 
-    this.upperArmGeo = g(new THREE.CapsuleGeometry(1.32, 3.6, 4, 8));
-    this.upperArmGeo.translate(0, -2.6, 0);
-    this.forearmGeo = g(new THREE.CapsuleGeometry(1.12, 3.4, 4, 8));
-    this.forearmGeo.translate(0, -6.2, 0);
+    this.deltoidGeo = g(new THREE.SphereGeometry(1.42, 10, 8));
+    this.upperArmGeo = g(new THREE.CapsuleGeometry(1.08, 2.2, 5, 10));
+    this.upperArmGeo.translate(0, -1.9, 0);
+    this.forearmGeo = g(new THREE.CapsuleGeometry(0.9, 2.2, 5, 10));
+    this.forearmGeo.translate(0, -1.8, 0);
+    this.handPalmGeo = g(new THREE.BoxGeometry(1.25, 1.45, 0.82));
+    this.handPalmGeo.translate(0.15, -3.55, 0);
+    this.handThumbGeo = g(new THREE.BoxGeometry(0.65, 0.82, 0.46));
+    this.handThumbGeo.translate(0.72, -3.25, 0.25);
 
-    this.torsoGeo = g(new THREE.CylinderGeometry(4.3, 3.5, 9.2, 10));
-    this.pelvisGeo = g(new THREE.CylinderGeometry(3.6, 3.4, 2.6, 10));
-    this.beltGeo = g(new THREE.CylinderGeometry(3.75, 3.75, 1.1, 10));
-    this.collarGeo = g(new THREE.CylinderGeometry(2.6, 3.4, 1.4, 10));
-    this.neckGeo = g(new THREE.CylinderGeometry(1.35, 1.55, 2.4, 8));
-    this.headGeo = g(new THREE.SphereGeometry(3.25, 12, 10));
-    this.hairCapGeo = g(new THREE.SphereGeometry(3.45, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56));
-    this.shadesGeo = g(new THREE.BoxGeometry(1.2, 1.15, 4.6));
+    // Tapered ribcage + narrower athletic waist + sculpted pelvis
+    this.torsoChestGeo = g(new THREE.CylinderGeometry(3.85, 3.1, 4.4, 12));
+    this.torsoChestGeo.scale(0.68, 1.0, 1.12);
+    this.torsoWaistGeo = g(new THREE.CylinderGeometry(3.12, 3.25, 2.6, 12));
+    this.torsoWaistGeo.scale(0.68, 1.0, 1.06);
+    this.pelvisGeo = g(new THREE.CylinderGeometry(3.32, 3.0, 2.2, 12));
+    this.pelvisGeo.scale(0.7, 1.0, 1.06);
+    this.beltGeo = g(new THREE.CylinderGeometry(3.32, 3.32, 0.85, 12));
+    this.beltGeo.scale(0.72, 1.0, 1.08);
+    this.collarGeo = g(new THREE.CylinderGeometry(1.85, 2.7, 1.0, 12));
+    this.neckGeo = g(new THREE.CylinderGeometry(1.08, 1.28, 1.9, 10));
+
+    // Sculpted head anatomy: oval cranium + tapered jaw + nose + ears + brow ridge
+    this.headCraniumGeo = g(new THREE.SphereGeometry(1.62, 16, 12));
+    this.headCraniumGeo.scale(1.04, 1.14, 0.9);
+    this.jawGeo = g(new THREE.SphereGeometry(1.24, 12, 10));
+    this.jawGeo.scale(1.02, 0.96, 0.82);
+    this.noseGeo = g(new THREE.ConeGeometry(0.38, 0.9, 6));
+    this.noseGeo.rotateZ(-Math.PI / 2);
+    this.earGeo = g(new THREE.SphereGeometry(0.42, 8, 6));
+    this.earGeo.scale(0.55, 1.15, 0.45);
+    this.browRidgeGeo = g(new THREE.BoxGeometry(0.45, 0.34, 1.8));
+
+    // Sculpted 3D hair & headgear library
+    this.hairShortGeo = g(new THREE.SphereGeometry(1.72, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56));
+    this.hairShortGeo.scale(1.04, 1.12, 0.93);
+    this.hairPompadourGeo = g(new THREE.SphereGeometry(1.78, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54));
+    this.hairPompadourGeo.scale(1.12, 1.18, 0.96);
+    this.hairBunGeo = g(new THREE.SphereGeometry(0.95, 10, 8));
+    this.hairBraidGeo = g(new THREE.CapsuleGeometry(0.42, 3.6, 4, 8));
+    this.turbanBaseGeo = g(new THREE.TorusGeometry(1.55, 0.58, 8, 16));
+    this.turbanBaseGeo.rotateX(Math.PI / 2);
+    this.turbanCrownGeo = g(new THREE.SphereGeometry(1.65, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52));
+    this.shadesGeo = g(new THREE.BoxGeometry(0.5, 0.58, 2.35));
+
+    // Draped Madras cloth skirts (lungi / veshti & pleated saree)
+    this.lungiSkirtGeo = g(new THREE.CylinderGeometry(3.25, 3.55, 8.6, 14, 1, false));
+    this.lungiSkirtGeo.scale(0.72, 1.0, 1.08);
+    this.sareeSkirtGeo = g(new THREE.CylinderGeometry(3.15, 4.15, 9.4, 16, 1, false));
+    this.sareeSkirtGeo.scale(0.74, 1.0, 1.08);
 
     this.umbrellaDomeGeo = g(new THREE.ConeGeometry(13.5, 5.2, 10));
     this.umbrellaPoleGeo = g(new THREE.CylinderGeometry(0.4, 0.4, 13, 6));
     this.ringGeo = g(new THREE.RingGeometry(12.2, 14.8, 24));
     this.ringGeo.rotateX(-Math.PI / 2);
 
-    this.skinMat = m(
-      new THREE.MeshStandardMaterial({ color: 0xc18154, roughness: 0.68, metalness: 0.02 })
-    );
-    this.hairMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x161314, roughness: 0.82, metalness: 0.06 })
-    );
     this.shoeMat = m(
       new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.65, metalness: 0.12 })
     );
     this.leatherMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x2a1c15, roughness: 0.55, metalness: 0.1 })
+      new THREE.MeshStandardMaterial({ color: 0x2b1d15, roughness: 0.54, metalness: 0.1 })
     );
     this.weaponMetalMat = m(
       new THREE.MeshStandardMaterial({ color: 0x2b343e, roughness: 0.28, metalness: 0.88 })
@@ -459,14 +963,92 @@ export class ThreeModelFactory {
         roughness: 0.4,
       })
     );
+    this.jasmineMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xf4f1e4, roughness: 0.78, metalness: 0.02 })
+    );
+    this.brassMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xd9b154, roughness: 0.26, metalness: 0.86 })
+    );
+  }
+
+  private getSkinMat(skinInt: number): THREE.MeshStandardMaterial {
+    const existing = this.skinMatCache.get(skinInt);
+    if (existing) return existing;
+    const mat = new THREE.MeshStandardMaterial({
+      color: skinInt,
+      roughness: 0.72,
+      metalness: 0.01,
+    });
+    this.mats.push(mat);
+    this.skinMatCache.set(skinInt, mat);
+    return mat;
+  }
+
+  private getHairMat(hairInt: number): THREE.MeshStandardMaterial {
+    const existing = this.hairMatCache.get(hairInt);
+    if (existing) return existing;
+    const mat = new THREE.MeshStandardMaterial({
+      color: hairInt,
+      roughness: 0.82,
+      metalness: 0.05,
+    });
+    this.mats.push(mat);
+    this.hairMatCache.set(hairInt, mat);
+    return mat;
+  }
+
+  private getFaceMat(skinHex: string, opts: CharacterFaceOptions): THREE.MeshStandardMaterial {
+    const key = `${skinHex}_${opts.moustache ?? 'none'}_${opts.sunglasses ? 1 : 0}_${opts.bindi ? 1 : 0}_${opts.ageLines ? 1 : 0}`;
+    const existing = this.faceMatCache.get(key);
+    if (existing) return existing;
+
+    let map: THREE.CanvasTexture | null = null;
+    if (typeof document !== 'undefined') {
+      const canvas = generateCharacterFaceCanvas(skinHex, opts);
+      map = new THREE.CanvasTexture(canvas);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.needsUpdate = true;
+      this.textures.push(map);
+    }
+
+    const mat = new THREE.MeshStandardMaterial({
+      color: map ? 0xffffff : parseHex(skinHex, 0xb87d52),
+      map,
+      roughness: 0.7,
+      metalness: 0.01,
+    });
+    this.mats.push(mat);
+    this.faceMatCache.set(key, mat);
+    return mat;
+  }
+
+  private getPlateMat(seed: number, archetype: MadrasVehicleArchetype): THREE.MeshStandardMaterial {
+    if (!this.createTnPlateTex) return this.licensePlateFallbackMat;
+    // Bucket into 24 distinct plates so cars look diverse while keeping shared texture memory tiny
+    const bucketSeed = Math.abs(seed) % 24;
+    const { text, isCommercial } = formatMadrasPlate(bucketSeed + archetype.length * 13, archetype);
+    const key = `${isCommercial ? 'C' : 'P'}_${text}`;
+    const existing = this.plateMatCache.get(key);
+    if (existing) return existing;
+    const tex = this.createTnPlateTex(text, isCommercial);
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      roughness: 0.42,
+      metalness: 0.16,
+    });
+    this.mats.push(mat);
+    this.plateMatCache.set(key, mat);
+    return mat;
   }
 
   /**
-   * Builds a realistic sculpted composite 3D vehicle aligned along local +X (front) and seated at y = 0.
-   * Features beveled ExtrudeGeometry body profiles, steerable front wheels, suspension pivot, and glowing lights.
+   * Builds a realistic sculpted 1987 Madras 3D vehicle aligned along local +X (front) and seated at y = 0.
+   * Covers all 10 iconic Madras silhouettes + SWAT van & coastal speedboat, with clearcoat metallic paint,
+   * translucent reflective glass, RHD interiors, TN 01 plates, turn indicators, and GLB-compatible hooks.
    */
-  public createVehicle(kind: VehicleKind, castShadow: boolean): VehicleRig {
+  public createVehicle(kind: VehicleKind, castShadow: boolean, seed = 0): VehicleRig {
     const spec = VEHICLE_SPECS[kind];
+    const archetype = resolveVehicleArchetype(kind, seed);
     const len = spec.length;
     const wid = spec.width;
     const halfL = len * 0.5;
@@ -474,47 +1056,108 @@ export class ThreeModelFactory {
 
     const group = new THREE.Group();
     const bodyPivot = new THREE.Group();
+    bodyPivot.name = 'body_pivot';
     group.add(bodyPivot);
 
-    const baseColor = new THREE.Color(parseHex(spec.primaryColor, 0x4c707d));
-    const accentHex = parseHex(spec.accentColor, 0xff9e3d);
+    const proceduralRoot = new THREE.Group();
+    proceduralRoot.name = 'procedural_vehicle_root';
+    bodyPivot.add(proceduralRoot);
 
-    // Automotive clearcoat metallic paint finish
+    // Deterministic period-authentic Madras paint color per archetype
+    let paintHex = parseHex(spec.primaryColor, 0x4c707d);
+    let accentHex = parseHex(spec.accentColor, 0xff9e3d);
+    if (kind === 'rusty_sedan') {
+      paintHex = MADRAS_CAR_PAINTS[hashSeed(seed, 53) % MADRAS_CAR_PAINTS.length] ?? paintHex;
+    } else if (kind === 'taxi') {
+      paintHex = 0x16191e; // classic black lower body
+      accentHex = 0xefb824; // Madras yellow taxi roof & belt
+    } else if (archetype === 'police_jeep') {
+      paintHex = 0x2a3d4d; // TN Police dark navy/slate jeep
+      accentHex = 0xb59b68; // khaki canvas top
+    } else if (archetype === 'mtc_bus') {
+      paintHex = 0xdad4c0; // classic Pallavan/MTC Madras cream upper
+      accentHex = 0xa82e2b; // vermilion red lower bus livery
+    } else if (archetype === 'tata_lorry') {
+      paintHex = 0xb85224; // ochre-red Indian truck cab
+      accentHex = 0xd49b2c; // decorated yellow/gold timber cargo body
+    } else if (archetype === 'enfield_bullet') {
+      paintHex = 0x16181c; // classic gloss black Enfield tank
+      accentHex = 0xd4a43b; // hand-painted gold tank pinstripe
+    } else if (archetype === 'chetak_scooter') {
+      const chetakColors = [0x6e9aa8, 0xc7c2b0, 0x3b6e5c, 0xa84844];
+      paintHex = chetakColors[hashSeed(seed, 61) % chetakColors.length] ?? 0x6e9aa8;
+    } else if (archetype === 'contessa') {
+      const contessaColors = [0x8c1f2e, 0x1e3c5a, 0xd4cec0, 0x224a42];
+      paintHex = contessaColors[hashSeed(seed, 67) % contessaColors.length] ?? paintHex;
+    }
+
+    const baseColor = new THREE.Color(paintHex);
+    const isWorn =
+      kind === 'rusty_sedan' ||
+      archetype === 'tata_lorry' ||
+      archetype === 'auto_rickshaw' ||
+      archetype === 'mtc_bus';
+    const baseRoughness = isWorn ? 0.42 : kind === 'armoured_van' ? 0.38 : 0.22;
+    const baseClearcoat = isWorn ? 0.8 : 0.96;
+    const baseClearcoatRoughness = isWorn ? 0.24 : 0.09;
+
     const chassisMat = new THREE.MeshPhysicalMaterial({
       color: baseColor.clone(),
-      roughness: kind === 'rusty_sedan' ? 0.54 : kind === 'armoured_van' ? 0.45 : 0.2,
-      metalness: kind === 'sports_coupe' ? 0.72 : kind === 'rusty_sedan' ? 0.32 : 0.52,
-      clearcoat: kind === 'rusty_sedan' ? 0.22 : kind === 'armoured_van' ? 0.3 : 1.0,
-      clearcoatRoughness: kind === 'rusty_sedan' ? 0.42 : 0.1,
-      envMapIntensity: 1.55,
+      roughness: baseRoughness,
+      metalness: archetype === 'contessa' ? 0.62 : isWorn ? 0.34 : 0.48,
+      clearcoat: baseClearcoat,
+      clearcoatRoughness: baseClearcoatRoughness,
+      normalMap: this.carFlakeNormalMap ?? null,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughnessMap: isWorn ? (this.carWearRoughnessMap ?? null) : null,
+      envMapIntensity: 1.6,
     });
     this.mats.push(chassisMat);
 
     const accentMat = new THREE.MeshPhysicalMaterial({
       color: accentHex,
-      roughness: 0.3,
-      metalness: 0.45,
-      clearcoat: 0.75,
-      clearcoatRoughness: 0.16,
+      roughness: 0.28,
+      metalness: 0.38,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.14,
+      normalMap: this.carFlakeNormalMap ?? null,
+      normalScale: new THREE.Vector2(0.18, 0.18),
     });
     this.mats.push(accentMat);
 
     const brakeLightMat = new THREE.MeshStandardMaterial({
-      color: 0xb81426,
+      color: 0x701018,
       emissive: 0xff1e38,
-      emissiveIntensity: 0.9,
-      roughness: 0.18,
+      emissiveIntensity: 0.85,
+      roughness: 0.16,
       metalness: 0.1,
     });
-    this.mats.push(brakeLightMat);
+    const indicatorLeftMat = new THREE.MeshStandardMaterial({
+      color: 0x6e4410,
+      emissive: 0xff9d14,
+      emissiveIntensity: 0.0,
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+    const indicatorRightMat = new THREE.MeshStandardMaterial({
+      color: 0x6e4410,
+      emissive: 0xff9d14,
+      emissiveIntensity: 0.0,
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+    this.mats.push(brakeLightMat, indicatorLeftMat, indicatorRightMat);
 
-    // Grounded soft contact shadow under axles
+    const plateMat = this.getPlateMat(seed, archetype);
+
+    // Grounded soft contact shadow under axles (preserved on GLB replace)
     const shadowDisc = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
+    shadowDisc.name = 'contact_shadow';
     shadowDisc.scale.set(len * 1.32, 1, wid * 1.44);
     shadowDisc.position.y = 0.28;
     group.add(shadowDisc);
 
-    const wheels: THREE.Mesh[] = [];
+    const wheels: THREE.Object3D[] = [];
     const frontWheelPivots: THREE.Group[] = [];
     const headlightCones: THREE.Mesh[] = [];
     let lightbarRed: THREE.Mesh | undefined;
@@ -525,7 +1168,7 @@ export class ThreeModelFactory {
 
     const addWheel = (wx: number, wz: number, radiusScale = 1, isFront = false): void => {
       const steerPivot = new THREE.Group();
-      steerPivot.position.set(wx, 5.8 * radiusScale, wz);
+      steerPivot.position.set(wx, 5.6 * radiusScale, wz);
       group.add(steerPivot);
       if (isFront) frontWheelPivots.push(steerPivot);
 
@@ -549,15 +1192,19 @@ export class ThreeModelFactory {
       mat: THREE.Material,
       rotX = 0,
       rotY = 0,
-      rotZ = 0
+      rotZ = 0,
+      parent: THREE.Object3D = proceduralRoot
     ): THREE.Mesh => {
       this.geos.push(geo);
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(px, py, pz);
       mesh.rotation.set(rotX, rotY, rotZ);
-      mesh.castShadow = castShadow;
+      mesh.castShadow = castShadow && mat !== this.glassMat;
       mesh.receiveShadow = true;
-      bodyPivot.add(mesh);
+      if (mat === this.glassMat) {
+        mesh.renderOrder = 2;
+      }
+      parent.add(mesh);
       return mesh;
     };
 
@@ -569,11 +1216,87 @@ export class ThreeModelFactory {
       py: number,
       pz: number,
       mat: THREE.Material,
-      rotZ = 0
-    ): THREE.Mesh => addBodyPart(new THREE.BoxGeometry(sx, sy, sz), px, py, pz, mat, 0, 0, rotZ);
+      rotZ = 0,
+      parent: THREE.Object3D = proceduralRoot
+    ): THREE.Mesh => addBodyPart(new THREE.BoxGeometry(sx, sy, sz), px, py, pz, mat, 0, 0, rotZ, parent);
 
-    if (kind === 'speedboat') {
-      // Sculpted V-hull coastal speedboat with teak deck, curved marine glass & outboard engine
+    // Helper: adds realistic interior tub + seats + RHD steering wheel + subtle driver silhouette
+    const addCabinInterior = (cx: number, floorY: number, cabinLen: number, cabinWid: number) => {
+      addBox(cabinLen * 0.24, 3.8, cabinWid * 0.86, cx + cabinLen * 0.36, floorY + 2.2, 0, this.interiorMat);
+      // Front seats (RHD driver on +Z side in local +X forward coords)
+      addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, -cabinWid * 0.24, this.seatFabricMat);
+      addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, cabinWid * 0.24, this.seatFabricMat);
+      // Rear bench
+      addBox(5.0, 5.4, cabinWid * 0.84, cx - cabinLen * 0.34, floorY + 3.0, 0, this.seatFabricMat);
+      // RHD Steering wheel
+      addBodyPart(
+        new THREE.TorusGeometry(1.9, 0.34, 6, 12),
+        cx + cabinLen * 0.22,
+        floorY + 3.8,
+        cabinWid * 0.24,
+        this.darkTrimMat,
+        0,
+        Math.PI / 2,
+        0
+      );
+      // Subtle driver silhouette (shoulders + head) visible through translucent glass
+      addBox(3.4, 3.6, 5.4, cx + cabinLen * 0.06, floorY + 4.2, cabinWid * 0.24, this.driverSilhouetteMat);
+      addBodyPart(
+        new THREE.SphereGeometry(1.65, 8, 6),
+        cx + cabinLen * 0.06,
+        floorY + 7.2,
+        cabinWid * 0.24,
+        this.driverSilhouetteMat
+      );
+    };
+
+    // Helper: adds wheel arch flares, door seam lines, chrome door handles, side mirrors & TN 01 plates
+    const addCarExteriorDetails = (
+      wheelX: number,
+      wheelZ: number,
+      beltY: number,
+      headY: number,
+      tailY: number,
+      isHatch = false
+    ) => {
+      // Sculpted wheel arch fenders
+      for (const wx of [wheelX, -wheelX]) {
+        for (const side of [-1, 1]) {
+          const arch = new THREE.Mesh(this.wheelArchGeo, this.darkTrimMat);
+          arch.position.set(wx, 5.6, side * (halfW * 0.94));
+          proceduralRoot.add(arch);
+        }
+      }
+      // Door seam lines & chrome door handles
+      const doorX = isHatch ? halfL * 0.04 : halfL * 0.08;
+      const rearDoorX = -halfL * 0.28;
+      for (const side of [-1, 1]) {
+        const sz = side * (halfW * 0.955);
+        addBox(0.55, 7.6, 0.4, doorX, beltY - 1.2, sz, this.darkTrimMat);
+        if (!isHatch) {
+          addBox(0.55, 7.6, 0.4, rearDoorX, beltY - 1.2, sz, this.darkTrimMat);
+          addBox(2.4, 0.7, 0.7, rearDoorX + 2.2, beltY + 0.8, sz + side * 0.2, this.chromeMat);
+        }
+        addBox(2.4, 0.7, 0.7, doorX - 2.6, beltY + 0.8, sz + side * 0.2, this.chromeMat);
+        // Side mirrors
+        addBox(2.0, 1.8, 2.8, halfL * 0.28, beltY + 2.2, side * (halfW * 1.02), this.darkTrimMat);
+      }
+      // Twin headlamps + brake lights + separate left & right amber turn indicators
+      addBox(2.0, 2.8, 4.6, halfL * 0.96, headY, halfW * 0.62, this.headlightMat);
+      addBox(2.0, 2.8, 4.6, halfL * 0.96, headY, -halfW * 0.62, this.headlightMat);
+      addBox(2.0, 2.4, 5.0, -halfL * 0.96, tailY, halfW * 0.6, brakeLightMat);
+      addBox(2.0, 2.4, 5.0, -halfL * 0.96, tailY, -halfW * 0.6, brakeLightMat);
+      // Left (-Z) and Right (+Z) amber indicators front & rear
+      addBox(1.8, 1.7, 2.2, halfL * 0.96, headY - 2.1, -halfW * 0.8, indicatorLeftMat);
+      addBox(1.8, 1.7, 2.2, -halfL * 0.96, tailY, -halfW * 0.84, indicatorLeftMat);
+      addBox(1.8, 1.7, 2.2, halfL * 0.96, headY - 2.1, halfW * 0.8, indicatorRightMat);
+      addBox(1.8, 1.7, 2.2, -halfL * 0.96, tailY, halfW * 0.84, indicatorRightMat);
+      // Front & rear TN 01 license plates
+      addBox(0.8, 2.5, 7.6, halfL * 0.99, headY - 3.6, 0, plateMat);
+      addBox(0.8, 2.5, 7.6, -halfL * 0.99, tailY - 2.6, 0, plateMat);
+    };
+
+    if (archetype === 'speedboat') {
       const hullGeo = buildExtrudedProfile(
         [
           [-halfL * 0.94, 3.0],
@@ -586,24 +1309,17 @@ export class ThreeModelFactory {
         1.1
       );
       addBodyPart(hullGeo, 0, 0, 0, chassisMat);
-      // Varnished teakwood foredeck inlay
       addBox(len * 0.44, 1.4, wid * 0.66, halfL * 0.34, 11.4, 0, this.teakMat);
-      // Racing trim stripe
       addBox(len * 0.82, 2.0, wid * 0.91, -1, 8.6, 0, accentMat);
-      // Recessed dark cockpit tub + leather bucket seats
       addBox(len * 0.44, 4.2, wid * 0.68, -halfL * 0.26, 10.2, 0, this.interiorMat);
       addBox(7.5, 5.5, 7.5, -halfL * 0.16, 12.2, -wid * 0.18, this.leatherMat);
       addBox(7.5, 5.5, 7.5, -halfL * 0.16, 12.2, wid * 0.18, this.leatherMat);
-      // Raked marine windshield
       addBox(10, 6.2, wid * 0.74, halfL * 0.08, 13.8, 0, this.glassMat, -0.35);
-      // Stainless bow grab rails
       addBox(len * 0.36, 0.9, 0.9, halfL * 0.4, 12.6, wid * 0.35, this.chromeMat);
       addBox(len * 0.36, 0.9, 0.9, halfL * 0.4, 12.6, -wid * 0.35, this.chromeMat);
-      // Sculpted outboard motor cowling
       addBox(8.5, 11.5, 7.2, -halfL * 0.98, 10.8, 0, this.darkTrimMat);
       addBox(6.5, 3.0, 7.5, -halfL * 0.98, 15.2, 0, accentMat);
 
-      // Frothy dual-trail water wake
       const wakeGeo = new THREE.PlaneGeometry(46, wid * 1.25);
       wakeGeo.rotateX(-Math.PI / 2);
       this.geos.push(wakeGeo);
@@ -615,122 +1331,197 @@ export class ThreeModelFactory {
       });
       this.mats.push(wakeMat);
       wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
+      wakeMesh.name = 'boat_wake';
       wakeMesh.position.set(-halfL * 1.48, 0.6, 0);
       group.add(wakeMesh);
-    } else if (kind === 'scooter') {
-      // Realistic 1987 coastal Italian/Indian scooter (Vespa/Bajaj Chetak style)
-      addWheel(len * 0.34, 0, 0.7, true);
-      addWheel(-len * 0.34, 0, 0.7, false);
+    } else if (archetype === 'chetak_scooter') {
+      // 1987 Bajaj Chetak Scooter: rounded legshield apron, teardrop engine cowls, round headlamp
+      addWheel(len * 0.35, 0, 0.68, true);
+      addWheel(-len * 0.35, 0, 0.68, false);
       const frameGeo = buildExtrudedProfile(
         [
-          [-halfL * 0.85, 6.5],
-          [halfL * 0.42, 5.2],
-          [halfL * 0.62, 18.2],
-          [halfL * 0.32, 18.4],
-          [halfL * 0.14, 8.2],
-          [-halfL * 0.25, 11.8],
-          [-halfL * 0.9, 11.5],
+          [-halfL * 0.86, 6.2],
+          [halfL * 0.4, 5.0],
+          [halfL * 0.6, 17.8],
+          [halfL * 0.32, 18.2],
+          [halfL * 0.14, 7.8],
+          [-halfL * 0.24, 11.6],
+          [-halfL * 0.9, 11.2],
         ],
-        wid * 0.52,
-        0.9
+        wid * 0.5,
+        0.95
       );
       addBodyPart(frameGeo, 0, 0, 0, chassisMat);
-      // Curved side engine cowls
-      addBox(len * 0.38, 6.2, wid * 0.76, -halfL * 0.44, 9.2, 0, chassisMat);
-      // Stepped leather saddle
-      addBox(len * 0.42, 3.6, wid * 0.56, -halfL * 0.28, 13.4, 0, this.leatherMat);
-      // Chrome handlebars + round headlamp nacelle + tail lamp
-      addBox(2.6, 2.2, wid * 0.96, halfL * 0.44, 19.2, 0, this.chromeMat);
-      addBodyPart(new THREE.CylinderGeometry(2.3, 2.3, 2.4, 10), halfL * 0.54, 18.4, 0, this.headlightMat, 0, 0, Math.PI / 2);
-      addBox(2.0, 2.6, 3.4, -halfL * 0.9, 11.2, 0, brakeLightMat);
-      addBox(8.5, 1.4, 1.4, -halfL * 0.56, 5.5, wid * 0.34, this.exhaustMat);
-    } else if (kind === 'auto_rickshaw') {
-      // Iconic black & yellow Indian 3-wheeler auto-rickshaw
-      addWheel(len * 0.38, 0, 0.78, true);
-      addWheel(-len * 0.3, halfW * 0.9, 0.78, false);
-      addWheel(-len * 0.3, -halfW * 0.9, 0.78, false);
+      // Iconic bulbous rounded side cowls
+      const cowlGeo = new THREE.SphereGeometry(5.6, 12, 8);
+      cowlGeo.scale(1.35, 0.68, 0.92);
+      addBodyPart(cowlGeo, -halfL * 0.44, 9.2, 0, chassisMat);
+      // Stepped leather seat + chrome pillion grab rail
+      addBox(len * 0.44, 3.2, wid * 0.56, -halfL * 0.3, 13.4, 0, this.leatherMat);
+      addBox(2.4, 2.0, wid * 0.98, halfL * 0.44, 19.0, 0, this.chromeMat);
+      addBodyPart(new THREE.CylinderGeometry(2.2, 2.2, 2.2, 12), halfL * 0.54, 18.2, 0, this.headlightMat, 0, 0, Math.PI / 2);
+      addBox(1.8, 2.4, 3.2, -halfL * 0.9, 11.0, 0, brakeLightMat);
+      addBox(1.2, 1.4, 1.6, -halfL * 0.88, 11.0, -3.2, indicatorLeftMat);
+      addBox(1.2, 1.4, 1.6, -halfL * 0.88, 11.0, 3.2, indicatorRightMat);
+      addBox(0.7, 2.0, 5.2, -halfL * 0.93, 8.2, 0, plateMat);
+      addBox(8.2, 1.3, 1.3, -halfL * 0.56, 5.2, wid * 0.32, this.exhaustMat);
+    } else if (archetype === 'enfield_bullet') {
+      // 1987 Royal Enfield Bullet 350: teardrop black-and-gold tank, exposed chrome engine, twin shocks, long peashooter exhaust
+      addWheel(len * 0.38, 0, 0.84, true);
+      addWheel(-len * 0.36, 0, 0.84, false);
+      // Tubular frame & exposed finned chrome engine block
+      addBox(len * 0.48, 5.2, wid * 0.36, -halfL * 0.04, 8.8, 0, this.darkTrimMat);
+      addBodyPart(new THREE.CylinderGeometry(2.4, 2.4, 5.8, 10), halfL * 0.02, 10.6, 0, this.chromeMat);
+      // Iconic teardrop fuel tank + gold pinstripe
+      const tankGeo = new THREE.SphereGeometry(4.4, 12, 8);
+      tankGeo.scale(1.65, 0.72, 0.72);
+      addBodyPart(tankGeo, halfL * 0.16, 15.6, 0, chassisMat);
+      addBox(len * 0.28, 0.7, wid * 0.42, halfL * 0.16, 15.8, 0, accentMat);
+      // Front telescopic forks + handlebars + round chrome casquette headlamp
+      addBox(1.8, 12.2, 1.2, halfL * 0.42, 13.0, 2.2, this.chromeMat, 0.28);
+      addBox(1.8, 12.2, 1.2, halfL * 0.42, 13.0, -2.2, this.chromeMat, 0.28);
+      addBox(2.2, 1.8, wid * 1.15, halfL * 0.36, 19.6, 0, this.chromeMat);
+      addBodyPart(new THREE.CylinderGeometry(2.4, 2.1, 3.0, 12), halfL * 0.56, 17.6, 0, this.chromeMat, 0, 0, Math.PI / 2);
+      addBodyPart(new THREE.CylinderGeometry(2.0, 2.0, 0.8, 12), halfL * 0.64, 17.6, 0, this.headlightMat, 0, 0, Math.PI / 2);
+      // Long leather saddle + arched fenders + twin chrome peashooter exhaust
+      addBox(len * 0.46, 2.8, wid * 0.44, -halfL * 0.26, 14.0, 0, this.leatherMat);
+      addBox(len * 0.54, 1.6, 1.6, -halfL * 0.38, 6.2, wid * 0.3, this.chromeMat);
+      addBox(1.8, 2.4, 2.8, -halfL * 0.88, 12.0, 0, brakeLightMat);
+      addBox(1.2, 1.4, 1.4, -halfL * 0.86, 12.0, -2.8, indicatorLeftMat);
+      addBox(1.2, 1.4, 1.4, -halfL * 0.86, 12.0, 2.8, indicatorRightMat);
+      addBox(0.7, 2.0, 5.2, -halfL * 0.9, 9.2, 0, plateMat);
+    } else if (archetype === 'auto_rickshaw') {
+      // Iconic 1987 Madras Bajaj RE 3-Wheeler Auto-Rickshaw
+      addWheel(len * 0.38, 0, 0.76, true);
+      addWheel(-len * 0.3, halfW * 0.9, 0.76, false);
+      addWheel(-len * 0.3, -halfW * 0.9, 0.76, false);
 
-      // Sculpted lower black steel tub + curved front nose fairing
       const tubGeo = buildExtrudedProfile(
         [
           [-halfL * 0.9, 5.8],
           [halfL * 0.78, 5.8],
           [halfL * 0.96, 13.8],
-          [halfL * 0.54, 21.8],
-          [halfL * 0.34, 21.8],
-          [halfL * 0.25, 14.5],
+          [halfL * 0.56, 22.0],
+          [halfL * 0.36, 22.0],
+          [halfL * 0.26, 14.5],
           [-halfL * 0.9, 14.5],
         ],
         wid * 0.9,
-        0.9
+        1.0
       );
       addBodyPart(tubGeo, 0, 0, 0, chassisMat);
-      // Iconic bright yellow mid-body belt & arched vinyl canopy roof
-      addBox(len * 0.92, 3.4, wid * 0.95, -0.5, 13.2, 0, accentMat);
+      addBox(len * 0.92, 3.6, wid * 0.95, -0.5, 13.2, 0, accentMat);
+      // Curved dark canvas soft canopy roof
       const roofGeo = buildExtrudedProfile(
         [
           [-halfL * 0.88, 24.4],
-          [halfL * 0.48, 24.4],
-          [halfL * 0.36, 27.6],
+          [halfL * 0.5, 24.4],
+          [halfL * 0.38, 27.6],
           [-halfL * 0.78, 27.8],
         ],
         wid * 0.92,
-        0.8
+        0.9
       );
-      addBodyPart(roofGeo, 0, 0, 0, accentMat);
-      // Sloped windshield + tubular canopy stanchions + passenger bench
-      addBox(2.0, 8.2, wid * 0.68, halfL * 0.48, 20.6, 0, this.glassMat, -0.22);
-      addBox(1.5, 10.5, 1.5, -halfL * 0.8, 19.6, halfW * 0.8, this.chromeMat);
-      addBox(1.5, 10.5, 1.5, -halfL * 0.8, 19.6, -halfW * 0.8, this.chromeMat);
-      addBox(8.5, 5.0, wid * 0.78, -halfL * 0.46, 13.2, 0, this.leatherMat);
-      // Center headlamp + twin rear brake lights + rear spare wheel
-      addBodyPart(new THREE.CylinderGeometry(2.6, 2.6, 2.2, 10), halfL * 0.94, 11.4, 0, this.headlightMat, 0, 0, Math.PI / 2);
-      addBox(1.8, 2.8, 3.6, -halfL * 0.9, 10.8, halfW * 0.65, brakeLightMat);
-      addBox(1.8, 2.8, 3.6, -halfL * 0.9, 10.8, -halfW * 0.65, brakeLightMat);
-      addBodyPart(new THREE.CylinderGeometry(4.2, 4.2, 2.6, 12), -halfL * 0.94, 11.2, 0, this.tireMat, 0, 0, Math.PI / 2);
+      addBodyPart(roofGeo, 0, 0, 0, this.canvasCanopyMat);
+      // Translucent windshield + driver & passenger bench + fare meter
+      addBox(1.8, 8.2, wid * 0.7, halfL * 0.49, 20.6, 0, this.glassMat, -0.22);
+      addBox(1.4, 10.6, 1.4, -halfL * 0.82, 19.6, halfW * 0.8, this.chromeMat);
+      addBox(1.4, 10.6, 1.4, -halfL * 0.82, 19.6, -halfW * 0.8, this.chromeMat);
+      addBox(8.5, 5.0, wid * 0.78, -halfL * 0.46, 13.2, 0, this.seatFabricMat);
+      addBox(3.2, 3.8, 4.8, halfL * 0.14, 16.0, 0, this.driverSilhouetteMat);
+      addBodyPart(new THREE.SphereGeometry(1.5, 8, 6), halfL * 0.14, 19.2, 0, this.driverSilhouetteMat);
+      // Center headlamp + indicators + rear lights + spare tire + yellow commercial TN 01 plate
+      addBodyPart(new THREE.CylinderGeometry(2.5, 2.5, 2.2, 12), halfL * 0.95, 11.4, 0, this.headlightMat, 0, 0, Math.PI / 2);
+      addBox(1.6, 1.8, 2.2, halfL * 0.9, 11.6, -halfW * 0.72, indicatorLeftMat);
+      addBox(1.6, 1.8, 2.2, halfL * 0.9, 11.6, halfW * 0.72, indicatorRightMat);
+      addBox(1.8, 2.6, 3.4, -halfL * 0.9, 10.8, halfW * 0.66, brakeLightMat);
+      addBox(1.8, 2.6, 3.4, -halfL * 0.9, 10.8, -halfW * 0.66, brakeLightMat);
+      addBox(1.6, 1.8, 2.0, -halfL * 0.9, 10.8, -halfW * 0.86, indicatorLeftMat);
+      addBox(1.6, 1.8, 2.0, -halfL * 0.9, 10.8, halfW * 0.86, indicatorRightMat);
+      addBodyPart(new THREE.CylinderGeometry(4.0, 4.0, 2.4, 14), -halfL * 0.94, 11.2, 0, this.tireMat, 0, 0, Math.PI / 2);
+      addBox(0.8, 2.3, 6.8, -halfL * 0.94, 7.6, 0, plateMat);
     } else {
-      // Four-wheel sculpted vehicles (sports_coupe, sedan, rusty_sedan, taxi, police_cruiser, armoured_van, gold_truck)
-      const isHeavy = kind === 'gold_truck' || kind === 'armoured_van';
-      const isSport = kind === 'sports_coupe';
-      const wheelX = len * 0.31;
+      // Four-wheel 1987 Madras vehicles
+      const isHeavy = archetype === 'tata_lorry' || archetype === 'mtc_bus' || archetype === 'swat_van';
+      const wheelX = archetype === 'maruti800' ? len * 0.33 : len * 0.31;
       const wheelZ = halfW * 0.92;
-      const wheelScale = isHeavy ? 1.14 : isSport ? 0.96 : 0.94;
+      const wheelScale = isHeavy ? 1.14 : archetype === 'maruti800' ? 0.86 : archetype === 'police_jeep' ? 1.06 : 0.95;
 
       addWheel(wheelX, wheelZ, wheelScale, true);
       addWheel(wheelX, -wheelZ, wheelScale, true);
       addWheel(-wheelX, wheelZ, wheelScale, false);
       addWheel(-wheelX, -wheelZ, wheelScale, false);
 
-      if (kind === 'gold_truck') {
-        // Heavy commercial bullion truck: sloped armored cab + ribbed cargo vault
+      if (archetype === 'tata_lorry') {
+        // 1987 Tata 1210 Indian Lorry: iconic curved long bonnet + decorated forehead + slatted timber cargo bed
         const cabGeo = buildExtrudedProfile(
           [
-            [halfL * 0.14, 6.2],
-            [halfL * 0.95, 6.2],
-            [halfL * 0.98, 17.5],
-            [halfL * 0.78, 27.5],
+            [halfL * 0.14, 6.4],
+            [halfL * 0.96, 6.4],
+            [halfL * 0.98, 16.5],
+            [halfL * 0.64, 18.2],
+            [halfL * 0.56, 27.6],
             [halfL * 0.16, 28.0],
           ],
           wid * 0.88,
-          1.0
+          1.1
         );
         addBodyPart(cabGeo, 0, 0, 0, chassisMat);
-        // Wide windshield + side cab windows
-        addBox(3.0, 8.2, wid * 0.78, halfL * 0.84, 21.8, 0, this.glassMat, -0.22);
-        addBox(len * 0.22, 7.6, wid * 0.92, halfL * 0.5, 21.8, 0, this.glassMat);
-        // Heavy armored bullion vault box with structural ribs
-        addBox(len * 0.64, 26.5, wid * 0.98, -halfL * 0.31, 20.5, 0, accentMat);
-        addBox(len * 0.66, 3.0, wid * 1.01, -halfL * 0.31, 32.8, 0, this.chromeMat);
-        addBox(len * 0.66, 3.0, wid * 1.01, -halfL * 0.31, 8.8, 0, this.darkTrimMat);
-        // Vertical chrome exhaust stacks
-        addBodyPart(new THREE.CylinderGeometry(1.1, 1.1, 22, 8), halfL * 0.12, 22, halfW * 0.94, this.exhaustMat);
-        addBodyPart(new THREE.CylinderGeometry(1.1, 1.1, 22, 8), halfL * 0.12, 22, -halfW * 0.94, this.exhaustMat);
-        // Heavy front grille & bumpers
-        addBox(2.5, 7.2, wid * 0.62, halfL * 0.97, 12.2, 0, this.darkTrimMat);
-        addBox(3.4, 4.2, wid * 1.02, halfL * 0.99, 7.5, 0, this.chromeMat);
-        addBox(3.2, 4.2, wid * 1.02, -halfL * 0.97, 7.5, 0, this.chromeMat);
-      } else if (kind === 'armoured_van') {
-        // Tactical SWAT / bank armored van with beveled nose, slit windshields & roof turret hatch
+        // Painted roof forehead crown ("GOODS CARRIER")
+        addBox(len * 0.18, 3.2, wid * 0.92, halfL * 0.44, 29.0, 0, accentMat);
+        // Split cab windshield + interior driver silhouette
+        addBox(2.4, 7.6, wid * 0.78, halfL * 0.6, 22.8, 0, this.glassMat, -0.14);
+        addBox(len * 0.2, 7.2, wid * 0.91, halfL * 0.36, 22.8, 0, this.glassMat);
+        addCabinInterior(halfL * 0.36, 15.8, len * 0.24, wid * 0.74);
+        // High wooden-slatted Indian lorry cargo body + tarpaulin hoops
+        addBox(len * 0.64, 24.5, wid * 0.98, -halfL * 0.31, 19.6, 0, accentMat);
+        addBox(len * 0.66, 2.4, wid * 1.01, -halfL * 0.31, 31.4, 0, chassisMat);
+        addBox(len * 0.66, 2.8, wid * 1.01, -halfL * 0.31, 9.2, 0, this.darkTrimMat);
+        // Vertical chrome exhaust stack + slatted front grille + steel bumpers
+        addBodyPart(new THREE.CylinderGeometry(1.0, 1.0, 21, 8), halfL * 0.12, 22, halfW * 0.94, this.exhaustMat);
+        addBox(2.4, 6.8, wid * 0.64, halfL * 0.97, 12.2, 0, this.darkTrimMat);
+        addBox(3.4, 3.8, wid * 1.02, halfL * 0.99, 7.4, 0, this.chromeMat);
+        addBox(3.2, 3.8, wid * 1.02, -halfL * 0.97, 7.4, 0, this.chromeMat);
+        addCarExteriorDetails(wheelX, wheelZ, 15.8, 11.4, 11.4, true);
+      } else if (archetype === 'mtc_bus') {
+        // 1987 Madras Pallavan / MTC City Bus: iconic cream-and-vermilion full-body transit bus
+        const busGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.97, 6.2],
+            [halfL * 0.95, 6.2],
+            [halfL * 0.97, 17.5],
+            [halfL * 0.88, 29.4],
+            [-halfL * 0.94, 29.4],
+          ],
+          wid * 0.96,
+          1.15
+        );
+        addBodyPart(busGeo, 0, 0, 0, chassisMat);
+        // Vermilion lower livery skirt & roof stripe
+        addBox(len * 0.97, 9.2, wid * 0.98, 0, 11.4, 0, accentMat);
+        addBox(len * 0.94, 1.8, wid * 0.98, 0, 28.4, 0, accentMat);
+        // Panoramic split windshield + side passenger window band + interior seat rows
+        addBox(2.4, 9.4, wid * 0.84, halfL * 0.93, 22.8, 0, this.glassMat, -0.1);
+        addBox(len * 0.84, 8.6, wid * 0.97, -halfL * 0.04, 22.8, 0, this.glassMat);
+        for (let sx = -halfL * 0.68; sx <= halfL * 0.56; sx += len * 0.24) {
+          addBox(4.2, 4.8, wid * 0.34, sx, 19.6, -halfW * 0.44, this.seatFabricMat);
+          addBox(4.2, 4.8, wid * 0.34, sx, 19.6, halfW * 0.44, this.seatFabricMat);
+        }
+        // Illuminated destination board above windshield
+        const destMat = new THREE.MeshStandardMaterial({
+          color: 0xffe4a0,
+          emissive: 0xffb84d,
+          emissiveIntensity: 1.4,
+          roughness: 0.3,
+        });
+        this.mats.push(destMat);
+        addBox(1.8, 2.6, wid * 0.52, halfL * 0.91, 28.1, 0, destMat);
+        // Steel bumpers & front grille
+        addBox(2.4, 5.2, wid * 0.58, halfL * 0.97, 11.0, 0, this.darkTrimMat);
+        addBox(3.4, 3.2, wid * 1.02, halfL * 0.99, 7.2, 0, this.chromeMat);
+        addBox(3.2, 3.2, wid * 1.02, -halfL * 0.98, 7.2, 0, this.chromeMat);
+        addCarExteriorDetails(wheelX, wheelZ, 16.8, 11.4, 11.6, true);
+      } else if (archetype === 'swat_van') {
         const vanGeo = buildExtrudedProfile(
           [
             [-halfL * 0.96, 6.4],
@@ -744,185 +1535,227 @@ export class ThreeModelFactory {
           1.1
         );
         addBodyPart(vanGeo, 0, 0, 0, chassisMat);
-        // Armored recessed windshield + side armor trim
         addBox(2.8, 6.8, wid * 0.78, halfL * 0.54, 22.2, 0, this.glassMat, -0.34);
         addBox(len * 0.88, 2.8, wid * 0.98, 0, 14.5, 0, this.darkTrimMat);
-        // Heavy push bullbar + roof hatch
         addBox(4.0, 8.0, wid * 0.7, halfL * 0.98, 11.2, 0, this.darkTrimMat);
         addBodyPart(new THREE.CylinderGeometry(6.2, 6.6, 3.2, 10), -4, 29.2, 0, this.darkTrimMat);
-      } else if (isSport) {
-        // Sleek 1987 low-slung GT Sports Coupe (Ferrari Testarossa / Countach coastal wedge!)
-        const coupeGeo = buildExtrudedProfile(
+        addCarExteriorDetails(wheelX, wheelZ, 15.4, 11.4, 11.4, true);
+      } else if (archetype === 'police_jeep') {
+        // 1987 Tamil Nadu Police Mahindra CJ-3B / MM540 Open-Side Jeep
+        const jeepGeo = buildExtrudedProfile(
           [
-            [-halfL * 0.96, 5.2],
-            [halfL * 0.94, 4.8],
-            [halfL * 0.98, 10.6],
-            [halfL * 0.46, 13.0],
-            [halfL * 0.08, 19.6],
-            [-halfL * 0.48, 19.4],
-            [-halfL * 0.94, 14.4],
+            [-halfL * 0.94, 6.6],
+            [halfL * 0.94, 6.6],
+            [halfL * 0.96, 15.8],
+            [halfL * 0.34, 16.0],
+            [halfL * 0.24, 14.6],
+            [-halfL * 0.94, 14.6],
+          ],
+          wid * 0.88,
+          0.95
+        );
+        addBodyPart(jeepGeo, 0, 0, 0, chassisMat);
+        // Upright windshield frame + glass + khaki canvas soft top & roll bars
+        addBox(2.0, 9.2, wid * 0.86, halfL * 0.28, 20.0, 0, chassisMat, -0.14);
+        addBox(2.2, 7.6, wid * 0.76, halfL * 0.29, 20.0, 0, this.glassMat, -0.14);
+        const canvasTopGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.9, 24.4],
+            [halfL * 0.24, 24.4],
+            [halfL * 0.16, 26.2],
+            [-halfL * 0.86, 26.2],
+          ],
+          wid * 0.88,
+          0.7
+        );
+        addBodyPart(canvasTopGeo, 0, 0, 0, accentMat);
+        addBox(1.4, 10.2, 1.4, -halfL * 0.84, 19.6, halfW * 0.8, this.darkTrimMat);
+        addBox(1.4, 10.2, 1.4, -halfL * 0.84, 19.6, -halfW * 0.8, this.darkTrimMat);
+        addCabinInterior(-halfL * 0.18, 12.2, len * 0.56, wid * 0.76);
+        // Classic 7-slot vertical Jeep front grille + spare wheel on tailgate + push bar
+        addBox(2.0, 6.6, wid * 0.56, halfL * 0.96, 12.0, 0, this.darkTrimMat);
+        for (let gz = -halfW * 0.42; gz <= halfW * 0.42; gz += halfW * 0.14) {
+          addBox(2.4, 5.4, 0.7, halfL * 0.97, 12.0, gz, this.chromeMat);
+        }
+        addBox(3.4, 3.4, wid * 0.98, halfL * 0.99, 8.2, 0, this.darkTrimMat);
+        addBodyPart(new THREE.CylinderGeometry(5.0, 5.0, 2.8, 14), -halfL * 0.98, 13.8, 0, this.tireMat, 0, 0, Math.PI / 2);
+        addCarExteriorDetails(wheelX, wheelZ, 14.0, 12.2, 11.4, true);
+      } else if (archetype === 'contessa') {
+        // 1987 Hindustan Contessa Classic: long sculpted hood, sharp beltline, fastback C-pillar, quad headlamps
+        const contessaGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.96, 5.4],
+            [halfL * 0.96, 5.2],
+            [halfL * 0.98, 11.8],
+            [halfL * 0.44, 13.4],
+            [halfL * 0.1, 20.6],
+            [-halfL * 0.46, 20.6],
+            [-halfL * 0.76, 14.2],
+            [-halfL * 0.96, 13.6],
           ],
           wid * 0.94,
           1.25
         );
-        addBodyPart(coupeGeo, 0, 0, 0, chassisMat);
-        // Raked front windshield & fastback rear glass
-        addBox(len * 0.24, 1.4, wid * 0.78, halfL * 0.28, 16.5, 0, this.glassMat, -0.48);
-        addBox(len * 0.26, 1.4, wid * 0.76, -halfL * 0.66, 16.8, 0, this.glassMat, 0.36);
-        // Side glass windows
-        addBox(len * 0.38, 5.2, wid * 0.86, -halfL * 0.16, 16.2, 0, this.glassMat);
-        // Side intake strakes (signature 1987 exotic styling)
-        addBox(len * 0.32, 3.8, wid * 0.98, -halfL * 0.18, 9.6, 0, this.darkTrimMat);
-        // Sculpted GT rear spoiler wing + twin stanchions
-        addBox(6.2, 1.5, wid * 0.96, -halfL * 0.86, 19.2, 0, chassisMat, 0.08);
-        addBox(3.4, 4.8, 1.6, -halfL * 0.84, 16.4, halfW * 0.66, this.darkTrimMat);
-        addBox(3.4, 4.8, 1.6, -halfL * 0.84, 16.4, -halfW * 0.66, this.darkTrimMat);
-        // Front chin splitter + rear diffuser + quad chrome exhaust pipes
-        addBox(3.6, 2.0, wid * 0.98, halfL * 0.94, 5.6, 0, this.darkTrimMat);
-        addBox(3.0, 2.8, wid * 0.92, -halfL * 0.95, 6.2, 0, this.darkTrimMat);
-        for (const ez of [-halfW * 0.46, -halfW * 0.26, halfW * 0.26, halfW * 0.46]) {
-          addBodyPart(new THREE.CylinderGeometry(0.95, 0.95, 3.6, 8), -halfL * 0.98, 6.0, ez, this.exhaustMat, 0, 0, Math.PI / 2);
+        addBodyPart(contessaGeo, 0, 0, 0, chassisMat);
+        addCabinInterior(-halfL * 0.18, 12.4, len * 0.48, wid * 0.76);
+        addBox(len * 0.22, 1.4, wid * 0.8, halfL * 0.28, 17.2, 0, this.glassMat, -0.58);
+        addBox(len * 0.22, 1.4, wid * 0.78, -halfL * 0.62, 17.4, 0, this.glassMat, 0.52);
+        addBox(len * 0.44, 5.8, wid * 0.87, -halfL * 0.16, 17.2, 0, this.glassMat);
+        // Contessa chrome slatted grille + chin lip + subtle rear deck spoiler + twin chrome exhaust
+        addBox(2.2, 4.0, wid * 0.66, halfL * 0.97, 9.6, 0, this.darkTrimMat);
+        addBox(2.5, 0.8, wid * 0.68, halfL * 0.98, 10.6, 0, this.chromeMat);
+        addBox(3.4, 2.8, wid * 1.0, halfL * 0.99, 6.6, 0, this.chromeMat);
+        addBox(3.2, 2.8, wid * 1.0, -halfL * 0.98, 6.6, 0, this.chromeMat);
+        addBox(4.8, 1.4, wid * 0.92, -halfL * 0.88, 15.0, 0, chassisMat, 0.1);
+        for (const ez of [-halfW * 0.42, halfW * 0.42]) {
+          addBodyPart(new THREE.CylinderGeometry(0.9, 0.9, 4.0, 8), -halfL * 0.98, 5.8, ez, this.exhaustMat, 0, 0, Math.PI / 2);
         }
-        // Aerodynamic side wing mirrors
-        addBox(2.4, 1.8, 3.2, halfL * 0.24, 14.0, halfW * 0.98, chassisMat);
-        addBox(2.4, 1.8, 3.2, halfL * 0.24, 14.0, -halfW * 0.98, chassisMat);
+        addCarExteriorDetails(wheelX, wheelZ, 12.6, 10.2, 11.4, false);
+      } else if (archetype === 'maruti800') {
+        // 1987 Maruti 800 SS80 / SB308: compact Japanese-Indian 5-door hatchback with sloped tailgate
+        const hatchGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.92, 5.2],
+            [halfL * 0.92, 5.2],
+            [halfL * 0.94, 12.2],
+            [halfL * 0.44, 13.6],
+            [halfL * 0.18, 21.8],
+            [-halfL * 0.66, 21.8],
+            [-halfL * 0.92, 13.8],
+          ],
+          wid * 0.86,
+          1.05
+        );
+        addBodyPart(hatchGeo, 0, 0, 0, chassisMat);
+        addCabinInterior(-halfL * 0.18, 12.2, len * 0.5, wid * 0.7);
+        addBox(len * 0.19, 1.4, wid * 0.74, halfL * 0.31, 17.8, 0, this.glassMat, -0.66);
+        addBox(len * 0.18, 1.4, wid * 0.74, -halfL * 0.78, 17.8, 0, this.glassMat, 0.64);
+        addBox(len * 0.56, 6.2, wid * 0.8, -halfL * 0.22, 17.8, 0, this.glassMat);
+        // Black molded bumpers + simple black slatted Suzuki grille
+        addBox(2.0, 3.8, wid * 0.56, halfL * 0.93, 9.6, 0, this.darkTrimMat);
+        addBox(3.4, 3.0, wid * 0.92, halfL * 0.95, 6.6, 0, this.darkTrimMat);
+        addBox(3.2, 3.0, wid * 0.92, -halfL * 0.94, 6.6, 0, this.darkTrimMat);
+        addCarExteriorDetails(wheelX, wheelZ, 12.8, 10.2, 10.8, true);
+      } else if (archetype === 'padmini') {
+        // 1987 Premier Padmini (Fiat 1100D): crisp Italian three-box sedan with horizontal chrome trim
+        const padminiGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.95, 5.6],
+            [halfL * 0.95, 5.6],
+            [halfL * 0.97, 13.4],
+            [halfL * 0.42, 14.0],
+            [halfL * 0.18, 22.0],
+            [-halfL * 0.48, 22.0],
+            [-halfL * 0.68, 14.2],
+            [-halfL * 0.96, 13.8],
+          ],
+          wid * 0.9,
+          1.05
+        );
+        addBodyPart(padminiGeo, 0, 0, 0, chassisMat);
+        addCabinInterior(-halfL * 0.14, 12.8, len * 0.46, wid * 0.74);
+        addBox(len * 0.18, 1.4, wid * 0.78, halfL * 0.3, 18.2, 0, this.glassMat, -0.72);
+        addBox(len * 0.16, 1.4, wid * 0.78, -halfL * 0.58, 18.2, 0, this.glassMat, 0.7);
+        addBox(len * 0.46, 6.0, wid * 0.84, -halfL * 0.15, 18.2, 0, this.glassMat);
+        // Classic Fiat chrome side spear + trapezoidal grille + slim chrome bumpers
+        addBox(len * 0.9, 1.0, wid * 0.93, 0, 11.4, 0, this.chromeMat);
+        addBox(2.2, 4.2, wid * 0.54, halfL * 0.96, 10.4, 0, this.darkTrimMat);
+        addBox(2.6, 0.9, wid * 0.56, halfL * 0.97, 10.4, 0, this.chromeMat);
+        addBox(3.4, 2.8, wid * 0.98, halfL * 0.98, 7.0, 0, this.chromeMat);
+        addBox(3.2, 2.8, wid * 0.98, -halfL * 0.97, 7.0, 0, this.chromeMat);
+        addBodyPart(new THREE.CylinderGeometry(0.85, 0.85, 4.0, 8), -halfL * 0.98, 5.8, -halfW * 0.5, this.exhaustMat, 0, 0, Math.PI / 2);
+        addCarExteriorDetails(wheelX, wheelZ, 13.2, 11.0, 11.4, false);
       } else {
-        // Authentic 1987 Hindustan Ambassador / Premier Padmini Coastal Sedan silhouette
-        const sedanGeo = buildExtrudedProfile(
+        // 1987 Hindustan Ambassador Mark IV: iconic bulbous rounded bonnet, curved rear haunches, round headlamps & overriders
+        const ambGeo = buildExtrudedProfile(
           [
             [-halfL * 0.96, 5.6],
             [halfL * 0.96, 5.6],
-            [halfL * 0.98, 13.6],
-            [halfL * 0.72, 15.2], // classic rounded Ambassador bonnet arch
-            [halfL * 0.42, 15.0],
-            [halfL * 0.14, 23.0],
-            [-halfL * 0.46, 23.0],
-            [-halfL * 0.74, 15.4],
-            [-halfL * 0.97, 14.4],
+            [halfL * 0.98, 13.2],
+            [halfL * 0.76, 15.6], // signature curved Ambassador hood dome
+            [halfL * 0.4, 15.2],
+            [halfL * 0.12, 23.2], // high rounded Morris Oxford roof
+            [-halfL * 0.44, 23.0],
+            [-halfL * 0.74, 15.8], // rounded fast-sloping boot
+            [-halfL * 0.97, 13.8],
           ],
           wid * 0.94,
-          1.25
+          1.45
         );
-        addBodyPart(sedanGeo, 0, 0, 0, chassisMat);
-
-        // Interior cabin silhouette (dashboard, bucket seats & steering wheel visible under glass)
-        addBox(len * 0.14, 4.2, wid * 0.72, halfL * 0.18, 15.8, 0, this.interiorMat);
-        addBox(5.2, 6.2, wid * 0.3, -halfL * 0.08, 17.0, -halfW * 0.32, this.interiorMat);
-        addBox(5.2, 6.2, wid * 0.3, -halfL * 0.08, 17.0, halfW * 0.32, this.interiorMat);
-        addBodyPart(
-          new THREE.TorusGeometry(2.1, 0.38, 6, 12),
-          halfL * 0.12,
-          17.6,
-          halfW * 0.32, // Right-hand drive (India!)
-          this.darkTrimMat,
-          0,
-          Math.PI / 2,
-          0
-        );
-
-        // Raked windshield, rear glass & side cabin greenhouse windows
-        addBox(len * 0.2, 1.5, wid * 0.8, halfL * 0.3, 19.0, 0, this.glassMat, -0.68);
-        addBox(len * 0.19, 1.5, wid * 0.8, -halfL * 0.59, 19.2, 0, this.glassMat, 0.65);
-        addBox(len * 0.46, 6.2, wid * 0.86, -halfL * 0.15, 19.0, 0, this.glassMat);
-
-        // Chrome front grille, chrome bumper overriders & side body molding
-        addBox(2.2, 4.6, wid * 0.54, halfL * 0.97, 10.6, 0, this.darkTrimMat);
-        addBox(2.7, 1.1, wid * 0.58, halfL * 0.98, 11.6, 0, this.chromeMat);
+        addBodyPart(ambGeo, 0, 0, 0, chassisMat);
+        addCabinInterior(-halfL * 0.14, 13.2, len * 0.46, wid * 0.76);
+        addBox(len * 0.2, 1.5, wid * 0.8, halfL * 0.28, 19.2, 0, this.glassMat, -0.68);
+        addBox(len * 0.2, 1.5, wid * 0.8, -halfL * 0.58, 19.4, 0, this.glassMat, 0.65);
+        addBox(len * 0.46, 6.2, wid * 0.87, -halfL * 0.15, 19.2, 0, this.glassMat);
+        // Classic Ambassador chrome grille + vertical bumper overriders + round headlamp bezels
+        addBox(2.2, 4.8, wid * 0.54, halfL * 0.97, 10.6, 0, this.darkTrimMat);
+        addBox(2.7, 1.1, wid * 0.58, halfL * 0.98, 11.8, 0, this.chromeMat);
         addBox(2.7, 0.9, wid * 0.56, halfL * 0.98, 9.8, 0, this.chromeMat);
         addBox(3.4, 3.2, wid * 1.0, halfL * 0.98, 7.2, 0, this.chromeMat);
         addBox(3.2, 3.2, wid * 1.0, -halfL * 0.98, 7.2, 0, this.chromeMat);
-        // Classic Ambassador vertical chrome bumper overriders
         addBox(1.8, 4.6, 1.6, halfL * 1.01, 7.8, halfW * 0.45, this.chromeMat);
         addBox(1.8, 4.6, 1.6, halfL * 1.01, 7.8, -halfW * 0.45, this.chromeMat);
-        addBox(len * 0.9, 1.6, wid * 0.97, 0, 11.4, 0, accentMat);
-
-        // Round chrome Ambassador headlamp bezels
-        addBodyPart(
-          new THREE.TorusGeometry(2.3, 0.48, 6, 12),
-          halfL * 0.98,
-          11.4,
-          halfW * 0.64,
-          this.chromeMat,
-          0,
-          Math.PI / 2,
-          0
-        );
-        addBodyPart(
-          new THREE.TorusGeometry(2.3, 0.48, 6, 12),
-          halfL * 0.98,
-          11.4,
-          -halfW * 0.64,
-          this.chromeMat,
-          0,
-          Math.PI / 2,
-          0
-        );
-
-        // Side mirrors & chrome exhaust pipe
-        addBox(2.2, 2.0, 2.8, halfL * 0.26, 15.4, halfW * 0.98, this.darkTrimMat);
-        addBox(2.2, 2.0, 2.8, halfL * 0.26, 15.4, -halfW * 0.98, this.darkTrimMat);
+        addBox(len * 0.9, 1.4, wid * 0.97, 0, 11.4, 0, accentMat);
+        addBodyPart(new THREE.TorusGeometry(2.3, 0.48, 6, 12), halfL * 0.98, 11.4, halfW * 0.62, this.chromeMat, 0, Math.PI / 2, 0);
+        addBodyPart(new THREE.TorusGeometry(2.3, 0.48, 6, 12), halfL * 0.98, 11.4, -halfW * 0.62, this.chromeMat, 0, Math.PI / 2, 0);
         addBodyPart(new THREE.CylinderGeometry(0.95, 0.95, 4.2, 8), -halfL * 0.98, 6.0, -halfW * 0.52, this.exhaustMat, 0, 0, Math.PI / 2);
-
-        if (kind === 'taxi') {
-          // Iconic 1987 Madras black-and-yellow Ambassador taxi roof cap & illuminated TAXI crown
-          addBox(len * 0.56, 1.4, wid * 0.88, -halfL * 0.16, 23.2, 0, accentMat);
-          const taxiSignMat = new THREE.MeshStandardMaterial({
-            color: 0xffd866,
-            emissive: 0xffb833,
-            emissiveIntensity: 1.5,
-            roughness: 0.25,
-          });
-          this.mats.push(taxiSignMat);
-          addBox(6.8, 3.4, 12.2, -halfL * 0.12, 25.4, 0, taxiSignMat);
-        } else if (kind === 'police_cruiser') {
-          // Heavy front police bullbar + translucent dual-dome roof siren lightbar + whip radio antenna
-          addBox(3.5, 6.8, wid * 0.52, halfL * 1.02, 10.6, 0, this.darkTrimMat);
-          addBodyPart(
-            new THREE.CylinderGeometry(0.22, 0.35, 22, 6),
-            -halfL * 0.78,
-            24,
-            halfW * 0.74,
-            this.chromeMat
-          );
-          sirenRedMat = new THREE.MeshStandardMaterial({
-            color: 0xff2644,
-            emissive: 0xff1e3c,
-            emissiveIntensity: 2.4,
-            roughness: 0.15,
-          });
-          sirenBlueMat = new THREE.MeshStandardMaterial({
-            color: 0x1ea8ff,
-            emissive: 0x00a2ff,
-            emissiveIntensity: 2.4,
-            roughness: 0.15,
-          });
-          this.mats.push(sirenRedMat, sirenBlueMat);
-          const barY = 24.8;
-          addBox(4.8, 2.0, 4.2, -halfL * 0.1, barY, 0, this.chromeMat);
-          lightbarRed = addBox(4.6, 3.2, 7.6, -halfL * 0.1, barY + 0.4, -5.4, sirenRedMat);
-          lightbarBlue = addBox(4.6, 3.2, 7.6, -halfL * 0.1, barY + 0.4, 5.4, sirenBlueMat);
-        }
+        addCarExteriorDetails(wheelX, wheelZ, 13.6, 11.4, 11.8, false);
       }
 
-      // Twin glowing headlights + dynamic red tail/brake lights + amber corner indicators + license plate
-      const headY = isSport ? 9.4 : isHeavy ? 11.4 : 11.2;
-      const tailY = isSport ? 11.2 : isHeavy ? 11.4 : 11.8;
-      addBox(2.2, 2.8, 5.2, halfL * 0.96, headY, halfW * 0.64, this.headlightMat);
-      addBox(2.2, 2.8, 5.2, halfL * 0.96, headY, -halfW * 0.64, this.headlightMat);
-      addBox(2.2, 2.6, 6.0, -halfL * 0.96, tailY, halfW * 0.62, brakeLightMat);
-      addBox(2.2, 2.6, 6.0, -halfL * 0.96, tailY, -halfW * 0.62, brakeLightMat);
-      addBox(1.2, 2.6, 6.6, -halfL * 0.97, tailY - 2.2, 0, this.licensePlateMat);
+      // Taxi roof sign (applies to both Ambassador & Padmini taxis!)
+      if (kind === 'taxi') {
+        addBox(len * 0.58, 1.8, wid * 0.88, -halfL * 0.14, 22.8, 0, accentMat);
+        const taxiSignMat = new THREE.MeshStandardMaterial({
+          color: 0xffd866,
+          emissive: 0xffb833,
+          emissiveIntensity: 1.5,
+          roughness: 0.25,
+        });
+        this.mats.push(taxiSignMat);
+        addBox(6.8, 3.4, 12.2, -halfL * 0.12, 25.0, 0, taxiSignMat);
+      }
+
+      // Police siren lightbar (preserved attachment node name `siren_lightbar`)
+      if (kind === 'police_cruiser') {
+        const sirenGroup = new THREE.Group();
+        sirenGroup.name = 'siren_lightbar';
+        bodyPivot.add(sirenGroup);
+        addBox(3.5, 6.8, wid * 0.52, halfL * 1.02, 10.6, 0, this.darkTrimMat);
+        addBodyPart(new THREE.CylinderGeometry(0.22, 0.35, 22, 6), -halfL * 0.78, 24, halfW * 0.74, this.chromeMat);
+        sirenRedMat = new THREE.MeshStandardMaterial({
+          color: 0xff2644,
+          emissive: 0xff1e3c,
+          emissiveIntensity: 2.4,
+          roughness: 0.15,
+        });
+        sirenBlueMat = new THREE.MeshStandardMaterial({
+          color: 0x1ea8ff,
+          emissive: 0x00a2ff,
+          emissiveIntensity: 2.4,
+          roughness: 0.15,
+        });
+        this.mats.push(sirenRedMat, sirenBlueMat);
+        const barY = archetype === 'police_jeep' ? 27.2 : 24.8;
+        addBox(4.8, 2.0, 4.2, -halfL * 0.1, barY, 0, this.chromeMat, 0, sirenGroup);
+        lightbarRed = addBox(4.6, 3.2, 7.6, -halfL * 0.1, barY + 0.4, -5.4, sirenRedMat, 0, sirenGroup);
+        lightbarBlue = addBox(4.6, 3.2, 7.6, -halfL * 0.1, barY + 0.4, 5.4, sirenBlueMat, 0, sirenGroup);
+      }
     }
 
-    // Volumetric road headlight beams attached to bodyPivot so they pitch with suspension!
-    if (kind !== 'speedboat') {
+    // Volumetric road headlight beams attached to preserved `headlight_cones` group inside bodyPivot
+    if (archetype !== 'speedboat') {
+      const conesGroup = new THREE.Group();
+      conesGroup.name = 'headlight_cones';
+      bodyPivot.add(conesGroup);
       const coneOffsets =
-        kind === 'scooter' || kind === 'auto_rickshaw' ? [0] : [halfW * 0.56, -halfW * 0.56];
+        archetype === 'chetak_scooter' || archetype === 'enfield_bullet' || archetype === 'auto_rickshaw'
+          ? [0]
+          : [halfW * 0.56, -halfW * 0.56];
       for (const cz of coneOffsets) {
         const cone = new THREE.Mesh(this.headlightConeGeo, this.headlightBeamMat);
         cone.position.set(halfL * 0.94, 9.2, cz);
         cone.scale.set(1, 0.2, 1);
-        bodyPivot.add(cone);
+        conesGroup.add(cone);
         headlightCones.push(cone);
       }
     }
@@ -930,18 +1763,29 @@ export class ThreeModelFactory {
     return {
       group,
       bodyPivot,
+      proceduralRoot,
       kind,
+      archetype,
       wheels,
       frontWheelPivots,
       chassisMat,
       brakeLightMat,
+      headlightMat: this.headlightMat,
+      indicatorLeftMat,
+      indicatorRightMat,
+      glassMat: this.glassMat,
       baseColor,
+      baseRoughness,
+      baseClearcoat,
+      baseClearcoatRoughness,
       headlightCones,
       lightbarRed,
       lightbarBlue,
       sirenRedMat,
       sirenBlueMat,
       wakeMesh,
+      glbRoot: null,
+      isGlbReplaced: false,
       prevSpeed: 0,
       prevAngle: 0,
       suspPitch: 0,
@@ -951,27 +1795,54 @@ export class ThreeModelFactory {
   }
 
   /**
-   * Builds a realistic organic articulated 3D human figure grounded at y = 0, facing +X.
+   * Builds a 7.5-heads-tall (~23.5 wu = 1.74 m) realistic anatomical 1987 Madras 3D human figure
+   * grounded at y = 0 facing local +X, with UV-mapped face texture, cloth normal map, sculpted hair,
+   * authentic Madras outfits, and articulated hips/knees/shoulders/elbows + GLB-compatible attachments.
    */
   public createCharacter(
     variant: CharacterSpriteVariant,
     isBoss: boolean,
-    castShadow: boolean
+    castShadow: boolean,
+    seed = 0
   ): CharacterRig {
     const group = new THREE.Group();
     const bodyGroup = new THREE.Group();
     group.add(bodyGroup);
 
-    const palette = this.resolveCharacterPalette(variant);
+    const proceduralRoot = new THREE.Group();
+    proceduralRoot.name = 'procedural_character_root';
+    bodyGroup.add(proceduralRoot);
+
+    const variation = resolveCharacterVariation(seed, variant, isBoss);
+    const skinMat = this.getSkinMat(variation.skinInt);
+    const hairMat = this.getHairMat(variation.hairInt);
+    const faceMat = this.getFaceMat(variation.skinHex, {
+      moustache: variation.moustache,
+      sunglasses: variation.sunglasses,
+      bindi: variation.bindi,
+      ageLines: variation.ageLines,
+    });
+
     const shirtMat = new THREE.MeshStandardMaterial({
-      color: palette.shirt,
-      roughness: 0.78,
-      metalness: 0.04,
+      color: variation.shirtInt,
+      roughness: 0.89,
+      metalness: 0.02,
+      normalMap: this.clothNormalMap ?? null,
+      normalScale: new THREE.Vector2(0.62, 0.62),
     });
     const pantsMat = new THREE.MeshStandardMaterial({
-      color: palette.pants,
+      color: variation.pantsInt,
+      roughness: 0.92,
+      metalness: 0.02,
+      normalMap: this.clothNormalMap ?? null,
+      normalScale: new THREE.Vector2(0.68, 0.68),
+    });
+    const accentClothMat = new THREE.MeshStandardMaterial({
+      color: variation.accentInt,
       roughness: 0.86,
-      metalness: 0.03,
+      metalness: 0.04,
+      normalMap: this.clothNormalMap ?? null,
+      normalScale: new THREE.Vector2(0.55, 0.55),
     });
     const umbrellaCanopyMat = new THREE.MeshStandardMaterial({
       color: 0x243447,
@@ -985,137 +1856,267 @@ export class ThreeModelFactory {
       side: THREE.DoubleSide,
       depthWrite: false,
     });
-    this.mats.push(shirtMat, pantsMat, umbrellaCanopyMat, ringMat);
+    this.mats.push(shirtMat, pantsMat, accentClothMat, umbrellaCanopyMat, ringMat);
 
-    // Soft grounded contact shadow
+    // Soft grounded contact shadow (preserved on GLB replace)
     const shadowDisc = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
-    shadowDisc.scale.set(21, 1, 21);
+    shadowDisc.name = 'contact_shadow';
+    shadowDisc.scale.set(20, 1, 20);
     shadowDisc.position.y = 0.25;
     group.add(shadowDisc);
 
-    // Subtle ground indicator ring (only shown on key enemies/bosses/VIPs)
+    // Subtle ground indicator ring (preserved on GLB replace)
     const ringMesh = new THREE.Mesh(this.ringGeo, ringMat);
+    ringMesh.name = 'gameplay_ring';
     ringMesh.position.y = 0.55;
     group.add(ringMesh);
 
-    const scale = isBoss ? 1.2 : 1.0;
-    bodyGroup.scale.setScalar(scale);
+    const finalScale = isBoss ? 1.12 : variation.heightScale;
+    bodyGroup.scale.setScalar(finalScale);
 
-    // Articulated organic legs + shoes
-    const makeLeg = (zOffset: number): THREE.Group => {
-      const legGroup = new THREE.Group();
-      legGroup.position.set(0, 9.8, zOffset);
-      const limb = new THREE.Mesh(this.thighGeo, pantsMat);
-      limb.castShadow = castShadow;
-      const shoe = new THREE.Mesh(this.shoeGeo, this.shoeMat);
-      shoe.castShadow = castShadow;
-      legGroup.add(limb, shoe);
-      return legGroup;
+    // Pelvis group at hip height y = 10.6 (enables pelvis counter-rotation during walk!)
+    const pelvisGroup = new THREE.Group();
+    pelvisGroup.position.set(0, 10.6, 0);
+    proceduralRoot.add(pelvisGroup);
+
+    const pelvisMesh = new THREE.Mesh(this.pelvisGeo, pantsMat);
+    pelvisMesh.position.y = 0.2;
+    pelvisMesh.castShadow = castShadow;
+    pelvisGroup.add(pelvisMesh);
+
+    // Articulated two-segment legs (hip -> thigh -> knee -> calf -> sculpted shoe)
+    const makeLeg = (zOffset: number): { hip: THREE.Group; knee: THREE.Group } => {
+      const hip = new THREE.Group();
+      hip.position.set(0, -0.4, zOffset);
+      const thigh = new THREE.Mesh(this.thighGeo, pantsMat);
+      thigh.castShadow = castShadow;
+      hip.add(thigh);
+
+      const knee = new THREE.Group();
+      knee.position.set(0, -5.0, 0);
+      const calf = new THREE.Mesh(this.calfGeo, pantsMat);
+      calf.castShadow = castShadow;
+      const shoeSole = new THREE.Mesh(this.shoeSoleGeo, this.shoeMat);
+      const shoeUpper = new THREE.Mesh(this.shoeUpperGeo, this.shoeMat);
+      shoeSole.castShadow = castShadow;
+      shoeUpper.castShadow = castShadow;
+      knee.add(calf, shoeSole, shoeUpper);
+      hip.add(knee);
+      return { hip, knee };
     };
-    const leftLeg = makeLeg(-2.15);
-    const rightLeg = makeLeg(2.15);
-    bodyGroup.add(leftLeg, rightLeg);
 
-    // Articulated upper torso group (enables breathing, stride twist, and forward sprint lean)
+    const leftLegParts = makeLeg(-1.85);
+    const rightLegParts = makeLeg(1.85);
+    const leftLeg = leftLegParts.hip;
+    const rightLeg = rightLegParts.hip;
+    const leftKnee = leftLegParts.knee;
+    const rightKnee = rightLegParts.knee;
+    pelvisGroup.add(leftLeg, rightLeg);
+
+    // Draped lungi/veshti or pleated saree wrap over lower body
+    if (variation.outfitStyle === 'lungi') {
+      const lungi = new THREE.Mesh(this.lungiSkirtGeo, pantsMat);
+      lungi.position.set(0, -4.1, 0);
+      lungi.castShadow = castShadow;
+      pelvisGroup.add(lungi);
+      const borderGeo = new THREE.CylinderGeometry(3.52, 3.58, 0.9, 14);
+      borderGeo.scale(0.72, 1.0, 1.08);
+      this.geos.push(borderGeo);
+      const border = new THREE.Mesh(borderGeo, accentClothMat);
+      border.position.set(0, -7.9, 0);
+      pelvisGroup.add(border);
+    } else if (variation.outfitStyle === 'saree') {
+      const skirt = new THREE.Mesh(this.sareeSkirtGeo, pantsMat);
+      skirt.position.set(0, -4.5, 0);
+      skirt.castShadow = castShadow;
+      pelvisGroup.add(skirt);
+      const hemGeo = new THREE.CylinderGeometry(4.06, 4.18, 1.1, 16);
+      hemGeo.scale(0.74, 1.0, 1.08);
+      this.geos.push(hemGeo);
+      const hem = new THREE.Mesh(hemGeo, accentClothMat);
+      hem.position.set(0, -8.7, 0);
+      pelvisGroup.add(hem);
+    }
+
+    // Articulated upper torso group (relative to bodyGroup, y = 10.6)
     const torsoGroup = new THREE.Group();
-    torsoGroup.position.set(0, 10.2, 0);
-    bodyGroup.add(torsoGroup);
+    torsoGroup.position.set(0, 10.6, 0);
+    proceduralRoot.add(torsoGroup);
 
-    const pelvis = new THREE.Mesh(this.pelvisGeo, pantsMat);
-    pelvis.position.y = 0.6;
     const belt = new THREE.Mesh(this.beltGeo, this.leatherMat);
-    belt.position.y = 1.6;
-    const torso = new THREE.Mesh(this.torsoGeo, shirtMat);
-    torso.position.y = 6.2;
-    torso.scale.set(0.84, 1, 1.12); // broader shoulders along Z, slimmer chest front-to-back
-    torso.castShadow = castShadow;
+    belt.position.y = 1.0;
+    const waist = new THREE.Mesh(this.torsoWaistGeo, shirtMat);
+    waist.position.y = 2.4;
+    waist.castShadow = castShadow;
+    const chest = new THREE.Mesh(this.torsoChestGeo, shirtMat);
+    chest.position.y = 5.4;
+    chest.castShadow = castShadow;
     const collar = new THREE.Mesh(this.collarGeo, shirtMat);
-    collar.position.y = 10.9;
-    torsoGroup.add(pelvis, belt, torso, collar);
+    collar.position.y = 7.75;
+    torsoGroup.add(belt, waist, chest, collar);
 
-    // Articulated arms (sleeved upper arm + bare forearm)
-    const makeArm = (zOffset: number): THREE.Group => {
-      const armGroup = new THREE.Group();
-      armGroup.position.set(0.2, 9.6, zOffset);
+    // Shoulder group enables crisp shoulder counter-twist vs pelvis during locomotion!
+    const shoulderGroup = new THREE.Group();
+    shoulderGroup.position.set(0, 6.7, 0);
+    torsoGroup.add(shoulderGroup);
+
+    // Outfit-specific layered 1987 Madras garments
+    if (variation.outfitStyle === 'saree') {
+      const palluGeo = new THREE.BoxGeometry(5.6, 1.15, 2.3);
+      this.geos.push(palluGeo);
+      const pallu = new THREE.Mesh(palluGeo, accentClothMat);
+      pallu.position.set(0.35, -1.2, -0.35);
+      pallu.rotation.set(0.52, 0.16, 0.72);
+      shoulderGroup.add(pallu);
+    } else if (variation.outfitStyle === 'bush_shirt' || variation.outfitStyle === 'khaki_police') {
+      const pocketGeo = new THREE.BoxGeometry(0.5, 1.45, 1.35);
+      this.geos.push(pocketGeo);
+      const pL = new THREE.Mesh(pocketGeo, shirtMat);
+      pL.position.set(2.45, -1.4, -1.55);
+      const pR = new THREE.Mesh(pocketGeo, shirtMat);
+      pR.position.set(2.45, -1.4, 1.55);
+      shoulderGroup.add(pL, pR);
+
+      if (variation.outfitStyle === 'khaki_police') {
+        // Sam Browne diagonal leather belt + brass shoulder badges
+        const strapGeo = new THREE.BoxGeometry(5.2, 0.65, 0.9);
+        this.geos.push(strapGeo);
+        const strap = new THREE.Mesh(strapGeo, this.leatherMat);
+        strap.position.set(0.25, -2.0, 0);
+        strap.rotation.set(0.55, 0.1, 0.68);
+        const epGeo = new THREE.BoxGeometry(1.4, 0.4, 1.5);
+        this.geos.push(epGeo);
+        const epL = new THREE.Mesh(epGeo, this.brassMat);
+        epL.position.set(0, 0.9, -3.4);
+        const epR = new THREE.Mesh(epGeo, this.brassMat);
+        epR.position.set(0, 0.9, 3.4);
+        shoulderGroup.add(strap, epL, epR);
+      }
+    } else if (variant === 'boss_rathnavel') {
+      const tieGeo = new THREE.BoxGeometry(0.55, 4.8, 0.95);
+      this.geos.push(tieGeo);
+      const tie = new THREE.Mesh(tieGeo, accentClothMat);
+      tie.position.set(2.55, -2.1, 0);
+      shoulderGroup.add(tie);
+    }
+
+    // Articulated two-segment arms (shoulder deltoid -> upper arm -> elbow -> forearm -> sculpted hand + thumb)
+    const makeArm = (zOffset: number): { shoulder: THREE.Group; elbow: THREE.Group } => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(0.1, 0.0, zOffset);
+      const deltoid = new THREE.Mesh(this.deltoidGeo, shirtMat);
+      deltoid.castShadow = castShadow;
       const upper = new THREE.Mesh(this.upperArmGeo, shirtMat);
       upper.castShadow = castShadow;
-      const fore = new THREE.Mesh(this.forearmGeo, this.skinMat);
+      shoulder.add(deltoid, upper);
+
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -3.7, 0);
+      const fore = new THREE.Mesh(this.forearmGeo, skinMat);
       fore.castShadow = castShadow;
-      armGroup.add(upper, fore);
-      return armGroup;
+      const palm = new THREE.Mesh(this.handPalmGeo, skinMat);
+      const thumb = new THREE.Mesh(this.handThumbGeo, skinMat);
+      palm.castShadow = castShadow;
+      elbow.add(fore, palm, thumb);
+      shoulder.add(elbow);
+      return { shoulder, elbow };
     };
-    const leftArm = makeArm(-5.1);
-    const rightArm = makeArm(5.1);
-    torsoGroup.add(leftArm, rightArm);
 
-    // Head group with neck, realistic sculpted skull, hair cap, and optional 1987 aviator shades
+    const leftArmParts = makeArm(-4.45);
+    const rightArmParts = makeArm(4.45);
+    const leftArm = leftArmParts.shoulder;
+    const rightArm = rightArmParts.shoulder;
+    const leftElbow = leftArmParts.elbow;
+    const rightElbow = rightArmParts.elbow;
+    shoulderGroup.add(leftArm, rightArm);
+
+    // Sculpted anatomical head group (7.5-heads scale -> crown reaches y ~ 23.5 wu)
     const headGroup = new THREE.Group();
-    headGroup.position.set(0.2, 11.4, 0);
-    torsoGroup.add(headGroup);
+    headGroup.position.set(0.25, 1.45, 0);
+    shoulderGroup.add(headGroup);
 
-    const neck = new THREE.Mesh(this.neckGeo, this.skinMat);
-    neck.position.y = 0.9;
-    const head = new THREE.Mesh(this.headGeo, this.skinMat);
-    head.position.y = 3.6;
-    head.scale.set(1.0, 1.12, 0.92);
-    head.castShadow = castShadow;
-    // Subtle sculpted nose ridge so silhouettes read naturally in close third-person camera
-    const noseGeo = new THREE.BoxGeometry(1.1, 1.4, 0.9);
-    this.geos.push(noseGeo);
-    const nose = new THREE.Mesh(noseGeo, this.skinMat);
-    nose.position.set(3.2, 3.5, 0);
-    const hair = new THREE.Mesh(this.hairCapGeo, this.hairMat);
-    hair.position.set(-0.2, 4.1, 0);
-    hair.scale.set(1.04, 1.08, 0.96);
-    headGroup.add(neck, head, nose, hair);
+    const neck = new THREE.Mesh(this.neckGeo, skinMat);
+    neck.position.set(0.05, 0.7, 0);
+    const cranium = new THREE.Mesh(this.headCraniumGeo, faceMat);
+    cranium.position.set(0.05, 2.75, 0);
+    cranium.castShadow = castShadow;
+    const jaw = new THREE.Mesh(this.jawGeo, skinMat);
+    jaw.position.set(0.28, 1.92, 0);
+    const nose = new THREE.Mesh(this.noseGeo, skinMat);
+    nose.position.set(1.78, 2.55, 0);
+    const brow = new THREE.Mesh(this.browRidgeGeo, skinMat);
+    brow.position.set(1.52, 3.05, 0);
+    const earL = new THREE.Mesh(this.earGeo, skinMat);
+    earL.position.set(-0.1, 2.6, -1.48);
+    const earR = new THREE.Mesh(this.earGeo, skinMat);
+    earR.position.set(-0.1, 2.6, 1.48);
+    headGroup.add(neck, cranium, jaw, nose, brow, earL, earR);
 
-    if (variant.startsWith('kai') || isBoss) {
-      const shades = new THREE.Mesh(this.shadesGeo, this.glassMat);
-      shades.position.set(2.9, 3.8, 0);
+    // Sculpted 3D hair & headgear per variation
+    if (variation.hairStyle === 'side_parted') {
+      const hair = new THREE.Mesh(this.hairPompadourGeo, hairMat);
+      hair.position.set(-0.12, 3.08, 0);
+      hair.rotation.z = 0.08;
+      headGroup.add(hair);
+    } else if (variation.hairStyle === 'bun') {
+      const base = new THREE.Mesh(this.hairShortGeo, hairMat);
+      base.position.set(-0.14, 2.95, 0);
+      const bun = new THREE.Mesh(this.hairBunGeo, hairMat);
+      bun.position.set(-1.62, 2.25, 0);
+      const gajra = new THREE.Mesh(this.hairBunGeo, this.jasmineMat);
+      gajra.scale.set(0.45, 0.72, 0.82);
+      gajra.position.set(-1.35, 2.45, 0);
+      headGroup.add(base, bun, gajra);
+    } else if (variation.hairStyle === 'long_braid') {
+      const base = new THREE.Mesh(this.hairShortGeo, hairMat);
+      base.position.set(-0.14, 2.95, 0);
+      const braid = new THREE.Mesh(this.hairBraidGeo, hairMat);
+      braid.position.set(-1.55, 0.4, 0);
+      braid.rotation.z = 0.22;
+      headGroup.add(base, braid);
+    } else if (variation.hairStyle === 'turban') {
+      const wrap = new THREE.Mesh(this.turbanBaseGeo, accentClothMat);
+      wrap.position.set(-0.05, 3.65, 0);
+      const crown = new THREE.Mesh(this.turbanCrownGeo, accentClothMat);
+      crown.position.set(-0.05, 3.6, 0);
+      headGroup.add(wrap, crown);
+    } else if (variation.hairStyle === 'police_cap') {
+      const base = new THREE.Mesh(this.hairShortGeo, hairMat);
+      base.position.set(-0.12, 2.92, 0);
+      const capCrownGeo = new THREE.CylinderGeometry(1.88, 1.68, 1.15, 12);
+      const capVisorGeo = new THREE.BoxGeometry(1.5, 0.3, 2.4);
+      this.geos.push(capCrownGeo, capVisorGeo);
+      const capCrown = new THREE.Mesh(capCrownGeo, shirtMat);
+      capCrown.position.set(-0.05, 4.25, 0);
+      const capVisor = new THREE.Mesh(capVisorGeo, this.leatherMat);
+      capVisor.position.set(1.5, 3.72, 0);
+      capVisor.rotation.z = -0.18;
+      const badgeGeo = new THREE.BoxGeometry(0.25, 0.45, 0.45);
+      this.geos.push(badgeGeo);
+      const badge = new THREE.Mesh(badgeGeo, this.brassMat);
+      badge.position.set(1.78, 4.28, 0);
+      headGroup.add(base, capCrown, capVisor, badge);
+    } else {
+      const hair = new THREE.Mesh(this.hairShortGeo, hairMat);
+      hair.position.set(-0.14, 2.98, 0);
+      headGroup.add(hair);
+    }
+
+    if (variation.sunglasses) {
+      const shades = new THREE.Mesh(this.shadesGeo, this.darkTrimMat);
+      shades.position.set(1.68, 2.8, 0);
       headGroup.add(shades);
     }
 
-    // Period 1987 Madras character accents: Tamil Nadu Police peaked cap, draped saree pallu, or boss tie
-    if (variant === 'police') {
-      const capCrownGeo = new THREE.CylinderGeometry(3.4, 3.1, 1.9, 10);
-      const capVisorGeo = new THREE.BoxGeometry(2.6, 0.5, 4.4);
-      this.geos.push(capCrownGeo, capVisorGeo);
-      const capCrown = new THREE.Mesh(capCrownGeo, shirtMat);
-      capCrown.position.set(0, 6.6, 0);
-      const capVisor = new THREE.Mesh(capVisorGeo, this.leatherMat);
-      capVisor.position.set(2.6, 5.7, 0);
-      capVisor.rotation.z = -0.18;
-      headGroup.add(capCrown, capVisor);
-    } else if (variant === 'civilian_b') {
-      // Draped Madras cotton saree pallu diagonally across shoulder
-      const palluGeo = new THREE.BoxGeometry(7.2, 1.2, 2.2);
-      this.geos.push(palluGeo);
-      const palluMat = new THREE.MeshStandardMaterial({
-        color: 0xd4a03e,
-        roughness: 0.72,
-        metalness: 0.06,
-      });
-      this.mats.push(palluMat);
-      const pallu = new THREE.Mesh(palluGeo, palluMat);
-      pallu.position.set(0.2, 6.8, -0.4);
-      pallu.rotation.set(0.55, 0.2, 0.65);
-      torsoGroup.add(pallu);
-    } else if (variant === 'boss_rathnavel') {
-      const tieGeo = new THREE.BoxGeometry(0.8, 6.2, 1.2);
-      this.geos.push(tieGeo);
-      const tieMat = new THREE.MeshStandardMaterial({ color: 0x8c1c2c, roughness: 0.45, metalness: 0.12 });
-      this.mats.push(tieMat);
-      const tie = new THREE.Mesh(tieGeo, tieMat);
-      tie.position.set(3.6, 6.4, 0);
-      torsoGroup.add(tie);
-    }
-
-    // Detailed weapon visuals mounted in right hand
+    // Weapon socket mounted at right-hand position (preserved on GLB replace)
     const weaponGroup = new THREE.Group();
-    weaponGroup.position.set(4.2, 5.2, 4.8);
-    torsoGroup.add(weaponGroup);
+    weaponGroup.name = 'weapon_socket';
+    weaponGroup.position.set(3.4, -2.0, 4.3);
+    shoulderGroup.add(weaponGroup);
 
-    const makeWeaponMesh = (parts: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; pos: [number, number, number] }>) => {
+    const makeWeaponMesh = (
+      parts: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; pos: [number, number, number] }>
+    ) => {
       const wg = new THREE.Group();
       for (const p of parts) {
         this.geos.push(p.geo);
@@ -1129,47 +2130,55 @@ export class ThreeModelFactory {
     };
 
     const pipeMesh = makeWeaponMesh([
-      { geo: new THREE.CylinderGeometry(0.65, 0.65, 13.5, 8).rotateZ(Math.PI / 2), mat: this.chromeMat, pos: [4.8, 0, 0] },
+      { geo: new THREE.CylinderGeometry(0.55, 0.55, 12.5, 8).rotateZ(Math.PI / 2), mat: this.chromeMat, pos: [4.4, 0, 0] },
     ]);
     const pistolMesh = makeWeaponMesh([
-      { geo: new THREE.BoxGeometry(6.5, 1.6, 1.3), mat: this.weaponMetalMat, pos: [2.6, 0.5, 0] },
-      { geo: new THREE.BoxGeometry(1.8, 3.2, 1.2), mat: this.darkTrimMat, pos: [0.4, -1.0, 0] },
+      { geo: new THREE.BoxGeometry(5.8, 1.4, 1.15), mat: this.weaponMetalMat, pos: [2.4, 0.4, 0] },
+      { geo: new THREE.BoxGeometry(1.6, 2.9, 1.05), mat: this.darkTrimMat, pos: [0.4, -0.9, 0] },
     ]);
     const smgMesh = makeWeaponMesh([
-      { geo: new THREE.BoxGeometry(9.6, 2.2, 1.6), mat: this.weaponMetalMat, pos: [3.6, 0.4, 0] },
-      { geo: new THREE.BoxGeometry(1.4, 4.5, 1.1), mat: this.darkTrimMat, pos: [4.6, -2.0, 0] },
-      { geo: new THREE.BoxGeometry(1.6, 3.0, 1.2), mat: this.darkTrimMat, pos: [0.4, -1.2, 0] },
+      { geo: new THREE.BoxGeometry(8.8, 2.0, 1.45), mat: this.weaponMetalMat, pos: [3.2, 0.4, 0] },
+      { geo: new THREE.BoxGeometry(1.3, 4.1, 1.0), mat: this.darkTrimMat, pos: [4.2, -1.8, 0] },
+      { geo: new THREE.BoxGeometry(1.5, 2.8, 1.1), mat: this.darkTrimMat, pos: [0.4, -1.1, 0] },
     ]);
     const shotgunMesh = makeWeaponMesh([
-      { geo: new THREE.CylinderGeometry(0.65, 0.65, 12.5, 8).rotateZ(Math.PI / 2), mat: this.weaponMetalMat, pos: [5.4, 0.6, 0] },
-      { geo: new THREE.BoxGeometry(4.6, 1.8, 1.7), mat: this.woodStockMat, pos: [4.8, -0.3, 0] },
-      { geo: new THREE.BoxGeometry(4.5, 2.2, 1.5), mat: this.woodStockMat, pos: [-1.4, -0.2, 0] },
+      { geo: new THREE.CylinderGeometry(0.58, 0.58, 11.8, 8).rotateZ(Math.PI / 2), mat: this.weaponMetalMat, pos: [5.0, 0.5, 0] },
+      { geo: new THREE.BoxGeometry(4.2, 1.6, 1.5), mat: this.woodStockMat, pos: [4.4, -0.3, 0] },
+      { geo: new THREE.BoxGeometry(4.2, 2.0, 1.4), mat: this.woodStockMat, pos: [-1.2, -0.2, 0] },
     ]);
     const throwableMesh = makeWeaponMesh([
-      { geo: new THREE.CylinderGeometry(1.1, 1.3, 3.8, 8), mat: this.glassMat, pos: [1.5, 0, 0] },
-      { geo: new THREE.SphereGeometry(0.9, 6, 6), mat: this.flameTipMat, pos: [1.5, 2.4, 0] },
+      { geo: new THREE.CylinderGeometry(1.0, 1.2, 3.4, 8), mat: this.glassMat, pos: [1.4, 0, 0] },
+      { geo: new THREE.SphereGeometry(0.85, 6, 6), mat: this.flameTipMat, pos: [1.4, 2.2, 0] },
     ]);
 
-    // Optional realistic monsoon umbrella
+    // Optional monsoon umbrella (preserved on GLB replace)
     const umbrellaGroup = new THREE.Group();
-    umbrellaGroup.position.set(0, 15, 0);
+    umbrellaGroup.name = 'umbrella_group';
+    umbrellaGroup.position.set(0, 13.8, 0);
     const pole = new THREE.Mesh(this.umbrellaPoleGeo, this.chromeMat);
     pole.position.y = 3;
     const dome = new THREE.Mesh(this.umbrellaDomeGeo, umbrellaCanopyMat);
     dome.position.y = 9.2;
     umbrellaGroup.add(pole, dome);
     umbrellaGroup.visible = false;
-    torsoGroup.add(umbrellaGroup);
+    bodyGroup.add(umbrellaGroup);
 
     return {
       group,
       bodyGroup,
+      proceduralRoot,
+      pelvisGroup,
       torsoGroup,
+      shoulderGroup,
       headGroup,
       leftLeg,
       rightLeg,
+      leftKnee,
+      rightKnee,
       leftArm,
       rightArm,
+      leftElbow,
+      rightElbow,
       weaponGroup,
       weaponMeshes: {
         pipe: pipeMesh,
@@ -1184,7 +2193,14 @@ export class ThreeModelFactory {
       ringMat,
       shirtMat,
       pantsMat,
-      baseShirtColor: new THREE.Color(palette.shirt),
+      baseShirtColor: new THREE.Color(variation.shirtInt),
+      outfitStyle: variation.outfitStyle,
+      hairStyle: variation.hairStyle,
+      heightScale: finalScale,
+      glbMixer: null,
+      glbClips: [],
+      glbRoot: null,
+      isGlbReplaced: false,
     };
   }
 
@@ -1198,32 +2214,8 @@ export class ThreeModelFactory {
   }
 
   public resolveCharacterPalette(variant: CharacterSpriteVariant): { shirt: number; pants: number } {
-    switch (variant) {
-      case 'kai':
-        return { shirt: 0x1e8ca6, pants: 0x1c2530 }; // Grounded coastal teal linen shirt & charcoal slacks
-      case 'kai_amber':
-        return { shirt: 0xc9732e, pants: 0x242b33 };
-      case 'kai_pink':
-        return { shirt: 0xb8336a, pants: 0x1d1d2b };
-      case 'kai_stealth':
-        return { shirt: 0x26313d, pants: 0x141a21 };
-      case 'police':
-        return { shirt: 0xb89f6d, pants: 0x2d3b4d }; // Realistic khaki Tamil Nadu police uniform
-      case 'boss_rathnavel':
-        return { shirt: 0xebe3cf, pants: 0xe3dbc8 }; // Crisp ivory coastal linen suit
-      case 'ally':
-        return { shirt: 0x287a60, pants: 0x222c33 };
-      case 'enemy_guard':
-        return { shirt: 0x8f2938, pants: 0x1c1f24 };
-      case 'enemy_shark':
-        return { shirt: 0x6b3a7d, pants: 0x212730 };
-      case 'enemy_zafar':
-        return { shirt: 0xa66328, pants: 0x22262e };
-      case 'civilian_b':
-        return { shirt: 0xb87a46, pants: 0x2d3845 };
-      default:
-        return { shirt: 0x4f788f, pants: 0x27313d };
-    }
+    const v = resolveCharacterVariation(0, variant, variant === 'boss_rathnavel');
+    return { shirt: v.shirtInt, pants: v.pantsInt };
   }
 
   /**
@@ -1295,5 +2287,10 @@ export class ThreeModelFactory {
   public dispose(): void {
     for (const geo of this.geos) geo.dispose();
     for (const mat of this.mats) mat.dispose();
+    for (const tex of this.textures) tex.dispose();
+    this.faceMatCache.clear();
+    this.skinMatCache.clear();
+    this.hairMatCache.clear();
+    this.plateMatCache.clear();
   }
 }

@@ -24,12 +24,13 @@ import {
 import { getDistrictLabel, getDistrictSubtitle, LOCALE_LABELS, t } from '../game/i18n';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from '../game/missions';
 import { VICE_CAMERA_PRESETS, VICE_CAMERA_PRESET_LABELS } from '../game/render/viceCamera';
+import { resolveQualityPreset } from '../game/render/qualityPresets';
 import { computeCompletionStats, exportSlotJson } from '../game/save';
 import {
-  CameraViewMode,
   ColorblindMode,
   ControlAction,
   GameSettings,
+  GraphicsEffectToggles,
   HudSnapshot,
   LocaleId,
   MissionData,
@@ -929,96 +930,245 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
                 <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
                   <div>
-                    <div className="text-sm font-semibold text-[#eef6f8]">Camera View</div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">3D Chase Camera Angle</div>
                     <div className="text-xs text-[#8aa4b5]">
-                      3D Vice City behind-the-back / chase camera (RMB drag to look, V to cycle) or classic overhead top-down
+                      Press <span className="text-[#ffd166] font-mono-num">V</span> anytime in-game to cycle chase distances (RMB drag or mouse look)
                     </div>
                   </div>
-                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
-                    {(
-                      [
-                        { id: 'third_person', label: '3D Vice City' },
-                        { id: 'top_down', label: 'Top-Down 2D' },
-                      ] as const
-                    ).map((opt) => (
+                  <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {VICE_CAMERA_PRESETS.map((preset) => (
                       <button
-                        key={opt.id}
+                        key={preset}
                         type="button"
-                        onClick={() =>
-                          onUpdateSettings({
-                            ...settings,
-                            cameraMode: opt.id as CameraViewMode,
-                          })
-                        }
-                        className={`px-3 py-1 text-xs cursor-pointer ${
-                          (settings.cameraMode ?? 'third_person') === opt.id
-                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                        onClick={() => onUpdateSettings({ ...settings, cameraPreset: preset })}
+                        className={`px-2.5 py-1 text-xs cursor-pointer ${
+                          (settings.cameraPreset ?? 'chase_close') === preset
+                            ? 'bg-[#ff2e88] text-white font-semibold'
                             : 'text-[#8aa4b5] hover:text-white'
                         }`}
                       >
-                        {opt.label}
+                        {VICE_CAMERA_PRESET_LABELS[preset]}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                {(settings.cameraMode ?? 'third_person') === 'third_person' && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
-                    <div>
-                      <div className="text-sm font-semibold text-[#eef6f8]">3D Chase Camera Angle</div>
-                      <div className="text-xs text-[#8aa4b5]">
-                        Press <span className="text-[#ffd166] font-mono-num">V</span> anytime in-game to cycle chase distances
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
-                      {VICE_CAMERA_PRESETS.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => onUpdateSettings({ ...settings, cameraPreset: preset })}
-                          className={`px-2.5 py-1 text-xs cursor-pointer ${
-                            (settings.cameraPreset ?? 'chase_close') === preset
-                              ? 'bg-[#ff2e88] text-white font-semibold'
-                              : 'text-[#8aa4b5] hover:text-white'
-                          }`}
-                        >
-                          {VICE_CAMERA_PRESET_LABELS[preset]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                {/* ================= GRAPHICS (QUALITY PRESET & PER-EFFECT TOGGLES) ================= */}
+                <div className="bg-[#08131f] border border-[#00e5ff]/25 p-4 space-y-3">
+                  {(() => {
+                    const hwCores =
+                      typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
+                    const resolved = resolveQualityPreset(
+                      settings.qualityPreset,
+                      false,
+                      hwCores,
+                      settings.graphicsEffects
+                    );
+                    const fx = settings.graphicsEffects ?? {};
+                    const hasOverrides = Object.keys(fx).length > 0;
+                    const toggleEffect = (key: keyof GraphicsEffectToggles, currentVal: boolean) => {
+                      onUpdateSettings({
+                        ...settings,
+                        graphicsEffects: {
+                          ...fx,
+                          [key]: !currentVal,
+                        },
+                      });
+                    };
+                    const effectRows: Array<{
+                      key: keyof GraphicsEffectToggles;
+                      label: string;
+                      desc: string;
+                      active: boolean;
+                      disabled?: boolean;
+                    }> = [
+                      {
+                        key: 'cascadedShadows',
+                        label: 'Cascaded Shadows (3x CSM)',
+                        desc: `Texel-snapped sun/moon shadow cascades (${resolved.shadowMapSize > 0 ? `3x${resolved.shadowMapSize}` : 'OFF'}) with smooth distance fade`,
+                        active: resolved.cascadedShadowsEnabled,
+                      },
+                      {
+                        key: 'softShadows',
+                        label: 'Contact-Hardening Soft Shadows (PCSS)',
+                        desc: 'Dual-ring Vogel-disk soft penumbra (High/Ultra default; requires CSM)',
+                        active: resolved.softShadowsEnabled,
+                        disabled: !resolved.cascadedShadowsEnabled,
+                      },
+                      {
+                        key: 'nightCityLights',
+                        label: '100+ Night City Lights',
+                        desc: 'Prioritized PointLights + instanced wet-road light-pool decals & glow halos',
+                        active: resolved.nightCityLightsEnabled,
+                      },
+                      {
+                        key: 'irradianceProbes',
+                        label: 'Regional Irradiance Probes',
+                        desc: 'Bazaar, neon strip, harbour & beach ambient bounce so shadows stay rich',
+                        active: resolved.irradianceProbesEnabled,
+                      },
+                      {
+                        key: 'ssao',
+                        label: 'Screen-Space AO (GTAO)',
+                        desc: `Grounded contact darkening under tires, curbs & alleys (${resolved.ssaoEnabled ? `${Math.round(resolved.ssaoResolutionScale * 100)}% res` : 'OFF'})`,
+                        active: resolved.ssaoEnabled,
+                      },
+                      {
+                        key: 'ssr',
+                        label: 'Wet-Road Reflections (SSR)',
+                        desc: `Real-time neon & building reflections in monsoon puddles (${resolved.ssrEnabled ? `${resolved.ssrSteps} steps` : 'OFF'})`,
+                        active: resolved.ssrEnabled,
+                      },
+                      {
+                        key: 'volumetricFog',
+                        label: 'Volumetric Height Fog',
+                        desc: `Low-lying Bay of Bengal coastal mist & Mie sunset haze (${resolved.volumetricFogEnabled ? `${Math.round(resolved.volumetricResolutionScale * 100)}% res` : 'OFF'})`,
+                        active: resolved.volumetricFogEnabled,
+                      },
+                      {
+                        key: 'godRays',
+                        label: 'Sun / Moon Light Shafts (God Rays)',
+                        desc: `Crepuscular rays streaming around Madras skyline & palms (${resolved.godRaysEnabled ? `${resolved.godRaySteps} steps` : 'OFF'})`,
+                        active: resolved.godRaysEnabled,
+                      },
+                      {
+                        key: 'windFoliage',
+                        label: 'Monsoon Wind Foliage',
+                        desc: 'GPU vertex-shader palm trunk bend & frond tip flutter driven by Bay gusts',
+                        active: resolved.windFoliageEnabled,
+                      },
+                      {
+                        key: 'interiorParallax',
+                        label: 'Window Interior Parallax & Micro-Detail',
+                        desc: '3D perspective-shifted lit Madras apartment rooms + wet road rain ripples & wall grime',
+                        active: resolved.interiorParallaxEnabled,
+                      },
+                      {
+                        key: 'worldDecals',
+                        label: 'Street Wear & Impact Decals',
+                        desc: `Instanced road oil slicks, tar patches, manholes & combat scorch marks (${resolved.worldDecalsEnabled ? `${resolved.maxStaticDecals} street` : 'OFF'})`,
+                        active: resolved.worldDecalsEnabled,
+                      },
+                      {
+                        key: 'taa',
+                        label: 'Temporal Anti-Aliasing (TAA)',
+                        desc: '3x3 neighborhood-clamped temporal resolve to stabilize fine edges & neon shimmer',
+                        active: resolved.taaEnabled,
+                      },
+                      {
+                        key: 'motionBlur',
+                        label: 'Velocity Motion Blur',
+                        desc: `Camera-velocity & high-speed driving shutter blur (${resolved.motionBlurEnabled ? `${resolved.motionBlurSamples} taps` : 'OFF'})`,
+                        active: resolved.motionBlurEnabled,
+                      },
+                      {
+                        key: 'depthOfField',
+                        label: 'Cinematic Depth-of-Field (DoF)',
+                        desc: `Shallow bokeh in cutscenes & subtle distant horizon softening (${resolved.dofEnabled ? `${resolved.dofSamples} taps` : 'OFF'})`,
+                        active: resolved.dofEnabled,
+                      },
+                      {
+                        key: 'colorLut',
+                        label: '1987 Madras 3D LUT & Anamorphic Lens',
+                        desc: 'Kodak night/golden-coast/day 3D color grading + horizontal neon & headlight lens streaks',
+                        active: resolved.colorLutEnabled,
+                      },
+                      {
+                        key: 'bloom',
+                        label: 'HDR Bloom & Filmic Post-FX',
+                        desc: 'Thresholded neon/headlight bloom, AgX tone map & FXAA',
+                        active: resolved.bloomEnabled,
+                      },
+                    ];
 
-                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
-                  <div>
-                    <div className="text-sm font-semibold text-[#eef6f8]">3D Graphics Quality</div>
-                    <div className="text-xs text-[#8aa4b5]">
-                      Scales shadows, HDR bloom, sky IBL &amp; light budget · Press <span className="text-[#ffd166] font-mono-num">F3</span> for live stats
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
-                    {(['auto', 'low', 'medium', 'high', 'ultra'] as const).map((tier) => (
-                      <button
-                        key={tier}
-                        type="button"
-                        onClick={() => onUpdateSettings({ ...settings, qualityPreset: tier })}
-                        className={`px-2.5 py-1 text-xs uppercase cursor-pointer ${
-                          (settings.qualityPreset ?? 'auto') === tier
-                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
-                            : 'text-[#8aa4b5] hover:text-white'
-                        }`}
-                      >
-                        {tier}
-                      </button>
-                    ))}
-                  </div>
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#00e5ff]/15">
+                          <div>
+                            <div className="font-pixel text-xs text-[#00e5ff]">GRAPHICS</div>
+                            <div className="text-xs text-[#8aa4b5] mt-0.5">
+                              Preset + per-effect overrides · Press{' '}
+                              <span className="text-[#ffd166] font-mono-num">F3</span> for live GPU telemetry
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                            {(['auto', 'low', 'medium', 'high', 'ultra'] as const).map((tier) => (
+                              <button
+                                key={tier}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateSettings({
+                                    ...settings,
+                                    qualityPreset: tier,
+                                    graphicsEffects: {},
+                                  })
+                                }
+                                className={`px-2.5 py-1 text-xs uppercase cursor-pointer ${
+                                  (settings.qualityPreset ?? 'auto') === tier
+                                    ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                                    : 'text-[#8aa4b5] hover:text-white'
+                                }`}
+                              >
+                                {tier}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          {effectRows.map((row) => (
+                            <div
+                              key={row.key}
+                              className="flex items-center justify-between gap-3 py-1.5 border-b border-[#00e5ff]/10 last:border-b-0"
+                            >
+                              <div className="min-w-0">
+                                <div className="text-xs font-semibold text-[#eef6f8]">
+                                  {row.label}
+                                </div>
+                                <div className="text-[11px] text-[#8aa4b5]">{row.desc}</div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={row.disabled}
+                                onClick={() => toggleEffect(row.key, row.active)}
+                                className={`px-3.5 py-1 text-xs font-pixel shrink-0 ${
+                                  row.disabled
+                                    ? 'bg-[#0b1622] text-[#4b6273] cursor-not-allowed'
+                                    : row.active
+                                      ? 'bg-[#00e5ff] text-[#04101a] cursor-pointer'
+                                      : 'bg-[#122233] text-[#9cb5c4] hover:text-white cursor-pointer'
+                                }`}
+                              >
+                                {row.active ? 'ON' : 'OFF'}
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+
+                        {hasOverrides && (
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onUpdateSettings({ ...settings, graphicsEffects: {} })
+                              }
+                              className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] border border-[#00e5ff]/30 text-[#00e5ff] hover:bg-[#00e5ff]/10 cursor-pointer"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Reset Effects to Preset</span>
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">CRT Broadcast Shader</div>
                     <div className="text-xs text-[#8aa4b5]">
-                      1987 scanlines, phosphor curvature &amp; vignette ({hud.rendererKind === 'webgl' ? 'WebGL GLSL' : 'CSS fallback'})
+                      1987 scanlines, phosphor curvature &amp; vignette overlay
                     </div>
                   </div>
                   <button
@@ -1058,31 +1208,6 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     }`}
                   >
                     {settings.screenShake !== false ? 'ON' : 'OFF'}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
-                  <div>
-                    <div className="text-sm font-semibold text-[#eef6f8]">Near-3D Depth</div>
-                    <div className="text-xs text-[#8aa4b5]">
-                      Perspective rooftops, building walls &amp; windows, cast shadows and lifted vehicles. Turn off for a flat look on slower devices
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateSettings({
-                        ...settings,
-                        depth25d: settings.depth25d === false ? true : false,
-                      })
-                    }
-                    className={`px-4 py-1.5 text-xs font-pixel cursor-pointer ${
-                      settings.depth25d !== false
-                        ? 'bg-[#00e5ff] text-[#04101a]'
-                        : 'bg-[#122233] text-[#9cb5c4]'
-                    }`}
-                  >
-                    {settings.depth25d !== false ? 'ON' : 'OFF'}
                   </button>
                 </div>
 
@@ -1135,36 +1260,6 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         </button>
                       )
                     )}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
-                  <div>
-                    <div className="text-sm font-semibold text-[#eef6f8]">Graphics Renderer</div>
-                    <div className="text-xs text-[#8aa4b5]">
-                      Active:{' '}
-                      {hud.rendererKind === 'webgl3d'
-                        ? 'Three.js WebGL 3D (Vice City View)'
-                        : hud.rendererKind === 'webgl'
-                          ? 'PixiJS WebGL (Top-Down Hardware)'
-                          : 'Canvas 2D (Fallback)'}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
-                    {(['webgl', 'canvas2d'] as const).map((pref) => (
-                      <button
-                        key={pref}
-                        type="button"
-                        onClick={() => onUpdateSettings({ ...settings, rendererPreference: pref })}
-                        className={`px-3 py-1 text-xs cursor-pointer ${
-                          (settings.rendererPreference ?? 'webgl') === pref
-                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
-                            : 'text-[#8aa4b5] hover:text-white'
-                        }`}
-                      >
-                        {pref === 'webgl' ? 'WebGL' : 'Canvas 2D'}
-                      </button>
-                    ))}
                   </div>
                 </div>
 

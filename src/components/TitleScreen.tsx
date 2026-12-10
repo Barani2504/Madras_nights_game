@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Compass, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { t } from '../game/i18n';
-import { LocaleId, SaveSlotId, SaveSlotMetadata } from '../game/types';
+import {
+  LocaleId,
+  SaveSlotId,
+  SaveSlotMetadata,
+  ViceCameraPreset,
+} from '../game/types';
 
 interface TitleScreenProps {
   hasSave: boolean;
@@ -9,6 +14,9 @@ interface TitleScreenProps {
   locale?: LocaleId;
   activeSlotId: SaveSlotId;
   saveSlots: SaveSlotMetadata[];
+  rendererKind: 'webgl3d';
+  cameraPreset: ViceCameraPreset;
+  isSoftwareGl: boolean;
   onContinue: () => void;
   onNewGame: (slotId?: SaveSlotId) => void;
   onLoadSlot: (slotId: SaveSlotId) => void;
@@ -37,6 +45,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   locale = 'en',
   activeSlotId,
   saveSlots,
+  rendererKind,
+  cameraPreset,
+  isSoftwareGl,
   onContinue,
   onNewGame,
   onLoadSlot,
@@ -151,13 +162,23 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </div>
 
-      {/* Bottom control hints */}
-      <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400 pt-4 border-t border-white/10">
-        <div className="font-mono-num">
-          WASD Move · Mouse / Q·E Look · F Enter Car · V Camera · Tab Weapon Wheel · F3 Telemetry
+      {/* Bottom control hints + live renderer diagnostic line */}
+      <div className="space-y-1.5 pt-4 border-t border-white/10">
+        <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
+          <div className="font-mono-num">
+            WASD Move · Mouse / Q·E Look · F Enter Car · V Camera · Tab Weapon Wheel · F3 Telemetry
+          </div>
+          <div className="font-medium text-amber-300/95 tracking-wide">
+            {t(locale, 'title.pressEnter')}
+          </div>
         </div>
-        <div className="font-medium text-amber-300/95 tracking-wide">
-          {t(locale, 'title.pressEnter')}
+        <div className="text-[11px] font-mono-num text-slate-400">
+          Renderer:{' '}
+          <span className="text-cyan-300 font-semibold">{rendererKind}</span> · Camera Preset:{' '}
+          <span className="text-slate-200">{cameraPreset}</span> · Software GL:{' '}
+          <span className={isSoftwareGl ? 'text-amber-300 font-semibold' : 'text-emerald-300'}>
+            {isSoftwareGl ? 'ON' : 'OFF'}
+          </span>
         </div>
       </div>
 

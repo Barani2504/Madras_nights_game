@@ -46,16 +46,26 @@ import {
   createCobraStreetlampGeometries,
   createCurvedPalmGeometries,
   LighthouseRig,
+  MadrasVehicleArchetype,
+  resolveCharacterVariation,
+  resolveVehicleArchetype,
   ThreeModelFactory,
   VehicleRig,
 } from './threeModels';
+import { ModelRegistry } from './modelRegistry';
 import {
+  CameraCollisionResult,
+  ChaseCameraPose,
   computeChaseCameraPose,
   dampAngle,
+  MAX_USER_PITCH_RAD,
+  MIN_CAMERA_GROUND_CLEARANCE,
+  MIN_USER_PITCH_RAD,
   resolveCameraBuildingCollision,
   ViceCameraPreset,
 } from './viceCamera';
 import {
+  CameraJitterVec2,
   computeDynamicFov,
   computeOrganicCameraJitter,
   evaluateTitleFlyoverPose,
@@ -66,23 +76,83 @@ import {
   MadrasStreetLifeRig,
   updateMadrasStreetLife,
 } from './madrasStreetLife';
-import { VehicleSuspensionController } from './vehicleRig';
+import { applyVehicleWetPaint, VehicleSuspensionController } from './vehicleRig';
 import {
   applyMonsoonSurfaceMaterials,
+  computeWetSurfaceParams,
   evaluateGerstnerWave,
   evaluateMonsoonLightning,
 } from './waterMonsoon';
 import { createModernPostFxPasses, ModernPostFxPasses } from './modernPostFx';
+import { CsmShadowRig } from './csmShadows';
+import { MAX_REAL_POINT_LIGHTS, NightCityLightSystem } from './nightLightPool';
+import {
+  createIrradianceScratch,
+  evaluateIrradianceAt,
+  MADRAS_IRRADIANCE_ZONES,
+} from './irradianceProbes';
+import {
+  computeStage2AoParams,
+  computeWetSsrParams,
+  createStage2AoScratch,
+  createStage2SsrScratch,
+  formatStage2Label,
+} from './stage2Params';
+import type { Stage2ScreenSpacePass } from './stage2PostFx';
+import {
+  computeOceanShaderParams,
+  computeVolumetricAtmosphereParams,
+  computeWindFoliageParams,
+  createStage3LightScreenScratch,
+  createStage3OceanScratch,
+  createStage3VolumetricScratch,
+  createStage3WindScratch,
+  formatStage3Label,
+  projectLightToScreenUv,
+} from './stage3Params';
+import type { Stage3VolumetricPass } from './stage3AtmospherePostFx';
+import { createWindFoliageUniforms, patchWindFoliageMaterial } from './windFoliage';
+import {
+  computeInteriorParallaxParams,
+  computeMicroSurfaceParams,
+  createStage4MicroDetailScratch,
+  createStage4ParallaxScratch,
+  formatStage4Label,
+} from './stage4Params';
+import { MadrasDecalSystem } from './decalSystem';
+import {
+  computeStage5FilmicParams,
+  createStage5FilmicScratch,
+  formatStage5Label,
+} from './stage5Params';
+import type { Stage5FilmicCameraPass } from './stage5FilmicPostFx';
 
-// Pre-allocated math helpers (zero per-frame GC)
+// Pre-allocated math & camera helpers (zero per-frame GC)
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _ndc = new THREE.Vector2();
+const _viewProjMat = new THREE.Matrix4();
 const _raycaster = new THREE.Raycaster();
 const _aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -16);
 const _hitPoint = new THREE.Vector3();
 const _color = new THREE.Color();
 const _dummy = new THREE.Object3D();
+const _chasePose: ChaseCameraPose = {
+  eyeX: 0,
+  eyeY: 32,
+  eyeZ: 0,
+  targetX: 0,
+  targetY: 12,
+  targetZ: 0,
+  fov: 65,
+};
+const _safeEye: CameraCollisionResult = {
+  eyeX: 0,
+  eyeY: 32,
+  eyeZ: 0,
+  pullbackT: 1,
+};
+const _camJitter: CameraJitterVec2 = { x: 0, y: 0 };
 
 const MAX_RAIN_STREAKS = 620;
 const MAX_PARTICLES = 180;
@@ -127,15 +197,34 @@ export class ThreeRenderer implements Renderer {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
-  private readonly isSoftwareGl: boolean;
+  public readonly isSoftwareGl: boolean;
   private readonly materials: ThreeMaterialLibrary;
   private readonly models: ThreeModelFactory;
-  private readonly envRT: THREE.WebGLRenderTarget;
+  private readonly modelRegistry = new ModelRegistry();
+  private readonly envRT: THREE.WebGLRenderTarget | null = null;
 
-  // Hardware GPU Post-Processing (HDR Bloom + AgX Output + FXAA + Modern Cinematic Grade)
-  private readonly composer: EffectComposer | null = null;
-  private readonly bloomPass: UnrealBloomPass | null = null;
-  private readonly postFx: ModernPostFxPasses | null = null;
+  // Hardware GPU Post-Processing (Stage 2 GTAO + Wet SSR + Stage 3 VolFog/GodRays + HDR Bloom + AgX + FXAA + Grade)
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private postFx: ModernPostFxPasses | null = null;
+  private stage2Pass: Stage2ScreenSpacePass | null = null;
+  private stage2Loading = false;
+  private stage3Pass: Stage3VolumetricPass | null = null;
+  private stage3Loading = false;
+  private stage5Pass: Stage5FilmicCameraPass | null = null;
+  private stage5Loading = false;
+  private lastSceneDepthTex: THREE.DepthTexture | null = null;
+  private readonly stage2AoScratch = createStage2AoScratch();
+  private readonly stage2SsrScratch = createStage2SsrScratch();
+  private readonly stage3VolScratch = createStage3VolumetricScratch();
+  private readonly stage3LightScreenScratch = createStage3LightScreenScratch();
+  private readonly stage3WindScratch = createStage3WindScratch();
+  private readonly stage3OceanScratch = createStage3OceanScratch();
+  private readonly stage4ParallaxScratch = createStage4ParallaxScratch();
+  private readonly stage4MicroScratch = createStage4MicroDetailScratch();
+  private readonly stage5FilmicScratch = createStage5FilmicScratch();
+  private readonly windFoliageUniforms = createWindFoliageUniforms();
+  private readonly decals: MadrasDecalSystem;
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
@@ -144,22 +233,35 @@ export class ThreeRenderer implements Renderer {
   private viewH = 720;
   private disposed = false;
 
-  // Lighting & Physical Atmosphere
+  // Lighting & Physical Atmosphere (Stage 1: 3-Cascade CSM, 100+ Night City Lights, Irradiance Probes)
   private readonly skyAtmosphere: SkyAtmosphere;
   private readonly fog: THREE.FogExp2;
-  private readonly sunLight: THREE.DirectionalLight;
+  private readonly csmRig: CsmShadowRig;
   private readonly rimLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
+  private readonly ambientFillLight: THREE.AmbientLight;
   private readonly dynamicLights: THREE.PointLight[] = [];
+  private readonly nightLights: NightCityLightSystem;
+  private readonly irradianceScratch = createIrradianceScratch();
   private madrasCity: MadrasCityAdditions | null = null;
   private activeQuality: QualityPresetSpec;
   private appliedQualityId = '';
+  private appliedEffectsMask = -1;
+  private appliedEffectsMask2 = -1;
   private baseDpr = 1;
   private smoothFrameMs = 16.67;
   private lastActiveLightCount = 0;
+  private lastProbeZoneName = 'OFF';
   private lastPlayerX = 0;
   private lastPlayerZ = 0;
   private lastSolar: SolarPosition | null = null;
+  private lastFocusX = 520;
+  private lastFocusZ = 2680;
+  private lastSunDirX = 0.4;
+  private lastSunDirY = 0.72;
+  private lastSunDirZ = 0.55;
+  private lastSunColorHex = 0xffe7c4;
+  private lastSunIntensity = 1.55;
 
   // Static & interactive world refs
   private readonly reelMeshes: Array<{ id: string; mesh: THREE.Mesh; baseY: number }> = [];
@@ -169,7 +271,6 @@ export class ThreeRenderer implements Renderer {
   private lampPoolMat: THREE.MeshBasicMaterial | null = null;
   private lampLensMat: THREE.MeshStandardMaterial | null = null;
   private lighthouseRig: LighthouseRig | null = null;
-  private palmCrownInstanced: THREE.InstancedMesh | null = null;
   private madrasStreetLife: MadrasStreetLifeRig | null = null;
 
   // Dynamic entity pools & realism kinematic controllers
@@ -208,8 +309,9 @@ export class ThreeRenderer implements Renderer {
   private userOrbitOffset = 0;
   private userPitchOffset = 0;
   private userOrbitHoldTimer = 0;
-  private currentEye = new THREE.Vector3(520, 90, 2820);
-  private currentTarget = new THREE.Vector3(520, 24, 2680);
+  private smoothedCollisionT = 1;
+  private currentEye = new THREE.Vector3(520, 34, 2820);
+  private currentTarget = new THREE.Vector3(520, 13, 2680);
   private cameraInitialized = false;
   private prevMode: RenderWorldState['mode'] | null = null;
   private lastRenderTime = 0;
@@ -222,11 +324,20 @@ export class ThreeRenderer implements Renderer {
     this.viewW = Math.max(320, Math.floor(width));
     this.viewH = Math.max(240, Math.floor(height));
 
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: !this.isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: !this.isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch (primaryErr) {
+      console.warn('[ThreeRenderer] Primary WebGLRenderer failed, retrying with antialias:false', primaryErr);
+      this.renderer = new THREE.WebGLRenderer({
+        canvas,
+        antialias: false,
+        powerPreference: 'default',
+      });
+    }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     // AgX preserves rich 1987 Madras hues and bright neon/headlights without crushing blacks
     this.renderer.toneMapping = THREE.AgXToneMapping;
@@ -241,61 +352,82 @@ export class ThreeRenderer implements Renderer {
     this.scene.fog = this.fog;
     this.scene.background = new THREE.Color(0x09101c);
 
-    // Initial studio IBL environment map (upgraded dynamically from real sky on Medium+ GPUs)
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
-    this.scene.environment = this.envRT.texture;
-    pmrem.dispose();
+    // Initial studio IBL environment map (isolated in try/catch so GPU quirks never drop 3D mode)
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      this.scene.environment = this.envRT.texture;
+      pmrem.dispose();
+    } catch {
+      this.envRT = null;
+    }
 
-    this.camera = new THREE.PerspectiveCamera(58, this.viewW / this.viewH, 4, 5200);
+    // Moderate 65 deg vertical FOV, tight 2.0 wu near plane to avoid wall slicing on close pull-in
+    this.camera = new THREE.PerspectiveCamera(65, this.viewW / this.viewH, 2.0, 5200);
 
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
     this.materials = createThreeMaterialLibrary(maxAniso);
-    this.models = new ThreeModelFactory(this.materials.contactShadowTex);
+    this.models = new ThreeModelFactory(this.materials.contactShadowTex, {
+      clothNormalMap: this.materials.clothNormalMap,
+      carFlakeNormalMap: this.materials.carFlakeNormalMap,
+      carWearRoughnessMap: this.materials.carWearRoughnessMap,
+      tireTreadNormalMap: this.materials.tireTreadNormalMap,
+      createTnNumberPlateTexture: this.materials.createTnNumberPlateTexture,
+    });
+    // Non-blocking manifest load (offline-safe: skips entries with available: false -> zero 404 spam)
+    void this.modelRegistry.loadManifestFromUrl('/models/manifest.json');
 
     // Physical Atmospheric Scattering Sky + Monsoon Cloud Deck + Night Stars & Moon
     this.skyAtmosphere = new SkyAtmosphere();
     this.scene.add(this.skyAtmosphere.group);
 
-    // 3-Point Physically Grounded Outdoor Lighting Rig (Warm Key Sun/Moon + Cool Sky Hemi + Back Rim Fill)
+    // Stage 1 Physically Grounded Outdoor Lighting Rig:
+    // Hemisphere Sky/Ground Bounce + Regional Shadow-Fill Ambient + 3-Cascade CSM Sun/Moon + Coastal Rim
     this.hemiLight = new THREE.HemisphereLight(0x7ca2cc, 0x262c33, 0.85);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight(0xffe7c4, 1.55);
-    this.sunLight.castShadow = this.activeQuality.shadowsEnabled;
-    this.sunLight.shadow.mapSize.set(
-      this.activeQuality.shadowMapSize,
-      this.activeQuality.shadowMapSize
-    );
-    this.sunLight.shadow.camera.near = 40;
-    this.sunLight.shadow.camera.far = 1350;
-    this.sunLight.shadow.camera.left = -320;
-    this.sunLight.shadow.camera.right = 320;
-    this.sunLight.shadow.camera.top = 320;
-    this.sunLight.shadow.camera.bottom = -320;
-    this.sunLight.shadow.bias = -0.00035;
-    this.sunLight.shadow.normalBias = 0.025;
-    this.scene.add(this.sunLight);
-    this.scene.add(this.sunLight.target);
+    this.ambientFillLight = new THREE.AmbientLight(0x3a4a5e, 0);
+    this.scene.add(this.ambientFillLight);
 
-    // Subtle cool coastal rim backlight (no shadow map cost)
+    // Add 3-cascade CSM directional lights BEFORE rimLight so cascades occupy directionalLights[0..2]
+    this.csmRig = new CsmShadowRig(this.scene);
+    this.csmRig.configure(
+      this.activeQuality.cascadedShadowsEnabled,
+      this.activeQuality.shadowMapSize,
+      this.activeQuality.softShadowsEnabled
+    );
+
+    // Subtle cool coastal rim backlight (directionalLights[3], no shadow map cost)
     this.rimLight = new THREE.DirectionalLight(0x6fa8d9, 0.42);
     this.scene.add(this.rimLight);
     this.scene.add(this.rimLight.target);
 
-    // Dynamic real-time PointLight pool (capped at 10 max; active budget governed by QualityPreset)
-    const lightPoolCount = this.isSoftwareGl ? 4 : 10;
+    // Dynamic real-time PointLight pool (4 Low/SoftGL .. 12 Ultra) + 100+ instanced night city lights
+    const lightPoolCount = this.isSoftwareGl ? 4 : MAX_REAL_POINT_LIGHTS;
     for (let i = 0; i < lightPoolCount; i++) {
       const pl = new THREE.PointLight(0xffd699, 0, 280, 1.65);
       this.scene.add(pl);
       this.dynamicLights.push(pl);
     }
+    this.nightLights = new NightCityLightSystem(this.scene);
+    this.nightLights.setEnabled(this.activeQuality.nightCityLightsEnabled);
 
     // Build detailed static 3D coastal city
     this.buildStaticCity();
 
-    // Dedicated Player Rig (Kai)
-    this.playerRig = this.models.createCharacter('kai', false, !this.isSoftwareGl);
+    // Dedicated Player Rig (Kai — seamlessly upgrades to GLB if char_kai is preloaded)
+    const kaiVar = resolveCharacterVariation(0, 'kai', false);
+    this.playerRig = this.modelRegistry.resolveSync(
+      'char_kai',
+      () => this.models.createCharacter('kai', false, !this.isSoftwareGl, 0),
+      {
+        shirtHex: kaiVar.shirtInt,
+        pantsHex: kaiVar.pantsInt,
+        skinHex: kaiVar.skinInt,
+        hairHex: kaiVar.hairInt,
+        heightScale: kaiVar.heightScale,
+      }
+    );
     this.scene.add(this.playerRig.group);
 
     // Objective Waypoint Beacon Column
@@ -360,29 +492,177 @@ export class ThreeRenderer implements Renderer {
     this.rainLines.frustumCulled = false;
     this.scene.add(this.rainLines);
 
-    // Setup Modern AAA Post-Processing on hardware GPUs (HDR Bloom + Output + FXAA + Filmic Grade)
+    // Stage 4: Instanced Madras Street Wear & Dynamic Combat Scorch Decals (added before CSM setup)
+    this.decals = new MadrasDecalSystem(ROADS, maxAniso);
+    this.decals.configure(
+      this.activeQuality.worldDecalsEnabled,
+      this.activeQuality.maxStaticDecals,
+      this.activeQuality.maxDynamicDecals
+    );
+    this.scene.add(this.decals.group);
+
+    // Bind CSM uniforms non-destructively to all lit PBR/Lambert materials built so far
+    this.csmRig.setupObjectMaterials(this.scene);
+
+    // Setup Modern AAA Post-Processing on hardware GPUs (with hardware DepthTexture for Stage 2 GTAO + Wet SSR)
     if (!this.isSoftwareGl) {
-      const pr = Math.min(dpr, this.activeQuality.pixelRatioCap);
-      const composer = new EffectComposer(this.renderer);
-      composer.setPixelRatio(pr);
-      composer.setSize(this.viewW, this.viewH);
-      composer.addPass(new RenderPass(this.scene, this.camera));
-      const bloom = new UnrealBloomPass(
-        new THREE.Vector2(this.viewW, this.viewH),
-        0.36, // subtle cinematic HDR bloom strength
-        0.46, // soft glow spread
-        0.90  // only true HDR emissives (headlights, brake lights, neon, fires) bloom
-      );
-      composer.addPass(bloom);
-      composer.addPass(new OutputPass());
-      const postFx = createModernPostFxPasses(this.viewW, this.viewH, pr);
-      composer.addPass(postFx.fxaaPass);
-      composer.addPass(postFx.gradePass);
-      this.composer = composer;
-      this.bloomPass = bloom;
-      this.postFx = postFx;
-      this.renderer.compile(this.scene, this.camera);
+      try {
+        const pr = Math.min(dpr, this.activeQuality.pixelRatioCap);
+        const rtW = Math.max(64, Math.floor(this.viewW * pr));
+        const rtH = Math.max(64, Math.floor(this.viewH * pr));
+        const depthTex = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
+        depthTex.format = THREE.DepthFormat;
+        depthTex.minFilter = THREE.NearestFilter;
+        depthTex.magFilter = THREE.NearestFilter;
+        const hdrTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+          type: THREE.HalfFloatType,
+          depthBuffer: true,
+          depthTexture: depthTex,
+        });
+        const composer = new EffectComposer(this.renderer, hdrTarget);
+        composer.setPixelRatio(pr);
+        composer.setSize(this.viewW, this.viewH);
+        this.syncComposerDepthSizes(composer, rtW, rtH);
+        const renderPass = new RenderPass(this.scene, this.camera);
+        const origRenderPassRender = renderPass.render.bind(renderPass);
+        renderPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
+          origRenderPassRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
+          this.lastSceneDepthTex = readBuffer.depthTexture ?? null;
+        };
+        composer.addPass(renderPass);
+        const bloom = new UnrealBloomPass(
+          new THREE.Vector2(this.viewW, this.viewH),
+          0.36, // subtle cinematic HDR bloom strength
+          0.46, // soft glow spread
+          0.90  // only true HDR emissives (headlights, brake lights, neon, fires) bloom
+        );
+        bloom.enabled = this.activeQuality.bloomEnabled;
+        composer.addPass(bloom);
+        composer.addPass(new OutputPass());
+        const postFx = createModernPostFxPasses(this.viewW, this.viewH, pr);
+        composer.addPass(postFx.fxaaPass);
+        composer.addPass(postFx.gradePass);
+        this.composer = composer;
+        this.bloomPass = bloom;
+        this.postFx = postFx;
+        this.renderer.compile(this.scene, this.camera);
+
+        // Lazy-load Stage 2 (GTAO + Wet SSR), Stage 3 (Volumetric Fog + God Rays), and Stage 5 (Filmic Camera & 3D LUT)
+        if (this.activeQuality.ssaoEnabled || this.activeQuality.ssrEnabled) {
+          this.ensureStage2PostFxLoaded();
+        }
+        if (this.activeQuality.volumetricFogEnabled || this.activeQuality.godRaysEnabled) {
+          this.ensureStage3PostFxLoaded();
+        }
+        if (
+          this.activeQuality.taaEnabled ||
+          this.activeQuality.motionBlurEnabled ||
+          this.activeQuality.dofEnabled ||
+          this.activeQuality.colorLutEnabled
+        ) {
+          this.ensureStage5PostFxLoaded();
+        }
+      } catch {
+        this.composer = null;
+        this.bloomPass = null;
+        this.postFx = null;
+      }
     }
+  }
+
+  private syncComposerDepthSizes(composer: EffectComposer, effW: number, effH: number): void {
+    const rt1 = composer.renderTarget1;
+    const rt2 = composer.renderTarget2;
+    if (rt1?.depthTexture?.image) {
+      rt1.depthTexture.image.width = effW;
+      rt1.depthTexture.image.height = effH;
+    }
+    if (rt2?.depthTexture?.image) {
+      rt2.depthTexture.image.width = effW;
+      rt2.depthTexture.image.height = effH;
+    }
+  }
+
+  private ensureStage2PostFxLoaded(): void {
+    if (this.isSoftwareGl || !this.composer || this.stage2Pass || this.stage2Loading) return;
+    this.stage2Loading = true;
+    void import('./stage2PostFx')
+      .then((mod) => {
+        if (this.disposed || !this.composer) return;
+        const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
+        const effW = Math.max(64, Math.floor(this.viewW * pr));
+        const effH = Math.max(64, Math.floor(this.viewH * pr));
+        const pass = mod.createStage2ScreenSpacePass(this.camera, effW, effH);
+        // Insert immediately after RenderPass (index 0) and BEFORE UnrealBloomPass
+        this.composer.insertPass(pass, 1);
+        this.stage2Pass = pass;
+      })
+      .catch((err) => {
+        console.warn('[ThreeRenderer] Stage 2 Screen-Space PostFX load failed:', err);
+      })
+      .finally(() => {
+        this.stage2Loading = false;
+      });
+  }
+
+  private ensureStage3PostFxLoaded(): void {
+    if (this.isSoftwareGl || !this.composer || this.stage3Pass || this.stage3Loading) return;
+    this.stage3Loading = true;
+    void import('./stage3AtmospherePostFx')
+      .then((mod) => {
+        if (this.disposed || !this.composer) return;
+        const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
+        const effW = Math.max(64, Math.floor(this.viewW * pr));
+        const effH = Math.max(64, Math.floor(this.viewH * pr));
+        const pass = mod.createStage3VolumetricPass(
+          this.camera,
+          () => this.lastSceneDepthTex,
+          effW,
+          effH
+        );
+        // Insert immediately BEFORE UnrealBloomPass (and after Stage 2 if loaded)
+        const bloomIdx = this.bloomPass ? this.composer.passes.indexOf(this.bloomPass) : -1;
+        const insertIdx = bloomIdx >= 0 ? bloomIdx : Math.min(2, this.composer.passes.length);
+        this.composer.insertPass(pass, insertIdx);
+        this.stage3Pass = pass;
+      })
+      .catch((err) => {
+        console.warn('[ThreeRenderer] Stage 3 Volumetric PostFX load failed:', err);
+      })
+      .finally(() => {
+        this.stage3Loading = false;
+      });
+  }
+
+  private ensureStage5PostFxLoaded(): void {
+    if (this.isSoftwareGl || !this.composer || this.stage5Pass || this.stage5Loading) return;
+    this.stage5Loading = true;
+    void import('./stage5FilmicPostFx')
+      .then((mod) => {
+        if (this.disposed || !this.composer) return;
+        const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
+        const effW = Math.max(64, Math.floor(this.viewW * pr));
+        const effH = Math.max(64, Math.floor(this.viewH * pr));
+        const pass = mod.createStage5FilmicPass(
+          this.camera,
+          () => this.lastSceneDepthTex,
+          effW,
+          effH
+        );
+        // Insert right BEFORE final ModernCinematicShader (gradePass) and AFTER OutputPass + FXAA
+        const gradeIdx = this.postFx?.gradePass
+          ? this.composer.passes.indexOf(this.postFx.gradePass)
+          : -1;
+        const insertIdx = gradeIdx >= 0 ? gradeIdx : this.composer.passes.length;
+        this.composer.insertPass(pass, insertIdx);
+        this.stage5Pass = pass;
+      })
+      .catch((err) => {
+        console.warn('[ThreeRenderer] Stage 5 Filmic Camera PostFX load failed:', err);
+      })
+      .finally(() => {
+        this.stage5Loading = false;
+      });
   }
 
   private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
@@ -405,8 +685,13 @@ export class ThreeRenderer implements Renderer {
 
   public adjustCameraOrbit(deltaYaw: number, deltaPitch: number): void {
     this.userOrbitOffset = normalizeAngle(this.userOrbitOffset + deltaYaw);
-    this.userPitchOffset = Math.max(-0.14, Math.min(0.34, this.userPitchOffset + deltaPitch));
-    this.userOrbitHoldTimer = 1.25;
+    // Clamp manual vertical pitch within sane horizon/skyline limits
+    this.userPitchOffset = Math.max(
+      MIN_USER_PITCH_RAD,
+      Math.min(MAX_USER_PITCH_RAD, this.userPitchOffset + deltaPitch)
+    );
+    // Hold manual look for 1.5 s before auto-recenter gently returns behind Kai / vehicle
+    this.userOrbitHoldTimer = 1.5;
   }
 
   public screenToWorld(screenX: number, screenY: number): { x: number; y: number } | null {
@@ -431,6 +716,11 @@ export class ThreeRenderer implements Renderer {
     if (this.composer) {
       this.composer.setPixelRatio(pr);
       this.composer.setSize(this.viewW, this.viewH);
+      this.syncComposerDepthSizes(
+        this.composer,
+        Math.max(64, Math.floor(this.viewW * pr)),
+        Math.max(64, Math.floor(this.viewH * pr))
+      );
     }
     if (this.bloomPass) {
       this.bloomPass.resolution.set(this.viewW, this.viewH);
@@ -444,13 +734,51 @@ export class ThreeRenderer implements Renderer {
 
   public getDebugStats(): RenderDebugStats {
     const info = this.renderer.info;
-    const estVramMb = Math.round(
-      (info.memory.textures * 2.8 +
-        info.memory.geometries * 0.14 +
-        (this.activeQuality.shadowsEnabled ? (this.activeQuality.shadowMapSize === 4096 ? 64 : 16) : 0) +
-        (this.composer && this.activeQuality.bloomEnabled ? 28 : 0)) *
-        10
-    ) / 10;
+    const csmVramMb =
+      this.activeQuality.shadowsEnabled && this.activeQuality.shadowMapSize > 0
+        ? (this.activeQuality.csmCascades *
+            this.activeQuality.shadowMapSize *
+            this.activeQuality.shadowMapSize *
+            4) /
+          (1024 * 1024)
+        : 0;
+    const stage2VramMb =
+      this.stage2Pass && (this.activeQuality.ssaoEnabled || this.activeQuality.ssrEnabled) ? 14 : 0;
+    const stage3VramMb =
+      this.stage3Pass &&
+      (this.activeQuality.volumetricFogEnabled || this.activeQuality.godRaysEnabled)
+        ? 6
+        : 0;
+    const stage5VramMb =
+      this.stage5Pass &&
+      (this.activeQuality.taaEnabled ||
+        this.activeQuality.motionBlurEnabled ||
+        this.activeQuality.dofEnabled ||
+        this.activeQuality.colorLutEnabled)
+        ? 11
+        : 0;
+    const estVramMb =
+      Math.round(
+        (info.memory.textures * 2.8 +
+          info.memory.geometries * 0.14 +
+          csmVramMb +
+          stage2VramMb +
+          stage3VramMb +
+          stage5VramMb +
+          (this.composer &&
+          (this.activeQuality.bloomEnabled ||
+            this.activeQuality.ssaoEnabled ||
+            this.activeQuality.ssrEnabled ||
+            this.activeQuality.volumetricFogEnabled ||
+            this.activeQuality.godRaysEnabled ||
+            this.activeQuality.taaEnabled ||
+            this.activeQuality.motionBlurEnabled ||
+            this.activeQuality.dofEnabled ||
+            this.activeQuality.colorLutEnabled)
+            ? 28
+            : 0)) *
+          10
+      ) / 10;
     return {
       fps: Math.round(1000 / Math.max(1, this.smoothFrameMs)),
       frameMs: Math.round(this.smoothFrameMs * 10) / 10,
@@ -459,6 +787,28 @@ export class ThreeRenderer implements Renderer {
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       activeLights: this.lastActiveLightCount,
+      visibleCityLights: this.nightLights.getVisibleCityLightCount(),
+      shadowInfo: this.csmRig.getShadowLabel(),
+      stage2Info: formatStage2Label(
+        this.activeQuality.ssaoEnabled && Boolean(this.stage2Pass),
+        this.activeQuality.ssrEnabled && Boolean(this.stage2Pass)
+      ),
+      stage3Info: formatStage3Label(
+        this.activeQuality.volumetricFogEnabled && Boolean(this.stage3Pass),
+        this.activeQuality.godRaysEnabled && Boolean(this.stage3Pass)
+      ),
+      stage4Info: formatStage4Label(
+        this.activeQuality.interiorParallaxEnabled,
+        this.decals.getStaticVisibleCount(),
+        this.decals.getDynamicVisibleCount()
+      ),
+      stage5Info: formatStage5Label(
+        this.activeQuality.taaEnabled && Boolean(this.stage5Pass),
+        this.activeQuality.motionBlurEnabled && Boolean(this.stage5Pass),
+        this.activeQuality.dofEnabled && Boolean(this.stage5Pass),
+        this.activeQuality.colorLutEnabled && Boolean(this.stage5Pass)
+      ),
+      probeZone: this.lastProbeZoneName,
       estVramMb,
       preset: this.activeQuality.id.toUpperCase(),
       isSoftwareGl: this.isSoftwareGl,
@@ -472,30 +822,92 @@ export class ThreeRenderer implements Renderer {
 
   private applyQualityPreset(state: RenderWorldState): void {
     const req = state.settings.qualityPreset ?? 'auto';
-    if (req === this.appliedQualityId) return;
+    const fx = state.settings.graphicsEffects;
+    // Bitmask of tri-state (undefined/true/false) per-effect overrides — zero string allocations
+    const fxMask =
+      (fx?.cascadedShadows === true ? 1 : fx?.cascadedShadows === false ? 2 : 0) |
+      ((fx?.softShadows === true ? 1 : fx?.softShadows === false ? 2 : 0) << 2) |
+      ((fx?.nightCityLights === true ? 1 : fx?.nightCityLights === false ? 2 : 0) << 4) |
+      ((fx?.irradianceProbes === true ? 1 : fx?.irradianceProbes === false ? 2 : 0) << 6) |
+      ((fx?.ssao === true ? 1 : fx?.ssao === false ? 2 : 0) << 8) |
+      ((fx?.ssr === true ? 1 : fx?.ssr === false ? 2 : 0) << 10) |
+      ((fx?.bloom === true ? 1 : fx?.bloom === false ? 2 : 0) << 12) |
+      ((fx?.volumetricFog === true ? 1 : fx?.volumetricFog === false ? 2 : 0) << 14) |
+      ((fx?.godRays === true ? 1 : fx?.godRays === false ? 2 : 0) << 16) |
+      ((fx?.windFoliage === true ? 1 : fx?.windFoliage === false ? 2 : 0) << 18) |
+      ((fx?.interiorParallax === true ? 1 : fx?.interiorParallax === false ? 2 : 0) << 20) |
+      ((fx?.worldDecals === true ? 1 : fx?.worldDecals === false ? 2 : 0) << 22);
+    const fxMask2 =
+      (fx?.taa === true ? 1 : fx?.taa === false ? 2 : 0) |
+      ((fx?.motionBlur === true ? 1 : fx?.motionBlur === false ? 2 : 0) << 2) |
+      ((fx?.depthOfField === true ? 1 : fx?.depthOfField === false ? 2 : 0) << 4) |
+      ((fx?.colorLut === true ? 1 : fx?.colorLut === false ? 2 : 0) << 6);
+    if (
+      req === this.appliedQualityId &&
+      fxMask === this.appliedEffectsMask &&
+      fxMask2 === this.appliedEffectsMask2
+    ) {
+      return;
+    }
     this.appliedQualityId = req;
+    this.appliedEffectsMask = fxMask;
+    this.appliedEffectsMask2 = fxMask2;
+
+    const prevShadowsEnabled = this.renderer.shadowMap.enabled;
     const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
-    this.activeQuality = resolveQualityPreset(req, this.isSoftwareGl, hwCores);
+    this.activeQuality = resolveQualityPreset(req, this.isSoftwareGl, hwCores, fx);
 
     const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
     this.renderer.setPixelRatio(pr);
     this.renderer.shadowMap.enabled = this.activeQuality.shadowsEnabled;
-    this.sunLight.castShadow = this.activeQuality.shadowsEnabled;
-    if (
-      this.sunLight.shadow.mapSize.width !== this.activeQuality.shadowMapSize &&
-      this.activeQuality.shadowsEnabled
-    ) {
-      this.sunLight.shadow.mapSize.set(
-        this.activeQuality.shadowMapSize,
-        this.activeQuality.shadowMapSize
-      );
-      if (this.sunLight.shadow.map) {
-        this.sunLight.shadow.map.dispose();
-        this.sunLight.shadow.map = null;
-      }
+    this.csmRig.configure(
+      this.activeQuality.cascadedShadowsEnabled,
+      this.activeQuality.shadowMapSize,
+      this.activeQuality.softShadowsEnabled
+    );
+    this.nightLights.setEnabled(this.activeQuality.nightCityLightsEnabled);
+    this.decals.configure(
+      this.activeQuality.worldDecalsEnabled,
+      this.activeQuality.maxStaticDecals,
+      this.activeQuality.maxDynamicDecals
+    );
+    if (this.bloomPass) {
+      this.bloomPass.enabled = this.activeQuality.bloomEnabled;
     }
+    if (this.activeQuality.ssaoEnabled || this.activeQuality.ssrEnabled) {
+      this.ensureStage2PostFxLoaded();
+    }
+    if (this.activeQuality.volumetricFogEnabled || this.activeQuality.godRaysEnabled) {
+      this.ensureStage3PostFxLoaded();
+    }
+    if (
+      this.activeQuality.taaEnabled ||
+      this.activeQuality.motionBlurEnabled ||
+      this.activeQuality.dofEnabled ||
+      this.activeQuality.colorLutEnabled
+    ) {
+      this.ensureStage5PostFxLoaded();
+    }
+
+    if (prevShadowsEnabled !== this.renderer.shadowMap.enabled) {
+      this.scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        if (Array.isArray(mesh.material)) {
+          for (let i = 0; i < mesh.material.length; i++) mesh.material[i].needsUpdate = true;
+        } else {
+          mesh.material.needsUpdate = true;
+        }
+      });
+    }
+
     if (this.composer) {
       this.composer.setPixelRatio(pr);
+      this.syncComposerDepthSizes(
+        this.composer,
+        Math.max(64, Math.floor(this.viewW * pr)),
+        Math.max(64, Math.floor(this.viewH * pr))
+      );
     }
     if (this.madrasCity) {
       this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
@@ -870,6 +1282,11 @@ export class ThreeRenderer implements Renderer {
         new THREE.MeshStandardMaterial({ color: 0x4d351f, roughness: 0.85, metalness: 0.03 })
       );
 
+      // Stage 3: Patch GPU monsoon wind bend onto trunk, coconuts & crown before CSM compilation
+      patchWindFoliageMaterial(trunkMat, this.windFoliageUniforms, false);
+      patchWindFoliageMaterial(crownMat, this.windFoliageUniforms, true);
+      patchWindFoliageMaterial(cocoMat, this.windFoliageUniforms, false);
+
       const trunkInst = new THREE.InstancedMesh(palmGeos.trunkGeo, trunkMat, PALM_TREES.length);
       const crownInst = new THREE.InstancedMesh(palmGeos.crownGeo, crownMat, PALM_TREES.length);
       const cocoInst = new THREE.InstancedMesh(palmGeos.coconutGeo, cocoMat, PALM_TREES.length);
@@ -897,7 +1314,6 @@ export class ThreeRenderer implements Renderer {
       crownInst.computeBoundingSphere();
       cocoInst.computeBoundingSphere();
       this.scene.add(trunkInst, crownInst, cocoInst);
-      this.palmCrownInstanced = crownInst;
     }
 
     // 6. Realistic Galvanized Cobra-Head Streetlamps + Wet-Road Sodium Light Pools
@@ -1085,6 +1501,92 @@ export class ThreeRenderer implements Renderer {
       (g) => this.trackGeo(g),
       (m) => this.trackMat(m)
     );
+
+    // 14. Static Distant InstancedMesh Marina Promenade & Bazaar Crowd (48 onlookers in 3 draw calls!)
+    this.buildStaticInstancedCrowd(cast);
+  }
+
+  private buildStaticInstancedCrowd(castShadow: boolean): void {
+    const spots: Array<{ x: number; z: number; yaw: number; seed: number }> = [];
+    // Marina Beach promenade sea-wall strollers & onlookers (facing Bay of Bengal)
+    for (let i = 0; i < 30; i++) {
+      const px = 420 + i * 118 + ((i * 37) % 28);
+      if (px > BAY_EAST_X - 110) continue;
+      spots.push({
+        x: px,
+        z: SEA_START_Y - 30 - ((i * 19) % 16),
+        yaw: Math.PI * 0.5 + (((i * 23) % 10) - 5) * 0.14,
+        seed: 7000 + i * 17,
+      });
+    }
+    // East Bay promenade & Old Town bazaar edge clusters
+    for (let i = 0; i < 18; i++) {
+      const pz = 420 + i * 145 + ((i * 29) % 24);
+      if (pz > SEA_START_Y - 120) continue;
+      spots.push({
+        x: BAY_EAST_X - 32 - ((i * 13) % 14),
+        z: pz,
+        yaw: (((i * 31) % 10) - 5) * 0.2,
+        seed: 8100 + i * 23,
+      });
+    }
+    if (spots.length === 0) return;
+
+    const legsGeo = this.trackGeo(new THREE.CylinderGeometry(2.4, 2.7, 10.6, 8));
+    legsGeo.translate(0, 5.3, 0);
+    const torsoGeo = this.trackGeo(new THREE.CylinderGeometry(3.4, 2.6, 8.2, 8));
+    torsoGeo.scale(0.68, 1, 1.08);
+    torsoGeo.translate(0, 14.7, 0);
+    const headGeo = this.trackGeo(new THREE.SphereGeometry(1.75, 8, 6));
+    headGeo.translate(0, 21.1, 0);
+
+    const clothMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.9,
+        metalness: 0.02,
+        normalMap: this.materials.clothNormalMap,
+        normalScale: new THREE.Vector2(0.5, 0.5),
+      })
+    );
+    const skinMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.01 })
+    );
+
+    const legsInst = new THREE.InstancedMesh(legsGeo, clothMat, spots.length);
+    const torsoInst = new THREE.InstancedMesh(torsoGeo, clothMat, spots.length);
+    const headInst = new THREE.InstancedMesh(headGeo, skinMat, spots.length);
+    legsInst.castShadow = castShadow;
+    torsoInst.castShadow = castShadow;
+    legsInst.frustumCulled = false;
+    torsoInst.frustumCulled = false;
+    headInst.frustumCulled = false;
+
+    spots.forEach((sp, idx) => {
+      const v = resolveCharacterVariation(sp.seed, idx % 2 === 0 ? 'civilian_a' : 'civilian_b', false);
+      _dummy.position.set(sp.x, 0.9, sp.z);
+      _dummy.rotation.set(0, sp.yaw, 0);
+      _dummy.scale.setScalar(v.heightScale);
+      _dummy.updateMatrix();
+      legsInst.setMatrixAt(idx, _dummy.matrix);
+      torsoInst.setMatrixAt(idx, _dummy.matrix);
+      headInst.setMatrixAt(idx, _dummy.matrix);
+
+      _color.setHex(v.pantsInt);
+      legsInst.setColorAt(idx, _color);
+      _color.setHex(v.shirtInt);
+      torsoInst.setColorAt(idx, _color);
+      _color.setHex(v.skinInt);
+      headInst.setColorAt(idx, _color);
+    });
+
+    legsInst.instanceMatrix.needsUpdate = true;
+    torsoInst.instanceMatrix.needsUpdate = true;
+    headInst.instanceMatrix.needsUpdate = true;
+    if (legsInst.instanceColor) legsInst.instanceColor.needsUpdate = true;
+    if (torsoInst.instanceColor) torsoInst.instanceColor.needsUpdate = true;
+    if (headInst.instanceColor) headInst.instanceColor.needsUpdate = true;
+    this.scene.add(legsInst, torsoInst, headInst);
   }
 
   private initPools(): void {
@@ -1298,11 +1800,14 @@ export class ThreeRenderer implements Renderer {
       state.worldTime,
       env.clockHours
     );
-    this.updateAtmosphereAndLights(state, t);
+    this.updateAtmosphereAndLights(state, t, dt);
 
-    // Modulate streetlamp ground light pools & bloom with day/night + quality preset
+    // When 100+ NightCityLightSystem is active it renders wet-road decals for all lamps/neons;
+    // keep the static lampPoolMat active on Low / Software-GL where nightCityLights is disabled.
     if (this.lampPoolMat) {
-      this.lampPoolMat.opacity = env.nightLightStrength * (0.45 + env.wetness * 0.28);
+      this.lampPoolMat.opacity = this.activeQuality.nightCityLightsEnabled
+        ? 0
+        : env.nightLightStrength * (0.45 + env.wetness * 0.28);
     }
     if (this.lampLensMat) {
       this.lampLensMat.emissiveIntensity = 0.2 + env.nightLightStrength * 2.4;
@@ -1314,7 +1819,7 @@ export class ThreeRenderer implements Renderer {
 
     // 2. Sync Realistic 3D Vehicles with Suspension Pitch/Roll, Steerable Front Wheels & Brake Lights
     const activeVehIds = new Set<number>();
-    let lightIdx = 0;
+    this.nightLights.beginFrame();
     const px = lerp(state.player.prevX, state.player.x, t);
     const py = lerp(state.player.prevY, state.player.y, t);
     this.lastPlayerX = px;
@@ -1326,6 +1831,38 @@ export class ThreeRenderer implements Renderer {
     let playerVehVx = state.player.vx;
     let playerVehVy = state.player.vy;
 
+    const wetParams = this.lastSolar
+      ? computeWetSurfaceParams(env.weather, this.lastSolar)
+      : null;
+    const effectiveWetness = Math.max(env.wetness, wetParams?.wetness ?? 0);
+
+    const vehAssetKey = (arch: MadrasVehicleArchetype): string => {
+      switch (arch) {
+        case 'ambassador':
+          return 'vehicle_ambassador_1987';
+        case 'padmini':
+          return 'vehicle_padmini_1987';
+        case 'maruti800':
+          return 'vehicle_maruti800_1987';
+        case 'auto_rickshaw':
+          return 'vehicle_bajaj_auto_1987';
+        case 'chetak_scooter':
+          return 'vehicle_chetak_scooter_1987';
+        case 'enfield_bullet':
+          return 'vehicle_enfield_bullet_1987';
+        case 'contessa':
+          return 'vehicle_contessa_1987';
+        case 'police_jeep':
+          return 'vehicle_police_jeep_1987';
+        case 'mtc_bus':
+          return 'vehicle_mtc_bus_1987';
+        case 'tata_lorry':
+          return 'vehicle_tata_lorry_1987';
+        default:
+          return `vehicle_${arch}_1987`;
+      }
+    };
+
     for (const v of state.vehicles) {
       activeVehIds.add(v.id);
       const vx = lerp(v.prevX, v.x, t);
@@ -1335,10 +1872,21 @@ export class ThreeRenderer implements Renderer {
       let rig = this.vehicleRigs.get(v.id);
       if (!rig || rig.kind !== v.kind) {
         if (rig) this.scene.remove(rig.group);
-        rig = this.models.createVehicle(v.kind, !this.isSoftwareGl);
+        const archetype = resolveVehicleArchetype(v.kind, v.id);
+        rig = this.modelRegistry.resolveSync(
+          vehAssetKey(archetype),
+          () => this.models.createVehicle(v.kind, !this.isSoftwareGl, v.id)
+        );
         rig.prevAngle = vAngle;
+        this.csmRig.setupObjectMaterials(rig.group);
         this.scene.add(rig.group);
         this.vehicleRigs.set(v.id, rig);
+      }
+
+      // Dynamic wet monsoon clearcoat reflection sheen on car bodies
+      applyVehicleWetPaint(rig, effectiveWetness);
+      if (rig.glbRoot && (rig.glbRoot as THREE.LOD).isLOD) {
+        (rig.glbRoot as THREE.LOD).update(this.camera);
       }
 
       const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
@@ -1404,12 +1952,19 @@ export class ThreeRenderer implements Renderer {
         rig.sirenBlueMat.emissive.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x000000);
         rig.sirenBlueMat.emissiveIntensity = blueOn ? 2.8 : 0;
 
-        if (activeSiren && lightIdx < this.dynamicLights.length && Math.hypot(vx - px, vy - py) < 580) {
-          const pl = this.dynamicLights[lightIdx++];
-          pl.position.set(vx, 30, vy);
-          pl.color.setHex(blueOn && !redOn ? cbPalette.sirenSecondaryHex : cbPalette.sirenPrimaryHex);
-          pl.intensity = reducedFlashing ? 420 : 850;
-          pl.distance = 260;
+        if (activeSiren && Math.hypot(vx - px, vy - py) < 760) {
+          this.nightLights.pushDynamicLight(
+            vx,
+            30,
+            vy,
+            blueOn && !redOn ? cbPalette.sirenSecondaryHex : cbPalette.sirenPrimaryHex,
+            reducedFlashing ? 420 : 880,
+            265,
+            92,
+            28,
+            3.4,
+            'siren'
+          );
         }
       }
 
@@ -1421,13 +1976,34 @@ export class ThreeRenderer implements Renderer {
         playerVehVy = v.vy;
 
         // Real headlight illumination pool on the wet road ahead of the player's car at night!
-        if (hlOn && !spec.isBoat && lightIdx < this.dynamicLights.length) {
-          const pl = this.dynamicLights[lightIdx++];
-          pl.position.set(vx + Math.cos(vAngle) * 76, 18, vy + Math.sin(vAngle) * 76);
-          pl.color.setHex(0xffecc2);
-          pl.intensity = 620 * env.nightLightStrength;
-          pl.distance = 230;
+        if (hlOn && !spec.isBoat) {
+          this.nightLights.pushDynamicLight(
+            vx + Math.cos(vAngle) * 76,
+            18,
+            vy + Math.sin(vAngle) * 76,
+            0xffecc2,
+            680 * env.nightLightStrength,
+            250,
+            84,
+            20,
+            3.2,
+            'headlight'
+          );
         }
+      } else if (hlOn && !spec.isBoat && spd > 15 && Math.hypot(vx - px, vy - py) < 920) {
+        // Traffic headlights join the hybrid 100+ night city light pool (nearest get real PointLights, rest get decals/glows)
+        this.nightLights.pushDynamicLight(
+          vx + Math.cos(vAngle) * 62,
+          15,
+          vy + Math.sin(vAngle) * 62,
+          0xffdfa8,
+          380 * env.nightLightStrength,
+          185,
+          64,
+          17,
+          1.75,
+          'headlight'
+        );
       }
     }
 
@@ -1465,10 +2041,28 @@ export class ThreeRenderer implements Renderer {
       let rig = this.npcRigs.get(npc.id);
       if (!rig || this.npcVariants.get(npc.id) !== variant) {
         if (rig) this.scene.remove(rig.group);
-        rig = this.models.createCharacter(variant, npc.role === 'boss', !this.isSoftwareGl);
+        const charVar = resolveCharacterVariation(npc.id, variant, npc.role === 'boss');
+        const assetId = variant === 'police' ? 'char_tn_police' : 'char_madras_citizen';
+        rig = this.modelRegistry.resolveSync(
+          assetId,
+          () => this.models.createCharacter(variant, npc.role === 'boss', !this.isSoftwareGl, npc.id),
+          {
+            shirtHex: charVar.shirtInt,
+            pantsHex: charVar.pantsInt,
+            skinHex: charVar.skinInt,
+            hairHex: charVar.hairInt,
+            accentHex: charVar.accentInt,
+            heightScale: charVar.heightScale,
+          }
+        );
+        this.csmRig.setupObjectMaterials(rig.group);
         this.scene.add(rig.group);
         this.npcRigs.set(npc.id, rig);
         this.npcVariants.set(npc.id, variant);
+      }
+
+      if (rig.glbRoot && (rig.glbRoot as THREE.LOD).isLOD) {
+        (rig.glbRoot as THREE.LOD).update(this.camera);
       }
 
       rig.group.position.set(nx, 0.9, ny);
@@ -1676,13 +2270,19 @@ export class ThreeRenderer implements Renderer {
         mesh.position.set(fz.x, 1, fz.y);
         mesh.scale.set(fz.radius * flick, 0.85 + ratio * 0.85, fz.radius * flick);
         (mesh.material as THREE.MeshBasicMaterial).opacity = 0.52 * ratio;
-        if (lightIdx < this.dynamicLights.length) {
-          const pl = this.dynamicLights[lightIdx++];
-          pl.position.set(fz.x, 22, fz.y);
-          pl.color.setHex(0xff6b2b);
-          pl.intensity = 950 * ratio;
-          pl.distance = 240;
-        }
+        this.nightLights.pushDynamicLight(
+          fz.x,
+          22,
+          fz.y,
+          0xff6b2b,
+          950 * ratio,
+          245,
+          fz.radius * 2.2,
+          36 * ratio,
+          3.8,
+          'fire'
+        );
+        this.decals.stampScorch(fz.x, fz.y, Math.max(16, fz.radius * 0.92), state.worldTime);
       }
     }
     for (let i = fIdx; i < this.firePool.length; i++) this.firePool[i].visible = false;
@@ -1724,6 +2324,11 @@ export class ThreeRenderer implements Renderer {
         const pm = mesh.material as THREE.MeshBasicMaterial;
         pm.color.setHex(parseHex(part.color, 0xffb35c));
         pm.opacity = ratio;
+        if (part.size >= 4.5 && ratio > 0.72) {
+          this.decals.stampScorch(part.x, part.y, Math.max(12, part.size * 3.0), state.worldTime);
+        } else if (part.size >= 2.2 && ratio > 0.85) {
+          this.decals.stampImpact(part.x, part.y, state.worldTime);
+        }
       }
     }
     for (let i = pIdx; i < this.particlePool.length; i++) this.particlePool[i].visible = false;
@@ -1784,31 +2389,22 @@ export class ThreeRenderer implements Renderer {
     }
     for (let i = dbIdx; i < this.bodyPool.length; i++) this.bodyPool[i].visible = false;
 
-    // Muzzle flash dynamic point lights
+    // Muzzle flash dynamic lights (highest priority in real PointLight pool)
     for (const mf of state.muzzleFlashes) {
-      if (lightIdx >= this.dynamicLights.length) break;
       const ratio = Math.max(0, mf.life / mf.maxLife);
-      const pl = this.dynamicLights[lightIdx++];
-      pl.position.set(mf.x, 18, mf.y);
-      pl.color.setHex(parseHex(mf.color, 0xffd166));
-      pl.intensity = 1350 * ratio;
-      pl.distance = 240;
+      this.nightLights.pushDynamicLight(
+        mf.x,
+        18,
+        mf.y,
+        parseHex(mf.color, 0xffd166),
+        1350 * ratio,
+        245,
+        0,
+        24 * ratio,
+        4.6,
+        'muzzle'
+      );
     }
-    for (let i = lightIdx; i < this.dynamicLights.length; i++) {
-      this.dynamicLights[i].intensity = 0;
-    }
-
-    // Clamp active dynamic lights to the active QualityPreset budget
-    const maxLights = Math.min(this.dynamicLights.length, this.activeQuality.maxDynamicLights);
-    let activeCount = 0;
-    for (let i = 0; i < this.dynamicLights.length; i++) {
-      if (i >= maxLights) {
-        this.dynamicLights[i].intensity = 0;
-      } else if (this.dynamicLights[i].intensity > 0.01) {
-        activeCount++;
-      }
-    }
-    this.lastActiveLightCount = activeCount;
 
     // 7. Update GTA Vice City Third-Person Camera
     this.updateViceCamera(
@@ -1822,6 +2418,29 @@ export class ThreeRenderer implements Renderer {
       playerVehElev,
       playerVehVx,
       playerVehVy
+    );
+
+    // Update 3-cascade CSM bounds & hybrid 100+ night city light pool AFTER camera update (zero 1-frame lag)
+    this.csmRig.update(
+      this.camera,
+      this.lastFocusX,
+      this.lastFocusZ,
+      this.lastSunDirX,
+      this.lastSunDirY,
+      this.lastSunDirZ,
+      this.lastSunColorHex,
+      this.lastSunIntensity
+    );
+    this.lastActiveLightCount = this.nightLights.commitFrame(
+      this.dynamicLights,
+      this.activeQuality.maxDynamicLights,
+      this.camera,
+      this.lastFocusX,
+      this.lastFocusZ,
+      env.nightLightStrength,
+      effectiveWetness,
+      state.worldTime,
+      reducedFlashing
     );
 
     // Keep Rain Curtain & Madras Ambient World Life animated
@@ -1841,22 +2460,183 @@ export class ThreeRenderer implements Renderer {
       applyMonsoonSurfaceMaterials(this.materials, env.weather, this.lastSolar, dt);
     }
 
-    // Subtle organic coastal wind sway on curved palm crowns
-    if (this.palmCrownInstanced) {
-      this.palmCrownInstanced.position.x = Math.sin(state.worldTime * 1.9) * 1.6;
-      this.palmCrownInstanced.position.z = Math.cos(state.worldTime * 1.3) * 0.9;
-    }
+    // Stage 3: Update GPU wind-bent palm foliage & enhanced Bay of Bengal ocean shader (zero allocations)
+    const windP = computeWindFoliageParams(
+      env.weather,
+      state.worldTime,
+      this.activeQuality.windFoliageEnabled,
+      this.stage3WindScratch
+    );
+    this.windFoliageUniforms.uWindTime.value = state.worldTime;
+    this.windFoliageUniforms.uWindStrength.value = windP.strength;
+    this.windFoliageUniforms.uWindDir.value.set(windP.dirX, windP.dirZ);
+    this.windFoliageUniforms.uWindFlutterFreq.value = windP.flutterFreq;
+    this.windFoliageUniforms.uWindFlutterAmp.value = windP.flutterAmp;
 
-    // 8. Submit Modern AAA WebGL 3D Render (HDR Bloom + FXAA + Filmic Grade on GPU, direct render otherwise)
-    if (this.composer && this.activeQuality.bloomEnabled) {
-      this.postFx?.update(state.worldTime, playerVehSpeedRatio, reducedFlashing);
-      this.composer.render();
-    } else {
-      this.renderer.render(this.scene, this.camera);
+    const oceanP = computeOceanShaderParams(
+      env.weather,
+      this.lastSolar?.daylight ?? 0.5,
+      this.lastSolar?.altitudeDeg ?? 18,
+      this.stage3OceanScratch
+    );
+    this.materials.updateOceanAtmosphere(
+      this.lastSunDirX,
+      this.lastSunDirY,
+      this.lastSunDirZ,
+      this.lastSunColorHex,
+      oceanP.waveAmpScale,
+      oceanP.fresnelStrength,
+      oceanP.glitterStrength,
+      oceanP.foamStrength,
+      oceanP.whitecapStrength,
+      oceanP.shallowR,
+      oceanP.shallowG,
+      oceanP.shallowB,
+      oceanP.deepR,
+      oceanP.deepG,
+      oceanP.deepB
+    );
+
+    // Stage 4: Update Window Interior Parallax, Wet Road Micro-Detail & Dynamic Combat Decals (zero GC)
+    const parP = computeInteriorParallaxParams(
+      this.lastSolar?.daylight ?? 0.5,
+      env.nightLightStrength,
+      effectiveWetness,
+      this.activeQuality.interiorParallaxEnabled,
+      this.stage4ParallaxScratch
+    );
+    const microP = computeMicroSurfaceParams(
+      env.weather,
+      effectiveWetness,
+      this.activeQuality.surfaceMicroDetailEnabled,
+      this.stage4MicroScratch
+    );
+    this.materials.updateStage4Surfaces(
+      parP.strength,
+      parP.roomDepth,
+      parP.roomGlow,
+      parP.glassReflect,
+      parP.baseGrimeStrength,
+      microP.rainRippleStrength,
+      microP.puddleContrast,
+      state.worldTime
+    );
+    this.decals.syncDynamicDecals(state.worldTime);
+
+    // 8. Submit Modern AAA WebGL 3D Render (Stage 2 GTAO/SSR + Stage 3 VolFog/GodRays + Bloom + FXAA + Stage 5 Filmic Camera & LUT + Grade)
+    const composerWanted =
+      this.activeQuality.bloomEnabled ||
+      this.activeQuality.ssaoEnabled ||
+      this.activeQuality.ssrEnabled ||
+      this.activeQuality.volumetricFogEnabled ||
+      this.activeQuality.godRaysEnabled ||
+      this.activeQuality.taaEnabled ||
+      this.activeQuality.motionBlurEnabled ||
+      this.activeQuality.dofEnabled ||
+      this.activeQuality.colorLutEnabled;
+    if (this.composer && composerWanted) {
+      try {
+        if (this.stage2Pass) {
+          computeStage2AoParams(
+            this.activeQuality.id,
+            this.activeQuality.ssaoResolutionScale,
+            this.activeQuality.ssaoSteps,
+            this.activeQuality.ssaoEnabled,
+            this.stage2AoScratch
+          );
+          computeWetSsrParams(
+            effectiveWetness,
+            env.nightLightStrength,
+            env.weather,
+            this.activeQuality.ssrEnabled,
+            this.activeQuality.ssrSteps,
+            this.activeQuality.ssrResolutionScale,
+            this.stage2SsrScratch
+          );
+          this.stage2Pass.syncParams(
+            this.stage2AoScratch,
+            this.stage2SsrScratch,
+            state.worldTime
+          );
+        }
+        if (this.stage3Pass) {
+          this.camera.updateMatrixWorld();
+          this.camera.matrixWorldInverse.copy(this.camera.matrixWorld).invert();
+          _viewProjMat.multiplyMatrices(
+            this.camera.projectionMatrix,
+            this.camera.matrixWorldInverse
+          );
+          computeVolumetricAtmosphereParams(
+            env.weather,
+            this.lastSolar?.altitudeDeg ?? 18,
+            this.lastSolar?.daylight ?? 0.5,
+            env.nightLightStrength,
+            this.activeQuality.volumetricFogEnabled,
+            this.activeQuality.godRaysEnabled,
+            this.activeQuality.godRaySteps,
+            this.activeQuality.volumetricResolutionScale,
+            reducedFlashing,
+            this.stage3VolScratch
+          );
+          projectLightToScreenUv(
+            this.camera.position.x,
+            this.camera.position.y,
+            this.camera.position.z,
+            this.lastSunDirX,
+            this.lastSunDirY,
+            this.lastSunDirZ,
+            _viewProjMat.elements,
+            this.stage3LightScreenScratch
+          );
+          this.stage3Pass.syncParams(
+            this.stage3VolScratch,
+            this.stage3LightScreenScratch,
+            this.lastSunDirX,
+            this.lastSunDirY,
+            this.lastSunDirZ
+          );
+        }
+        if (this.stage5Pass) {
+          const focusDist = this.camera.position.distanceTo(this.currentTarget);
+          computeStage5FilmicParams(
+            state.mode,
+            playerVehSpeedRatio,
+            focusDist,
+            this.lastSolar?.altitudeDeg ?? 18,
+            this.lastSolar?.daylight ?? 0.5,
+            env.nightLightStrength,
+            reducedFlashing,
+            state.settings.screenShake === false,
+            this.activeQuality.taaEnabled,
+            this.activeQuality.motionBlurEnabled,
+            this.activeQuality.motionBlurSamples,
+            this.activeQuality.dofEnabled,
+            this.activeQuality.dofSamples,
+            this.activeQuality.colorLutEnabled,
+            this.stage5FilmicScratch
+          );
+          this.stage5Pass.syncParams(this.stage5FilmicScratch);
+        }
+        if (this.bloomPass) {
+          this.bloomPass.enabled = this.activeQuality.bloomEnabled;
+        }
+        this.postFx?.update(state.worldTime, playerVehSpeedRatio, reducedFlashing);
+        this.composer.render();
+        return;
+      } catch (err) {
+        console.error('[ThreeRenderer] EffectComposer render failed, switching to direct 3D render:', err);
+        this.composer = null;
+        this.bloomPass = null;
+        this.postFx = null;
+        this.stage2Pass = null;
+        this.stage3Pass = null;
+        this.stage5Pass = null;
+      }
     }
+    this.renderer.render(this.scene, this.camera);
   }
 
-  private updateAtmosphereAndLights(state: RenderWorldState, alpha: number): void {
+  private updateAtmosphereAndLights(state: RenderWorldState, alpha: number, dt: number): void {
     const env = state.environment;
     const skyState = this.skyAtmosphere.update(
       env.clockHours,
@@ -1883,7 +2663,7 @@ export class ThreeRenderer implements Renderer {
       this.renderer.toneMappingExposure,
       skyState.exposure,
       2.5,
-      0.016
+      dt
     );
 
     // Monsoon storm lightning sky illumination (strictly disabled when reducedFlashing is enabled)
@@ -1893,15 +2673,6 @@ export class ThreeRenderer implements Renderer {
       Boolean(state.settings.reducedFlashing)
     );
 
-    // Natural outdoor hemisphere sky/ground bounce
-    this.hemiLight.intensity = skyState.hemiIntensity + lightning * 1.45;
-    this.hemiLight.color.setHex(lightning > 0.25 ? 0xdbeeff : skyState.hemiSkyHex);
-    this.hemiLight.groundColor.setHex(skyState.hemiGroundHex);
-
-    // Key Sun / Moon directional light driven by true astronomical Madras 1987 NOAA vector
-    this.sunLight.intensity = skyState.sunIntensity + lightning * 2.2;
-    this.sunLight.color.setHex(lightning > 0.25 ? 0xeef6ff : skyState.sunLightHex);
-
     const focusX =
       state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
         ? lerp(state.cam.prevX, state.cam.x, alpha)
@@ -1910,23 +2681,75 @@ export class ThreeRenderer implements Renderer {
       state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
         ? lerp(state.cam.prevY, state.cam.y, alpha)
         : lerp(state.player.prevY, state.player.y, alpha);
+    this.lastFocusX = focusX;
+    this.lastFocusZ = focusZ;
 
+    // Stage 1 Regional Irradiance Probes + Hemisphere Bounce & Shadow-Fill Ambient
+    this.hemiLight.color.setHex(lightning > 0.25 ? 0xdbeeff : skyState.hemiSkyHex);
+    if (this.activeQuality.irradianceProbesEnabled) {
+      evaluateIrradianceAt(
+        focusX,
+        focusZ,
+        skyState.solar.daylight,
+        env.nightLightStrength,
+        env.wetness,
+        MADRAS_IRRADIANCE_ZONES,
+        this.irradianceScratch
+      );
+      const targetHemiInt = (skyState.hemiIntensity + lightning * 1.45) * this.irradianceScratch.skyOcclusion;
+      this.hemiLight.intensity = THREE.MathUtils.damp(this.hemiLight.intensity, targetHemiInt, 4.5, dt);
+      _color.setRGB(
+        this.irradianceScratch.groundTint.r,
+        this.irradianceScratch.groundTint.g,
+        this.irradianceScratch.groundTint.b
+      );
+      this.hemiLight.groundColor.setHex(skyState.hemiGroundHex).lerp(_color, 0.55);
+
+      this.ambientFillLight.color.setRGB(
+        this.irradianceScratch.ambientColor.r,
+        this.irradianceScratch.ambientColor.g,
+        this.irradianceScratch.ambientColor.b
+      );
+      this.ambientFillLight.intensity = THREE.MathUtils.damp(
+        this.ambientFillLight.intensity,
+        this.irradianceScratch.ambientIntensity,
+        4.5,
+        dt
+      );
+      this.scene.environmentIntensity = THREE.MathUtils.damp(
+        this.scene.environmentIntensity,
+        this.irradianceScratch.envIntensityScale,
+        4.0,
+        dt
+      );
+      this.lastProbeZoneName = this.irradianceScratch.activeZoneName;
+    } else {
+      this.hemiLight.intensity = skyState.hemiIntensity + lightning * 1.45;
+      this.hemiLight.groundColor.setHex(skyState.hemiGroundHex);
+      this.ambientFillLight.intensity = 0;
+      this.scene.environmentIntensity = 1.0;
+      this.lastProbeZoneName = 'OFF';
+    }
+
+    // Cache astronomical Sun / Moon directional vector & color for post-camera CSM update
     const lunar = computeLunarPosition(skyState.solar);
     const useMoon = skyState.solar.daylight < 0.14;
-    const keyDist = 520;
     const kx = useMoon ? lunar.dirX : skyState.solar.dirX;
     const ky = Math.max(0.24, useMoon ? lunar.dirY : skyState.solar.dirY);
     const kz = useMoon ? lunar.dirZ : skyState.solar.dirZ;
 
-    this.sunLight.position.set(focusX + kx * keyDist, ky * keyDist, focusZ + kz * keyDist);
-    this.sunLight.target.position.set(focusX, 0, focusZ);
-    this.sunLight.target.updateMatrixWorld();
+    this.lastSunDirX = kx;
+    this.lastSunDirY = ky;
+    this.lastSunDirZ = kz;
+    this.lastSunColorHex = lightning > 0.25 ? 0xeef6ff : skyState.sunLightHex;
+    this.lastSunIntensity = skyState.sunIntensity + lightning * 2.2;
 
-    // Cool coastal ocean rim backlight opposite the sun/moon
-    this.rimLight.position.set(focusX - kx * 340, 190, focusZ - kz * 340);
+    // Cool coastal ocean rim backlight opposite the sun/moon (gives crisp night-time character/car rim highlights!)
+    this.rimLight.position.set(focusX - kx * 340, 175, focusZ - kz * 340);
     this.rimLight.target.position.set(focusX, 0, focusZ);
     this.rimLight.target.updateMatrixWorld();
-    this.rimLight.intensity = 0.24 + (1 - skyState.solar.daylight) * 0.28;
+    this.rimLight.color.setHex(useMoon ? 0x7cb8e8 : 0x89b4d9);
+    this.rimLight.intensity = 0.26 + (1 - skyState.solar.daylight) * 0.46;
   }
 
   private updateViceCamera(
@@ -1989,65 +2812,115 @@ export class ThreeRenderer implements Renderer {
       this.cameraInitialized = false;
       this.userOrbitOffset = 0;
       this.userPitchOffset = 0;
+      this.userOrbitHoldTimer = 0;
+      this.smoothedCollisionT = 1;
     }
 
     if (this.userOrbitHoldTimer > 0) {
       this.userOrbitHoldTimer = Math.max(0, this.userOrbitHoldTimer - dt);
     }
 
+    const footSpeed = Math.hypot(state.player.vx, state.player.vy);
+
     if (inVehicle) {
       const speed = Math.hypot(playerVehVx, playerVehVy);
-      const forwardDot = playerVehVx * Math.cos(playerVehAngle) + playerVehVy * Math.sin(playerVehAngle);
+      const forwardDot =
+        playerVehVx * Math.cos(playerVehAngle) + playerVehVy * Math.sin(playerVehAngle);
       let desiredCarYaw = playerVehAngle;
       if (speed > 45 && forwardDot > 20) {
+        // Blend car nose with velocity vector (35%) so drifts swing naturally into view
         const velAngle = Math.atan2(playerVehVy, playerVehVx);
         desiredCarYaw = lerpAngle(playerVehAngle, velAngle, 0.35);
       }
 
-      if (this.userOrbitHoldTimer <= 0 && speed > 22) {
-        this.userOrbitOffset = dampAngle(this.userOrbitOffset, 0, 4.2, dt);
-        this.userPitchOffset = THREE.MathUtils.damp(this.userPitchOffset, 0, 4.2, dt);
+      // After 1.5 s with no manual orbit input, smoothly recenter behind the moving vehicle
+      if (this.userOrbitHoldTimer <= 0 && speed > 18) {
+        this.userOrbitOffset = dampAngle(this.userOrbitOffset, 0, 4.5, dt);
+        this.userPitchOffset = THREE.MathUtils.damp(this.userPitchOffset, 0, 4.5, dt);
       }
 
       const targetYaw = normalizeAngle(desiredCarYaw + this.userOrbitOffset);
+      // 7.2 rad/s exponential yaw follow — responsive in tight Madras turns without snapping
       this.cameraYaw = this.cameraInitialized
-        ? dampAngle(this.cameraYaw, targetYaw, 7.6, dt)
+        ? dampAngle(this.cameraYaw, targetYaw, 7.2, dt)
         : targetYaw;
     } else {
-      const baseFootYaw = normalizeAngle(this.cameraYaw + this.userOrbitOffset);
       if (Math.abs(this.userOrbitOffset) > 1e-4) {
-        this.cameraYaw = baseFootYaw;
+        this.cameraYaw = normalizeAngle(this.cameraYaw + this.userOrbitOffset);
         this.userOrbitOffset = 0;
       } else if (!this.cameraInitialized) {
         this.cameraYaw = lerpAngle(state.player.prevAngle, state.player.angle, alpha);
       }
+
+      // After 1.5 s with no manual orbit input, smoothly recenter pitch and follow behind moving Kai
+      if (this.userOrbitHoldTimer <= 0) {
+        if (Math.abs(this.userPitchOffset) > 1e-4) {
+          this.userPitchOffset = THREE.MathUtils.damp(this.userPitchOffset, 0, 3.8, dt);
+        }
+        const isFiring = (state.player.shootAnimTimer ?? 0) > 0;
+        if (footSpeed > 18 && !isFiring) {
+          const moveYaw = Math.atan2(state.player.vy, state.player.vx);
+          const headingDiff = Math.abs(normalizeAngle(moveYaw - this.cameraYaw));
+          // Only auto-recenter when moving forward/diagonally/sideways (< 130 deg),
+          // so backing up toward the camera (S) never whips the camera 180 deg.
+          if (headingDiff < 2.26) {
+            this.cameraYaw = dampAngle(this.cameraYaw, moveYaw, 2.4, dt);
+          }
+        }
+      }
     }
 
-    const pose = computeChaseCameraPose({
-      anchorX: px,
-      anchorY: py,
-      anchorElevation: inVehicle ? playerVehElev : 0,
-      yaw: this.cameraYaw,
-      inVehicle,
-      speedRatio: inVehicle ? playerVehSpeedRatio : 0,
-      preset,
-      pitchOffset: this.userPitchOffset,
-    });
+    const anchorElev = inVehicle ? playerVehElev : 0;
+    const pose = computeChaseCameraPose(
+      {
+        anchorX: px,
+        anchorY: py,
+        anchorElevation: anchorElev,
+        yaw: this.cameraYaw,
+        inVehicle,
+        speedRatio: inVehicle ? playerVehSpeedRatio : 0,
+        preset,
+        pitchOffset: this.userPitchOffset,
+      },
+      _chasePose
+    );
 
+    const minGroundY = Math.max(
+      MIN_CAMERA_GROUND_CLEARANCE,
+      anchorElev + MIN_CAMERA_GROUND_CLEARANCE
+    );
     const safeEye = resolveCameraBuildingCollision(
       px,
       py,
       pose.eyeX,
       pose.eyeY,
       pose.eyeZ,
-      BUILDINGS as readonly BuildingRect[]
+      BUILDINGS as readonly BuildingRect[],
+      _safeEye,
+      minGroundY
     );
 
+    // Asymmetric collision pull-in damping:
+    // Pull in fast (lambda=28) so camera never clips a facade; release smoothly (lambda=6.5) to prevent corner pop/jitter.
+    const collLambda = safeEye.pullbackT < this.smoothedCollisionT ? 28.0 : 6.5;
+    this.smoothedCollisionT = this.cameraInitialized
+      ? THREE.MathUtils.damp(this.smoothedCollisionT, safeEye.pullbackT, collLambda, dt)
+      : safeEye.pullbackT;
+
+    const dampedEyeX = px + (pose.eyeX - px) * this.smoothedCollisionT;
+    const dampedEyeZ = py + (pose.eyeZ - py) * this.smoothedCollisionT;
+    const dampedLift = (1 - this.smoothedCollisionT) * 20;
+    const dampedEyeY = Math.max(minGroundY, pose.eyeY + dampedLift);
+
     const reducedMotion = state.settings.screenShake === false;
-    const footSpdRatio = inVehicle
-      ? playerVehSpeedRatio
-      : Math.min(1, Math.hypot(state.player.vx, state.player.vy) / 210);
-    const jitter = computeOrganicCameraJitter(state.worldTime, inVehicle, footSpdRatio, reducedMotion);
+    const footSpdRatio = inVehicle ? playerVehSpeedRatio : Math.min(1, footSpeed / 210);
+    const jitter = computeOrganicCameraJitter(
+      state.worldTime,
+      inVehicle,
+      footSpdRatio,
+      reducedMotion,
+      _camJitter
+    );
     const targetFov = computeDynamicFov(
       pose.fov,
       inVehicle,
@@ -2056,20 +2929,31 @@ export class ThreeRenderer implements Renderer {
       reducedMotion
     );
 
-    _v1.set(safeEye.eyeX + shakeX + jitter.x, safeEye.eyeY + shakeY + jitter.y, safeEye.eyeZ);
-    _v2.set(pose.targetX + shakeX * 0.4, pose.targetY + shakeY * 0.4, pose.targetZ);
+    const finalEyeY = Math.max(minGroundY, dampedEyeY + shakeY + jitter.y);
+    _v1.set(dampedEyeX + shakeX + jitter.x, finalEyeY, dampedEyeZ);
+    _v2.set(pose.targetX + shakeX * 0.35, pose.targetY + shakeY * 0.35, pose.targetZ);
 
-    const posLambda = inVehicle ? 9.5 : 10.5;
-    const lookLambda = inVehicle ? 13.0 : 14.0;
-    if (!this.cameraInitialized) {
-      this.currentEye.copy(_v1);
-      this.currentTarget.copy(_v2);
-      this.camera.fov = targetFov;
-      this.cameraInitialized = true;
-    } else {
-      this.currentEye.lerp(_v1, 1 - Math.exp(-posLambda * dt));
-      this.currentTarget.lerp(_v2, 1 - Math.exp(-lookLambda * dt));
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6, dt);
+    // Smooth exponential damping on both eye position & look-at target (frame-rate independent)
+    const posLambda = inVehicle ? 9.5 : 11.0;
+    const lookLambda = inVehicle ? 13.0 : 14.5;
+    if (
+      Number.isFinite(_v1.x) &&
+      Number.isFinite(_v1.y) &&
+      Number.isFinite(_v1.z) &&
+      Number.isFinite(_v2.x) &&
+      Number.isFinite(_v2.y) &&
+      Number.isFinite(_v2.z)
+    ) {
+      if (!this.cameraInitialized) {
+        this.currentEye.copy(_v1);
+        this.currentTarget.copy(_v2);
+        this.camera.fov = targetFov;
+        this.cameraInitialized = true;
+      } else {
+        this.currentEye.lerp(_v1, 1 - Math.exp(-posLambda * dt));
+        this.currentTarget.lerp(_v2, 1 - Math.exp(-lookLambda * dt));
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6.5, dt);
+      }
     }
 
     this.camera.position.copy(this.currentEye);
@@ -2126,11 +3010,18 @@ export class ThreeRenderer implements Renderer {
     try {
       this.vehicleSuspension.clear();
       this.charAnim.clear();
+      this.csmRig.dispose(this.scene);
+      this.nightLights.dispose(this.scene);
+      this.decals.dispose();
+      this.stage2Pass?.dispose();
+      this.stage3Pass?.dispose();
+      this.stage5Pass?.dispose();
       this.composer?.dispose();
       this.skyAtmosphere.dispose();
       this.materials.dispose();
       this.models.dispose();
-      this.envRT.dispose();
+      this.modelRegistry.dispose();
+      this.envRT?.dispose();
       for (const g of this.disposableGeos) g.dispose();
       for (const m of this.disposableMats) m.dispose();
       this.renderer.dispose();

@@ -1,35 +1,349 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+
+export type ModelCategory = 'character' | 'vehicle' | 'landmark';
 
 export interface ModelManifestEntry {
   id: string;
+  category?: ModelCategory;
   url: string;
   scale?: number;
   lod1Url?: string;
   lod2Url?: string;
+  lodDistances?: [number, number, number];
   targetTriangles?: { lod0: number; lod1: number; lod2: number };
+  /** Must be true to attempt network fetch; keeps offline mode 100% free of 404 console spam. */
+  available?: boolean;
 }
 
 export interface ModelManifest {
   version: number;
   unitsPerMeter: number;
+  orientation?: string;
   assets: Record<string, ModelManifestEntry>;
 }
 
+export interface CachedGlbAsset {
+  lod0: THREE.Group;
+  lod1: THREE.Group | null;
+  lod2: THREE.Group | null;
+  animations: THREE.AnimationClip[];
+  isSkinned: boolean;
+  lodDistances: [number, number, number];
+  category?: ModelCategory;
+}
+
+export interface GlbVehicleBindings {
+  wheels: THREE.Object3D[];
+  frontWheelPivots: THREE.Group[];
+  headlightMats: THREE.MeshStandardMaterial[];
+  brakeLightMats: THREE.MeshStandardMaterial[];
+  indicatorMats: THREE.MeshStandardMaterial[];
+  glassMats: THREE.MeshPhysicalMaterial[];
+  chassisMats: THREE.MeshStandardMaterial[];
+}
+
+export interface GlbCharacterVariantOptions {
+  shirtHex?: number;
+  pantsHex?: number;
+  skinHex?: number;
+  hairHex?: number;
+  accentHex?: number;
+  heightScale?: number;
+}
+
+export interface GlbCharacterBindings {
+  root: THREE.Object3D;
+  mixer: THREE.AnimationMixer | null;
+  clips: THREE.AnimationClip[];
+  weaponSocket: THREE.Object3D | null;
+  headBone: THREE.Object3D | null;
+}
+
 /**
- * GLTF/GLB Model Registry with mandatory offline-first procedural fallback.
+ * Node names preserved when replacing procedural geometry with a loaded GLB so gameplay
+ * attachments (contact shadow, headlights, weapon socket, selection ring, umbrella) keep working.
+ */
+const PRESERVED_ATTACHMENT_NAMES = new Set([
+  'contact_shadow',
+  'gameplay_ring',
+  'weapon_socket',
+  'umbrella_group',
+  'headlight_cones',
+  'siren_lightbar',
+  'boat_wake',
+  'body_pivot',
+]);
+
+function normalizeGlbMaterials(root: THREE.Object3D): boolean {
+  let hasSkinned = false;
+  root.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      hasSkinned = true;
+    }
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        const std = mat as THREE.MeshStandardMaterial;
+        if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+        if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+        if (std.normalMap) std.normalMap.colorSpace = THREE.NoColorSpace;
+        if (std.roughnessMap) std.roughnessMap.colorSpace = THREE.NoColorSpace;
+        if (std.metalnessMap) std.metalnessMap.colorSpace = THREE.NoColorSpace;
+      }
+    }
+  });
+  return hasSkinned;
+}
+
+/**
+ * Hides or removes procedural body meshes on a rig while keeping gameplay attachments intact.
+ * Ensures a loaded GLB NEVER renders simultaneously with the procedural fallback geometry.
+ */
+export function hideProceduralMeshesOnRig(rig: {
+  group: THREE.Group;
+  bodyPivot?: THREE.Group;
+  bodyGroup?: THREE.Group;
+  proceduralRoot?: THREE.Group;
+  wheels?: THREE.Object3D[];
+}): void {
+  if (rig.proceduralRoot) {
+    rig.proceduralRoot.visible = false;
+    rig.proceduralRoot.parent?.remove(rig.proceduralRoot);
+    return;
+  }
+
+  const hideSubtree = (container: THREE.Object3D) => {
+    for (let i = container.children.length - 1; i >= 0; i--) {
+      const child = container.children[i];
+      if (PRESERVED_ATTACHMENT_NAMES.has(child.name)) continue;
+      if (child.name.startsWith('glb_')) continue;
+      if (child.userData?.keepOnGlbReplace) continue;
+      child.visible = false;
+      container.remove(child);
+    }
+  };
+
+  if (rig.bodyPivot) {
+    hideSubtree(rig.bodyPivot);
+    // Also remove procedural wheels directly mounted under root group
+    for (let i = rig.group.children.length - 1; i >= 0; i--) {
+      const child = rig.group.children[i];
+      if (child === rig.bodyPivot || PRESERVED_ATTACHMENT_NAMES.has(child.name)) continue;
+      if (child.name.startsWith('glb_') || child.userData?.keepOnGlbReplace) continue;
+      child.visible = false;
+      rig.group.remove(child);
+    }
+  } else if (rig.bodyGroup) {
+    hideSubtree(rig.bodyGroup);
+  } else {
+    hideSubtree(rig.group);
+  }
+}
+
+/**
+ * Scans a cloned vehicle GLB for standard Marina Nights node names:
+ * - Wheels: wheel_FL, wheel_FR, wheel_RL, wheel_RR (plus generic wheel_front / wheel_rear)
+ * - Lights: headlight*, brakelight*, indicator*
+ * - Glass: glass*
+ * - Paint/chassis: body*, paint*, chassis*
+ */
+export function extractVehicleGlbBindings(
+  glbRoot: THREE.Object3D,
+  suspensionTarget: THREE.Group,
+  vehicleRoot: THREE.Group
+): GlbVehicleBindings {
+  const wheels: THREE.Object3D[] = [];
+  const frontWheelPivots: THREE.Group[] = [];
+  const headlightMats: THREE.MeshStandardMaterial[] = [];
+  const brakeLightMats: THREE.MeshStandardMaterial[] = [];
+  const indicatorMats: THREE.MeshStandardMaterial[] = [];
+  const glassMats: THREE.MeshPhysicalMaterial[] = [];
+  const chassisMats: THREE.MeshStandardMaterial[] = [];
+
+  const wheelNodes: Array<{ node: THREE.Object3D; isFront: boolean }> = [];
+
+  glbRoot.traverse((obj) => {
+    const lower = obj.name.toLowerCase();
+
+    if (
+      lower === 'wheel_fl' ||
+      lower === 'wheel_fr' ||
+      lower === 'wheel_rl' ||
+      lower === 'wheel_rr' ||
+      lower.startsWith('wheel_front') ||
+      lower.startsWith('wheel_rear')
+    ) {
+      const isFront =
+        lower === 'wheel_fl' || lower === 'wheel_fr' || lower.startsWith('wheel_front');
+      wheelNodes.push({ node: obj, isFront });
+    }
+
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      if (!mat) return;
+
+      if (lower.includes('headlight')) {
+        const cloned = (mat as THREE.MeshStandardMaterial).clone();
+        cloned.emissive = new THREE.Color(0xfff0c4);
+        cloned.emissiveIntensity = 2.2;
+        mesh.material = cloned;
+        headlightMats.push(cloned);
+      } else if (lower.includes('brakelight') || lower.includes('taillight')) {
+        const cloned = (mat as THREE.MeshStandardMaterial).clone();
+        cloned.emissive = new THREE.Color(0xff1e33);
+        cloned.emissiveIntensity = 0.9;
+        mesh.material = cloned;
+        brakeLightMats.push(cloned);
+      } else if (lower.includes('indicator') || lower.includes('blinker')) {
+        const cloned = (mat as THREE.MeshStandardMaterial).clone();
+        cloned.emissive = new THREE.Color(0xff9914);
+        cloned.emissiveIntensity = 0.0;
+        mesh.material = cloned;
+        indicatorMats.push(cloned);
+      } else if (lower.includes('glass') || lower.includes('windshield') || lower.includes('window')) {
+        const glass = new THREE.MeshPhysicalMaterial({
+          color: 0x0f1f2c,
+          roughness: 0.06,
+          metalness: 0.08,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.04,
+          transparent: true,
+          opacity: 0.36,
+          reflectivity: 0.95,
+          envMapIntensity: 2.0,
+          depthWrite: false,
+        });
+        mesh.material = glass;
+        mesh.renderOrder = 2;
+        glassMats.push(glass);
+      } else if (
+        lower.includes('body') ||
+        lower.includes('chassis') ||
+        lower.includes('paint') ||
+        lower.includes('hull')
+      ) {
+        const cloned = (mat as THREE.MeshStandardMaterial).clone();
+        mesh.material = cloned;
+        chassisMats.push(cloned);
+      }
+    }
+  });
+
+  // Mount GLB chassis under suspension bodyPivot so vehicleRig.ts pitch/roll/heave drives it
+  suspensionTarget.add(glbRoot);
+
+  // Reparent wheel nodes onto vehicleRoot (outside bodyPivot) so tires stay planted on asphalt
+  // while spinning and front wheels pivot cleanly for steering.
+  glbRoot.updateMatrixWorld(true);
+  for (const { node, isFront } of wheelNodes) {
+    const pos = node.position.clone();
+    const steerPivot = new THREE.Group();
+    steerPivot.name = `glb_wheel_pivot_${node.name}`;
+    steerPivot.position.copy(pos);
+    node.parent?.remove(node);
+    node.position.set(0, 0, 0);
+    steerPivot.add(node);
+    vehicleRoot.add(steerPivot);
+    wheels.push(node);
+    if (isFront) {
+      frontWheelPivots.push(steerPivot);
+    }
+  }
+
+  return {
+    wheels,
+    frontWheelPivots,
+    headlightMats,
+    brakeLightMats,
+    indicatorMats,
+    glassMats,
+    chassisMats,
+  };
+}
+
+/**
+ * Applies deterministic outfit, skin, hair, and +-6% height scaling overrides to a cloned character GLB.
+ */
+export function applyCharacterGlbVariant(
+  glbRoot: THREE.Object3D,
+  opts: GlbCharacterVariantOptions
+): { weaponSocket: THREE.Object3D | null; headBone: THREE.Object3D | null } {
+  let weaponSocket: THREE.Object3D | null = null;
+  let headBone: THREE.Object3D | null = null;
+
+  if (opts.heightScale && Number.isFinite(opts.heightScale)) {
+    const clamped = Math.max(0.94, Math.min(1.06, opts.heightScale));
+    glbRoot.scale.multiplyScalar(clamped);
+  }
+
+  glbRoot.traverse((obj) => {
+    const lower = obj.name.toLowerCase();
+    if (!weaponSocket && (lower.includes('hand_r') || lower.includes('righthand') || lower === 'weapon_socket')) {
+      weaponSocket = obj;
+    }
+    if (!headBone && (lower === 'head' || lower.includes('head_bone') || lower.includes('mixamorighead'))) {
+      headBone = obj;
+    }
+
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const nextMats = mats.map((m) => {
+        if (!m) return m;
+        const std = m as THREE.MeshStandardMaterial;
+        const mName = (std.name || obj.name).toLowerCase();
+        if (opts.shirtHex !== undefined && (mName.includes('shirt') || mName.includes('top') || mName.includes('kurta') || mName.includes('blouse'))) {
+          const c = std.clone();
+          c.color.setHex(opts.shirtHex);
+          c.roughness = Math.max(0.85, c.roughness);
+          return c;
+        }
+        if (opts.pantsHex !== undefined && (mName.includes('pants') || mName.includes('lungi') || mName.includes('veshti') || mName.includes('saree') || mName.includes('trouser'))) {
+          const c = std.clone();
+          c.color.setHex(opts.pantsHex);
+          c.roughness = Math.max(0.86, c.roughness);
+          return c;
+        }
+        if (opts.skinHex !== undefined && (mName.includes('skin') || mName.includes('face') || mName.includes('head'))) {
+          const c = std.clone();
+          c.color.setHex(opts.skinHex);
+          return c;
+        }
+        if (opts.hairHex !== undefined && mName.includes('hair')) {
+          const c = std.clone();
+          c.color.setHex(opts.hairHex);
+          return c;
+        }
+        return m;
+      });
+      mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
+    }
+  });
+
+  return { weaponSocket, headBone };
+}
+
+/**
+ * GLTF/GLB Model Registry with mandatory offline-first procedural fallback,
+ * SkeletonUtils skinned cloning, LOD0/LOD1/LOD2 support, and clean mesh replacement.
  *
- * - Never triggers 404 requests unless explicitly enabled with a valid manifest.
- * - If a GLB file is supplied in `/public/models/` and listed in the manifest,
- *   `resolveModel()` returns a cloned, ground-pivoted `THREE.Group` with tracked resources.
- * - If missing, offline, or failing to parse, ALWAYS invokes `proceduralFallback()`
- *   transparently so the game runs 100% deterministically with zero broken assets.
+ * - Never triggers 404 requests unless a manifest entry explicitly sets `available: true`
+ *   (or a GLB is registered programmatically via `registerLoadedAsset()`).
+ * - When a GLB IS loaded, `resolveSync()` replaces procedural meshes completely while
+ *   keeping gameplay attachments (contact shadow, headlights, weapon socket, wheels, suspension).
  */
 export class ModelRegistry {
   private readonly loader = new GLTFLoader();
-  private readonly cache = new Map<string, THREE.Group>();
+  private readonly cache = new Map<string, CachedGlbAsset>();
   private readonly failedIds = new Set<string>();
-  private manifest: ModelManifest = { version: 1, unitsPerMeter: 1, assets: {} };
+  private manifest: ModelManifest = { version: 2, unitsPerMeter: 13.5, assets: {} };
 
   public setManifest(manifest: ModelManifest): void {
     this.manifest = manifest;
@@ -40,64 +354,225 @@ export class ModelRegistry {
   }
 
   /**
-   * Synchronously resolves a cached GLB clone if already preloaded,
-   * otherwise invokes the procedural generator immediately (never blocks frame 0).
+   * Registers an already-constructed or parsed GLB asset directly in cache (useful for
+   * streaming, unit tests, and procedural-to-GLB hot-swap verification).
    */
-  public resolveSync<T extends { group: THREE.Group }>(
+  public registerLoadedAsset(
     assetId: string,
-    proceduralFallback: () => T
-  ): T {
-    const cached = this.cache.get(assetId);
-    if (cached) {
-      const rig = proceduralFallback();
-      const clone = cached.clone(true);
-      clone.name = `glb_${assetId}`;
-      rig.group.add(clone);
-      return rig;
+    lod0: THREE.Group,
+    options?: {
+      lod1?: THREE.Group | null;
+      lod2?: THREE.Group | null;
+      animations?: THREE.AnimationClip[];
+      lodDistances?: [number, number, number];
+      category?: ModelCategory;
     }
-    return proceduralFallback();
+  ): void {
+    const isSkinned = normalizeGlbMaterials(lod0);
+    if (options?.lod1) normalizeGlbMaterials(options.lod1);
+    if (options?.lod2) normalizeGlbMaterials(options.lod2);
+    this.cache.set(assetId, {
+      lod0,
+      lod1: options?.lod1 ?? null,
+      lod2: options?.lod2 ?? null,
+      animations: options?.animations ?? [],
+      isSkinned,
+      lodDistances: options?.lodDistances ?? [0, 340, 740],
+      category: options?.category,
+    });
+    this.failedIds.delete(assetId);
   }
 
   /**
-   * Attempts to preload a GLB from the manifest; resolves `true` on load or `false` on safe fallback.
+   * Instantiates a properly cloned GLB (using SkeletonUtils.clone for skinned characters
+   * and THREE.LOD when LOD1/LOD2 meshes are present).
+   */
+  private instantiateCachedAsset(assetId: string, asset: CachedGlbAsset): THREE.Object3D {
+    const cloneTree = (src: THREE.Group): THREE.Object3D => {
+      const cloned = asset.isSkinned ? SkeletonUtils.clone(src) : src.clone(true);
+      // GLBs are authored +Z forward, Y-up; Marina Nights internal entity rigs face +X local
+      cloned.rotation.y = Math.PI / 2;
+      return cloned;
+    };
+
+    if (asset.lod1 || asset.lod2) {
+      const lod = new THREE.LOD();
+      lod.name = `glb_${assetId}_lod`;
+      lod.addLevel(cloneTree(asset.lod0), asset.lodDistances[0]);
+      if (asset.lod1) {
+        lod.addLevel(cloneTree(asset.lod1), asset.lodDistances[1]);
+      }
+      if (asset.lod2) {
+        lod.addLevel(cloneTree(asset.lod2), asset.lodDistances[2]);
+      }
+      return lod;
+    }
+
+    const instance = cloneTree(asset.lod0);
+    instance.name = `glb_${assetId}`;
+    return instance;
+  }
+
+  /**
+   * Synchronously resolves a cached GLB clone if already preloaded, REPLACING the
+   * procedural meshes while preserving gameplay attachments. Never renders both at once.
+   * When the GLB is absent, returns the procedural fallback untouched.
+   */
+  public resolveSync<
+    T extends {
+      group: THREE.Group;
+      bodyPivot?: THREE.Group;
+      bodyGroup?: THREE.Group;
+      proceduralRoot?: THREE.Group;
+      wheels?: THREE.Object3D[];
+      frontWheelPivots?: THREE.Group[];
+      brakeLightMat?: THREE.MeshStandardMaterial;
+      headlightMat?: THREE.MeshStandardMaterial;
+      indicatorLeftMat?: THREE.MeshStandardMaterial;
+      indicatorRightMat?: THREE.MeshStandardMaterial;
+      weaponGroup?: THREE.Group;
+      glbMixer?: THREE.AnimationMixer | null;
+      glbClips?: THREE.AnimationClip[];
+      glbRoot?: THREE.Object3D | null;
+      isGlbReplaced?: boolean;
+    },
+  >(
+    assetId: string,
+    proceduralFallback: () => T,
+    variantOpts?: GlbCharacterVariantOptions
+  ): T {
+    const rig = proceduralFallback();
+    const cached = this.cache.get(assetId);
+    if (!cached) {
+      return rig;
+    }
+
+    // 1. Remove/hide procedural meshes so procedural + GLB NEVER double-render
+    hideProceduralMeshesOnRig(rig);
+
+    // 2. Clone GLB (SkeletonUtils.clone for skinned characters, THREE.LOD if multi-LOD)
+    const glbInstance = this.instantiateCachedAsset(assetId, cached);
+    rig.glbRoot = glbInstance;
+    rig.isGlbReplaced = true;
+
+    // 3. Rebind gameplay hooks depending on vehicle vs character rig
+    if (rig.bodyPivot) {
+      const bindings = extractVehicleGlbBindings(glbInstance, rig.bodyPivot, rig.group);
+      if (bindings.wheels.length > 0 && Array.isArray(rig.wheels)) {
+        rig.wheels.length = 0;
+        rig.wheels.push(...bindings.wheels);
+      }
+      if (bindings.frontWheelPivots.length > 0 && Array.isArray(rig.frontWheelPivots)) {
+        rig.frontWheelPivots.length = 0;
+        rig.frontWheelPivots.push(...bindings.frontWheelPivots);
+      }
+      if (bindings.brakeLightMats.length > 0) {
+        rig.brakeLightMat = bindings.brakeLightMats[0];
+      }
+      if (bindings.headlightMats.length > 0) {
+        rig.headlightMat = bindings.headlightMats[0];
+      }
+      if (bindings.indicatorMats.length > 0) {
+        rig.indicatorLeftMat = bindings.indicatorMats[0];
+        rig.indicatorRightMat = bindings.indicatorMats[1] ?? bindings.indicatorMats[0];
+      }
+    } else if (rig.bodyGroup) {
+      rig.bodyGroup.add(glbInstance);
+      const { weaponSocket } = variantOpts
+        ? applyCharacterGlbVariant(glbInstance, variantOpts)
+        : { weaponSocket: null };
+      if (weaponSocket && rig.weaponGroup) {
+        rig.weaponGroup.parent?.remove(rig.weaponGroup);
+        rig.weaponGroup.position.set(0, 0, 0);
+        weaponSocket.add(rig.weaponGroup);
+      }
+      if (cached.animations.length > 0) {
+        rig.glbMixer = new THREE.AnimationMixer(glbInstance);
+        rig.glbClips = cached.animations;
+      }
+    } else {
+      rig.group.add(glbInstance);
+    }
+
+    return rig;
+  }
+
+  /**
+   * Loads a single GLB URL safely and applies manifest scale + sRGB/linear normalization.
+   */
+  private async loadSingleGlb(
+    url: string,
+    scale?: number
+  ): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[]; isSkinned: boolean } | null> {
+    try {
+      const gltf = await this.loader.loadAsync(url);
+      const root = gltf.scene;
+      if (scale && scale !== 1) {
+        root.scale.setScalar(scale);
+      }
+      const isSkinned = normalizeGlbMaterials(root);
+      return { scene: root, animations: gltf.animations ?? [], isSkinned };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Attempts to preload a GLB (plus optional LOD1/LOD2) from the manifest.
+   * Skips network fetch if `entry.available === false` so offline runs emit zero 404s.
    */
   public async preloadAsset(assetId: string): Promise<boolean> {
     if (this.cache.has(assetId)) return true;
     if (this.failedIds.has(assetId)) return false;
     const entry = this.manifest.assets[assetId];
-    if (!entry || !entry.url) {
+    if (!entry || !entry.url || entry.available === false) {
       this.failedIds.add(assetId);
       return false;
     }
 
-    try {
-      const gltf = await this.loader.loadAsync(entry.url);
-      const root = gltf.scene;
-      if (entry.scale && entry.scale !== 1) {
-        root.scale.setScalar(entry.scale);
-      }
-      // Enforce sRGB color space on albedo/emissive maps and linear on normal/roughness
-      root.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const mat of mats) {
-            const std = mat as THREE.MeshStandardMaterial;
-            if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
-            if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
-            if (std.normalMap) std.normalMap.colorSpace = THREE.NoColorSpace;
-            if (std.roughnessMap) std.roughnessMap.colorSpace = THREE.NoColorSpace;
-            if (std.metalnessMap) std.metalnessMap.colorSpace = THREE.NoColorSpace;
-          }
-        }
-      });
-      this.cache.set(assetId, root);
-      return true;
-    } catch {
+    const lod0 = await this.loadSingleGlb(entry.url, entry.scale);
+    if (!lod0) {
       this.failedIds.add(assetId);
       return false;
+    }
+
+    const lod1 = entry.lod1Url ? await this.loadSingleGlb(entry.lod1Url, entry.scale) : null;
+    const lod2 = entry.lod2Url ? await this.loadSingleGlb(entry.lod2Url, entry.scale) : null;
+
+    this.cache.set(assetId, {
+      lod0: lod0.scene,
+      lod1: lod1?.scene ?? null,
+      lod2: lod2?.scene ?? null,
+      animations: lod0.animations,
+      isSkinned: lod0.isSkinned,
+      lodDistances: entry.lodDistances ?? [0, 340, 740],
+      category: entry.category,
+    });
+    return true;
+  }
+
+  /**
+   * Loads `/models/manifest.json` if present and preloads any entries marked `available: true`.
+   * Silent & zero-crash if offline or if no GLBs have been exported yet.
+   */
+  public async loadManifestFromUrl(manifestUrl = '/models/manifest.json'): Promise<number> {
+    if (typeof fetch !== 'function') return 0;
+    try {
+      const res = await fetch(manifestUrl);
+      if (!res.ok) return 0;
+      const parsed = (await res.json()) as ModelManifest;
+      if (!parsed || typeof parsed !== 'object' || !parsed.assets) return 0;
+      this.setManifest(parsed);
+      let loadedCount = 0;
+      for (const entry of Object.values(parsed.assets)) {
+        if (entry.available === true) {
+          const ok = await this.preloadAsset(entry.id);
+          if (ok) loadedCount++;
+        }
+      }
+      return loadedCount;
+    } catch {
+      return 0;
     }
   }
 
@@ -105,8 +580,13 @@ export class ModelRegistry {
     return this.cache.has(assetId);
   }
 
+  public getCachedAsset(assetId: string): CachedGlbAsset | undefined {
+    return this.cache.get(assetId);
+  }
+
   public dispose(): void {
-    for (const root of this.cache.values()) {
+    const disposeGroup = (root: THREE.Group | null) => {
+      if (!root) return;
       root.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
@@ -115,6 +595,11 @@ export class ModelRegistry {
           for (const mat of mats) mat?.dispose();
         }
       });
+    };
+    for (const asset of this.cache.values()) {
+      disposeGroup(asset.lod0);
+      disposeGroup(asset.lod1);
+      disposeGroup(asset.lod2);
     }
     this.cache.clear();
     this.failedIds.clear();

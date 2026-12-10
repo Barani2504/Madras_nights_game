@@ -1,8 +1,8 @@
 /**
- * viceCamera.ts — Pure deterministic math for GTA Vice City-style third-person chase camera,
- * camera-relative movement, and building occlusion pull-in.
+ * viceCamera.ts — Pure deterministic, allocation-free math for GTA Vice City-style
+ * third-person chase camera, camera-relative movement, and building occlusion pull-in.
  *
- * World coordinate convention (2D sim -> 3D Three.js):
+ * World coordinate convention (2D sim -> 3D Three.js, 13.5 world units = 1 metre):
  *   x3 = x2 (East)
  *   z3 = y2 (South)
  *   y3 = elevation (Up)
@@ -41,64 +41,81 @@ export interface PresetSpec {
   fov: number;
 }
 
+/**
+ * Calibrated against Kai's 26.5 wu (~1.96 m) rig and 1987 Madras street geometry
+ * (13.5 world units = 1 metre).
+ */
 export const PRESET_SPECS: Record<ViceCameraPreset, PresetSpec> = {
-  // True GTA Vice City / GTA IV street-level behind-the-back & low bumper car chase
+  // Classic GTA Vice City street-level third-person chase camera:
+  // ~12.8 deg downward pitch, Kai centered & filling ~42.5% of screen height in lower-middle frame,
+  // open perspective of Madras streets, lamps, traffic, buildings, and horizon ahead.
   chase_close: {
-    footDistance: 62,
-    footHeight: 28,
-    footLookAhead: 96,
-    footLookHeight: 20,
-    footShoulderOffset: 8,
-    carDistance: 108,
-    carHeight: 36,
-    carLookAhead: 122,
-    carLookHeight: 19,
-    fov: 62,
+    footDistance: 46, // ~3.4 m behind Kai so 26.5 wu rig fills ~42.5% screen height at 65 deg FOV
+    footHeight: 32.5, // ~2.4 m eye height — slightly above Kai's head for a clean street-level view
+    footLookAhead: 42, // ~3.1 m ahead down the street; paired with heights gives ~12.8 deg downward pitch
+    footLookHeight: 12.5, // Mid-torso / road focal plane keeping Kai in lower-middle third
+    footShoulderOffset: 0, // Centered behind Kai like classic GTA III / Vice City
+    carDistance: 102, // ~7.55 m behind vehicle center — clearly wider than on-foot distance
+    carHeight: 45, // ~3.33 m elevation to clear Ambassador / truck roofs and read oncoming traffic
+    carLookAhead: 70, // Looks down the avenue ahead for high-speed corner visibility
+    carLookHeight: 13, // Hood-level focal point giving ~10.5 deg downward pitch while driving
+    fov: 65, // Moderate 60-70 deg perspective FOV; dynamic speed widening applied in cameraModes.ts
   },
-  // Classic GTA Wide Chase — slightly further back for high-speed avenue visibility
+  // Wide Chase — pulled further back for high-speed avenue & multi-lane awareness
   chase_far: {
-    footDistance: 94,
-    footHeight: 38,
-    footLookAhead: 108,
-    footLookHeight: 20,
-    footShoulderOffset: 7,
-    carDistance: 148,
-    carHeight: 48,
-    carLookAhead: 138,
-    carLookHeight: 20,
-    fov: 65,
+    footDistance: 68, // ~5.0 m behind Kai for wider alley / combat awareness
+    footHeight: 42, // Slightly elevated for ~14.5 deg downward view
+    footLookAhead: 48, // Balanced forward horizon sightline
+    footLookHeight: 12, // Keeps Kai grounded in the lower half
+    footShoulderOffset: 0, // Classic centered chase alignment
+    carDistance: 138, // Wide driving view for multi-car police chases
+    carHeight: 56, // Elevated over roof racks and oncoming buses
+    carLookAhead: 88, // Extended forward look-ahead at highway speeds
+    carLookHeight: 13, // Keeps horizon clean above roofs
+    fov: 66, // Moderate wide perspective
   },
   // Low Cinematic Street / Bumper Cam — dramatic sky & towering 1987 Madras skyline
   cinematic_low: {
-    footDistance: 48,
-    footHeight: 23,
-    footLookAhead: 112,
-    footLookHeight: 19,
-    footShoulderOffset: 10,
-    carDistance: 84,
-    carHeight: 25,
-    carLookAhead: 140,
-    carLookHeight: 17,
-    fov: 68,
+    footDistance: 38, // Close behind Kai for cinematic street presence
+    footHeight: 25, // Low shoulder-level camera emphasizing tall Indo-Saracenic facades
+    footLookAhead: 56, // Shallow ~7.3 deg pitch showing more sky and hoarding billboards
+    footLookHeight: 13, // Mid-chest focal target
+    footShoulderOffset: 5, // Subtle cinematic right-shoulder offset
+    carDistance: 80, // Low tight bumper chase
+    carHeight: 30, // Low roofline perspective for intense speed sensation
+    carLookAhead: 95, // Long forward road sightline
+    carLookHeight: 12, // Low road vanishing point
+    fov: 68, // Slightly wider cinematic lens
   },
-  // Classic High Overhead Tactical View
+  // Classic High Overhead Tactical View (still full 3D perspective)
   tactical_high: {
-    footDistance: 215,
-    footHeight: 225,
-    footLookAhead: 42,
-    footLookHeight: 12,
-    footShoulderOffset: 0,
-    carDistance: 275,
-    carHeight: 280,
-    carLookAhead: 65,
-    carLookHeight: 12,
-    fov: 52,
+    footDistance: 185, // Pulled back for rooftop tactical overview
+    footHeight: 210, // High elevation looking steeply down at intersections
+    footLookAhead: 36, // Short look-ahead for steep overhead angle
+    footLookHeight: 12, // Ground-level anchor focus
+    footShoulderOffset: 0, // Centered overhead
+    carDistance: 245, // Wide overhead pursuit framing
+    carHeight: 265, // Clears tallest shophouse blocks
+    carLookAhead: 58, // Forward driving lead
+    carLookHeight: 12, // Street anchor focus
+    fov: 54, // Tighter telephoto FOV to minimize edge distortion from above
   },
 };
+
+/** Clamped manual vertical pitch limits (radians): lets players tilt up at towers or down at streets safely. */
+export const MIN_USER_PITCH_RAD = -0.18; // Look upward toward Madras skyline without dipping underground
+export const MAX_USER_PITCH_RAD = 0.36; // Look downward without flipping overhead
+/** Minimum clearance above local ground / bridge elevation so camera never clips beneath the asphalt. */
+export const MIN_CAMERA_GROUND_CLEARANCE = 12;
 
 export function cycleViceCameraPreset(current: ViceCameraPreset): ViceCameraPreset {
   const idx = VICE_CAMERA_PRESETS.indexOf(current);
   return VICE_CAMERA_PRESETS[(idx + 1) % VICE_CAMERA_PRESETS.length];
+}
+
+export interface MoveVec2 {
+  x: number;
+  y: number;
 }
 
 /**
@@ -108,23 +125,31 @@ export function cycleViceCameraPreset(current: ViceCameraPreset): ViceCameraPres
  *
  * Pressing W (`iy = -1`) always moves forward into the screen along `cameraYaw`.
  * Pressing D (`ix = +1`) strafes right (`cameraYaw + PI/2`).
+ * Pass an optional `out` object to avoid per-frame allocations in hot loops.
  */
 export function cameraRelativeMove(
   ix: number,
   iy: number,
-  cameraYaw: number
-): { x: number; y: number } {
+  cameraYaw: number,
+  out?: MoveVec2
+): MoveVec2 {
   const forward = -iy; // W is iy = -1 -> forward = +1
-  const right = ix;    // D is ix = +1 -> right = +1
+  const right = ix; // D is ix = +1 -> right = +1
   const cos = Math.cos(cameraYaw);
   const sin = Math.sin(cameraYaw);
   // Forward vector in 2D world: (cos, sin)
   // Right vector in 2D world (90 deg clockwise when +Y is South): (-sin, cos)
-  const wx = cos * forward - sin * right;
-  const wy = sin * forward + cos * right;
+  let wx = cos * forward - sin * right;
+  let wy = sin * forward + cos * right;
   const mag = Math.hypot(wx, wy);
   if (mag > 1) {
-    return { x: wx / mag, y: wy / mag };
+    wx /= mag;
+    wy /= mag;
+  }
+  if (out) {
+    out.x = wx;
+    out.y = wy;
+    return out;
   }
   return { x: wx, y: wy };
 }
@@ -142,33 +167,34 @@ export interface ChaseCameraPose {
   fov: number;
 }
 
-export function computeChaseCameraPose(params: {
-  anchorX: number;
-  anchorY: number;
-  anchorElevation?: number;
-  yaw: number;
-  inVehicle: boolean;
-  speedRatio: number; // 0..1
-  preset: ViceCameraPreset;
-  pitchOffset?: number; // radians, optional user vertical offset
-}): ChaseCameraPose {
+export function computeChaseCameraPose(
+  params: {
+    anchorX: number;
+    anchorY: number;
+    anchorElevation?: number;
+    yaw: number;
+    inVehicle: boolean;
+    speedRatio: number; // 0..1
+    preset: ViceCameraPreset;
+    pitchOffset?: number; // radians, optional user vertical offset
+  },
+  out?: ChaseCameraPose
+): ChaseCameraPose {
   const spec = PRESET_SPECS[params.preset] ?? PRESET_SPECS.chase_close;
   const speed = Math.max(0, Math.min(1, params.speedRatio));
   const elev = params.anchorElevation ?? 0;
 
-  const baseDist = params.inVehicle
-    ? spec.carDistance + speed * 32
-    : spec.footDistance;
-  const baseHeight = params.inVehicle
-    ? spec.carHeight + speed * 10
-    : spec.footHeight;
-  const lookAhead = params.inVehicle
-    ? spec.carLookAhead + speed * 36
-    : spec.footLookAhead;
+  // High-speed driving smoothly pulls the boom back (+26 wu) and extends road look-ahead (+30 wu)
+  const baseDist = params.inVehicle ? spec.carDistance + speed * 26 : spec.footDistance;
+  const baseHeight = params.inVehicle ? spec.carHeight + speed * 8 : spec.footHeight;
+  const lookAhead = params.inVehicle ? spec.carLookAhead + speed * 30 : spec.footLookAhead;
   const lookHeight = params.inVehicle ? spec.carLookHeight : spec.footLookHeight;
   const shoulder = params.inVehicle ? 0 : spec.footShoulderOffset;
 
-  const pitchAdd = Math.max(-0.22, Math.min(0.45, params.pitchOffset ?? 0));
+  const pitchAdd = Math.max(
+    MIN_USER_PITCH_RAD,
+    Math.min(MAX_USER_PITCH_RAD, params.pitchOffset ?? 0)
+  );
   const cos = Math.cos(params.yaw);
   const sin = Math.sin(params.yaw);
   // Right vector in (x, z) plane = (-sin, cos)
@@ -177,20 +203,44 @@ export function computeChaseCameraPose(params: {
 
   const eyeX = params.anchorX - cos * baseDist + rightX * shoulder;
   const eyeZ = params.anchorY - sin * baseDist + rightZ * shoulder;
-  const eyeY = Math.max(18, elev + baseHeight + baseDist * Math.sin(pitchAdd));
+  const minEyeY = Math.max(MIN_CAMERA_GROUND_CLEARANCE, elev + MIN_CAMERA_GROUND_CLEARANCE);
+  const eyeY = Math.max(minEyeY, elev + baseHeight + baseDist * Math.sin(pitchAdd));
 
   const targetX = params.anchorX + cos * lookAhead + rightX * (shoulder * 0.45);
   const targetZ = params.anchorY + sin * lookAhead + rightZ * (shoulder * 0.45);
-  const targetY = elev + lookHeight;
+  // Gently shift look height opposite to user pitch so tilting camera up/down feels natural
+  const targetY = Math.max(4, elev + lookHeight - lookAhead * Math.sin(pitchAdd) * 0.35);
 
-  const fov = spec.fov + (params.inVehicle ? speed * 7 : 0);
+  // Base FOV stays pure here; dynamic speed/aim FOV is applied once in computeDynamicFov()
+  // so speed widening is never double-counted.
+  const fov = spec.fov;
+
+  if (out) {
+    out.eyeX = eyeX;
+    out.eyeY = eyeY;
+    out.eyeZ = eyeZ;
+    out.targetX = targetX;
+    out.targetY = targetY;
+    out.targetZ = targetZ;
+    out.fov = fov;
+    return out;
+  }
 
   return { eyeX, eyeY, eyeZ, targetX, targetY, targetZ, fov };
 }
 
+export interface CameraCollisionResult {
+  eyeX: number;
+  eyeY: number;
+  eyeZ: number;
+  /** Fraction of the original camera boom kept (1 = unobstructed, 0.30..0.99 = pulled in). */
+  pullbackT: number;
+}
+
 /**
- * Pulls the chase camera slightly inward / upward if the straight line from the anchor
- * to the camera eye passes inside a tall building footprint.
+ * Pulls the chase camera inward and lifts it slightly if the straight line from the anchor
+ * to the camera eye intersects a building footprint, while strictly clamping above ground.
+ * Pass an optional `out` struct for allocation-free per-frame execution.
  */
 export function resolveCameraBuildingCollision(
   anchorX: number,
@@ -198,25 +248,29 @@ export function resolveCameraBuildingCollision(
   eyeX: number,
   eyeY: number,
   eyeZ: number,
-  buildings: readonly BuildingRect[]
-): { eyeX: number; eyeY: number; eyeZ: number } {
+  buildings: readonly BuildingRect[],
+  out?: CameraCollisionResult,
+  minGroundY = MIN_CAMERA_GROUND_CLEARANCE
+): CameraCollisionResult {
   let minT = 1;
   const dx = eyeX - anchorX;
   const dz = eyeZ - anchorY;
-  const pad = 10;
+  // 14 wu wall clearance (~1.0 m) keeps camera lens + near clip plane well outside facades & chajjas
+  const pad = 14;
 
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
-    const bTop = 76 + b.heightOffset * 4.2;
-    if (eyeY > bTop + 16) continue;
+    // Match cityBuilder.ts / threeRenderer.ts extruded height (`82 + heightOffset * 4.6`) + roof parapet
+    const bTop = 82 + b.heightOffset * 4.6 + 22;
+    if (eyeY > bTop) continue;
 
-    // Slab intersection in 2D XZ plane for segment t in [0.15, 1]
+    // Slab intersection in 2D XZ plane for segment t in [0.12, minT]
     const minX = b.x - pad;
     const maxX = b.x + b.w + pad;
     const minZ = b.y - pad;
     const maxZ = b.y + b.h + pad;
 
-    let t0 = 0.15;
+    let t0 = 0.12;
     let t1 = minT;
 
     if (Math.abs(dx) < 1e-6) {
@@ -252,19 +306,31 @@ export function resolveCameraBuildingCollision(
     }
 
     if (t0 < minT) {
-      minT = Math.max(0.32, t0 - 0.04);
+      // Pull slightly in front of wall entry; never collapse closer than 30% of boom so player stays readable
+      minT = Math.max(0.3, t0 - 0.05);
     }
   }
 
-  if (minT >= 0.999) {
-    return { eyeX, eyeY, eyeZ };
+  const clampedGround = Math.max(MIN_CAMERA_GROUND_CLEARANCE, minGroundY);
+  const resX = minT >= 0.999 ? eyeX : anchorX + dx * minT;
+  const resZ = minT >= 0.999 ? eyeZ : anchorY + dz * minT;
+  // Gentle upward lift when pulled close to a wall so Kai isn't obscured by the camera boom
+  const lift = minT >= 0.999 ? 0 : (1 - minT) * 20;
+  const resY = Math.max(clampedGround, eyeY + lift);
+
+  if (out) {
+    out.eyeX = resX;
+    out.eyeY = resY;
+    out.eyeZ = resZ;
+    out.pullbackT = minT;
+    return out;
   }
 
-  const lift = (1 - minT) * 28;
   return {
-    eyeX: anchorX + dx * minT,
-    eyeY: eyeY + lift,
-    eyeZ: anchorY + dz * minT,
+    eyeX: resX,
+    eyeY: resY,
+    eyeZ: resZ,
+    pullbackT: minT,
   };
 }
 

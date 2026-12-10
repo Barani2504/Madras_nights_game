@@ -301,9 +301,44 @@ export type KeyBindings = Record<ControlAction, string>;
 export type ColorblindMode = 'none' | 'deuteranopia' | 'protanopia' | 'tritanopia';
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'autosave';
-export type CameraViewMode = 'third_person' | 'top_down';
+export type CameraViewMode = 'third_person';
 export type ViceCameraPreset = 'chase_close' | 'chase_far' | 'cinematic_low' | 'tactical_high';
 export type QualityPreset = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
+
+export interface GraphicsEffectToggles {
+  /** 3-cascade sun/moon shadow maps with stable texel snapping (Medium/High/Ultra). */
+  cascadedShadows?: boolean;
+  /** Contact-hardening PCSS-style soft shadows (High/Ultra only). */
+  softShadows?: boolean;
+  /** 100+ night city lights (prioritized real PointLight pool + instanced road light-pool decals & glow sprites). */
+  nightCityLights?: boolean;
+  /** Regional irradiance probe zones + hemisphere/ambient bounce fill. */
+  irradianceProbes?: boolean;
+  /** Screen-space horizon ambient occlusion (GTAO) for grounded contact shadows. */
+  ssao?: boolean;
+  /** Wet-road & monsoon puddle screen-space reflections (SSR). */
+  ssr?: boolean;
+  /** Stage 3: Height-based exponential volumetric coastal fog & Mie horizon haze. */
+  volumetricFog?: boolean;
+  /** Stage 3: Screen-space radial sun/moon crepuscular light shafts (god rays). */
+  godRays?: boolean;
+  /** Stage 3: GPU vertex-shader monsoon wind sway & frond flutter on coastal palms. */
+  windFoliage?: boolean;
+  /** Stage 4: 3D interior room parallax mapping inside building facade windows + street micro-detail. */
+  interiorParallax?: boolean;
+  /** Stage 4: Instanced Madras road wear decals (oil, tar patches, manholes) & dynamic scorch/impact marks. */
+  worldDecals?: boolean;
+  /** Stage 5: Reprojected neighborhood-clamped Temporal Anti-Aliasing (TAA). */
+  taa?: boolean;
+  /** Stage 5: Camera-velocity & high-speed driving motion blur. */
+  motionBlur?: boolean;
+  /** Stage 5: Cinematic Depth-of-Field bokeh (cutscenes, title flyover & soft distance falloff). */
+  depthOfField?: boolean;
+  /** Stage 5: 1987 Madras 3D filmic color grading LUT & anamorphic lens streaks. */
+  colorLut?: boolean;
+  /** HDR UnrealBloom + modern cinematic post-processing chain. */
+  bloom?: boolean;
+}
 
 export interface SaveSlotMetadata {
   slotId: SaveSlotId;
@@ -319,18 +354,21 @@ export interface SaveSlotMetadata {
 }
 
 export interface GameSettings {
+  /** Schema version for automatic migration of legacy persisted defaults (v2 = 3D third_person default). */
+  settingsVersion?: number;
   crtScanlines: boolean;
   rainIntensity: 'light' | 'monsoon' | 'storm';
   muted: boolean;
   radioEnabled: boolean;
   sandboxUnlockAll: boolean;
-  /** Primary camera perspective: 3D Vice City behind-the-back chase camera or classic top-down. */
+  /** Primary camera perspective (3D Vice City behind-the-back chase camera). */
   cameraMode?: CameraViewMode;
   /** Active 3D chase camera distance/angle preset (cycled with V). */
   cameraPreset?: ViceCameraPreset;
   /** Graphics quality preset controlling shadows, pixel ratio, bloom, and dynamic light budget. */
   qualityPreset?: QualityPreset;
-  rendererPreference?: 'webgl' | 'canvas2d';
+  /** Per-effect graphics overrides; undefined fields inherit from the active qualityPreset. */
+  graphicsEffects?: GraphicsEffectToggles;
   locale?: LocaleId;
   subtitlesEnabled?: boolean;
   subtitleSize?: 'normal' | 'large';
@@ -340,8 +378,6 @@ export interface GameSettings {
   sfxVolume?: number; // 0..1
   radioVolume?: number; // 0..1
   screenShake?: boolean;
-  /** Near-3D depth: perspective rooftops, wall faces, cast shadows, lifted sprites (default on). */
-  depth25d?: boolean;
   colorblindMode?: ColorblindMode;
   reducedFlashing?: boolean;
   touchControls?: TouchControlsMode;
@@ -416,7 +452,8 @@ export interface HudSnapshot {
   completionPct?: number;
   clockLabel?: string;
   weatherLabel?: string;
-  rendererKind?: 'webgl' | 'canvas2d' | 'webgl3d';
+  rendererKind?: 'webgl3d';
+  isSoftwareGl?: boolean;
   cameraMode?: CameraViewMode;
   cameraPreset?: ViceCameraPreset;
   cameraYaw?: number;

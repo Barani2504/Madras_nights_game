@@ -4,9 +4,8 @@
  * Extends the existing GTA Vice City chase camera (`viceCamera.ts`) with:
  *  - Cinematic Title Screen Sunrise Fly-Over gliding over Marina Beach, Harbour Row cranes,
  *    Indo-Saracenic heritage domes, and the Mount Road skyline
- *  - Speed-responsive dynamic FOV widening when driving at high speed
- *  - Subtle driving look-ahead along vehicle velocity vector
- *  - Organic road/sprint handheld micro-shake (strictly zeroed when `reducedMotion` is on)
+ *  - Single unified speed-responsive dynamic FOV widening when driving at high speed
+ *  - Subtle organic road/sprint handheld micro-shake (strictly zeroed when `reducedMotion` is on)
  */
 
 export interface FlyoverPose {
@@ -82,8 +81,9 @@ export function evaluateTitleFlyoverPose(worldTime: number): FlyoverPose {
 }
 
 /**
- * Computes dynamic cinematic FOV: widens smoothly with driving speed or sprinting,
- * and respects reducedMotion by staying locked to baseFov.
+ * Computes unified dynamic cinematic FOV: widens smoothly with driving speed (+0..10 deg)
+ * or sprinting (+0..2.5 deg), narrows slightly while firing on foot, and stays locked to
+ * `baseFov` when `reducedMotion` (`settings.screenShake === false`) is active.
  */
 export function computeDynamicFov(
   baseFov: number,
@@ -94,28 +94,43 @@ export function computeDynamicFov(
 ): number {
   if (reducedMotion) return baseFov;
   if (isAiming && !inVehicle) {
-    return Math.max(44, baseFov - 7.5);
+    // Tightens ~6 deg when firing on foot for cleaner sightline without disorienting zoom
+    return Math.max(48, baseFov - 6);
   }
   const clamped = Math.max(0, Math.min(1, speedRatio));
-  const boost = inVehicle ? clamped * clamped * 11.5 : clamped * 3.5;
-  return Math.min(78, baseFov + boost);
+  // Smooth quadratic speed curve in cars (+10 deg max) and subtle linear widening on foot (+2.5 deg max)
+  const boost = inVehicle ? clamped * clamped * 10 : clamped * 2.5;
+  return Math.min(76, baseFov + boost);
+}
+
+export interface CameraJitterVec2 {
+  x: number;
+  y: number;
 }
 
 /**
- * Computes subtle organic road/footstep camera vibration (always 0 if reducedMotion is enabled).
+ * Computes subtle organic road/footstep camera vibration (always 0 if `reducedMotion` is enabled).
+ * Pass an optional `out` object to stay allocation-free in the per-frame render loop.
  */
 export function computeOrganicCameraJitter(
   worldTime: number,
   inVehicle: boolean,
   speedRatio: number,
-  reducedMotion: boolean
-): { x: number; y: number } {
-  if (reducedMotion || speedRatio < 0.12) {
-    return { x: 0, y: 0 };
+  reducedMotion: boolean,
+  out?: CameraJitterVec2
+): CameraJitterVec2 {
+  let x = 0;
+  let y = 0;
+  if (!reducedMotion && speedRatio >= 0.16) {
+    // Restrained micro-vibration so streets feel alive without inducing jitter
+    const amp = inVehicle ? speedRatio * 0.32 : speedRatio * 0.14;
+    x = Math.sin(worldTime * 19.7) * amp;
+    y = Math.cos(worldTime * 27.3) * amp * 0.75;
   }
-  const amp = inVehicle ? speedRatio * 0.55 : speedRatio * 0.28;
-  return {
-    x: Math.sin(worldTime * 19.7) * amp,
-    y: Math.cos(worldTime * 27.3) * amp * 0.8,
-  };
+  if (out) {
+    out.x = x;
+    out.y = y;
+    return out;
+  }
+  return { x, y };
 }

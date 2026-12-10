@@ -65,6 +65,9 @@ export class InputManager {
   private readonly boundMouseUp: (e: MouseEvent) => void;
   private readonly boundWheel: (e: WheelEvent) => void;
   private readonly boundContextMenu: (e: MouseEvent) => void;
+  private readonly boundTouchStart: (e: TouchEvent) => void;
+  private readonly boundTouchMove: (e: TouchEvent) => void;
+  private readonly boundTouchEnd: (e: TouchEvent) => void;
   private rmbDown = false;
   private rmbStartX = 0;
   private rmbStartY = 0;
@@ -72,8 +75,9 @@ export class InputManager {
   private rmbLastY = 0;
   private rmbDragged = false;
   private rmbDownTime = 0;
-  private lastCanvasMouseX: number | null = null;
-  private lastCanvasMouseY: number | null = null;
+  private orbitTouchId: number | null = null;
+  private orbitTouchLastX = 0;
+  private orbitTouchLastY = 0;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -92,6 +96,9 @@ export class InputManager {
     this.boundMouseUp = this.handleMouseUp.bind(this);
     this.boundWheel = this.handleWheel.bind(this);
     this.boundContextMenu = this.handleContextMenu.bind(this);
+    this.boundTouchStart = this.handleTouchStart.bind(this);
+    this.boundTouchMove = this.handleTouchMove.bind(this);
+    this.boundTouchEnd = this.handleTouchEnd.bind(this);
 
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
@@ -101,6 +108,10 @@ export class InputManager {
     window.addEventListener('mouseup', this.boundMouseUp);
     canvas.addEventListener('wheel', this.boundWheel, { passive: true });
     canvas.addEventListener('contextmenu', this.boundContextMenu);
+    canvas.addEventListener('touchstart', this.boundTouchStart, { passive: true });
+    canvas.addEventListener('touchmove', this.boundTouchMove, { passive: false });
+    canvas.addEventListener('touchend', this.boundTouchEnd, { passive: true });
+    canvas.addEventListener('touchcancel', this.boundTouchEnd, { passive: true });
   }
 
   public setKeyBindings(next: KeyBindings | undefined): void {
@@ -119,8 +130,7 @@ export class InputManager {
     this.mouseDown = false;
     this.rmbDown = false;
     this.rmbDragged = false;
-    this.lastCanvasMouseX = null;
-    this.lastCanvasMouseY = null;
+    this.orbitTouchId = null;
     this.gamepadFire = false;
     try {
       if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
@@ -386,6 +396,10 @@ export class InputManager {
     window.removeEventListener('mouseup', this.boundMouseUp);
     this.canvas.removeEventListener('wheel', this.boundWheel);
     this.canvas.removeEventListener('contextmenu', this.boundContextMenu);
+    this.canvas.removeEventListener('touchstart', this.boundTouchStart);
+    this.canvas.removeEventListener('touchmove', this.boundTouchMove);
+    this.canvas.removeEventListener('touchend', this.boundTouchEnd);
+    this.canvas.removeEventListener('touchcancel', this.boundTouchEnd);
   }
 
   private dispatchDiscreteAction(action: ControlAction): void {
@@ -489,50 +503,33 @@ export class InputManager {
     this.lastAimSource = 'mouse';
 
     if (this.callbacks.getMode() !== 'PLAYING') {
-      this.lastCanvasMouseX = null;
-      this.lastCanvasMouseY = null;
       return;
     }
 
-    // 1. Full GTA PC Pointer-Lock 360° mouse look
+    // 1. Full GTA PC Pointer-Lock 360° mouse look (engaged by clicking the 3D canvas)
     if (this.isPointerLocked()) {
       const mx = Math.max(-90, Math.min(90, e.movementX || 0));
       const my = Math.max(-90, Math.min(90, e.movementY || 0));
       if (mx !== 0 || my !== 0) {
-        this.callbacks.onCameraOrbit?.(mx * 0.0036, my * 0.0024);
+        // 0.0034 rad/px yaw, 0.0022 rad/px pitch — crisp 360 mouse-look without twitchiness
+        this.callbacks.onCameraOrbit?.(mx * 0.0034, my * 0.0022);
       }
       return;
     }
 
-    // 2. Right-Mouse-Button drag orbit
+    // 2. Right-Mouse-Button drag orbit & pitch (works reliably even in iframes where pointer lock is blocked)
     if (this.rmbDown) {
       const dx = e.clientX - this.rmbLastX;
       const dy = e.clientY - this.rmbLastY;
       this.rmbLastX = e.clientX;
       this.rmbLastY = e.clientY;
-      if (!this.rmbDragged && Math.hypot(e.clientX - this.rmbStartX, e.clientY - this.rmbStartY) >= 6) {
+      if (!this.rmbDragged && Math.hypot(e.clientX - this.rmbStartX, e.clientY - this.rmbStartY) >= 5) {
         this.rmbDragged = true;
       }
       if (this.rmbDragged) {
-        this.callbacks.onCameraOrbit?.(dx * 0.0058, dy * 0.0036);
+        // 0.0056 rad/px yaw, 0.0034 rad/px pitch — comfortable drag sweep across viewport
+        this.callbacks.onCameraOrbit?.(dx * 0.0056, dy * 0.0034);
       }
-      return;
-    }
-
-    // 3. Smooth unlocked free mouse-look when cursor moves directly over the 3D canvas
-    if (e.target === this.canvas) {
-      if (this.lastCanvasMouseX !== null && this.lastCanvasMouseY !== null) {
-        const dx = Math.max(-48, Math.min(48, e.clientX - this.lastCanvasMouseX));
-        const dy = Math.max(-48, Math.min(48, e.clientY - this.lastCanvasMouseY));
-        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-          this.callbacks.onCameraOrbit?.(dx * 0.0034, dy * 0.0018);
-        }
-      }
-      this.lastCanvasMouseX = e.clientX;
-      this.lastCanvasMouseY = e.clientY;
-    } else {
-      this.lastCanvasMouseX = null;
-      this.lastCanvasMouseY = null;
     }
   }
 
@@ -551,7 +548,60 @@ export class InputManager {
       return;
     }
     if (e.button !== 0) return;
+    // Engage Pointer Lock for 360° mouse-look when clicking the active 3D canvas
+    if (!this.isPointerLocked() && typeof this.canvas.requestPointerLock === 'function') {
+      try {
+        const res = this.canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            // Gracefully fall back to RMB drag when sandboxed iframe denies pointer lock
+          });
+        }
+      } catch {
+        // Ignore pointer lock rejection in restricted environments
+      }
+    }
     this.mouseDown = true;
+  }
+
+  private handleTouchStart(e: TouchEvent): void {
+    if (this.callbacks.getMode() !== 'PLAYING') return;
+    if (this.orbitTouchId !== null) return;
+    if (e.target !== this.canvas) return;
+    const touch = e.changedTouches[0];
+    if (!touch) return;
+    this.callbacks.onUnlockAudio();
+    this.orbitTouchId = touch.identifier;
+    this.orbitTouchLastX = touch.clientX;
+    this.orbitTouchLastY = touch.clientY;
+  }
+
+  private handleTouchMove(e: TouchEvent): void {
+    if (this.orbitTouchId === null || this.callbacks.getMode() !== 'PLAYING') return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const touch = e.changedTouches[i];
+      if (touch.identifier !== this.orbitTouchId) continue;
+      const dx = Math.max(-64, Math.min(64, touch.clientX - this.orbitTouchLastX));
+      const dy = Math.max(-64, Math.min(64, touch.clientY - this.orbitTouchLastY));
+      this.orbitTouchLastX = touch.clientX;
+      this.orbitTouchLastY = touch.clientY;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        e.preventDefault();
+        // 0.0065 rad/px touch yaw, 0.0040 rad/px touch pitch for responsive thumb swipe
+        this.callbacks.onCameraOrbit?.(dx * 0.0065, dy * 0.004);
+      }
+      break;
+    }
+  }
+
+  private handleTouchEnd(e: TouchEvent): void {
+    if (this.orbitTouchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === this.orbitTouchId) {
+        this.orbitTouchId = null;
+        break;
+      }
+    }
   }
 
   private handleContextMenu(e: MouseEvent): void {

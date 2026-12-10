@@ -12,14 +12,11 @@ import {
 import { ShopModal, ShopViewState } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
-import { AssetPreloadProgress, preloadMarinaAssets } from './game/assets';
+import type { AssetPreloadProgress } from './game/assets';
 import { MarinaAudio } from './game/audio';
 import { MarinaEngine } from './game/engine';
 import { MAIN_MISSIONS } from './game/missions';
-import { Canvas2DRenderer } from './game/render/canvas2dRenderer';
-import { PixiRenderer } from './game/render/pixiRenderer';
 import type { RenderDebugStats } from './game/render/qualityPresets';
-import { Renderer } from './game/render/renderer';
 import { ThreeRenderer } from './game/render/threeRenderer';
 import {
   autosaveState,
@@ -133,9 +130,11 @@ export default function App() {
   const [assetsReady, setAssetsReady] = useState(false);
   const [debugOpen, setDebugOpen] = useState(false);
   const [debugStats, setDebugStats] = useState<RenderDebugStats | null>(null);
-
-  const cameraMode = settings.cameraMode ?? 'third_person';
-  const rendererPref = settings.rendererPreference ?? 'webgl';
+  const [threeError, setThreeError] = useState<string | null>(null);
+  const [rendererStatus, setRendererStatus] = useState<{
+    kind: 'webgl3d';
+    isSoftwareGl: boolean;
+  }>({ kind: 'webgl3d', isSoftwareGl: false });
 
   // Refs for stable callbacks inside engine
   const screenRef = useRef<GameScreen>(screen);
@@ -171,7 +170,7 @@ export default function App() {
     }
   }, []);
 
-  // Preload texture atlas + initialize PixiJS WebGL renderer (falling back gracefully to Canvas 2D)
+  // Initialize Three.js 3D WebGL renderer directly (3D-only)
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -180,48 +179,37 @@ export default function App() {
     let engineInstance: MarinaEngine | null = null;
     let audioInstance: MarinaAudio | null = null;
 
-    const boot = async () => {
-      const atlas = await preloadMarinaAssets((p) => {
-        if (!cancelled) setLoadingProgress(p);
-      });
-      if (cancelled) return;
-
+    const boot = () => {
       const rect = canvas.parentElement?.getBoundingClientRect();
       const w = Math.max(320, Math.floor(rect?.width ?? window.innerWidth));
       const h = Math.max(240, Math.floor(rect?.height ?? window.innerHeight));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      let activeRenderer: Renderer;
-      if (cameraMode === 'third_person') {
-        try {
-          setLoadingProgress({ stage: 'Building 3D Vice City coastline...', percent: 96 });
-          activeRenderer = new ThreeRenderer(canvas, w, h, dpr);
-        } catch {
-          if (rendererPref === 'webgl') {
-            try {
-              activeRenderer = await PixiRenderer.create(canvas, atlas, w, h, dpr);
-            } catch {
-              activeRenderer = new Canvas2DRenderer(canvas, atlas);
-            }
-          } else {
-            activeRenderer = new Canvas2DRenderer(canvas, atlas);
-          }
+      setThreeError(null);
+      setLoadingProgress({ stage: 'Building 3D 1987 Madras coastline...', percent: 65 });
+
+      let activeRenderer: ThreeRenderer;
+      try {
+        activeRenderer = new ThreeRenderer(canvas, w, h, dpr);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error('[ThreeRenderer failed]', err);
+        if (!cancelled) {
+          setThreeError(message);
+          setAssetsReady(true);
         }
-      } else if (rendererPref === 'webgl') {
-        try {
-          setLoadingProgress({ stage: 'Starting PixiJS WebGL renderer...', percent: 96 });
-          activeRenderer = await PixiRenderer.create(canvas, atlas, w, h, dpr);
-        } catch {
-          activeRenderer = new Canvas2DRenderer(canvas, atlas);
-        }
-      } else {
-        activeRenderer = new Canvas2DRenderer(canvas, atlas);
+        return;
       }
 
       if (cancelled) {
         activeRenderer.dispose();
         return;
       }
+
+      setRendererStatus({
+        kind: activeRenderer.kind,
+        isSoftwareGl: Boolean(activeRenderer.isSoftwareGl),
+      });
 
       const audio = new MarinaAudio();
       audio.setMuted(settingsRef.current.muted);
@@ -308,11 +296,9 @@ export default function App() {
             persistSettings(nextSettings);
           },
         },
-        activeRenderer,
-        atlas
+        activeRenderer
       );
 
-      // Sync mode if user switched renderer backend while paused or playing
       if (screenRef.current === 'PLAYING') {
         engine.setMode('PLAYING');
       } else if (screenRef.current !== 'TITLE') {
@@ -325,7 +311,7 @@ export default function App() {
       setAssetsReady(true);
     };
 
-    void boot();
+    boot();
 
     return () => {
       cancelled = true;
@@ -334,7 +320,7 @@ export default function App() {
       engineRef.current = null;
       audioRef.current = null;
     };
-  }, [cameraMode, rendererPref]);
+  }, []);
 
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     setSettings(next);
@@ -675,34 +661,61 @@ export default function App() {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#060d14]">
-      {/* Isolated Full-Viewport 60fps Canvas Container (fresh DOM canvas per renderer backend) */}
+      {/* Isolated Full-Viewport 60fps 3D WebGL Canvas Container */}
       <div className="absolute inset-0">
-        <canvas
-          key={`${cameraMode}_${rendererPref}`}
-          ref={canvasRef}
-          className="block w-full h-full cursor-crosshair"
-        />
+        <canvas ref={canvasRef} className="block w-full h-full cursor-crosshair" />
       </div>
 
-      {/* Boot-time Asset Atlas Loading Screen */}
+      {/* Boot-time 3D Loading Screen */}
       {!assetsReady && <LoadingScreen progress={loadingProgress} />}
+
+      {/* WebGL 3D Initialization Error Overlay */}
+      {threeError && (
+        <div
+          role="alert"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#040a11]/95 p-6 text-[#eef6f8]"
+        >
+          <div className="max-w-lg w-full rounded-xl bg-[#0a1520] border border-rose-500/60 p-6 space-y-4 shadow-[0_24px_64px_rgba(0,0,0,0.85)]">
+            <div className="text-rose-400 font-display text-xl uppercase tracking-wide">
+              3D WebGL Renderer Unavailable
+            </div>
+            <p className="text-xs font-mono-num text-rose-100/90 leading-relaxed">
+              {threeError}
+            </p>
+            <p className="text-xs text-slate-400">
+              Marina Nights requires WebGL 3D hardware acceleration. Please enable WebGL in your
+              browser settings and reload.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-md bg-cyan-400 hover:bg-cyan-300 text-[#04101a] text-xs font-bold uppercase tracking-wider cursor-pointer"
+            >
+              Reload 3D Engine
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Subtle Soft Vignette */}
       <div className="fixed inset-0 pointer-events-none mn-vignette z-[5]" />
 
-      {/* Toggleable CRT Scanlines CSS Fallback (WebGL uses native GLSL CRT Shader!) */}
-      {settings.crtScanlines && hud.rendererKind !== 'webgl' && (
+      {/* Toggleable CRT Scanlines Overlay */}
+      {settings.crtScanlines && (
         <div className="fixed inset-0 pointer-events-none mn-scanlines z-[6]" />
       )}
 
-      {/* Title Screen over Live Looping Night-City Scene */}
-      {assetsReady && screen === 'TITLE' && (
+      {/* Title Screen over Live Looping 3D Night-City Scene */}
+      {assetsReady && !threeError && screen === 'TITLE' && (
         <TitleScreen
           hasSave={hasSave}
           muted={settings.muted}
           locale={settings.locale}
           activeSlotId={activeSlotId}
           saveSlots={saveSlots}
+          rendererKind={rendererStatus.kind}
+          cameraPreset={settings.cameraPreset ?? 'chase_close'}
+          isSoftwareGl={rendererStatus.isSoftwareGl}
           onContinue={handleContinueStory}
           onNewGame={handleNewGame}
           onLoadSlot={handleLoadSlot}
@@ -746,7 +759,13 @@ export default function App() {
       )}
 
       {/* Optional F3 3D Graphics & Astronomical Telemetry Overlay (off by default) */}
-      <DebugOverlay visible={debugOpen} stats={debugStats} />
+      <DebugOverlay
+        visible={debugOpen}
+        stats={debugStats}
+        rendererKind={rendererStatus.kind}
+        cameraPreset={settings.cameraPreset ?? 'chase_close'}
+        isSoftwareGl={rendererStatus.isSoftwareGl}
+      />
 
       {/* Live Cutscenes (Camera Pans, Scripted NPCs, Shake, Transitions & Skippable) */}
       {screen === 'CUTSCENE' && activeCutscene && (

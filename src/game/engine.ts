@@ -1,8 +1,7 @@
-import { LoadedAtlas } from './assets';
 import { MarinaAudio } from './audio';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from './missions';
-import { Canvas2DRenderer } from './render/canvas2dRenderer';
 import { Renderer } from './render/renderer';
+import { ThreeRenderer } from './render/threeRenderer';
 import type { RenderDebugStats } from './render/qualityPresets';
 import { worldSpeedToKmh } from './scale';
 import {
@@ -207,17 +206,23 @@ export class MarinaEngine {
     initialSettings: GameSettings,
     callbacks: EngineCallbacks,
     renderer?: Renderer,
-    atlas?: LoadedAtlas,
     seed = 19870815
   ) {
     this.canvas = canvas;
     this.audio = audio;
     this.callbacks = callbacks;
     this.save = { ...initialSave };
-    this.settings = { ...initialSettings };
+    this.settings = { ...initialSettings, cameraMode: 'third_person' };
 
     this.rng = new SeededRng(seed);
-    this.renderer = renderer ?? new Canvas2DRenderer(canvas, atlas);
+    this.renderer =
+      renderer ??
+      new ThreeRenderer(
+        canvas,
+        Math.max(320, canvas.clientWidth || window.innerWidth),
+        Math.max(240, canvas.clientHeight || window.innerHeight),
+        Math.min(window.devicePixelRatio || 1, 2)
+      );
     this.collision = this.createWorldCollision();
 
     this.navGrid = new NavGrid({
@@ -343,20 +348,12 @@ export class MarinaEngine {
   }
 
   public cycleCameraPreset(): void {
-    if ((this.settings.cameraMode ?? 'third_person') === 'top_down') {
-      const next: GameSettings = {
-        ...this.settings,
-        cameraMode: 'third_person',
-        cameraPreset: this.settings.cameraPreset ?? 'chase_close',
-      };
-      this.settings = next;
-      this.callbacks.onSettingsChanged?.(next);
-      this.showToast('Camera: 3D Vice City View');
-      this.emitHud();
-      return;
-    }
     const nextPreset = cycleViceCameraPreset(this.settings.cameraPreset ?? 'chase_close');
-    const next: GameSettings = { ...this.settings, cameraPreset: nextPreset };
+    const next: GameSettings = {
+      ...this.settings,
+      cameraMode: 'third_person',
+      cameraPreset: nextPreset,
+    };
     this.settings = next;
     this.callbacks.onSettingsChanged?.(next);
     this.showToast(`Camera: ${VICE_CAMERA_PRESET_LABELS[nextPreset]}`);
@@ -1172,9 +1169,7 @@ export class MarinaEngine {
     if ((this.player.dodgeCooldown ?? 0) > 0) return;
 
     const rawMove = this.input.getMoveVector();
-    const move = this.renderer.isThirdPerson?.()
-      ? cameraRelativeMove(rawMove.x, rawMove.y, this.renderer.getCameraYaw?.() ?? 0)
-      : rawMove;
+    const move = cameraRelativeMove(rawMove.x, rawMove.y, this.renderer.getCameraYaw?.() ?? 0);
     let dx = move.x;
     let dy = move.y;
 
@@ -1217,23 +1212,18 @@ export class MarinaEngine {
       }
     }
 
-    const is3d = Boolean(this.renderer.isThirdPerson?.());
     const rawMove = this.input.getMoveVector();
-    const camYaw = is3d ? (this.renderer.getCameraYaw?.() ?? 0) : 0;
-    const move = is3d ? cameraRelativeMove(rawMove.x, rawMove.y, camYaw) : rawMove;
+    const camYaw = this.renderer.getCameraYaw?.() ?? 0;
+    const move = cameraRelativeMove(rawMove.x, rawMove.y, camYaw);
     const ix = move.x;
     const iy = move.y;
     const mag = Math.hypot(ix, iy);
 
-    // Authentic GTA Vice City camera follow while running sideways + Q/E manual keyboard orbit
-    if (is3d) {
-      const orbitLeft = this.input.isHeld('q') ? -1 : 0;
-      const orbitRight = this.input.isHeld('e') ? 1 : 0;
-      if (orbitLeft !== 0 || orbitRight !== 0) {
-        this.renderer.adjustCameraOrbit?.((orbitLeft + orbitRight) * dt * 2.1, 0);
-      } else if (Math.abs(rawMove.x) > 0.15 && !this.input.isActionHeld('fire')) {
-        this.renderer.adjustCameraOrbit?.(rawMove.x * dt * 1.15, 0);
-      }
+    // Optional Q/E manual keyboard orbit (strafe auto-follow is handled cleanly by ThreeRenderer after 1.5s idle)
+    const orbitLeft = this.input.isHeld('q') ? -1 : 0;
+    const orbitRight = this.input.isHeld('e') ? 1 : 0;
+    if (orbitLeft !== 0 || orbitRight !== 0) {
+      this.renderer.adjustCameraOrbit?.((orbitLeft + orbitRight) * dt * 2.1, 0);
     }
 
     if ((this.player.dodgeTimer ?? 0) > 0) {
@@ -1259,34 +1249,15 @@ export class MarinaEngine {
     if (!this.collision.isBlockedForFoot(this.player.x, nextY, 12)) this.player.y = nextY;
 
     const padAim = this.input.getAimVector();
-    if (is3d) {
-      // Authentic GTA Vice City / GTA IV third-person facing:
-      // - When firing or aiming: snap smoothly down the center camera reticle (`camYaw`)
-      // - When walking/running: face the direction of travel (`atan2(iy, ix)`) so Kai never walks backwards!
-      if (padAim) {
-        const aimVec = cameraRelativeMove(padAim.x, padAim.y, camYaw);
-        this.player.angle = Math.atan2(aimVec.y, aimVec.x);
-      } else if (this.input.isActionHeld('fire') || (this.player.shootAnimTimer ?? 0) > 0) {
-        this.player.angle = camYaw;
-      } else if (mag > 0.1) {
-        this.player.angle = Math.atan2(iy, ix);
-      }
-    } else if (padAim) {
-      this.player.angle = Math.atan2(padAim.y, padAim.x);
-    } else if (this.input.shouldUseMouseAim()) {
-      const projected = this.renderer.screenToWorld?.(
-        this.input.mouseScreenX,
-        this.input.mouseScreenY
-      );
-      if (projected) {
-        this.player.angle = Math.atan2(projected.y - this.player.y, projected.x - this.player.x);
-      } else {
-        const vp = this.renderer.getViewportSize();
-        const worldMouseX = this.cam.x - vp.width / 2 + this.input.mouseScreenX;
-        const worldMouseY = this.cam.y - vp.height / 2 + this.input.mouseScreenY;
-        this.player.angle = Math.atan2(worldMouseY - this.player.y, worldMouseX - this.player.x);
-      }
-    } else if (mag > 0.12) {
+    // Authentic GTA Vice City / GTA IV third-person facing:
+    // - When firing or aiming: snap smoothly down the center camera reticle (`camYaw`)
+    // - When walking/running: face the direction of travel (`atan2(iy, ix)`) so Kai never walks backwards!
+    if (padAim) {
+      const aimVec = cameraRelativeMove(padAim.x, padAim.y, camYaw);
+      this.player.angle = Math.atan2(aimVec.y, aimVec.x);
+    } else if (this.input.isActionHeld('fire') || (this.player.shootAnimTimer ?? 0) > 0) {
+      this.player.angle = camYaw;
+    } else if (mag > 0.1) {
       this.player.angle = Math.atan2(iy, ix);
     }
 
@@ -1945,7 +1916,8 @@ export class MarinaEngine {
       clockLabel: this.envState.clockLabel,
       weatherLabel: this.envState.weatherLabel,
       rendererKind: this.renderer.kind,
-      cameraMode: this.settings.cameraMode ?? 'third_person',
+      isSoftwareGl: Boolean(this.renderer.isSoftwareGl),
+      cameraMode: 'third_person',
       cameraPreset: this.settings.cameraPreset ?? 'chase_close',
       cameraYaw: this.renderer.getCameraYaw?.() ?? this.player.angle,
       subtitleText: this.subtitleText,

@@ -23,13 +23,28 @@ const TRAFFIC_POOL_KINDS: readonly VehicleKind[] = [
   'auto_rickshaw',
   'auto_rickshaw',
   'taxi',
+  'taxi',
+  'rusty_sedan',
+  'rusty_sedan',
   'rusty_sedan',
   'scooter',
+  'scooter',
   'sports_coupe',
+  'armoured_van',
+  'gold_truck',
 ];
 
 const UMBRELLA_COLORS = ['#ff2e88', '#00e5ff', '#ffd166', '#ff9e3d', '#a855f7', '#38bdf8'] as const;
-const SHIRT_COLORS = ['#94a3b8', '#cbd5e1', '#f59e0b', '#ec4899', '#22d3ee'] as const;
+const SHIRT_COLORS = [
+  '#d8d3c6',
+  '#4f788f',
+  '#c97b42',
+  '#2e7a6d',
+  '#a84852',
+  '#667d54',
+  '#b8964c',
+  '#575b78',
+] as const;
 const TACTICAL_ROLES: readonly TacticalRole[] = ['assault', 'flank_left', 'flank_right', 'cover'];
 
 export const MAX_AMBIENT_TRAFFIC = 18;

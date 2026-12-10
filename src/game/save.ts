@@ -1,8 +1,8 @@
 import { DEFAULT_KEY_BINDINGS, sanitizeKeyBindings } from './accessibility';
 import {
-  CameraViewMode,
   ColorblindMode,
   GameSettings,
+  GraphicsEffectToggles,
   KaiOutfitId,
   QualityPreset,
   SaveSlotId,
@@ -19,6 +19,7 @@ export const SAVE_SLOT_PREFIX = 'marina_nights_slot_v3_';
 export const ACTIVE_SLOT_KEY = 'marina_nights_active_slot_v3';
 export const SETTINGS_KEY = 'marina_nights_settings_v1';
 export const CURRENT_SAVE_VERSION = 3;
+export const CURRENT_SETTINGS_VERSION = 2;
 
 export const SAVE_SLOTS: readonly SaveSlotId[] = ['slot_1', 'slot_2', 'slot_3', 'autosave'];
 export const MANUAL_SAVE_SLOTS: readonly SaveSlotId[] = ['slot_1', 'slot_2', 'slot_3'];
@@ -77,6 +78,7 @@ export const DEFAULT_SAVE: SaveState = {
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
+  settingsVersion: CURRENT_SETTINGS_VERSION,
   crtScanlines: false,
   rainIntensity: 'monsoon',
   muted: false,
@@ -85,7 +87,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   cameraMode: 'third_person',
   cameraPreset: 'chase_close',
   qualityPreset: 'auto',
-  rendererPreference: 'webgl',
+  graphicsEffects: {},
   locale: 'en',
   subtitlesEnabled: true,
   subtitleSize: 'normal',
@@ -95,7 +97,6 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sfxVolume: 0.9,
   radioVolume: 0.8,
   screenShake: true,
-  depth25d: true,
   colorblindMode: 'none',
   reducedFlashing: false,
   touchControls: 'auto',
@@ -536,14 +537,38 @@ export function resetSaveState(storage: Pick<Storage, 'removeItem'> = localStora
   return migrateSaveState(null);
 }
 
-export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): GameSettings {
+export function sanitizeGraphicsEffects(raw: unknown): GraphicsEffectToggles {
+  if (!raw || typeof raw !== 'object') return {};
+  const src = raw as Record<string, unknown>;
+  const out: GraphicsEffectToggles = {};
+  if (typeof src.cascadedShadows === 'boolean') out.cascadedShadows = src.cascadedShadows;
+  if (typeof src.softShadows === 'boolean') out.softShadows = src.softShadows;
+  if (typeof src.nightCityLights === 'boolean') out.nightCityLights = src.nightCityLights;
+  if (typeof src.irradianceProbes === 'boolean') out.irradianceProbes = src.irradianceProbes;
+  if (typeof src.ssao === 'boolean') out.ssao = src.ssao;
+  if (typeof src.ssr === 'boolean') out.ssr = src.ssr;
+  if (typeof src.volumetricFog === 'boolean') out.volumetricFog = src.volumetricFog;
+  if (typeof src.godRays === 'boolean') out.godRays = src.godRays;
+  if (typeof src.windFoliage === 'boolean') out.windFoliage = src.windFoliage;
+  if (typeof src.interiorParallax === 'boolean') out.interiorParallax = src.interiorParallax;
+  if (typeof src.worldDecals === 'boolean') out.worldDecals = src.worldDecals;
+  if (typeof src.taa === 'boolean') out.taa = src.taa;
+  if (typeof src.motionBlur === 'boolean') out.motionBlur = src.motionBlur;
+  if (typeof src.depthOfField === 'boolean') out.depthOfField = src.depthOfField;
+  if (typeof src.colorLut === 'boolean') out.colorLut = src.colorLut;
+  if (typeof src.bloom === 'boolean') out.bloom = src.bloom;
+  return out;
+}
+
+export function loadSettings(
+  storage: Pick<Storage, 'getItem'> & Partial<Pick<Storage, 'setItem'>> = localStorage
+): GameSettings {
   try {
     const raw = storage.getItem(SETTINGS_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS, keyBindings: { ...DEFAULT_KEY_BINDINGS } };
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     const cbModes: readonly ColorblindMode[] = ['none', 'deuteranopia', 'protanopia', 'tritanopia'];
     const touchModes: readonly TouchControlsMode[] = ['auto', 'on', 'off'];
-    const camModes: readonly CameraViewMode[] = ['third_person', 'top_down'];
     const camPresets: readonly ViceCameraPreset[] = [
       'chase_close',
       'chase_far',
@@ -551,14 +576,20 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
       'tactical_high',
     ];
     const qualityPresets: readonly QualityPreset[] = ['auto', 'low', 'medium', 'high', 'ultra'];
-    return {
+
+    const storedVersion =
+      typeof parsed.settingsVersion === 'number' && Number.isFinite(parsed.settingsVersion)
+        ? parsed.settingsVersion
+        : 1;
+    const rawCameraMode = (parsed as { cameraMode?: unknown }).cameraMode;
+    const needsMigration =
+      storedVersion < CURRENT_SETTINGS_VERSION || rawCameraMode !== 'third_person';
+
+    const normalized: GameSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
-      cameraMode:
-        typeof parsed.cameraMode === 'string' &&
-        camModes.includes(parsed.cameraMode as CameraViewMode)
-          ? (parsed.cameraMode as CameraViewMode)
-          : DEFAULT_SETTINGS.cameraMode,
+      settingsVersion: CURRENT_SETTINGS_VERSION,
+      cameraMode: 'third_person',
       cameraPreset:
         typeof parsed.cameraPreset === 'string' &&
         camPresets.includes(parsed.cameraPreset as ViceCameraPreset)
@@ -569,16 +600,13 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
         qualityPresets.includes(parsed.qualityPreset as QualityPreset)
           ? (parsed.qualityPreset as QualityPreset)
           : DEFAULT_SETTINGS.qualityPreset,
+      graphicsEffects: sanitizeGraphicsEffects(parsed.graphicsEffects),
       rainIntensity:
         parsed.rainIntensity === 'light' ||
         parsed.rainIntensity === 'monsoon' ||
         parsed.rainIntensity === 'storm'
           ? parsed.rainIntensity
           : DEFAULT_SETTINGS.rainIntensity,
-      rendererPreference:
-        parsed.rendererPreference === 'canvas2d' || parsed.rendererPreference === 'webgl'
-          ? parsed.rendererPreference
-          : DEFAULT_SETTINGS.rendererPreference,
       locale:
         parsed.locale === 'en' || parsed.locale === 'ta' || parsed.locale === 'hi'
           ? parsed.locale
@@ -604,7 +632,6 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
       radioVolume: clampUnit(parsed.radioVolume, DEFAULT_SETTINGS.radioVolume ?? 0.8),
       screenShake:
         typeof parsed.screenShake === 'boolean' ? parsed.screenShake : DEFAULT_SETTINGS.screenShake,
-      depth25d: typeof parsed.depth25d === 'boolean' ? parsed.depth25d : DEFAULT_SETTINGS.depth25d,
       colorblindMode:
         typeof parsed.colorblindMode === 'string' &&
         cbModes.includes(parsed.colorblindMode as ColorblindMode)
@@ -621,6 +648,15 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
           : DEFAULT_SETTINGS.touchControls,
       keyBindings: sanitizeKeyBindings(parsed.keyBindings),
     };
+
+    if (needsMigration && typeof storage.setItem === 'function') {
+      try {
+        storage.setItem(SETTINGS_KEY, JSON.stringify(normalized));
+      } catch {
+        // ignore storage quota errors during migration
+      }
+    }
+    return normalized;
   } catch {
     return { ...DEFAULT_SETTINGS, keyBindings: { ...DEFAULT_KEY_BINDINGS } };
   }

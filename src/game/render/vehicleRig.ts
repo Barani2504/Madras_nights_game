@@ -240,6 +240,8 @@ export interface VehicleKinematicsResult {
   isBraking: boolean;
   isReversing: boolean;
   accel: number;
+  indicatorDir?: -1 | 0 | 1;
+  indicatorOn?: boolean;
 }
 
 /**
@@ -314,6 +316,18 @@ export function stepVehicleSuspension(
   const isReversing = input.signedSpeed < -10;
   const isBraking = (accel < -110 && absSpd > 22) || isReversing;
 
+  // Blinking amber turn indicator when actively steering a corner (> 0.14 rad)
+  const indicatorDir: -1 | 0 | 1 =
+    !input.isBoat && absSpd > 16
+      ? state.steerAngle > 0.14
+        ? -1
+        : state.steerAngle < -0.14
+          ? 1
+          : 0
+      : 0;
+  const indicatorOn =
+    indicatorDir !== 0 && Math.sin(input.worldTime * 13.8 + input.vehicleId * 0.7) > 0;
+
   out.pitch = state.pitch;
   out.roll = state.roll + state.damageWarp;
   out.heaveOffset = state.heave;
@@ -321,7 +335,24 @@ export function stepVehicleSuspension(
   out.isBraking = isBraking;
   out.isReversing = isReversing;
   out.accel = accel;
+  out.indicatorDir = indicatorDir;
+  out.indicatorOn = indicatorOn;
   return out;
+}
+
+/**
+ * Dynamically enhances car paint clearcoat & environment reflections during Madras drizzle/monsoon.
+ * Strictly zero per-frame allocations.
+ */
+export function applyVehicleWetPaint(rig: VehicleRig, wetness: number): void {
+  const wet = clamp(wetness, 0, 1);
+  rig.chassisMat.clearcoat = rig.baseClearcoat + (1.0 - rig.baseClearcoat) * wet * 0.9;
+  rig.chassisMat.clearcoatRoughness = Math.max(
+    0.03,
+    rig.baseClearcoatRoughness * (1 - wet * 0.68)
+  );
+  rig.chassisMat.roughness = Math.max(0.1, rig.baseRoughness * (1 - wet * 0.36));
+  rig.chassisMat.envMapIntensity = 1.55 + wet * 0.65;
 }
 
 /**
@@ -405,6 +436,12 @@ export class VehicleSuspensionController {
         ? 3.3
         : 0.42 + nightLightStrength * 0.9;
     }
+
+    // Blinking amber turn indicators (left -1 / right +1)
+    const leftBlink = res.indicatorOn && res.indicatorDir === -1;
+    const rightBlink = res.indicatorOn && res.indicatorDir === 1;
+    rig.indicatorLeftMat.emissiveIntensity = leftBlink ? 3.2 : 0.05;
+    rig.indicatorRightMat.emissiveIntensity = rightBlink ? 3.2 : 0.05;
 
     return res;
   }

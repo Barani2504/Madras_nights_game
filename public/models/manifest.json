@@ -1,0 +1,151 @@
+{
+  "version": 2,
+  "unitsPerMeter": 13.5,
+  "orientation": "Y-up, +Z forward, ground-pivoted",
+  "notes": "Drop optional glTF 2.0 (.glb) assets into /public/models/ and set available: true on entries you supply. Missing files automatically fall back to built-in 1987 Madras procedural 3D models with zero 404 requests.",
+  "assets": {
+    "char_kai": {
+      "id": "char_kai",
+      "category": "character",
+      "url": "/models/char_kai_lod0.glb",
+      "lod1Url": "/models/char_kai_lod1.glb",
+      "lod2Url": "/models/char_kai_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 320, 680],
+      "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "available": false
+    },
+    "char_madras_citizen": {
+      "id": "char_madras_citizen",
+      "category": "character",
+      "url": "/models/char_madras_citizen_lod0.glb",
+      "lod1Url": "/models/char_madras_citizen_lod1.glb",
+      "lod2Url": "/models/char_madras_citizen_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 280, 620],
+      "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "available": false
+    },
+    "char_tn_police": {
+      "id": "char_tn_police",
+      "category": "character",
+      "url": "/models/char_tn_police_lod0.glb",
+      "lod1Url": "/models/char_tn_police_lod1.glb",
+      "lod2Url": "/models/char_tn_police_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 300, 650],
+      "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "available": false
+    },
+    "vehicle_ambassador": {
+      "id": "vehicle_ambassador",
+      "category": "vehicle",
+      "url": "/models/vehicle_ambassador_lod0.glb",
+      "lod1Url": "/models/vehicle_ambassador_lod1.glb",
+      "lod2Url": "/models/vehicle_ambassador_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 380, 820],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "available": false
+    },
+    "vehicle_padmini": {
+      "id": "vehicle_padmini",
+      "category": "vehicle",
+      "url": "/models/vehicle_padmini_lod0.glb",
+      "lod1Url": "/models/vehicle_padmini_lod1.glb",
+      "lod2Url": "/models/vehicle_padmini_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 380, 820],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "available": false
+    },
+    "vehicle_maruti800": {
+      "id": "vehicle_maruti800",
+      "category": "vehicle",
+      "url": "/models/vehicle_maruti800_lod0.glb",
+      "lod1Url": "/models/vehicle_maruti800_lod1.glb",
+      "lod2Url": "/models/vehicle_maruti800_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 380, 820],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "available": false
+    },
+    "vehicle_bajaj_auto": {
+      "id": "vehicle_bajaj_auto",
+      "category": "vehicle",
+      "url": "/models/vehicle_bajaj_auto_lod0.glb",
+      "lod1Url": "/models/vehicle_bajaj_auto_lod1.glb",
+      "lod2Url": "/models/vehicle_bajaj_auto_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 350, 760],
+      "targetTriangles": { "lod0": 10000, "lod1": 4500, "lod2": 1600 },
+      "available": false
+    },
+    "vehicle_chetak_scooter": {
+      "id": "vehicle_chetak_scooter",
+      "category": "vehicle",
+      "url": "/models/vehicle_chetak_scooter_lod0.glb",
+      "lod1Url": "/models/vehicle_chetak_scooter_lod1.glb",
+      "lod2Url": "/models/vehicle_chetak_scooter_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 320, 700],
+      "targetTriangles": { "lod0": 9000, "lod1": 4000, "lod2": 1500 },
+      "available": false
+    },
+    "vehicle_enfield_bullet": {
+      "id": "vehicle_enfield_bullet",
+      "category": "vehicle",
+      "url": "/models/vehicle_enfield_bullet_lod0.glb",
+      "lod1Url": "/models/vehicle_enfield_bullet_lod1.glb",
+      "lod2Url": "/models/vehicle_enfield_bullet_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 320, 700],
+      "targetTriangles": { "lod0": 9500, "lod1": 4200, "lod2": 1500 },
+      "available": false
+    },
+    "vehicle_contessa": {
+      "id": "vehicle_contessa",
+      "category": "vehicle",
+      "url": "/models/vehicle_contessa_lod0.glb",
+      "lod1Url": "/models/vehicle_contessa_lod1.glb",
+      "lod2Url": "/models/vehicle_contessa_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 400, 860],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "available": false
+    },
+    "vehicle_police_jeep": {
+      "id": "vehicle_police_jeep",
+      "category": "vehicle",
+      "url": "/models/vehicle_police_jeep_lod0.glb",
+      "lod1Url": "/models/vehicle_police_jeep_lod1.glb",
+      "lod2Url": "/models/vehicle_police_jeep_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 380, 820],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "available": false
+    },
+    "vehicle_mtc_bus": {
+      "id": "vehicle_mtc_bus",
+      "category": "vehicle",
+      "url": "/models/vehicle_mtc_bus_lod0.glb",
+      "lod1Url": "/models/vehicle_mtc_bus_lod1.glb",
+      "lod2Url": "/models/vehicle_mtc_bus_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 460, 980],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "available": false
+    },
+    "vehicle_tata_lorry": {
+      "id": "vehicle_tata_lorry",
+      "category": "vehicle",
+      "url": "/models/vehicle_tata_lorry_lod0.glb",
+      "lod1Url": "/models/vehicle_tata_lorry_lod1.glb",
+      "lod2Url": "/models/vehicle_tata_lorry_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 440, 940],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "available": false
+    }
+  }
+}

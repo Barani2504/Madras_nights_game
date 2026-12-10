@@ -364,11 +364,7 @@ export const GameHud: React.FC<GameHudProps> = ({
               <button
                 type="button"
                 onClick={onCycleCamera}
-                title={
-                  hud.rendererKind === 'webgl3d'
-                    ? `Camera View (V) · ${VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']}`
-                    : 'Switch to 3D Camera (V)'
-                }
+                title={`Camera Angle (V) · ${VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']}`}
                 className="p-2 rounded-md hover:bg-white/10 text-amber-300 transition-colors cursor-pointer"
               >
                 <Video className="w-4 h-4" />

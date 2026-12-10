@@ -7,12 +7,12 @@ export interface ViewportSize {
 }
 
 /**
- * Swappable rendering backend interface.
- * Supports Three.js 3D Vice City Chase View ('webgl3d'), PixiJS Top-Down ('webgl'),
- * and Canvas 2D fallback ('canvas2d').
+ * 3D rendering backend interface (Three.js WebGL 3D Vice City Chase View).
  */
 export interface Renderer {
-  readonly kind: 'canvas2d' | 'webgl' | 'webgl3d';
+  readonly kind: 'webgl3d';
+  /** True when the renderer detected a software WebGL rasterizer (SwiftShader / llvmpipe / WARP). */
+  readonly isSoftwareGl?: boolean;
   resize(width: number, height: number, dpr: number): void;
   getViewportSize(): ViewportSize;
   /**

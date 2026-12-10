@@ -37,12 +37,12 @@ export class ErrorBoundary extends React.Component<
 
   private handleRecoverSafeMode = (): void => {
     try {
-      // Force Canvas 2D fallback in case a WebGL context fault caused the crash
+      // Force low 3D graphics preset in case a heavy WebGL GPU fault caused the crash
       const raw = localStorage.getItem(SETTINGS_KEY);
       const parsed = raw ? JSON.parse(raw) : {};
       localStorage.setItem(
         SETTINGS_KEY,
-        JSON.stringify({ ...parsed, rendererPreference: 'canvas2d', crtScanlines: false })
+        JSON.stringify({ ...parsed, qualityPreset: 'low', crtScanlines: false })
       );
     } catch {
       // ignore
@@ -103,7 +103,7 @@ export class ErrorBoundary extends React.Component<
               onClick={this.handleRecoverSafeMode}
               className="px-4 py-2.5 bg-[#ff2e88] hover:bg-[#ff4796] text-white font-pixel text-xs cursor-pointer"
             >
-              SAFE MODE (CANVAS 2D)
+              SAFE MODE (LOW 3D)
             </button>
             <button
               type="button"

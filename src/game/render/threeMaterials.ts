@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import type { DistrictId } from '../types';
+import {
+  createStage4SurfaceUniforms,
+  patchFacadeInteriorParallax,
+  patchRoadMicroDetail,
+} from './interiorParallax';
 
 export interface ThreeMaterialLibrary {
   roadMatH: THREE.MeshPhysicalMaterial;
@@ -20,12 +25,44 @@ export interface ThreeMaterialLibrary {
   smokeTex: THREE.CanvasTexture;
   rippleTex: THREE.CanvasTexture;
   lampPoolTex: THREE.CanvasTexture;
+  clothNormalMap: THREE.DataTexture;
+  carFlakeNormalMap: THREE.DataTexture;
+  carWearRoughnessMap: THREE.CanvasTexture;
+  tireTreadNormalMap: THREE.DataTexture;
   createNeonSignTexture: (text: string, subText: string | undefined, color: string) => THREE.CanvasTexture;
+  createTnNumberPlateTexture: (plateText: string, isCommercial?: boolean) => THREE.CanvasTexture;
   updateEnvironmentMaterials: (
     wetness: number,
     nightStrength: number,
     worldTime: number,
     clockHours: number
+  ) => void;
+  updateOceanAtmosphere: (
+    sunDirX: number,
+    sunDirY: number,
+    sunDirZ: number,
+    sunColorHex: number,
+    waveAmpScale: number,
+    fresnelStrength: number,
+    glitterStrength: number,
+    foamStrength: number,
+    whitecapStrength: number,
+    shallowR: number,
+    shallowG: number,
+    shallowB: number,
+    deepR: number,
+    deepG: number,
+    deepB: number
+  ) => void;
+  updateStage4Surfaces: (
+    parallaxStrength: number,
+    roomDepth: number,
+    roomGlow: number,
+    glassReflect: number,
+    baseGrimeStrength: number,
+    rainRippleStrength: number,
+    puddleContrast: number,
+    worldTime: number
   ) => void;
   dispose: () => void;
 }
@@ -466,13 +503,13 @@ function createRealisticFacadePbr(district: DistrictId, anisotropy: number): Fac
       rctx.fillStyle = '#181818';
       rctx.fillRect(wx, wy, ww, wh);
 
-      const h = ((r * 37 + col * 19 + district.length * 29) * 2654435761) >>> 0;
+      const h = Math.imul(r * 37 + col * 19 + district.length * 29, 2654435761) >>> 0;
       const lit = (h % 100) < 56;
-      const isWarm = ((h >> 8) % 100) < 70;
+      const isWarm = ((h >>> 8) % 100) < 70;
 
       if (lit) {
         const list = isWarm ? pal.warm : pal.cool;
-        const winCol = list[(h >> 12) % list.length];
+        const winCol = list[(h >>> 12) % list.length] ?? '#ffcf86';
         // Interior room vertical light gradient (ceiling lamp brighter at top)
         const g = ctx.createLinearGradient(wx, wy, wx, wy + wh);
         g.addColorStop(0, winCol);
@@ -485,7 +522,7 @@ function createRealisticFacadePbr(district: DistrictId, anisotropy: number): Fac
         ectx.fillRect(wx, wy, ww, wh);
 
         // Curtains / Venetian blinds silhouette
-        const blindRatio = ((h >> 16) % 4) * 0.12;
+        const blindRatio = ((h >>> 16) % 4) * 0.12;
         if (blindRatio > 0) {
           ctx.fillStyle = 'rgba(12, 16, 22, 0.55)';
           ctx.fillRect(wx, wy, ww, wh * blindRatio);
@@ -594,6 +631,135 @@ function createRippleRingTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
+}
+
+/**
+ * Woven cotton/linen fabric folds & subtle micro-weave normal map for Madras outfits
+ * (shirts, lungis, sarees, bush-shirts, khaki uniforms). Linear space (NoColorSpace).
+ */
+export function createClothNormalMap(anisotropy = 4): THREE.DataTexture {
+  const size = 128;
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Fine warp/weft linen weave + broader draped fabric creases
+      const warp = Math.sin(u * Math.PI * 2 * 32) * 0.14;
+      const weft = Math.sin(v * Math.PI * 2 * 32) * 0.14;
+      const drape = Math.sin((u * 3 + Math.sin(v * Math.PI * 2) * 0.35) * Math.PI * 2) * 0.28;
+      const noise = (tileFbm(u, v, 8, 3, 419) - 0.5) * 0.32;
+      height[y * size + x] = 0.5 + warp + weft + drape + noise;
+    }
+  }
+  const tex = buildNormalTexture(height, size, 1.85, anisotropy);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.repeat.set(2.5, 2.5);
+  return tex;
+}
+
+/**
+ * Subtle automotive metallic clearcoat paint flake micro-normal map.
+ */
+export function createCarFlakeNormalMap(anisotropy = 4): THREE.DataTexture {
+  const size = 128;
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Deterministic fine metallic flake sparkle
+      const flake = hash2(x, y, 881);
+      const smooth = tileNoise(x / size, y / size, 16, 211);
+      height[y * size + x] = 0.5 + (flake - 0.5) * 0.22 + (smooth - 0.5) * 0.14;
+    }
+  }
+  const tex = buildNormalTexture(height, size, 0.42, anisotropy);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.repeat.set(6, 6);
+  return tex;
+}
+
+/**
+ * Car wear & monsoon road-grime roughness map: glossy upper panels (low roughness),
+ * slightly dusty/weathered lower sills & wheel arches (higher roughness).
+ */
+export function createCarWearRoughnessMap(anisotropy = 4): THREE.CanvasTexture {
+  const size = 128;
+  const [c, ctx] = makeCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size; // 0 = top, 1 = bottom road splash zone
+    const lowerSplash = Math.max(0, (v - 0.52) / 0.48);
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const grime = tileFbm(u, v, 10, 3, 557);
+      const rough = Math.min(0.96, 0.26 + lowerSplash * (0.34 + grime * 0.28) + (grime - 0.5) * 0.08);
+      const byte = Math.max(18, Math.min(248, Math.round(rough * 255)));
+      const idx = (y * size + x) * 4;
+      img.data[idx] = byte;
+      img.data[idx + 1] = byte;
+      img.data[idx + 2] = byte;
+      img.data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = finalizeCanvasTexture(c, anisotropy, true, false);
+  tex.colorSpace = THREE.NoColorSpace;
+  return tex;
+}
+
+/**
+ * Radial tire rubber tread normal map with circumferential rain grooves and angled sipes.
+ */
+export function createTireTreadNormalMap(anisotropy = 4): THREE.DataTexture {
+  const size = 128;
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // 3 deep rain channels + chevron tread lugs
+      const channel1 = Math.abs(v - 0.28) < 0.045 ? -0.42 : 0;
+      const channel2 = Math.abs(v - 0.5) < 0.045 ? -0.45 : 0;
+      const channel3 = Math.abs(v - 0.72) < 0.045 ? -0.42 : 0;
+      const lug = Math.sin((u * 20 + Math.abs(v - 0.5) * 8) * Math.PI * 2) > 0.15 ? 0.24 : -0.18;
+      const grain = (hash2(x, y, 733) - 0.5) * 0.08;
+      height[y * size + x] = 0.5 + channel1 + channel2 + channel3 + lug + grain;
+    }
+  }
+  const tex = buildNormalTexture(height, size, 2.4, anisotropy);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.repeat.set(3, 1);
+  return tex;
+}
+
+/**
+ * Generates an authentic 1987 Tamil Nadu / Madras number plate canvas texture
+ * (white-on-black / black-on-white private or black-on-yellow commercial).
+ */
+export function createTnNumberPlateTexture(
+  plateText: string,
+  isCommercial = false,
+  anisotropy = 4
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(160, 40);
+  // Plate backing
+  ctx.fillStyle = isCommercial ? '#e6b422' : '#eef2f5';
+  ctx.fillRect(0, 0, 160, 40);
+  // Pressed aluminum dark border
+  ctx.strokeStyle = '#181c22';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, 156, 36);
+  // Subtle corner bolts
+  ctx.fillStyle = '#4c545c';
+  ctx.fillRect(8, 18, 4, 4);
+  ctx.fillRect(148, 18, 4, 4);
+  // Crisp embossed plate lettering (e.g. "TN 01 A 1987")
+  ctx.fillStyle = '#111418';
+  ctx.font = '700 21px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(plateText, 80, 21, 134);
+  return finalizeCanvasTexture(c, anisotropy, false, true);
 }
 
 function paintRealisticSky(canvas: HTMLCanvasElement, clockHours: number, wetness: number): void {
@@ -741,6 +907,8 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
   trackTex(roadV.roughnessMap);
   trackTex(roadV.normalMap);
 
+  const stage4Uniforms = createStage4SurfaceUniforms();
+
   const roadMatH = trackMat(
     new THREE.MeshPhysicalMaterial({
       map: roadH.map,
@@ -758,6 +926,7 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
       polygonOffsetUnits: -1,
     })
   );
+  patchRoadMicroDetail(roadMatH, stage4Uniforms);
 
   const roadMatV = trackMat(
     new THREE.MeshPhysicalMaterial({
@@ -776,6 +945,7 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
       polygonOffsetUnits: -1,
     })
   );
+  patchRoadMicroDetail(roadMatV, stage4Uniforms);
 
   const crosswalkTex = trackTex(createCrosswalkTexture(maxAnisotropy));
   const crosswalkMat = trackMat(
@@ -828,14 +998,21 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     })
   );
 
-  // 2. Realistic Coastal Ocean (MeshPhysicalMaterial + animated capillary normal map + wave shader)
+  // 2. Realistic Coastal Ocean (Stage 3: Bay of Bengal depth tinting, Fresnel sheen, sun/moon glitter & monsoon surf)
   const oceanNormal = trackTex(createOceanNormalMap(maxAnisotropy));
   oceanNormal.repeat.set(95, 95);
   const oceanTimeUniform = { value: 0 };
+  const oceanWindUniform = { value: 1.0 };
+  const oceanSunDirUniform = { value: new THREE.Vector3(0.4, 0.65, 0.55) };
+  const oceanSunColorUniform = { value: new THREE.Color(0xffe7c4) };
+  const oceanShallowColorUniform = { value: new THREE.Color(0.045, 0.24, 0.27) };
+  const oceanDeepColorUniform = { value: new THREE.Color(0.015, 0.065, 0.14) };
+  // x: fresnelStrength, y: glitterStrength, z: foamStrength, w: whitecapStrength
+  const oceanFxUniform = { value: new THREE.Vector4(0.55, 0.65, 0.52, 0.14) };
 
   const oceanMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: 0x072638,
+      color: 0xffffff,
       normalMap: oceanNormal,
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 0.12,
@@ -848,21 +1025,41 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
   );
   oceanMat.onBeforeCompile = (shader) => {
     shader.uniforms.uOceanTime = oceanTimeUniform;
+    shader.uniforms.uOceanWind = oceanWindUniform;
+    shader.uniforms.uOceanSunDir = oceanSunDirUniform;
+    shader.uniforms.uOceanSunColor = oceanSunColorUniform;
+    shader.uniforms.uOceanShallowColor = oceanShallowColorUniform;
+    shader.uniforms.uOceanDeepColor = oceanDeepColorUniform;
+    shader.uniforms.uOceanFx = oceanFxUniform;
+
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
         `#include <common>
          uniform float uOceanTime;
-         varying vec3 vOceanWorldPos;`
+         uniform float uOceanWind;
+         varying vec3 vOceanWorldPos;
+         varying float vOceanWaveHeight;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
          vec4 wpOcean = modelMatrix * vec4(transformed, 1.0);
-         float wave = sin(wpOcean.x * 0.014 + uOceanTime * 1.45) * 1.15
-                    + cos(wpOcean.z * 0.018 - uOceanTime * 1.1) * 0.95
-                    + sin((wpOcean.x + wpOcean.z) * 0.009 + uOceanTime * 0.85) * 0.7;
+         float dEastV = max(0.0, wpOcean.x - 4148.0);
+         float dSouthV = max(0.0, wpOcean.z - 3310.0);
+         float cDistV = min(
+           mix(999.0, dSouthV, step(wpOcean.x, 4210.0)),
+           mix(999.0, dEastV, step(wpOcean.z, 3380.0))
+         );
+         float shoreDamp = mix(0.28, 1.0, smoothstep(0.0, 140.0, cDistV));
+         float wave = (
+           sin(wpOcean.x * 0.014 + uOceanTime * 1.45) * 1.15
+           + cos(wpOcean.z * 0.018 - uOceanTime * 1.15) * 0.95
+           + sin((wpOcean.x * 0.72 + wpOcean.z * 0.69) * 0.011 + uOceanTime * 0.92) * 0.78
+           + cos((wpOcean.x * 0.55 - wpOcean.z * 0.83) * 0.026 + uOceanTime * 2.05) * 0.34
+         ) * uOceanWind * shoreDamp;
          transformed.y += wave;
+         vOceanWaveHeight = wave;
          vOceanWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
       );
     shader.fragmentShader = shader.fragmentShader
@@ -870,22 +1067,61 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
         '#include <common>',
         `#include <common>
          uniform float uOceanTime;
-         varying vec3 vOceanWorldPos;`
+         uniform float uOceanWind;
+         uniform vec3 uOceanSunDir;
+         uniform vec3 uOceanSunColor;
+         uniform vec3 uOceanShallowColor;
+         uniform vec3 uOceanDeepColor;
+         uniform vec4 uOceanFx;
+         varying vec3 vOceanWorldPos;
+         varying float vOceanWaveHeight;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         float oDistEast = max(0.0, vOceanWorldPos.x - 4148.0);
+         float oDistSouth = max(0.0, vOceanWorldPos.z - 3310.0);
+         float oInLandX = step(vOceanWorldPos.x, 4210.0);
+         float oInLandZ = step(vOceanWorldPos.z, 3380.0);
+         float oCoastDist = min(
+           mix(999.0, oDistSouth, oInLandX),
+           mix(999.0, oDistEast, oInLandZ)
+         );
+         float oDepthT = smoothstep(14.0, 210.0, oCoastDist);
+         diffuseColor.rgb = mix(uOceanShallowColor, uOceanDeepColor, oDepthT);`
       )
       .replace(
         '#include <dithering_fragment>',
-        `// Subtle realistic shoreline surf foam along Bay East (x ~ 4160) & Marina South (z ~ 3320)
-         float distEast = max(0.0, vOceanWorldPos.x - 4148.0);
-         float distSouth = max(0.0, vOceanWorldPos.z - 3310.0);
-         float inLandX = step(vOceanWorldPos.x, 4210.0);
-         float inLandZ = step(vOceanWorldPos.z, 3380.0);
-         float coastDist = min(
-           mix(999.0, distSouth, inLandX),
-           mix(999.0, distEast, inLandZ)
-         );
-         float surfWave = sin(coastDist * 0.24 - uOceanTime * 2.6 + sin(vOceanWorldPos.x * 0.03) * 2.0);
-         float foam = smoothstep(55.0, 0.0, coastDist) * smoothstep(0.15, 0.85, surfWave) * 0.42;
-         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.74, 0.86, 0.90), foam);
+        `// Stage 3 Bay of Bengal Fresnel sheen, animated sun/moon glitter & multi-band shoreline surf
+         vec3 oViewVec = normalize(cameraPosition - vOceanWorldPos);
+         float oRipX = sin(vOceanWorldPos.x * 0.085 + uOceanTime * 2.2) * cos(vOceanWorldPos.z * 0.07 - uOceanTime * 1.6);
+         float oRipZ = cos(vOceanWorldPos.x * 0.065 - uOceanTime * 1.8) * sin(vOceanWorldPos.z * 0.095 + uOceanTime * 2.4);
+         vec3 oMicroN = normalize(vec3(oRipX * 0.09 * uOceanWind, 1.0, oRipZ * 0.09 * uOceanWind));
+
+         // Grazing-angle Schlick Fresnel horizon reflection tint
+         float oFresnel = pow(1.0 - max(0.0, dot(oViewVec, oMicroN)), 4.0) * uOceanFx.x;
+         vec3 oHorizonGlow = mix(vec3(0.12, 0.24, 0.36), uOceanSunColor * 0.85, 0.45);
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb + oHorizonGlow * 0.42, clamp(oFresnel, 0.0, 0.78));
+
+         // Sun / Moon specular glitter path across capillary ripples
+         vec3 oHalfVec = normalize(normalize(uOceanSunDir) + oViewVec);
+         float oSpecCore = pow(max(0.0, dot(oMicroN, oHalfVec)), 72.0);
+         float oSparkle = 0.65 + 0.35 * sin(vOceanWorldPos.x * 0.16 + uOceanTime * 3.8 + oRipZ * 4.0);
+         gl_FragColor.rgb += uOceanSunColor * oSpecCore * oSparkle * uOceanFx.y * 1.35;
+
+         // Multi-layered breaking shoreline surf foam along Marina Beach & Harbour Row
+         float oSurf1 = sin(oCoastDist * 0.25 - uOceanTime * 2.75 + sin(vOceanWorldPos.x * 0.032) * 2.1);
+         float oSurf2 = sin(oCoastDist * 0.46 - uOceanTime * 3.6 + cos(vOceanWorldPos.z * 0.04) * 1.6);
+         float oShoreFoam = smoothstep(64.0, 0.0, oCoastDist)
+           * (smoothstep(0.18, 0.86, oSurf1) * 0.7 + smoothstep(0.35, 0.92, oSurf2) * 0.35)
+           * uOceanFx.z;
+         // Offshore monsoon wind whitecaps on high wave crests
+         float oWhitecap = smoothstep(1.35, 2.55, vOceanWaveHeight)
+           * smoothstep(0.15, 0.85, oRipX * 0.5 + 0.5)
+           * uOceanFx.w;
+         float oTotalFoam = clamp(oShoreFoam + oWhitecap, 0.0, 0.82);
+         vec3 oFoamCol = mix(vec3(0.52, 0.68, 0.76), vec3(0.84, 0.92, 0.95), 0.55);
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, oFoamCol, oTotalFoam);
          #include <dithering_fragment>`
       );
   };
@@ -951,6 +1187,7 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
         metalness: 0.14,
       })
     );
+    patchFacadeInteriorParallax(facadeMats[d], stage4Uniforms);
   }
 
   const [skyCanvas] = makeCanvas(1024, 512);
@@ -972,6 +1209,20 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     createRadialTexture('rgba(255, 215, 145, 0.62)', 'rgba(255, 178, 92, 0.22)', 'rgba(255, 150, 60, 0)')
   );
   const rippleTex = trackTex(createRippleRingTexture());
+  const clothNormalMap = trackTex(createClothNormalMap(maxAnisotropy));
+  const carFlakeNormalMap = trackTex(createCarFlakeNormalMap(maxAnisotropy));
+  const carWearRoughnessMap = trackTex(createCarWearRoughnessMap(maxAnisotropy));
+  const tireTreadNormalMap = trackTex(createTireTreadNormalMap(maxAnisotropy));
+  const plateTexCache = new Map<string, THREE.CanvasTexture>();
+
+  const getOrCreateTnPlate = (plateText: string, isCommercial = false): THREE.CanvasTexture => {
+    const key = `${isCommercial ? 'C' : 'P'}_${plateText}`;
+    const existing = plateTexCache.get(key);
+    if (existing) return existing;
+    const created = trackTex(createTnNumberPlateTexture(plateText, isCommercial, maxAnisotropy));
+    plateTexCache.set(key, created);
+    return created;
+  };
 
   const createNeonSignTexture = (
     text: string,
@@ -1062,6 +1313,46 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     }
   };
 
+  const updateOceanAtmosphere = (
+    sunDirX: number,
+    sunDirY: number,
+    sunDirZ: number,
+    sunColorHex: number,
+    waveAmpScale: number,
+    fresnelStrength: number,
+    glitterStrength: number,
+    foamStrength: number,
+    whitecapStrength: number,
+    shallowR: number,
+    shallowG: number,
+    shallowB: number,
+    deepR: number,
+    deepG: number,
+    deepB: number
+  ): void => {
+    oceanWindUniform.value = waveAmpScale;
+    oceanSunDirUniform.value.set(sunDirX, sunDirY, sunDirZ).normalize();
+    oceanSunColorUniform.value.setHex(sunColorHex);
+    oceanShallowColorUniform.value.setRGB(shallowR, shallowG, shallowB);
+    oceanDeepColorUniform.value.setRGB(deepR, deepG, deepB);
+    oceanFxUniform.value.set(fresnelStrength, glitterStrength, foamStrength, whitecapStrength);
+  };
+
+  const updateStage4Surfaces = (
+    parallaxStrength: number,
+    roomDepth: number,
+    roomGlow: number,
+    glassReflect: number,
+    baseGrimeStrength: number,
+    rainRippleStrength: number,
+    puddleContrast: number,
+    worldTime: number
+  ): void => {
+    stage4Uniforms.uParParams.value.set(parallaxStrength, roomDepth, roomGlow, glassReflect);
+    stage4Uniforms.uParGrime.value = baseGrimeStrength;
+    stage4Uniforms.uMicroRoad.value.set(rainRippleStrength, puddleContrast, worldTime);
+  };
+
   const dispose = (): void => {
     for (const t of disposableTextures) t.dispose();
     for (const m of disposableMaterials) m.dispose();
@@ -1086,8 +1377,15 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     smokeTex,
     rippleTex,
     lampPoolTex,
+    clothNormalMap,
+    carFlakeNormalMap,
+    carWearRoughnessMap,
+    tireTreadNormalMap,
     createNeonSignTexture,
+    createTnNumberPlateTexture: getOrCreateTnPlate,
     updateEnvironmentMaterials,
+    updateOceanAtmosphere,
+    updateStage4Surfaces,
     dispose,
   };
 }
