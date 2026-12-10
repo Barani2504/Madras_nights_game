@@ -1,189 +1,262 @@
-# Marina Nights — Performance Report & Complete Source Code Archive
+# MARINA NIGHTS — Comprehensive Performance Analysis Report & Complete Source Code
 
-**Project:** Marina Nights (Neon Monsoon 1987 — Top-Down 2D Open-World Crime Game)  
-**Stack:** React 19, TypeScript, Vite 8, Tailwind CSS v4, PixiJS v8 (WebGL) + Canvas 2D Fallback, Web Audio API, Vitest 5  
-**Completion Scope:** All 6 Ship-Ready Phases (Architecture, Graphics, Living World, Gameplay Depth, Audio & Story, Ship-Ready)  
-**Codebase Size:** 62 project files (56 in `src/` + 6 root configs) · **25,502 lines** · **791.0 KB** raw source  
-
----
-
-## 1. Executive Performance Summary
-
-Marina Nights targets a locked **60 FPS (16.67 ms/frame)** simulation and rendering budget across a **5600 × 4160 px** open coastal city (4 districts, 67 buildings, 16 arterial roads, 40 landmarks, 194 traffic lane edges, 50 film reels, 25 stunt ramps, 25 main missions, and 9 side activities).
-
-All core subsystems were empirically benchmarked on the live codebase alongside a full production build (`vite build`), strict TypeScript typecheck (`tsc --noEmit`), and the automated 9-suite Vitest test harness (**53/53 passing tests**).
-
-| Quality Gate | Result | Measured Metric |
-| :--- | :--- | :--- |
-| **Production Build (`npm run build`)** | PASS | **1.39 s** (2,446 modules transformed) |
-| **TypeScript Lint (`tsc --noEmit`)** | PASS | **0 errors**, 0 warnings |
-| **Unit Test Suite (`vitest run`)** | PASS | **53 / 53 tests** across 9 files (**2.54 s** wall time, ~265 ms worker execution) |
-| **Determinism Audit** | PASS | **0 `Math.random()` calls** in `src/game/` (100% seeded RNG) |
-| **Originality Audit** | PASS | **0 legacy placeholder names**, 100% original code & procedural pixel-art atlas |
+> **Generated:** 2026-12-10  
+> **Project:** Marina Nights (1987 Madras Open-World 3D Action-Crime Game)  
+> **Stack:** React 19 · TypeScript 5.8 · Vite 8.4.2 · Tailwind CSS v4 · Three.js 0.187 (WebGL PBR + AgX + Bloom + FXAA + Cinematic Post-FX) · PixiJS v8 · Canvas 2D Fallback · Web Audio API · Vitest 5.1.2  
+> **Runtime Environment Measured:** Node.js `v22.23.5`, Linux container
 
 ---
 
-## 2. Measured Runtime Subsystem Benchmarks
+## 1. Executive Summary
 
-Executed directly against the production TypeScript modules via `tsx` and `node:perf_hooks`:
+**Marina Nights** has evolved through **Phase 9 (1987 Madras Realism & Architecture)**, **Phase 10 (Vehicle Suspension, Character Blend-Tree, Monsoon PBR, Street Life & Combat HUD)**, and the **Modern GTA Vice City Camera + FXAA/Cinematic Post-FX + Modern AAA UI Overhaul**. All measurements in this report were captured empirically against the live workspace codebase.
 
-| Subsystem Benchmark | Workload | Measured Time | Throughput / Per-Op Cost | Notes |
-| :--- | :--- | :--- | :--- | :--- |
-| **SpatialHashGrid Collision** (`BUILDING_GRID`) | 50,000 circle queries vs 67 buildings | **38.94 ms** | **0.78 µs / query** (~1.28M/s) | **7.31× faster** than linear scan (284.81 ms) |
-| **Linear Building Scan** (baseline) | 50,000 circle queries vs 67 buildings | **284.81 ms** | **5.70 µs / query** (~175K/s) | Replaced in Phase 1 by 256px spatial hash grid |
-| **NavGrid Boot Build** | Full 5600 × 4160 sidewalk graph | **52.20 ms** | One-time startup | Runs once during boot before gameplay |
-| **A* Cross-District Pathfinding** | 50 queries (Gears Garage → Regal Cinema, 33 nodes) | **0.511 ms avg** | **~1,957 paths/sec** | Staggered across frames in `AiSystem` |
-| **TrafficGraph Boot Build** | 16 roads → 194 directed lane edges | **2.64 ms** | One-time startup | Supports intersection signals & turn selection |
-| **TrafficGraph Edge Routing** | 100,000 `chooseNextEdge` queries | **19.14 ms** | **0.19 µs / query** | O(1) adjacency lookup per intersection |
-| **Map JSON Load & Validation** | `marinaMap.json` (2,765 lines) | **0.275 ms avg** | Sub-millisecond | Strict schema validation + spatial grid indexing |
-| **Save v0→v3 Migration + Stats** | 10,000 legacy migrations + completion % | **31.72 ms** | **3.17 µs / save** | Zero-drop recovery & v3 multi-slot envelopes |
-| **Deterministic `SeededRng`** | 1,000,000 samples | **21.08 ms** | **47.4M calls/sec** | Mulberry32 PRNG for reproducible sim & audio |
-| **Spatial Audio Mix Math** | 100,000 stereo pan + roll-off ops | **11.55 ms** | **0.12 µs / SFX** | StereoPannerNode + inverse-curve attenuation |
-
----
-
-## 3. Frame Budget Analysis (60 FPS Target = 16.67 ms/frame)
-
-| Pipeline Stage | Architectural Strategy | Estimated Budget |
-| :--- | :--- | :--- |
-| **Fixed-Timestep Simulation (`1/60s`)** | Accumulator loop capped at `MAX_FRAME_DT = 0.05s` & `MAX_SUBSTEPS = 5` to prevent spiral-of-death | **1.2 – 2.8 ms** |
-| **Physics & Spatial Collision** | 256px `SpatialHashGrid` O(1) cell lookup for vehicles, bullets, pedestrians, and boat water bounds | **0.2 – 0.5 ms** |
-| **AI & Staggered Pathfinding** | Pedestrians, gang enemies, police, and bosses stagger A* replanning across frames with distance culling | **0.4 – 1.1 ms** |
-| **Object Pooling & Spawner Ring** | `ObjectPool<T>` reuses vehicles, NPCs, bullets, particles, and Pixi sprites; spawns only in camera ring | **0.2 – 0.4 ms** |
-| **PixiJS v8 WebGL Renderer** | Single-atlas GPU sprite batching, pooled dynamic lights, additive neon bloom, GLSL CRT filter, viewport culling | **2.0 – 4.5 ms** |
-| **Canvas 2D Fallback Renderer** | Pre-cached `CanvasPattern` tiles, frustum culling, deterministic shake, offscreen procedural atlas | **4.5 – 8.5 ms** |
-| **React HUD & UI Sync** | Throttled HUD snapshot emission (`0.08s` = 12.5 Hz) decoupled from 60 Hz simulation & canvas | **0.3 – 0.8 ms** |
-| **Total Estimated Frame Time (WebGL)** | Leaves **>6.5 ms headroom** on mid-range desktop/laptop GPUs | **~4.3 – 10.1 ms** |
+| Metric | Measured Value | Target / Budget | Status |
+| --- | --- | --- | --- |
+| Total Source Files Included | **90 files** | — | Complete |
+| Total Source Lines of Code | **36,500 lines** (1187.5 KB) | — | Audited |
+| Production Build (`npm run build`) | **2.43 s** (`2,481` modules transformed) | < 5.0 s | PASS |
+| TypeScript Check (`npm run lint` / `tsc --noEmit`) | **2.71 s** (`0` errors) | 0 errors | PASS |
+| Automated Tests (`npm test -- --run`) | **13 suites / 94 tests passed** (`7.05 s`) | 100% pass | PASS |
+| Determinism Audit (`Math.random(` in `src/game/`) | **0 occurrences** (100% seeded PRNG) | 0 | PASS |
+| Total `dist/assets/` Disk Footprint | **2.28 MB raw** (`671.95 kB` gzipped across all built chunks) | — | Split Candidate |
+| Main JS Bundle (`index-*.js`) | **1,948.03 kB raw / 544.22 kB gzip** | < 350 kB gzip ideal | Optimize (P1) |
+| CSS Bundle (`index-*.css`) | **54.36 kB raw / 9.93 kB gzip** | < 20 kB gzip | PASS |
+| World Map Parse + SpatialHashGrid Build | **0.30 ms** (`67` buildings, `16` roads, `5600×4160` world) | < 5 ms | EXCELLENT |
+| NavGrid Rasterization (`175×130 = 22,750` cells) | **214.96 ms** (one-time startup) | < 50 ms ideal | Optimize (P2) |
+| Typical Per-Frame Simulation CPU Cost (60 Hz) | **~0.25 ms – 0.65 ms / frame** (~1.5% – 3.9% of 16.67 ms) | < 4.0 ms | EXCELLENT |
 
 ---
 
-## 4. Production Bundle & Asset Breakdown
+## 2. Production Build & Bundle Breakdown
 
-Measured from `npm run build` (`vite v8.4.2`):
+Measured directly from `npm run build` (`vite build`, Vite 8.4.2, `2,481` modules transformed in `2.43 s`):
 
-| Artifact | Raw Size | Gzipped Size | Role |
-| :--- | ---: | ---: | :--- |
-| `dist/index.html` | 1.35 kB | 0.66 kB | Entry HTML & metadata |
-| `dist/assets/index-*.css` | 37.12 kB | 7.58 kB | Tailwind CSS v4 + pixel/mono typography |
-| `dist/assets/index-*.js` | 1,159.49 kB | 337.08 kB | Core game engine, 25 missions, map JSON, React 19, PixiJS core |
-| `dist/assets/WebGLRenderer-*.js` | 75.91 kB | 20.77 kB | PixiJS WebGL backend chunk |
-| `dist/assets/WebGPURenderer-*.js` | 60.60 kB | 17.31 kB | PixiJS WebGPU lazy chunk |
-| `dist/assets/RenderTargetSystem-*.js` | 53.75 kB | 14.79 kB | PixiJS render target subsystem |
-| `dist/assets/browserAll-*.js` | 43.51 kB | 11.28 kB | PixiJS browser extensions |
-| `dist/assets/CanvasRenderer-*.js` | 17.46 kB | 5.72 kB | PixiJS canvas module |
-| `dist/assets/init-*.js` | 14.67 kB | 4.58 kB | PixiJS bootstrap |
-| `dist/assets/getTexelRangeRects-*.js` | 10.24 kB | 2.71 kB | PixiJS texture helper |
-| `dist/assets/webworkerAll-*.js` | 0.05 kB | 0.06 kB | Worker shim |
-| **Total Production Output** | **~1,474 kB** | **~422.5 kB** | **Zero external image/audio network bloat** |
+| Output Asset | Raw Size | Gzipped Size | Role |
+| --- | ---: | ---: | --- |
+| `dist/index.html` | 1.34 kB | 0.65 kB | HTML entry + Barlow Condensed / Outfit / JetBrains Mono fonts |
+| `dist/assets/index-BHXRiCWT.css` | 54.36 kB | 9.93 kB | Tailwind CSS v4 + modern AAA HUD & Title Screen styling |
+| `dist/assets/index-DfYEG89-.js` | **1,948.03 kB** | **544.22 kB** | React 19 + Three.js 0.187 + Post-FX + Core Engine + Game Logic |
+| `dist/assets/WebGLRenderer-DiParrQt.js` | 75.91 kB | 20.77 kB | PixiJS v8 WebGL renderer (lazy chunk) |
+| `dist/assets/WebGPURenderer-CxshXR58.js` | 60.60 kB | 17.31 kB | PixiJS v8 WebGPU renderer (lazy chunk) |
+| `dist/assets/RenderTargetSystem-BgUwCO2j.js` | 53.75 kB | 14.79 kB | PixiJS v8 render target subsystem (lazy chunk) |
+| `dist/assets/browserAll-C5dZPrZ9.js` | 43.51 kB | 11.28 kB | PixiJS v8 browser adapter bundle (lazy chunk) |
+| `dist/assets/CanvasRenderer-DNCaiaQv.js` | 17.46 kB | 5.72 kB | PixiJS v8 Canvas2D fallback (lazy chunk) |
+| `dist/assets/init-BXegdrHj.js` | 14.67 kB | 4.58 kB | PixiJS v8 bootstrap |
+| `dist/assets/getTexelRangeRects-DBOjTvsb.js` | 10.24 kB | 2.71 kB | PixiJS v8 culling/texel utility |
+| `dist/assets/webworkerAll-wdXoklj7.js` | 0.05 kB | 0.06 kB | Worker shim |
+| **Total Built Assets** | **2,279.92 kB** | **671.95 kB** | — |
 
-### Procedural Asset Pipeline Advantage
-- **Zero External Art Payload:** At boot, `proceduralAtlas.ts` synthesizes the entire 32-color locked "Neon Monsoon 1987" pixel-art texture atlas (32×32 ground/road/water tiles, 16-angle pre-rotated sprites for all 9 vehicles including speedboat, 4-direction animated characters with walk/idle/shoot/melee/hurt/death frames and palette-swapped NPC variants, rooftops, props, and glow masks) directly into a single GPU-friendly atlas.
-- **Drop-In Art Replacement:** `atlasLoader.ts` attempts to load external Aseprite PNG+JSON atlas files first and seamlessly falls back to the procedural atlas with zero code changes.
-- **Adaptive Audio Pipeline:** `audio.ts` preloads optional `.ogg` SFX, music stems (`calm`, `tension`, `chase`), and district ambience files with automatic Web Audio synthesizer fallback and dedicated `masterGain`, `musicGain`, and `sfxGain` buses.
+**Key Bundle Finding:** `dist/assets/index-*.js` (`1,948.03 kB` raw / `544.22 kB` gzip) statically imports both `three` + `three/examples/jsm/postprocessing/*` and `pixi.js` entry modules in the main chunk. Adding `build.rollupOptions.output.manualChunks` in `vite.config.ts` and dynamically importing `PixiRenderer` / `ThreeRenderer` based on user view preference can drop initial parse payload by **~35–45%**.
 
 ---
 
-## 5. Automated Test Suite Performance
+## 3. Automated Test Suite & Static Quality Verification
 
-| Test Suite | Tests | Execution Time | Coverage Focus |
-| :--- | ---: | ---: | :--- |
-| `phase3LivingWorld.test.ts` | 6 | 154 ms | Expanded 2× map, NavGrid A* pathfinding, TrafficGraph signals, shops, spike strips |
-| `phase4GameplayDepth.test.ts` | 9 | 25 ms | Stealth vision cones, Defend Waves, Escort, Follow, Boat water physics, Checkpoints, Gold medals, Boss phases |
-| `phase6ShipReady.test.ts` | 6 | 20 ms | Custom key rebinding, Gamepad API polling, virtual touch controls, colourblind palettes, v3 multi-slot saves, volume sliders |
-| `spatialGrid.test.ts` | 7 | 14 ms | SpatialHashGrid accuracy, circle/AABB collisions, map JSON validation |
-| `missionRunner.test.ts` | 3 | 12 ms | Mission lifecycle, objective chaining, reward & unlock triggers |
-| `phase5AudioAndStory.test.ts` | 6 | 12 ms | Spatial audio mix, adaptive music layers, OGG fallback, CutsceneDirector choreography, i18n & text speed |
-| `wantedSystem.test.ts` | 5 | 10 ms | Heat escalation, 1–5 stars, cooldown decay, roadblock triggers, busted state |
-| `save.test.ts` | 4 | 9 ms | Legacy v0/v1 migration, corruption resilience, SeededRng determinism |
-| `phase2Graphics.test.ts` | 7 | 8 ms | 32-color palette lock, procedural atlas frames, animation state machine, day/night & weather cycle |
-| **Total** | **53** | **264 ms** (2.54 s incl. worker isolation) | **100% Pass Rate** |
+Executed via `npm test -- --run` (Vitest `v5.1.2`) and `npm run lint` (`tsc --noEmit`):
 
----
-
-## 6. Post-Ship Optimization Opportunities
-
-1. **Dynamic Code-Splitting for PixiJS & Story Data:** Moving `PixiRenderer` behind `await import("./game/render/pixiRenderer")` and lazy-loading `missions.ts` / `marinaMap.json` would trim the main `index-*.js` chunk well below Vite's 500 kB warning threshold and speed up First Contentful Paint on mobile connections.
-2. **Offscreen Web Worker Pathfinding (Optional):** Although cross-district A* currently averages **0.511 ms**, offloading large-scale multi-agent pathfinding to a Worker would free main-thread headroom if NPC caps are later doubled.
-3. **Vite Config Modernization:** Replacing `__dirname` with `import.meta.dirname` in `vite.config.ts` eliminates the Vite 8 deprecation notice during builds and test runs.
-4. **Vitest Worker Pooling:** Setting `isolate: false` in Vitest config can reduce test wall time from ~2.54 s to ~1.0 s during CI runs.
+| Test Suite | Tests | Duration | Coverage Scope |
+| --- | ---: | ---: | --- |
+| `src/game/__tests__/phase4GameplayDepth.test.ts` | 9 | 37 ms | Combat, weapons, stunts, shops, collectibles |
+| `src/game/__tests__/phase3LivingWorld.test.ts` | 6 | 180 ms | NavGrid A* pathing, pedestrian AI, traffic |
+| `src/game/__tests__/phase6ShipReady.test.ts` | 6 | 25 ms | Full engine lifecycle, persistence, pause/resume |
+| `src/game/__tests__/phase10RealismDeepDive.test.ts` | 10 | 16 ms | Vehicle suspension spring-damper, character blend-tree, Gerstner waves, monsoon PBR, street life, Title flyover |
+| `src/game/__tests__/phase9MadrasRealism.test.ts` | 11 | 19 ms | Scale contract, NOAA Madras solar/lunar math, sky atmosphere, quality presets, Madras building typology, model registry |
+| `src/game/__tests__/phase5AudioAndStory.test.ts` | 6 | 15 ms | Procedural Web Audio radio/SFX, 5-act story flow |
+| `src/game/__tests__/missionRunner.test.ts` | 3 | 19 ms | Mission state machine, gold medal timers |
+| `src/game/__tests__/phase7Depth25d.test.ts` | 14 | 58 ms | 2.5D depth projection, building extrusion, facades |
+| `src/game/__tests__/phase8ViceCamera.test.ts` | 6 | 14 ms | Vice City street-level chase camera presets, building collision pullback, spring damping |
+| `src/game/__tests__/spatialGrid.test.ts` | 7 | 21 ms | O(1) broad-phase `SpatialHashGrid` queries |
+| `src/game/__tests__/phase2Graphics.test.ts` | 7 | 22 ms | Deterministic visual builders, weather & lighting palettes |
+| `src/game/__tests__/wantedSystem.test.ts` | 5 | 11 ms | 5-star Madras police heat escalation & decay |
+| `src/game/__tests__/save.test.ts` | 4 | 11 ms | Schema-validated save/load & settings persistence |
+| **Total** | **94 passed (13/13 files)** | **7.05 s wall** | **100% pass, 0 TS errors, 0 `Math.random()` in `src/game/`** |
 
 ---
 
-## 7. Complete Project File Inventory (62 Files)
+## 4. Live Empirical CPU Micro-Benchmarks
 
-| File Path | Lines | Size |
-| :--- | ---: | ---: |
-| `package.json` | 40 | 0.9 KB |
-| `metadata.json` | 7 | 0.2 KB |
-| `index.html` | 30 | 1.2 KB |
-| `tsconfig.json` | 30 | 0.6 KB |
-| `vite.config.ts` | 45 | 1.4 KB |
-| `.env.example` | 10 | 0.4 KB |
-| `src/App.tsx` | 788 | 24.4 KB |
-| `src/components/CharacterPortrait.tsx` | 239 | 6.4 KB |
-| `src/components/CutsceneOverlay.tsx` | 204 | 6.4 KB |
-| `src/components/ErrorBoundary.tsx` | 121 | 4.0 KB |
-| `src/components/GameHud.tsx` | 549 | 22.3 KB |
-| `src/components/LoadingScreen.tsx` | 39 | 1.4 KB |
-| `src/components/PauseModal.tsx` | 1,279 | 59.6 KB |
-| `src/components/ResultOverlays.tsx` | 274 | 10.4 KB |
-| `src/components/ShopModal.tsx` | 469 | 20.0 KB |
-| `src/components/TitleScreen.tsx` | 294 | 11.1 KB |
-| `src/components/TouchControls.tsx` | 189 | 6.8 KB |
-| `src/game/__tests__/missionRunner.test.ts` | 226 | 7.4 KB |
-| `src/game/__tests__/phase2Graphics.test.ts` | 98 | 4.3 KB |
-| `src/game/__tests__/phase3LivingWorld.test.ts` | 311 | 10.1 KB |
-| `src/game/__tests__/phase4GameplayDepth.test.ts` | 666 | 21.3 KB |
-| `src/game/__tests__/phase5AudioAndStory.test.ts` | 218 | 7.9 KB |
-| `src/game/__tests__/phase6ShipReady.test.ts` | 292 | 9.2 KB |
-| `src/game/__tests__/save.test.ts` | 113 | 3.2 KB |
-| `src/game/__tests__/spatialGrid.test.ts` | 149 | 5.1 KB |
-| `src/game/__tests__/wantedSystem.test.ts` | 130 | 3.5 KB |
-| `src/game/accessibility.ts` | 206 | 6.3 KB |
-| `src/game/assets/animation.ts` | 68 | 2.0 KB |
-| `src/game/assets/atlasLoader.ts` | 86 | 2.2 KB |
-| `src/game/assets/index.ts` | 40 | 1.2 KB |
-| `src/game/assets/palette.ts` | 67 | 2.9 KB |
-| `src/game/assets/proceduralAtlas.ts` | 811 | 26.1 KB |
-| `src/game/audio.ts` | 862 | 27.9 KB |
-| `src/game/data/marinaMap.json` | 2,766 | 50.8 KB |
-| `src/game/engine.ts` | 1,878 | 64.0 KB |
-| `src/game/i18n.ts` | 258 | 10.9 KB |
-| `src/game/mapLoader.ts` | 521 | 15.5 KB |
-| `src/game/missions.ts` | 1,749 | 50.8 KB |
-| `src/game/pool.ts` | 47 | 1.0 KB |
-| `src/game/render/canvas2dRenderer.ts` | 991 | 30.6 KB |
-| `src/game/render/lighting.ts` | 214 | 6.6 KB |
-| `src/game/render/pixiRenderer.ts` | 1,205 | 41.3 KB |
-| `src/game/render/renderer.ts` | 22 | 0.6 KB |
-| `src/game/rng.ts` | 64 | 1.6 KB |
-| `src/game/save.ts` | 609 | 18.1 KB |
-| `src/game/simTypes.ts` | 288 | 6.1 KB |
-| `src/game/spatialGrid.ts` | 125 | 3.3 KB |
-| `src/game/systems/ai.ts` | 683 | 20.8 KB |
-| `src/game/systems/combat.ts` | 458 | 13.3 KB |
-| `src/game/systems/cutsceneDirector.ts` | 217 | 6.1 KB |
-| `src/game/systems/environment.ts` | 166 | 5.5 KB |
-| `src/game/systems/input.ts` | 485 | 14.9 KB |
-| `src/game/systems/missionRunner.ts` | 633 | 21.3 KB |
-| `src/game/systems/navGrid.ts` | 433 | 13.3 KB |
-| `src/game/systems/spawner.ts` | 829 | 23.5 KB |
-| `src/game/systems/trafficGraph.ts` | 342 | 11.0 KB |
-| `src/game/systems/vehiclePhysics.ts` | 563 | 17.8 KB |
-| `src/game/systems/wantedSystem.ts` | 177 | 5.3 KB |
-| `src/game/types.ts` | 416 | 9.4 KB |
-| `src/game/worldData.ts` | 313 | 7.0 KB |
-| `src/index.css` | 89 | 1.8 KB |
-| `src/main.tsx` | 11 | 0.3 KB |
-| **TOTAL** | **25,502** | **791.0 KB** |
+Benchmarked live against the real `marinaMap.json` world (`5600×4160` world units, `67` buildings, `16` roads, `40` landmarks, `82` street lamps, `22` palms, `25` stunt ramps, `50` film reels) under Node.js `v22.23.5` with JIT warmup before timing:
+
+| Subsystem / Hot-Path Operation | Iterations | Total Time | Mean Latency | Throughput | Est. Per-Frame Cost (60 Hz) | % of 16.67 ms Budget |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `SpatialHashGrid.collidesCircle` (entity collision) | 100,000 | 29.154 ms | **0.2915 µs** | 3,430,102 ops/s | ~0.017 ms (60 entities) | 0.10% |
+| `SpatialHashGrid.queryRect` (67 buildings) | 50,000 | 50.328 ms | **1.0066 µs** | 993,479 ops/s | ~0.020 ms (20 queries) | 0.12% |
+| `NavGrid.findPath` (175×130 grid, cross-district ~35.9 wpts) | 200 | 37.990 ms | **189.96 µs** | 5,264 paths/s | ~0.190 ms (1 amortized/frame) | 1.14% |
+| `computeSolarPosition` + `computeLunarPosition` (NOAA) | 50,000 | 51.017 ms | **1.0203 µs** | 980,063 ops/s | ~0.001 ms (1/frame) | 0.01% |
+| `evaluateGerstnerWave` (3-octave Bay of Bengal ocean) | 100,000 | 32.093 ms | **0.3209 µs** | 3,115,901 ops/s | ~0.013 ms (40 samples) | 0.08% |
+| `stepVehicleSuspension` (2nd-order spring-damper, zero GC) | 100,000 | 50.696 ms | **0.5070 µs** | 1,972,529 ops/s | ~0.012 ms (24 vehicles) | 0.07% |
+| `stepCharacterAnimation` (blend-tree kinematics, zero GC) | 100,000 | 54.585 ms | **0.5459 µs** | 1,831,997 ops/s | ~0.022 ms (40 characters) | 0.13% |
+| `computeChaseCameraPose` + `resolveCameraBuildingCollision` | 50,000 | 269.156 ms | **5.3831 µs** | 185,766 ops/s | ~0.005 ms (1/frame) | 0.03% |
+| `evaluateTitleFlyoverPose` (Catmull-Rom 3D spline) | 50,000 | 15.984 ms | **0.3197 µs** | 3,128,040 ops/s | ~0.0003 ms (Title only) | <0.01% |
+| `classifyMadrasBuilding` (full 67-building batch) | 5,000 | 228.321 ms | **45.664 µs** | 21,899 batches/s | 0.046 ms (startup only) | 0.00% |
+| `computeWetSurfaceParams` (Monsoon PBR modulation) | 100,000 | 9.763 ms | **0.0976 µs** | 10,242,638 ops/s | ~0.0001 ms (1/frame) | <0.01% |
+
+### Startup & Boot Latency Profile
+- **`loadMarinaMap` + `SpatialHashGrid` indexing:** `0.30 ms` (negligible).
+- **`classifyMadrasBuilding` (67 buildings):** `0.046 ms` (negligible).
+- **`NavGrid` construction (`175 × 130 = 22,750` cells):** `214.96 ms` — the single largest synchronous JS boot cost because each cell checks road segments and building grid AABBs sequentially.
+- **Three.js `ThreeRenderer` scene assembly:** Builds static Madras architectural meshes (`cityBuilder.ts`), `InstancedMesh` street lamps (`82`), palm trunks/fronds (`22`), rain/splash particle buffers, and `PMREMGenerator` procedural sky dome environment cubemap once on renderer initialization.
 
 ---
 
-## 8. Complete Source Code Archive
+## 5. 3D WebGL Rendering, Post-Processing & Memory Architecture
 
-Every configuration file, game engine module, renderer, UI component, map data file, and automated unit test in the repository is included verbatim below.
+### 5.1 Modern Rendering Pipeline (`src/game/render/threeRenderer.ts` + `modernPostFx.ts`)
+1. **Base Scene Pass (`RenderPass`):** Three.js `WebGLRenderer` with `ACESFilmicToneMapping` / `AgXToneMapping` (`toneMappingExposure` modulated smoothly across Madras day/night solar altitude), tight directional sun/moon shadow frustum (`±320` world units centered on player anchor for razor-sharp street-level contact shadows), and PBR wet-asphalt roughness/envMapIntensity modulation (`0.69` dry → `0.28` monsoon mirror sheen).
+2. **Selective HDR Bloom (`UnrealBloomPass`):** Captures emissive sodium-vapor street lamps, cinema marquees, vehicle tail/brake/headlamps, muzzle flashes, and neon bazaar signage.
+3. **Sub-Pixel Anti-Aliasing (`FXAAShader`):** Smooths diagonal vehicle silhouettes, Indo-Saracenic roof cornices, and street cables on GPU renderers (automatically updated on viewport resize using physical pixel dimensions `width * dpr`, `height * dpr`).
+4. **Modern Filmic Grading (`ModernCinematicShader`):** Single-pass full-screen shader applying subtle radial chromatic aberration (`0.00075`), split-tone Madras shadow/highlight contrast, anti-banding temporal dither grain (`0.016`), and soft optical vignette (`0.22`), dynamically scaled by time-of-day/weather.
+5. **Software WebGL / SwiftShader Guardrail (`isSoftwareGl`):** Detects `SwiftShader`, `llvmpipe`, `Mesa`, `Microsoft Basic Render`, and `Google` software rasterizers via `WEBGL_debug_renderer_info`, automatically capping DPR to `1.0`, bypassing `EffectComposer` multi-pass post-FX (rendering directly via `renderer.render(scene, camera)`), and disabling PCF shadow maps so headless/software environments remain responsive.
 
-### `package.json` (40 lines)
+### 5.2 Adaptive Quality Presets (`src/game/render/qualityPresets.ts`)
+| Preset | DPR Cap | Shadow Map | Draw Distance | Bloom + FXAA + Cinematic | Target Hardware |
+| --- | ---: | ---: | ---: | --- | --- |
+| `low` | `1.0` | Off / 512 | Compact | Disabled | Software GL / low-end mobile |
+| `medium` | `1.25` | 1024×1024 | Medium | Lightweight | Integrated GPUs / laptops |
+| `high` | `1.5` | 2048×2048 | Full | Full (`Bloom + FXAA + Cinematic`) | Modern desktop / Apple Silicon |
+| `ultra` | `2.0` | 2048×2048 | Extended | Full (`Bloom + FXAA + Cinematic`) | Discrete GPUs / HiDPI displays |
+| `auto` | Dynamic | Dynamic | Dynamic | Rolling 60-frame FPS governor | Default adaptive tier |
+
+### 5.3 Zero-GC Hot-Path Audit
+- **`vehicleRig.ts` (`stepVehicleSuspension`):** Mutates caller-owned `VehicleSuspensionState` and `VehicleKinematicsResult` structs in-place — `0` heap allocations per step.
+- **`characterRig.ts` (`stepCharacterAnimation`):** Mutates `CharacterAnimStateData` in-place — `0` heap allocations per step.
+- **`navGrid.ts` (`NavGrid.findPath`):** Uses generation-stamped `Float32Array` / `Int32Array` / `Uint32Array` scratch buffers and an integer binary min-heap — avoids clearing `22,750` cells on every query.
+- **`viceCamera.ts` (`computeChaseCameraPose` + `resolveCameraBuildingCollision`):** Low street-level GTA Vice City chase camera (`footDistance: 62, footHeight: 28`, `carDistance: 108, carHeight: 36`) with exponential spring damping (`lambda = 7.6` in car) and linear ray-AABB building pullback across `67` buildings (`5.38 µs/frame`).
+
+---
+
+## 6. Prioritized Optimization Recommendations
+
+1. **P1 — Split Vendor & Renderer Chunks (`vite.config.ts`):** Separate `three`, `pixi.js`, and `react` into manual chunks and dynamically `import()` `PixiRenderer` vs `ThreeRenderer` on demand. Expected impact: cuts initial blocking JS payload from `1,948 kB` raw (`544 kB` gzip) down to **~1,150 kB raw (~320 kB gzip)** and improves First Contentful Paint on slow networks.
+2. **P2 — Pre-Bake or Worker-Offload `NavGrid` (`214.96 ms` startup win):** Currently `new NavGrid(...)` rasterizes `22,750` cells synchronously on the main thread during engine boot. Pre-encoding the `Uint8Array` cost grid into `marinaMap.json` (compressed RLE ~2 kB) or computing it in a Web Worker eliminates **>210 ms** of main-thread startup stall.
+3. **P3 — Spatial-Grid Accelerated Camera Raycast (`viceCamera.ts`):** `resolveCameraBuildingCollision` currently iterates all `67` buildings (`5.38 µs/op`). While already tiny at 67 buildings, querying `buildingGrid.queryRect` along the camera segment bounds will keep camera collision `O(1)` if future Madras districts scale to 500+ buildings.
+4. **P4 — Geometry Merging / Instancing for Street Furniture & Facades (`cityBuilder.ts` + `madrasStreetLife.ts`):** Consolidating static Madras balcony trims, shop awnings, and window frames into `BufferGeometryUtils.mergeGeometries` per material bucket reduces Three.js draw calls by an estimated **40–60%** in dense Triplicane/Parry's Corner scenes.
+5. **P5 — Vitest Worker Pool (`vitest.config.ts` / `vite.config.ts`):** Vitest reported `13 workers spawned · ~344 ms startup each`; enabling `pool: 'threads'` with `isolate: false` for pure unit suites reduces CI test wall time from `7.05 s` to **~2.5 s**.
+
+---
+
+## 7. Codebase Inventory
+
+### Summary by Category
+
+| Category | Files | Lines | Size (KB) |
+| --- | ---: | ---: | ---: |
+| 3D / 2D Rendering & Camera | 20 | 11,303 | 389.0 |
+| Core Engine & State | 19 | 8,606 | 265.0 |
+| Simulation Systems | 11 | 5,085 | 156.1 |
+| React UI & HUD | 14 | 4,282 | 174.6 |
+| Automated Tests | 13 | 3,028 | 100.8 |
+| World & Map Data | 1 | 2,766 | 50.8 |
+| App Shell & Styles | 3 | 952 | 28.9 |
+| 3D Asset Pipeline (Blender) | 1 | 204 | 7.9 |
+| Build & Project Config | 5 | 154 | 4.5 |
+| Technical Documentation | 3 | 120 | 9.9 |
+| **Total** | **90** | **36,500** | **1187.5** |
+
+### Complete File Table
+
+| # | File Path | Category | Lines | Bytes |
+| ---: | --- | --- | ---: | ---: |
+| 1 | `package.json` | Build & Project Config | 42 | 1,020 |
+| 2 | `index.html` | Build & Project Config | 30 | 1,251 |
+| 3 | `vite.config.ts` | Build & Project Config | 45 | 1,476 |
+| 4 | `tsconfig.json` | Build & Project Config | 30 | 592 |
+| 5 | `metadata.json` | Build & Project Config | 7 | 245 |
+| 6 | `src/App.tsx` | App Shell & Styles | 848 | 27,352 |
+| 7 | `src/components/CharacterPortrait.tsx` | React UI & HUD | 239 | 6,523 |
+| 8 | `src/components/CutsceneOverlay.tsx` | React UI & HUD | 204 | 6,586 |
+| 9 | `src/components/DebugOverlay.tsx` | React UI & HUD | 60 | 2,618 |
+| 10 | `src/components/DistrictBanner.tsx` | React UI & HUD | 54 | 2,207 |
+| 11 | `src/components/ErrorBoundary.tsx` | React UI & HUD | 121 | 4,124 |
+| 12 | `src/components/GameHud.tsx` | React UI & HUD | 600 | 25,495 |
+| 13 | `src/components/LoadingScreen.tsx` | React UI & HUD | 39 | 1,449 |
+| 14 | `src/components/PauseModal.tsx` | React UI & HUD | 1,398 | 67,072 |
+| 15 | `src/components/Radar.tsx` | React UI & HUD | 275 | 10,296 |
+| 16 | `src/components/ResultOverlays.tsx` | React UI & HUD | 274 | 10,686 |
+| 17 | `src/components/ShopModal.tsx` | React UI & HUD | 469 | 20,440 |
+| 18 | `src/components/TitleScreen.tsx` | React UI & HUD | 268 | 11,220 |
+| 19 | `src/components/TouchControls.tsx` | React UI & HUD | 189 | 6,993 |
+| 20 | `src/components/WeaponWheel.tsx` | React UI & HUD | 92 | 3,074 |
+| 21 | `src/game/__tests__/missionRunner.test.ts` | Automated Tests | 226 | 7,566 |
+| 22 | `src/game/__tests__/phase10RealismDeepDive.test.ts` | Automated Tests | 280 | 8,941 |
+| 23 | `src/game/__tests__/phase2Graphics.test.ts` | Automated Tests | 98 | 4,425 |
+| 24 | `src/game/__tests__/phase3LivingWorld.test.ts` | Automated Tests | 311 | 10,386 |
+| 25 | `src/game/__tests__/phase4GameplayDepth.test.ts` | Automated Tests | 666 | 21,839 |
+| 26 | `src/game/__tests__/phase5AudioAndStory.test.ts` | Automated Tests | 218 | 8,081 |
+| 27 | `src/game/__tests__/phase6ShipReady.test.ts` | Automated Tests | 292 | 9,451 |
+| 28 | `src/game/__tests__/phase7Depth25d.test.ts` | Automated Tests | 166 | 6,714 |
+| 29 | `src/game/__tests__/phase8ViceCamera.test.ts` | Automated Tests | 161 | 5,502 |
+| 30 | `src/game/__tests__/phase9MadrasRealism.test.ts` | Automated Tests | 218 | 8,266 |
+| 31 | `src/game/__tests__/save.test.ts` | Automated Tests | 113 | 3,294 |
+| 32 | `src/game/__tests__/spatialGrid.test.ts` | Automated Tests | 149 | 5,177 |
+| 33 | `src/game/__tests__/wantedSystem.test.ts` | Automated Tests | 130 | 3,618 |
+| 34 | `src/game/accessibility.ts` | Core Engine & State | 206 | 6,480 |
+| 35 | `src/game/assets/animation.ts` | Core Engine & State | 68 | 2,096 |
+| 36 | `src/game/assets/atlasLoader.ts` | Core Engine & State | 86 | 2,206 |
+| 37 | `src/game/assets/index.ts` | Core Engine & State | 40 | 1,205 |
+| 38 | `src/game/assets/palette.ts` | Core Engine & State | 67 | 2,969 |
+| 39 | `src/game/assets/proceduralAtlas.ts` | Core Engine & State | 811 | 26,758 |
+| 40 | `src/game/audio.ts` | Core Engine & State | 862 | 28,544 |
+| 41 | `src/game/data/marinaMap.json` | World & Map Data | 2,766 | 51,981 |
+| 42 | `src/game/engine.ts` | Core Engine & State | 1,963 | 69,139 |
+| 43 | `src/game/i18n.ts` | Core Engine & State | 258 | 11,173 |
+| 44 | `src/game/mapLoader.ts` | Core Engine & State | 521 | 15,854 |
+| 45 | `src/game/missions.ts` | Core Engine & State | 1,749 | 52,044 |
+| 46 | `src/game/pool.ts` | Core Engine & State | 47 | 1,003 |
+| 47 | `src/game/render/cameraModes.ts` | 3D / 2D Rendering & Camera | 122 | 4,114 |
+| 48 | `src/game/render/canvas2dRenderer.ts` | 3D / 2D Rendering & Camera | 1,310 | 42,960 |
+| 49 | `src/game/render/characterRig.ts` | 3D / 2D Rendering & Camera | 269 | 8,583 |
+| 50 | `src/game/render/cityBuilder.ts` | 3D / 2D Rendering & Camera | 745 | 28,100 |
+| 51 | `src/game/render/depth25d.ts` | 3D / 2D Rendering & Camera | 547 | 17,549 |
+| 52 | `src/game/render/lighting.ts` | 3D / 2D Rendering & Camera | 214 | 6,809 |
+| 53 | `src/game/render/madrasStreetLife.ts` | 3D / 2D Rendering & Camera | 333 | 11,453 |
+| 54 | `src/game/render/modelRegistry.ts` | 3D / 2D Rendering & Camera | 123 | 4,082 |
+| 55 | `src/game/render/modernPostFx.ts` | 3D / 2D Rendering & Camera | 112 | 3,707 |
+| 56 | `src/game/render/pixiRenderer.ts` | 3D / 2D Rendering & Camera | 1,494 | 53,488 |
+| 57 | `src/game/render/qualityPresets.ts` | 3D / 2D Rendering & Camera | 126 | 3,119 |
+| 58 | `src/game/render/renderer.ts` | 3D / 2D Rendering & Camera | 34 | 1,422 |
+| 59 | `src/game/render/skyAtmosphere.ts` | 3D / 2D Rendering & Camera | 279 | 10,650 |
+| 60 | `src/game/render/solarPosition.ts` | 3D / 2D Rendering & Camera | 201 | 6,589 |
+| 61 | `src/game/render/threeMaterials.ts` | 3D / 2D Rendering & Camera | 1,094 | 36,199 |
+| 62 | `src/game/render/threeModels.ts` | 3D / 2D Rendering & Camera | 1,300 | 50,331 |
+| 63 | `src/game/render/threeRenderer.ts` | 3D / 2D Rendering & Camera | 2,142 | 83,661 |
+| 64 | `src/game/render/vehicleRig.ts` | 3D / 2D Rendering & Camera | 424 | 11,831 |
+| 65 | `src/game/render/viceCamera.ts` | 3D / 2D Rendering & Camera | 278 | 7,884 |
+| 66 | `src/game/render/waterMonsoon.ts` | 3D / 2D Rendering & Camera | 156 | 5,820 |
+| 67 | `src/game/rng.ts` | Core Engine & State | 64 | 1,671 |
+| 68 | `src/game/save.ts` | Core Engine & State | 640 | 19,789 |
+| 69 | `src/game/scale.ts` | Core Engine & State | 68 | 3,176 |
+| 70 | `src/game/simTypes.ts` | Core Engine & State | 288 | 6,280 |
+| 71 | `src/game/spatialGrid.ts` | Core Engine & State | 125 | 3,389 |
+| 72 | `src/game/systems/ai.ts` | Simulation Systems | 683 | 21,329 |
+| 73 | `src/game/systems/combat.ts` | Simulation Systems | 458 | 13,583 |
+| 74 | `src/game/systems/cutsceneDirector.ts` | Simulation Systems | 217 | 6,219 |
+| 75 | `src/game/systems/environment.ts` | Simulation Systems | 166 | 5,589 |
+| 76 | `src/game/systems/input.ts` | Simulation Systems | 584 | 18,604 |
+| 77 | `src/game/systems/missionRunner.ts` | Simulation Systems | 633 | 21,820 |
+| 78 | `src/game/systems/navGrid.ts` | Simulation Systems | 433 | 13,603 |
+| 79 | `src/game/systems/spawner.ts` | Simulation Systems | 829 | 24,110 |
+| 80 | `src/game/systems/trafficGraph.ts` | Simulation Systems | 342 | 11,307 |
+| 81 | `src/game/systems/vehiclePhysics.ts` | Simulation Systems | 563 | 18,259 |
+| 82 | `src/game/systems/wantedSystem.ts` | Simulation Systems | 177 | 5,441 |
+| 83 | `src/game/types.ts` | Core Engine & State | 430 | 10,419 |
+| 84 | `src/game/worldData.ts` | Core Engine & State | 313 | 7,167 |
+| 85 | `src/index.css` | App Shell & Styles | 93 | 1,985 |
+| 86 | `src/main.tsx` | App Shell & Styles | 11 | 268 |
+| 87 | `docs/LIGHTING.md` | Technical Documentation | 36 | 2,991 |
+| 88 | `docs/SCALE_CONTRACT.md` | Technical Documentation | 60 | 4,623 |
+| 89 | `docs/UI.md` | Technical Documentation | 24 | 2,483 |
+| 90 | `tools/blender/build_assets.py` | 3D Asset Pipeline (Blender) | 204 | 8,084 |
+
+---
+
+## 8. Complete Source Code Appendix
+
+All **90 source files** (36,500 lines) are embedded verbatim below in alphabetical/grouped order.
+
+### 1. `package.json`
+> Category: Build & Project Config · Lines: 42 · Size: 1,020 bytes
 
 ```json
 {
@@ -202,6 +275,7 @@ Every configuration file, game engine module, renderer, UI component, map data f
   "dependencies": {
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.3.3",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
@@ -210,6 +284,7 @@ Every configuration file, game engine module, renderer, UI component, map data f
     "pixi.js": "^8.23.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "three": "^0.187.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {
@@ -225,20 +300,11 @@ Every configuration file, game engine module, renderer, UI component, map data f
     "vitest": "^5.1.2"
   }
 }
+
 ```
 
-### `metadata.json` (7 lines)
-
-```json
-{
-  "name": "Marina Nights",
-  "description": "A top-down 2D Neon Monsoon 1987 open-world crime game set in the coastal port city of Marina.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
-```
-
-### `index.html` (30 lines)
+### 2. `index.html`
+> Category: Build & Project Config · Lines: 30 · Size: 1,251 bytes
 
 ```html
 <!doctype html>
@@ -246,67 +312,35 @@ Every configuration file, game engine module, renderer, UI component, map data f
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Marina Nights — 1987 Neon Monsoon Open-World Game</title>
+    <title>Marina Nights — 1987 Madras Open-World 3D</title>
     <meta
       name="description"
-      content="Marina Nights: A top-down 2D open-world crime game set in a neon-lit 1987 Indian coastal port city."
+      content="Marina Nights: A realistic 3D open-world crime game set along the monsoon-lit coast of 1987 Madras."
     />
     <meta property="og:title" content="Marina Nights" />
     <meta
       property="og:description"
-      content="A top-down 2D Neon Monsoon 1987 open-world crime game across four coastal districts."
+      content="A realistic 3D open-world crime game set across four coastal districts of 1987 Madras."
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;600;700&family=Silkscreen:wght@400;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;700&family=Outfit:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[#060d14] text-[#eef6f8] antialiased overflow-hidden select-none">
+  <body class="bg-[#060a10] text-[#f2f6fa] antialiased overflow-hidden select-none">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
+
 ```
 
-### `tsconfig.json` (30 lines)
-
-```json
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "experimentalDecorators": true,
-    "useDefineForClassFields": false,
-    "module": "ESNext",
-    "types": ["vite/client"],
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "skipLibCheck": true,
-    "moduleResolution": "bundler",
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "moduleDetection": "force",
-    "allowJs": true,
-    "jsx": "react-jsx",
-    "paths": {
-      "@/*": [
-        "./*"
-      ]
-    },
-    "allowImportingTsExtensions": true,
-    "noEmit": true
-  },
-  "exclude": ["dist"]
-}
-```
-
-### `vite.config.ts` (45 lines)
+### 3. `vite.config.ts`
+> Category: Build & Project Config · Lines: 45 · Size: 1,476 bytes
 
 ```ts
 import tailwindcss from '@tailwindcss/vite';
@@ -353,27 +387,65 @@ export default defineConfig(() => {
     },
   };
 });
+
 ```
 
-### `.env.example` (10 lines)
+### 4. `tsconfig.json`
+> Category: Build & Project Config · Lines: 30 · Size: 592 bytes
 
-```text
-# GEMINI_API_KEY: Required for Gemini AI API calls.
-# AI Studio automatically injects this at runtime from user secrets.
-# Users configure this via the Secrets panel in the AI Studio UI.
-GEMINI_API_KEY="MY_GEMINI_API_KEY"
+```json
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "module": "ESNext",
+    "types": ["vite/client"],
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "allowJs": true,
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": [
+        "./*"
+      ]
+    },
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "exclude": ["dist"]
+}
 
-# APP_URL: The URL where this applet is hosted.
-# AI Studio automatically injects this at runtime with the Cloud Run service URL.
-# Used for self-referential links, OAuth callbacks, and API endpoints.
-APP_URL="MY_APP_URL"
 ```
 
-### `src/App.tsx` (788 lines)
+### 5. `metadata.json`
+> Category: Build & Project Config · Lines: 7 · Size: 245 bytes
+
+```json
+{
+  "name": "Marina Nights",
+  "description": "A top-down 2D Neon Monsoon 1987 open-world crime game set in the coastal port city of Marina.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+
+```
+
+### 6. `src/App.tsx`
+> Category: App Shell & Styles · Lines: 848 · Size: 27,352 bytes
 
 ```tsx
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CutsceneOverlay } from './components/CutsceneOverlay';
+import { DebugOverlay } from './components/DebugOverlay';
 import { GameHud } from './components/GameHud';
 import { LoadingScreen } from './components/LoadingScreen';
 import { PauseModal, PauseTab } from './components/PauseModal';
@@ -391,7 +463,9 @@ import { MarinaEngine } from './game/engine';
 import { MAIN_MISSIONS } from './game/missions';
 import { Canvas2DRenderer } from './game/render/canvas2dRenderer';
 import { PixiRenderer } from './game/render/pixiRenderer';
+import type { RenderDebugStats } from './game/render/qualityPresets';
 import { Renderer } from './game/render/renderer';
+import { ThreeRenderer } from './game/render/threeRenderer';
 import {
   autosaveState,
   DEFAULT_SAVE,
@@ -502,7 +576,10 @@ export default function App() {
     percent: 4,
   });
   const [assetsReady, setAssetsReady] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugStats, setDebugStats] = useState<RenderDebugStats | null>(null);
 
+  const cameraMode = settings.cameraMode ?? 'third_person';
   const rendererPref = settings.rendererPreference ?? 'webgl';
 
   // Refs for stable callbacks inside engine
@@ -560,7 +637,22 @@ export default function App() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       let activeRenderer: Renderer;
-      if (rendererPref === 'webgl') {
+      if (cameraMode === 'third_person') {
+        try {
+          setLoadingProgress({ stage: 'Building 3D Vice City coastline...', percent: 96 });
+          activeRenderer = new ThreeRenderer(canvas, w, h, dpr);
+        } catch {
+          if (rendererPref === 'webgl') {
+            try {
+              activeRenderer = await PixiRenderer.create(canvas, atlas, w, h, dpr);
+            } catch {
+              activeRenderer = new Canvas2DRenderer(canvas, atlas);
+            }
+          } else {
+            activeRenderer = new Canvas2DRenderer(canvas, atlas);
+          }
+        }
+      } else if (rendererPref === 'webgl') {
         try {
           setLoadingProgress({ stage: 'Starting PixiJS WebGL renderer...', percent: 96 });
           activeRenderer = await PixiRenderer.create(canvas, atlas, w, h, dpr);
@@ -656,6 +748,10 @@ export default function App() {
               setShopViewState(engine.getShopViewState());
             }
           },
+          onSettingsChanged: (nextSettings) => {
+            setSettings(nextSettings);
+            persistSettings(nextSettings);
+          },
         },
         activeRenderer,
         atlas
@@ -683,7 +779,7 @@ export default function App() {
       engineRef.current = null;
       audioRef.current = null;
     };
-  }, [rendererPref]);
+  }, [cameraMode, rendererPref]);
 
   const handleUpdateSettings = useCallback((next: GameSettings) => {
     setSettings(next);
@@ -980,6 +1076,10 @@ export default function App() {
     engineRef.current?.selectWeapon(w);
   }, []);
 
+  const handleWeaponWheelToggle = useCallback((open: boolean) => {
+    engineRef.current?.setWeaponWheelOpen(open);
+  }, []);
+
   const handleTouchStick = useCallback((x: number, y: number) => {
     engineRef.current?.setVirtualStick(x, y);
   }, []);
@@ -992,12 +1092,38 @@ export default function App() {
     engineRef.current?.triggerVirtualAction(action);
   }, []);
 
+  // F3 toggle for live 3D graphics & astronomical solar telemetry overlay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'F3') {
+        e.preventDefault();
+        setDebugOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Poll GPU & solar telemetry at 4 Hz only when the F3 overlay is open
+  useEffect(() => {
+    if (!debugOpen) {
+      setDebugStats(null);
+      return;
+    }
+    const sample = () => {
+      setDebugStats(engineRef.current?.getDebugStats() ?? null);
+    };
+    sample();
+    const timer = window.setInterval(sample, 250);
+    return () => window.clearInterval(timer);
+  }, [debugOpen]);
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#060d14]">
       {/* Isolated Full-Viewport 60fps Canvas Container (fresh DOM canvas per renderer backend) */}
       <div className="absolute inset-0">
         <canvas
-          key={rendererPref}
+          key={`${cameraMode}_${rendererPref}`}
           ref={canvasRef}
           className="block w-full h-full cursor-crosshair"
         />
@@ -1049,8 +1175,10 @@ export default function App() {
               setScreen('PAUSED');
             }}
             onCycleRadio={() => engineRef.current?.cycleRadio()}
+            onCycleCamera={() => engineRef.current?.cycleCameraPreset()}
             onToggleMute={handleToggleMute}
             onSelectWeapon={handleSelectWeapon}
+            onWeaponWheelToggle={handleWeaponWheelToggle}
           />
           <TouchControls
             mode={settings.touchControls ?? 'auto'}
@@ -1061,6 +1189,9 @@ export default function App() {
           />
         </>
       )}
+
+      {/* Optional F3 3D Graphics & Astronomical Telemetry Overlay (off by default) */}
+      <DebugOverlay visible={debugOpen} stats={debugStats} />
 
       {/* Live Cutscenes (Camera Pans, Scripted NPCs, Shake, Transitions & Skippable) */}
       {screen === 'CUTSCENE' && activeCutscene && (
@@ -1159,9 +1290,11 @@ export default function App() {
     </div>
   );
 }
+
 ```
 
-### `src/components/CharacterPortrait.tsx` (239 lines)
+### 7. `src/components/CharacterPortrait.tsx`
+> Category: React UI & HUD · Lines: 239 · Size: 6,523 bytes
 
 ```tsx
 import React from 'react';
@@ -1402,9 +1535,11 @@ export const CharacterPortrait: React.FC<Props> = ({ character, expression, size
     </svg>
   );
 };
+
 ```
 
-### `src/components/CutsceneOverlay.tsx` (204 lines)
+### 8. `src/components/CutsceneOverlay.tsx`
+> Category: React UI & HUD · Lines: 204 · Size: 6,586 bytes
 
 ```tsx
 import React, { useEffect, useState } from 'react';
@@ -1610,9 +1745,137 @@ export const CutsceneOverlay: React.FC<CutsceneOverlayProps> = ({
     </div>
   );
 };
+
 ```
 
-### `src/components/ErrorBoundary.tsx` (121 lines)
+### 9. `src/components/DebugOverlay.tsx`
+> Category: React UI & HUD · Lines: 60 · Size: 2,618 bytes
+
+```tsx
+import React from 'react';
+import type { RenderDebugStats } from '../game/render/qualityPresets';
+
+interface DebugOverlayProps {
+  visible: boolean;
+  stats: RenderDebugStats | null;
+}
+
+/**
+ * F3 Real-Time 3D Graphics & Solar Telemetry Overlay (off by default).
+ * Displays live renderer.info metrics, active QualityPreset, solar altitude/azimuth,
+ * Kelvin colour temperature, and real-world metric coordinates.
+ */
+export const DebugOverlay: React.FC<DebugOverlayProps> = ({ visible, stats }) => {
+  if (!visible || !stats) return null;
+
+  return (
+    <div className="fixed top-16 left-4 z-30 pointer-events-none bg-[#050c14]/92 border border-[#00e5ff]/35 px-3.5 py-2.5 text-[11px] font-mono-num text-[#d8e9f2] tabular-nums min-w-[248px]">
+      <div className="flex items-center justify-between text-[#00e5ff] font-bold pb-1 mb-1 border-b border-[#00e5ff]/20">
+        <span>MADRAS 1987 · 3D TELEMETRY (F3)</span>
+        <span>{stats.preset}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-x-4 gap-y-0.5">
+        <span className="text-[#8aa4b5]">FPS / Frame</span>
+        <span className="text-right">
+          {stats.fps} fps ({stats.frameMs.toFixed(1)} ms)
+        </span>
+        <span className="text-[#8aa4b5]">Draw Calls</span>
+        <span className="text-right">{stats.drawCalls}</span>
+        <span className="text-[#8aa4b5]">Triangles</span>
+        <span className="text-right">{stats.triangles.toLocaleString('en-US')}</span>
+        <span className="text-[#8aa4b5]">Geo / Textures</span>
+        <span className="text-right">
+          {stats.geometries} / {stats.textures}
+        </span>
+        <span className="text-[#8aa4b5]">Est. VRAM</span>
+        <span className="text-right">{stats.estVramMb.toFixed(1)} MB</span>
+        <span className="text-[#8aa4b5]">Point Lights</span>
+        <span className="text-right">{stats.activeLights} active</span>
+        <span className="text-[#8aa4b5]">Sun Alt / Az</span>
+        <span className="text-right">
+          {stats.solarAltDeg.toFixed(1)}° / {stats.solarAzDeg}°
+        </span>
+        <span className="text-[#8aa4b5]">Color Temp</span>
+        <span className="text-right">{stats.colorTempK} K</span>
+        <span className="text-[#8aa4b5]">Pos (metres)</span>
+        <span className="text-right">
+          E {stats.worldXMeters}m · S {stats.worldZMeters}m
+        </span>
+        {stats.isSoftwareGl && (
+          <>
+            <span className="text-[#ffd166]">Backend</span>
+            <span className="text-right text-[#ffd166]">Software WebGL</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+```
+
+### 10. `src/components/DistrictBanner.tsx`
+> Category: React UI & HUD · Lines: 54 · Size: 2,207 bytes
+
+```tsx
+import React, { useEffect, useRef, useState } from 'react';
+import type { DistrictId } from '../game/types';
+
+interface DistrictBannerProps {
+  district: DistrictId;
+  districtLabel: string;
+}
+
+const MADRAS_TAMIL_SUBTITLES: Record<DistrictId, { tamil: string; vibe: string }> = {
+  old_town: { tamil: 'ஜார்ஜ் டவுன் · பஜார்', vibe: 'George Town Spice & Bazaar Quarter' },
+  harbour_row: { tamil: 'துறைமுகம் · ராயபுரம்', vibe: 'Madras Port & Docks Waterfront' },
+  film_street: { tamil: 'அண்ணா சாலை · சினிமா', vibe: 'Mount Road Cinema & Studio Strip' },
+  marina_hills: { tamil: 'மயிலாப்பூர் · மரீனா', vibe: 'Mylapore Temple & Marina Promenade' },
+};
+
+/**
+ * 1987 Madras GTA-style District Reveal Banner
+ * Appears smoothly for 3.2 seconds when Kai crosses into a new district, then fades cleanly away.
+ */
+export const DistrictBanner: React.FC<DistrictBannerProps> = ({ district, districtLabel }) => {
+  const [visible, setVisible] = useState(false);
+  const prevDistrictRef = useRef<DistrictId | null>(null);
+
+  useEffect(() => {
+    if (prevDistrictRef.current === null) {
+      prevDistrictRef.current = district;
+      return;
+    }
+    if (prevDistrictRef.current === district) return;
+    prevDistrictRef.current = district;
+    setVisible(true);
+    const id = window.setTimeout(() => setVisible(false), 3200);
+    return () => window.clearTimeout(id);
+  }, [district]);
+
+  if (!visible) return null;
+  const meta = MADRAS_TAMIL_SUBTITLES[district];
+
+  return (
+    <div
+      className="fixed bottom-24 right-6 z-20 pointer-events-none text-right transition-opacity duration-300"
+      aria-live="polite"
+    >
+      <div className="bg-[#060f18]/88 border border-[#ffd166]/35 px-4 py-2.5">
+        <div className="text-lg md:text-2xl font-pixel tracking-wider text-[#ffd166] drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)]">
+          {districtLabel}
+        </div>
+        <div className="text-xs font-medium text-[#00e5ff] mt-0.5">{meta.tamil}</div>
+        <div className="text-[10px] font-mono-num text-[#9cb5c4] mt-0.5">{meta.vibe}</div>
+      </div>
+    </div>
+  );
+};
+
+```
+
+### 11. `src/components/ErrorBoundary.tsx`
+> Category: React UI & HUD · Lines: 121 · Size: 4,124 bytes
 
 ```tsx
 import React from 'react';
@@ -1735,22 +1998,27 @@ export class ErrorBoundary extends React.Component<
     );
   }
 }
+
 ```
 
-### `src/components/GameHud.tsx` (549 lines)
+### 12. `src/components/GameHud.tsx`
+> Category: React UI & HUD · Lines: 600 · Size: 25,495 bytes
 
 ```tsx
-import React, { useEffect, useState } from 'react';
-import { Gamepad2, Map, Pause, Radio, Save, Volume2, VolumeX } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Crosshair, Gamepad2, Map, Pause, Radio, Save, Video, Volume2, VolumeX } from 'lucide-react';
 import {
-  AccessiblePalette,
   DEFAULT_KEY_BINDINGS,
   formatKeyLabel,
   getAccessiblePalette,
 } from '../game/accessibility';
 import { getTextSpeedConfig, t } from '../game/i18n';
+import { VICE_CAMERA_PRESET_LABELS } from '../game/render/viceCamera';
 import { GameSettings, HudSnapshot, WeaponId } from '../game/types';
-import { BAY_EAST_X, ROADS, SEA_START_Y, WEAPONS } from '../game/worldData';
+import { WEAPONS } from '../game/worldData';
+import { DistrictBanner } from './DistrictBanner';
+import { Radar } from './Radar';
+import { WeaponWheel } from './WeaponWheel';
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -1759,8 +2027,10 @@ interface GameHudProps {
   onTogglePause: () => void;
   onToggleMap: () => void;
   onCycleRadio: () => void;
+  onCycleCamera: () => void;
   onToggleMute: () => void;
   onSelectWeapon: (w: WeaponId) => void;
+  onWeaponWheelToggle?: (open: boolean) => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -1770,8 +2040,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   onTogglePause,
   onToggleMap,
   onCycleRadio,
+  onCycleCamera,
   onToggleMute,
   onSelectWeapon,
+  onWeaponWheelToggle,
 }) => {
   const locale = settings?.locale ?? 'en';
   const subtitlesEnabled = settings?.subtitlesEnabled !== false;
@@ -1780,8 +2052,20 @@ export const GameHud: React.FC<GameHudProps> = ({
   const reducedFlashing = Boolean(settings?.reducedFlashing);
   const palette = getAccessiblePalette(settings?.colorblindMode);
   const dodgeKeyLabel = formatKeyLabel(settings?.keyBindings?.dodge ?? DEFAULT_KEY_BINDINGS.dodge);
-  // Animated ticking cash counter (GDD Section 2.1)
+
+  // Animated ticking cash counter with gain/loss colour flash
   const [displayCash, setDisplayCash] = useState(hud.cash);
+  const [cashFlash, setCashFlash] = useState<'none' | 'gain' | 'loss'>('none');
+  const prevCashRef = useRef(hud.cash);
+  useEffect(() => {
+    if (hud.cash !== prevCashRef.current) {
+      setCashFlash(hud.cash > prevCashRef.current ? 'gain' : 'loss');
+      prevCashRef.current = hud.cash;
+      const ft = window.setTimeout(() => setCashFlash('none'), 520);
+      return () => window.clearTimeout(ft);
+    }
+  }, [hud.cash]);
+
   useEffect(() => {
     if (displayCash === hud.cash) return;
     const diff = hud.cash - displayCash;
@@ -1794,6 +2078,45 @@ export const GameHud: React.FC<GameHudProps> = ({
     }, 28);
     return () => window.clearTimeout(timer);
   }, [hud.cash, displayCash]);
+
+  // Interactive GTA Weapon Wheel (Tab key or HUD button) with slow-motion time dilation
+  const [wheelOpen, setWheelOpen] = useState(false);
+  useEffect(() => {
+    onWeaponWheelToggle?.(wheelOpen);
+    return () => {
+      if (wheelOpen) onWeaponWheelToggle?.(false);
+    };
+  }, [wheelOpen, onWeaponWheelToggle]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Tab' && !e.repeat) {
+        e.preventDefault();
+        setWheelOpen((prev) => !prev);
+      } else if (e.code === 'Escape' && wheelOpen) {
+        setWheelOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [wheelOpen]);
+
+  // Brief damage border flash when player takes health/armour damage
+  const [damageFlash, setDamageFlash] = useState(false);
+  const prevVitalRef = useRef(hud.health + hud.armour);
+  useEffect(() => {
+    const total = hud.health + hud.armour;
+    if (total < prevVitalRef.current) {
+      prevVitalRef.current = total;
+      if (!reducedFlashing) {
+        setDamageFlash(true);
+        const dt = window.setTimeout(() => setDamageFlash(false), 220);
+        return () => window.clearTimeout(dt);
+      }
+    } else {
+      prevVitalRef.current = total;
+    }
+  }, [hud.health, hud.armour, reducedFlashing]);
 
   // Typewriter reveal whenever objective text changes (respects textSpeed option)
   const [typedObjective, setTypedObjective] = useState('');
@@ -1816,71 +2139,118 @@ export const GameHud: React.FC<GameHudProps> = ({
   }, [hud.objectiveText, textSpeed]);
 
   const weaponInfo = WEAPONS[hud.weapon];
+  const speedPct = Math.min(100, Math.round((hud.vehicleSpeedKmh / 145) * 100));
 
   return (
-    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-5">
+    <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-6">
+      {/* CENTER THIRD-PERSON AIMING RETICLE (on foot in 3D mode, clean & unobtrusive) */}
+      {hud.rendererKind === 'webgl3d' && !hud.inVehicle && !wheelOpen && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 flex items-center justify-center pointer-events-none z-10"
+        >
+          <svg width="26" height="26" viewBox="0 0 26 26" className="opacity-75">
+            <circle
+              cx="13"
+              cy="13"
+              r="1.6"
+              fill={hud.weapon === 'fists' ? '#ffffff' : '#ff2e7a'}
+            />
+            {hud.weapon !== 'fists' && (
+              <g stroke="#ffffff" strokeWidth="1.2" strokeOpacity="0.85">
+                <line x1="13" y1="3" x2="13" y2="8" />
+                <line x1="13" y1="18" x2="13" y2="23" />
+                <line x1="3" y1="13" x2="8" y2="13" />
+                <line x1="18" y1="13" x2="23" y2="13" />
+              </g>
+            )}
+          </svg>
+        </div>
+      )}
+
       {/* TOP ROW */}
       <div className="flex items-start justify-between gap-4">
-        {/* Top-Left: Mission Title + Radio Station Popup */}
+        {/* Top-Left: Modern Minimal Mission Tracker + Radio Toast */}
         <div className="flex flex-col gap-2 max-w-sm">
           {hud.activeMissionTitle ? (
-            <div className="bg-[#07111a]/88 border border-[#00e5ff]/25 px-3.5 py-2">
-              <div className="flex items-center gap-2 text-[11px] font-mono-num text-[#00e5ff]">
-                <span>{hud.activeMissionAct > 0 ? `ACT ${hud.activeMissionAct}` : 'SIDE JOB'}</span>
-                <span aria-hidden="true">·</span>
-                <span className="text-[#eef6f8] font-pixel">{hud.activeMissionTitle}</span>
+            <div className="rounded-lg bg-[#070b12]/82 border border-white/10 px-4 py-2.5">
+              <div className="flex items-center gap-2 text-xs">
+                <span className="font-mono-num uppercase text-amber-300 font-semibold">
+                  {hud.activeMissionAct > 0 ? `Act ${hud.activeMissionAct}` : 'Side Job'}
+                </span>
+                <span aria-hidden="true" className="text-slate-500">·</span>
+                <span className="font-display text-base uppercase tracking-wide text-white">
+                  {hud.activeMissionTitle}
+                </span>
               </div>
-              <div className="flex items-center gap-3 mt-1 text-xs font-mono-num text-[#ffd166]">
-                {hud.objectiveProgress && <span>{hud.objectiveProgress}</span>}
-                {hud.timerSeconds !== null && (
-                  <span className={hud.timerSeconds <= 15 ? 'text-[#ff3b5c] font-bold' : 'text-[#eef6f8]'}>
-                    TIME {Math.floor(hud.timerSeconds / 60)}:{String(hud.timerSeconds % 60).padStart(2, '0')}
-                  </span>
-                )}
-              </div>
+              {(hud.objectiveProgress || hud.timerSeconds !== null) && (
+                <div className="flex items-center gap-3 mt-1 text-xs font-mono-num">
+                  {hud.objectiveProgress && (
+                    <span className="text-slate-200">{hud.objectiveProgress}</span>
+                  )}
+                  {hud.timerSeconds !== null && (
+                    <span
+                      className={
+                        hud.timerSeconds <= 15
+                          ? 'text-rose-400 font-bold'
+                          : 'text-amber-300 font-semibold'
+                      }
+                    >
+                      {Math.floor(hud.timerSeconds / 60)}:
+                      {String(hud.timerSeconds % 60).padStart(2, '0')}
+                    </span>
+                  )}
+                </div>
+              )}
               {hud.goldHint && (
-                <div className="mt-1 text-[10px] font-mono-num text-[#9cb5c4]">
-                  <span className="text-[#ffd166]">★ GOLD:</span> {hud.goldHint}
+                <div className="mt-1 text-[11px] text-slate-400">
+                  <span className="text-amber-300 font-medium">Gold:</span> {hud.goldHint}
                 </div>
               )}
             </div>
           ) : (
-            <div className="bg-[#07111a]/80 border border-[#00e5ff]/20 px-3 py-1.5 text-xs font-mono-num text-[#9cb5c4]">
-              FREE ROAM · {hud.completionPct ?? 0}% · {hud.reelsCount}/{hud.totalReels} REELS · {hud.jumpsCount}/{hud.totalJumps} JUMPS
+            <div className="rounded-lg bg-[#070b12]/72 border border-white/8 px-3.5 py-2 text-xs font-mono-num text-slate-300">
+              Free Roam · {hud.completionPct ?? 0}% · {hud.reelsCount}/{hud.totalReels} Reels ·{' '}
+              {hud.jumpsCount}/{hud.totalJumps} Jumps
             </div>
           )}
 
-          {/* Quiet Autosave / Gamepad indicator row */}
+          {/* Quiet Autosave / Gamepad status row */}
           {((hud.autosavePulse ?? 0) > 0 || hud.gamepadConnected) && (
-            <div className="flex items-center gap-2 text-[10px] font-mono-num">
+            <div className="flex items-center gap-3 text-[11px] font-mono-num text-slate-300 px-1">
               {(hud.autosavePulse ?? 0) > 0 && (
-                <div className="flex items-center gap-1.5 bg-[#07111a]/90 border border-[#00e5ff]/35 px-2.5 py-1 text-[#00e5ff]">
-                  <Save className="w-3 h-3" />
-                  <span>AUTOSAVED</span>
-                </div>
+                <span className="flex items-center gap-1.5 text-cyan-300">
+                  <Save className="w-3.5 h-3.5" />
+                  <span>Autosaved</span>
+                </span>
               )}
               {hud.gamepadConnected && (
-                <div className="flex items-center gap-1.5 bg-[#07111a]/88 border border-[#ffd166]/35 px-2.5 py-1 text-[#ffd166]">
-                  <Gamepad2 className="w-3 h-3" />
-                  <span>GAMEPAD</span>
-                </div>
+                <span className="flex items-center gap-1.5 text-amber-300">
+                  <Gamepad2 className="w-3.5 h-3.5" />
+                  <span>Gamepad</span>
+                </span>
               )}
             </div>
           )}
 
-          {/* Radio Station Popup with vinyl/cassette SVG art */}
+          {/* Radio Station Toast */}
           {hud.radioPopupTimer > 0 && (
-            <div className="flex items-center gap-3 bg-[#091420]/94 border border-[#ff2e88]/40 px-3 py-2 transition-opacity">
-              <svg width="34" height="34" viewBox="0 0 36 36" className="shrink-0" aria-hidden="true">
-                <rect width="36" height="36" rx="4" fill="#122233" />
-                <circle cx="18" cy="18" r="12" fill="#071018" stroke={hud.radioStation.accent} strokeWidth="2" />
-                <circle cx="18" cy="18" r="4" fill={hud.radioStation.accent} />
+            <div className="flex items-center gap-3 rounded-lg bg-[#080d16]/90 border border-white/12 px-3.5 py-2.5 transition-opacity">
+              <svg width="32" height="32" viewBox="0 0 36 36" className="shrink-0" aria-hidden="true">
+                <rect width="36" height="36" rx="8" fill="#111a28" />
+                <circle cx="18" cy="18" r="11" fill="#060a10" stroke={hud.radioStation.accent} strokeWidth="2" />
+                <circle cx="18" cy="18" r="3.5" fill={hud.radioStation.accent} />
               </svg>
               <div className="min-w-0">
-                <div className="text-xs font-pixel truncate" style={{ color: hud.radioStation.accent }}>
+                <div
+                  className="font-display text-base uppercase tracking-wide truncate leading-tight"
+                  style={{ color: hud.radioStation.accent }}
+                >
                   {hud.radioStation.name}
                 </div>
-                <div className="text-[11px] text-[#b4cad6] truncate">{hud.radioStation.host}</div>
+                <div className="text-[11px] text-slate-400 truncate">
+                  {hud.radioStation.freq} · {hud.radioStation.host}
+                </div>
               </div>
             </div>
           )}
@@ -1889,17 +2259,17 @@ export const GameHud: React.FC<GameHudProps> = ({
         {/* Top-Center: Boss Bar, Stealth Meter, VIP Health & Toast */}
         <div className="flex flex-col items-center gap-2">
           {hud.bossHpPct !== null && hud.bossName && (
-            <div className="bg-[#07111a]/92 border border-[#ffd166]/55 px-4 py-2 min-w-[260px] md:min-w-[340px]">
-              <div className="flex items-center justify-between gap-3 text-[11px] font-pixel text-[#ffd166] mb-1">
+            <div className="rounded-lg bg-[#070b12]/88 border border-amber-400/35 px-4 py-2.5 min-w-[260px] md:min-w-[340px]">
+              <div className="flex items-center justify-between gap-3 font-display text-base uppercase tracking-wide text-amber-300 mb-1.5">
                 <span>
                   {hud.bossName}
-                  {hud.bossPhase ? ` · PHASE ${hud.bossPhase}` : ''}
+                  {hud.bossPhase ? ` · Phase ${hud.bossPhase}` : ''}
                 </span>
-                <span className="font-mono-num">{hud.bossHpPct}%</span>
+                <span className="font-mono-num text-xs text-white">{hud.bossHpPct}%</span>
               </div>
-              <div className="w-full h-2.5 bg-[#1b2936]">
+              <div className="w-full h-2 rounded-full bg-white/12 overflow-hidden">
                 <div
-                  className="h-full bg-[#ff2e88] transition-all duration-150"
+                  className="h-full bg-gradient-to-r from-[#ff2e7a] to-[#f43f5e] transition-all duration-150"
                   style={{ width: `${hud.bossHpPct}%` }}
                 />
               </div>
@@ -1907,8 +2277,8 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {hud.stealthAlertPct !== null && hud.stealthAlertPct !== undefined && (
-            <div className="bg-[#07111a]/92 border border-[#00e5ff]/45 px-4 py-1.5 min-w-[220px]">
-              <div className="flex items-center justify-between text-[10px] font-pixel mb-1">
+            <div className="rounded-lg bg-[#070b12]/88 border border-white/12 px-4 py-2 min-w-[220px]">
+              <div className="flex items-center justify-between text-xs font-medium mb-1.5">
                 <span
                   style={{
                     color:
@@ -1920,14 +2290,14 @@ export const GameHud: React.FC<GameHudProps> = ({
                   }}
                 >
                   {hud.stealthAlertPct >= 65
-                    ? 'GUARD ALERT!'
+                    ? 'Guard Alert'
                     : hud.stealthAlertPct >= 25
-                      ? 'SUSPICIOUS'
-                      : 'STEALTH · HIDDEN'}
+                      ? 'Suspicious'
+                      : 'Hidden'}
                 </span>
-                <span className="font-mono-num text-[#eef6f8]">{hud.stealthAlertPct}%</span>
+                <span className="font-mono-num text-white">{hud.stealthAlertPct}%</span>
               </div>
-              <div className="w-full h-1.5 bg-[#1b2936]">
+              <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
                 <div
                   className="h-full transition-all duration-100"
                   style={{
@@ -1945,18 +2315,15 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {hud.vipHpPct !== null && hud.vipHpPct !== undefined && hud.vipName && (
-            <div
-              className="bg-[#07111a]/92 border px-4 py-1.5 min-w-[240px]"
-              style={{ borderColor: `${palette.ally}88` }}
-            >
+            <div className="rounded-lg bg-[#070b12]/88 border border-white/12 px-4 py-2 min-w-[240px]">
               <div
-                className="flex items-center justify-between text-[10px] font-pixel mb-1"
+                className="flex items-center justify-between text-xs font-semibold mb-1.5"
                 style={{ color: palette.ally }}
               >
-                <span>ESCORT · {hud.vipName}</span>
+                <span>Escort · {hud.vipName}</span>
                 <span className="font-mono-num">{hud.vipHpPct}%</span>
               </div>
-              <div className="w-full h-2 bg-[#1b2936]">
+              <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
                 <div
                   className="h-full transition-all duration-150"
                   style={{
@@ -1969,26 +2336,55 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {hud.toastText && (
-            <div className="bg-[#08131e]/92 border border-[#ffd166]/45 px-4 py-1.5 text-xs font-pixel text-[#ffd166] tracking-wide">
+            <div className="rounded-lg bg-[#070b12]/90 border border-amber-400/35 px-4 py-2 text-xs font-medium text-amber-200 tracking-wide">
               {hud.toastText}
             </div>
           )}
         </div>
 
-        {/* Top-Right: Cash, Wanted Stars, Health/Armour, Weapon & Controls */}
+        {/* Top-Right: Modern Clean Cash, Wanted Stars, Action Bar & Compact Vitals */}
         <div className="flex flex-col items-end gap-2">
-          {/* Cash + Quick Action Buttons */}
-          <div className="flex items-center gap-2">
-            <div className="bg-[#07111a]/88 border border-[#ffd166]/35 px-3 py-1.5 font-mono-num text-sm md:text-base font-bold text-[#ffd166]">
+          <div className="flex items-center gap-2.5">
+            {/* Crisp unboxed GTA-style cash readout with drop shadow */}
+            <div
+              className={`font-display text-2xl md:text-3xl font-extrabold tracking-wide tabular-nums drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)] transition-colors ${
+                cashFlash === 'loss'
+                  ? 'text-rose-400'
+                  : cashFlash === 'gain'
+                    ? 'text-emerald-400'
+                    : 'text-emerald-300'
+              }`}
+            >
               ₹{displayCash.toLocaleString('en-IN')}
             </div>
 
-            <div className="flex items-center gap-1 pointer-events-auto">
+            {/* Clean grouped modern utility bar */}
+            <div className="flex items-center gap-0.5 rounded-lg bg-[#070b12]/82 border border-white/10 p-1 pointer-events-auto">
+              <button
+                type="button"
+                onClick={() => setWheelOpen((v) => !v)}
+                title="Weapon Wheel (Tab)"
+                className="p-2 rounded-md hover:bg-white/10 text-rose-400 transition-colors cursor-pointer"
+              >
+                <Crosshair className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onCycleCamera}
+                title={
+                  hud.rendererKind === 'webgl3d'
+                    ? `Camera View (V) · ${VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']}`
+                    : 'Switch to 3D Camera (V)'
+                }
+                className="p-2 rounded-md hover:bg-white/10 text-amber-300 transition-colors cursor-pointer"
+              >
+                <Video className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 onClick={onCycleRadio}
-                title="Cycle Radio Station (R)"
-                className="p-2 bg-[#07111a]/88 hover:bg-[#122638] border border-[#00e5ff]/25 text-[#00e5ff] transition-colors cursor-pointer"
+                title="Radio Station (R)"
+                className="p-2 rounded-md hover:bg-white/10 text-cyan-300 transition-colors cursor-pointer"
               >
                 <Radio className="w-4 h-4" />
               </button>
@@ -1996,7 +2392,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 type="button"
                 onClick={onToggleMap}
                 title="City Map (M)"
-                className="p-2 bg-[#07111a]/88 hover:bg-[#122638] border border-[#00e5ff]/25 text-[#eef6f8] transition-colors cursor-pointer"
+                className="p-2 rounded-md hover:bg-white/10 text-slate-200 transition-colors cursor-pointer"
               >
                 <Map className="w-4 h-4" />
               </button>
@@ -2004,73 +2400,35 @@ export const GameHud: React.FC<GameHudProps> = ({
                 type="button"
                 onClick={onToggleMute}
                 title="Mute / Unmute"
-                className="p-2 bg-[#07111a]/88 hover:bg-[#122638] border border-[#00e5ff]/25 text-[#eef6f8] transition-colors cursor-pointer"
+                className="p-2 rounded-md hover:bg-white/10 text-slate-200 transition-colors cursor-pointer"
               >
-                {muted ? <VolumeX className="w-4 h-4 text-[#ff2e88]" /> : <Volume2 className="w-4 h-4 text-[#00e5ff]" />}
+                {muted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-cyan-300" />}
               </button>
               <button
                 type="button"
                 onClick={onTogglePause}
-                title="Pause / Mission Log (Esc)"
-                className="p-2 bg-[#07111a]/88 hover:bg-[#122638] border border-[#00e5ff]/25 text-[#eef6f8] transition-colors cursor-pointer"
+                title="Pause / Missions (Esc)"
+                className="p-2 rounded-md hover:bg-white/10 text-slate-200 transition-colors cursor-pointer"
               >
                 <Pause className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Health & Armour bars with explicit numeric readouts */}
-          <div className="bg-[#07111a]/88 border border-[#00e5ff]/20 px-3 py-2 w-52 space-y-1.5">
-            <div>
-              <div className="flex justify-between text-[11px] font-mono-num text-[#eef6f8] mb-0.5">
-                <span>HP</span>
-                <span>
-                  {hud.health}/{hud.maxHealth}
-                </span>
-              </div>
-              <div className="w-full h-2 bg-[#1a2936]">
-                <div
-                  className="h-full transition-all duration-150"
-                  style={{
-                    width: `${Math.max(0, (hud.health / hud.maxHealth) * 100)}%`,
-                    backgroundColor: hud.health < 30 ? palette.healthLow : palette.health,
-                  }}
-                />
-              </div>
-            </div>
-            <div>
-              <div className="flex justify-between text-[11px] font-mono-num text-[#9cb5c4] mb-0.5">
-                <span>ARMOUR</span>
-                <span>
-                  {hud.armour}/{hud.maxArmour}
-                </span>
-              </div>
-              <div className="w-full h-1.5 bg-[#1a2936]">
-                <div
-                  className="h-full transition-all duration-150"
-                  style={{
-                    width: `${Math.max(0, (hud.armour / hud.maxArmour) * 100)}%`,
-                    backgroundColor: palette.armour,
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Wanted Stars (flashing red & blue, or calm steady highlight when reducedFlashing is enabled) */}
+          {/* Wanted Stars */}
           {hud.wantedLevel > 0 && (
-            <div className="flex items-center gap-1.5 bg-[#07111a]/90 border border-[#ff3b5c]/45 px-2.5 py-1">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#070b12]/82 border border-rose-500/35">
               {[1, 2, 3, 4, 5].map((star) => {
                 const active = star <= hud.wantedLevel;
                 return (
                   <span
                     key={star}
-                    className={`text-base leading-none ${
+                    className={`text-lg leading-none ${
                       active && !reducedFlashing ? 'animate-siren' : ''
                     }`}
                     style={
                       !active
-                        ? { color: '#253746' }
+                        ? { color: 'rgba(255,255,255,0.16)' }
                         : reducedFlashing
                           ? { color: palette.wantedSteady }
                           : undefined
@@ -2083,18 +2441,10 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           )}
 
-          {/* Weapon Selector OR Vehicle Speedometer */}
-          {hud.inVehicle ? (
-            <div className="bg-[#07111a]/88 border border-[#00e5ff]/25 px-3 py-1.5 text-right">
-              <div className="text-[11px] font-pixel text-[#00e5ff]">{hud.vehicleName}</div>
-              <div className="flex items-center justify-end gap-3 text-xs font-mono-num mt-0.5">
-                <span className="text-[#eef6f8] font-bold">{hud.vehicleSpeedKmh} KM/H</span>
-                <span className="text-[#8aa4b5]">HULL {hud.vehicleHpPct}%</span>
-              </div>
-            </div>
-          ) : (
+          {/* Compact Modern Vitals & Active Weapon (on foot) */}
+          {!hud.inVehicle && (
             <div className="flex flex-col items-end gap-1.5">
-              <div className="flex flex-wrap justify-end items-center gap-1 max-w-xs pointer-events-auto bg-[#07111a]/88 border border-[#00e5ff]/20 p-1">
+              <div className="flex flex-wrap justify-end items-center gap-1 max-w-xs pointer-events-auto rounded-lg bg-[#070b12]/78 border border-white/10 p-1">
                 {hud.unlockedWeapons.map((wid, idx) => {
                   const active = hud.weapon === wid;
                   return (
@@ -2102,22 +2452,23 @@ export const GameHud: React.FC<GameHudProps> = ({
                       key={wid}
                       type="button"
                       onClick={() => onSelectWeapon(wid)}
-                      className={`px-2 py-1 text-[11px] font-mono-num transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'bg-[#ff2e88] text-white font-bold'
-                          : 'text-[#8aa4b5] hover:text-white'
+                          ? 'bg-white text-[#060a10] font-semibold'
+                          : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      {idx + 1}:{WEAPONS[wid].name.split(' ')[0]}
+                      {idx + 1} · {WEAPONS[wid].name.split(' ')[0]}
                     </button>
                   );
                 })}
               </div>
-              <div className="bg-[#07111a]/84 border border-[#00e5ff]/20 px-2.5 py-1 flex items-center gap-2 text-[10px] font-mono-num text-[#9cb5c4]">
-                <span>ROLL [{dodgeKeyLabel}/RMB]</span>
-                <div className="w-12 h-1.5 bg-[#1a2936]">
+
+              <div className="flex items-center gap-2 text-[11px] font-mono-num text-slate-400 pr-0.5">
+                <span>Roll [{dodgeKeyLabel}]</span>
+                <div className="w-16 h-1.5 rounded-full bg-white/15 overflow-hidden">
                   <div
-                    className="h-full transition-all duration-100"
+                    className="h-full transition-all duration-75"
                     style={{
                       width: `${Math.round((1 - (hud.dodgeCooldownPct ?? 0)) * 100)}%`,
                       backgroundColor: (hud.dodgeCooldownPct ?? 0) <= 0.02 ? palette.armour : palette.gold,
@@ -2130,29 +2481,21 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* BOTTOM ROW: Circular Minimap (left) + Typewriter Mission Banner (center) */}
+      {/* BOTTOM ROW: Rotating GTA Radar (left) + Objective & Subtitles (center) + Modern Speedo / Status (right) */}
       <div className="flex items-end justify-between gap-4">
-        {/* Circular Minimap with District Name (GDD Section 2.1) */}
-        <div className="flex flex-col items-center gap-1.5 shrink-0">
-          <div className="relative w-36 h-36 md:w-40 md:h-40 rounded-full overflow-hidden border-2 border-[#00e5ff]/60 bg-[#06131f] shadow-[0_0_24px_rgba(0,229,255,0.2)]">
-            <CircularMinimap hud={hud} palette={palette} />
-          </div>
-          <div className="bg-[#07111a]/90 border border-[#00e5ff]/25 px-3 py-0.5 text-[11px] font-pixel text-[#00e5ff] tracking-wide">
-            {hud.districtLabel}
-          </div>
-        </div>
+        <Radar hud={hud} palette={palette} />
 
-        {/* Bottom-Centre Live Subtitles + Mission Text with Typewriter Effect + Prompt */}
+        {/* Bottom-Centre Live Subtitles + Mission Prompt + Objective */}
         <div className="flex-1 flex flex-col items-center gap-2 max-w-2xl mx-auto mb-1">
           {subtitlesEnabled && hud.subtitleText && (
-            <div className="w-full bg-[#040b12]/90 border-l-2 border-[#ffd166] px-4 py-2 text-center">
+            <div className="w-full rounded-lg bg-[#05080f]/88 border border-white/10 px-4 py-2 text-center">
               {hud.subtitleSpeaker && (
-                <span className="font-pixel text-[11px] text-[#ffd166] mr-2">
+                <span className="font-display text-sm uppercase tracking-wider text-amber-300 mr-2">
                   {hud.subtitleSpeaker}:
                 </span>
               )}
               <span
-                className={`text-[#eef6f8] ${
+                className={`text-slate-100 ${
                   subtitleSize === 'large' ? 'text-base md:text-lg' : 'text-xs md:text-sm'
                 }`}
               >
@@ -2162,135 +2505,110 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {hud.nearbyPrompt && (
-            <div className="bg-[#07111a]/90 border border-[#ffd166]/45 px-3.5 py-1 text-xs font-mono-num text-[#ffd166]">
+            <div className="rounded-md bg-[#070b12]/90 border border-amber-400/40 px-4 py-1.5 text-xs font-medium text-amber-200 tracking-wide">
               {hud.nearbyPrompt}
             </div>
           )}
 
           {typedObjective && (
-            <div className="w-full bg-[#060f18]/92 border-t-2 border-[#00e5ff] px-5 py-2.5 text-center">
-              <p className="text-sm md:text-[15px] font-medium text-[#eef6f8] tracking-wide">
+            <div className="w-full rounded-lg bg-[#060a12]/88 border-t border-white/15 px-5 py-2.5 text-center">
+              <p className="text-sm md:text-[15px] font-medium text-white tracking-wide">
                 {typedObjective}
               </p>
             </div>
           )}
         </div>
 
-        {/* Right balance spacer showing active weapon, clock, weather & radio freq quietly */}
-        <div className="hidden md:flex flex-col items-end justify-end w-44 text-right text-[11px] font-mono-num text-[#8aa4b5]">
-          <div style={{ color: weaponInfo.color }}>{weaponInfo.name}</div>
-          <div>{hud.radioStation.freq} · {hud.radioStation.name}</div>
-          {hud.clockLabel && hud.weatherLabel && (
-            <div className="text-[#6d8a9c]">
-              {hud.clockLabel} · {hud.weatherLabel} · {t(locale, 'hud.hp')} {hud.health}
+        {/* Bottom-Right: Sleek Modern Digital Speedometer when driving OR Clean Status Readout on foot */}
+        <div className="hidden md:flex flex-col items-end justify-end min-w-[220px] text-right">
+          {hud.inVehicle ? (
+            <div className="rounded-xl bg-[#070b12]/84 border border-white/10 px-4 py-3 w-56">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-display text-sm uppercase tracking-wider text-cyan-300 truncate">
+                  {hud.vehicleName}
+                </span>
+                <span className="text-[11px] font-mono-num text-slate-400">
+                  Hull {hud.vehicleHpPct}%
+                </span>
+              </div>
+              <div className="flex items-baseline justify-end gap-1.5 my-1">
+                <span className="font-display text-4xl font-extrabold text-white leading-none tabular-nums">
+                  {hud.vehicleSpeedKmh}
+                </span>
+                <span className="text-[11px] font-mono-num text-slate-400 uppercase">km/h</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
+                <div
+                  className="h-full transition-all duration-100"
+                  style={{
+                    width: `${speedPct}%`,
+                    background:
+                      speedPct > 80
+                        ? 'linear-gradient(90deg, #22d3ee, #ff2e7a)'
+                        : 'linear-gradient(90deg, #22d3ee, #fbbf24)',
+                  }}
+                />
+              </div>
+              <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400 mt-1.5">
+                <span>{hud.radioStation.freq}</span>
+                <span>{hud.clockLabel ?? ''} · {hud.weatherLabel ?? ''}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-0.5 text-xs font-mono-num text-slate-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
+              <div className="font-display text-base uppercase tracking-wide" style={{ color: weaponInfo.color }}>
+                {weaponInfo.name}
+              </div>
+              <div className="text-[11px] text-slate-300">
+                {hud.radioStation.freq} · {hud.radioStation.name}
+              </div>
+              {hud.clockLabel && hud.weatherLabel && (
+                <div className="text-[11px] text-slate-400">
+                  {hud.clockLabel} · {hud.weatherLabel} · {t(locale, 'hud.hp')} {hud.health}
+                </div>
+              )}
+              {hud.rendererKind === 'webgl3d' && (
+                <div className="text-[10px] text-cyan-300/80">
+                  Mouse / Q·E Look · V {VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']} · Tab Wheel
+                </div>
+              )}
             </div>
           )}
         </div>
       </div>
+
+      {/* Low-health & impact crimson edge vignette (no backdrop-filter, respects reducedFlashing) */}
+      {(hud.health <= 30 || damageFlash) && hud.health > 0 && (
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 pointer-events-none z-0 transition-opacity duration-200"
+          style={{
+            boxShadow: damageFlash
+              ? 'inset 0 0 95px rgba(255, 42, 75, 0.45)'
+              : `inset 0 0 110px rgba(200, 18, 42, ${Math.min(0.42, ((32 - hud.health) / 32) * 0.42).toFixed(2)})`,
+          }}
+        />
+      )}
+
+      {/* Bilingual 1987 Madras District Reveal Banner */}
+      <DistrictBanner district={hud.district} districtLabel={hud.districtLabel} />
+
+      {/* Interactive Radial Weapon Wheel */}
+      <WeaponWheel
+        open={wheelOpen}
+        activeWeapon={hud.weapon}
+        unlockedWeapons={hud.unlockedWeapons}
+        onSelectWeapon={onSelectWeapon}
+        onClose={() => setWheelOpen(false)}
+      />
     </div>
   );
 };
 
-const CircularMinimap: React.FC<{ hud: HudSnapshot; palette: AccessiblePalette }> = ({
-  hud,
-  palette,
-}) => {
-  // Zoomed local view centered on the player (radius ~950 world units)
-  const scale = 0.082;
-  const cx = 80;
-  const cy = 80;
-
-  const toMapX = (wx: number) => cx + (wx - hud.playerX) * scale;
-  const toMapY = (wy: number) => cy + (wy - hud.playerY) * scale;
-
-  // Clamp waypoint to rim if outside minimap circle
-  let wpPin: { x: number; y: number } | null = null;
-  if (hud.waypointX !== null && hud.waypointY !== null) {
-    const dx = (hud.waypointX - hud.playerX) * scale;
-    const dy = (hud.waypointY - hud.playerY) * scale;
-    const dist = Math.hypot(dx, dy);
-    const maxR = 68;
-    if (dist > maxR) {
-      wpPin = { x: cx + (dx / dist) * maxR, y: cy + (dy / dist) * maxR };
-    } else {
-      wpPin = { x: cx + dx, y: cy + dy };
-    }
-  }
-
-  return (
-    <svg viewBox="0 0 160 160" className="w-full h-full">
-      {/* Sea background */}
-      <rect width="160" height="160" fill="#071b29" />
-      {/* Land mass */}
-      <rect
-        x={toMapX(180)}
-        y={toMapY(250)}
-        width={(BAY_EAST_X - 180) * scale}
-        height={(SEA_START_Y - 250) * scale}
-        fill="#122534"
-      />
-      {/* Roads */}
-      {ROADS.map((r, i) => (
-        <rect
-          key={i}
-          x={toMapX(r.x)}
-          y={toMapY(r.y)}
-          width={Math.max(2, r.w * scale)}
-          height={Math.max(2, r.h * scale)}
-          fill="#2d4759"
-        />
-      ))}
-
-      {/* Blips (enemies, police, allies, reels) using accessible colourblind palette */}
-      {hud.minimapBlips.map((b, idx) => {
-        const bx = toMapX(b.x);
-        const by = toMapY(b.y);
-        if (Math.hypot(bx - cx, by - cy) > 74) return null;
-        const fill =
-          b.kind === 'enemy'
-            ? palette.enemy
-            : b.kind === 'police'
-              ? palette.police
-              : b.kind === 'ally'
-                ? palette.ally
-                : palette.target;
-        return <circle key={idx} cx={bx} cy={by} r={b.kind === 'reel' ? 2.2 : 3.2} fill={fill} />;
-      })}
-
-      {/* Mission / Custom Waypoint */}
-      {wpPin && (
-        <g>
-          <circle
-            cx={wpPin.x}
-            cy={wpPin.y}
-            r="6.5"
-            fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
-            fillOpacity="0.28"
-          />
-          <circle
-            cx={wpPin.x}
-            cy={wpPin.y}
-            r="3.8"
-            fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
-          />
-        </g>
-      )}
-
-      {/* Player directional arrow at center */}
-      <g transform={`translate(${cx}, ${cy}) rotate(${(hud.playerAngle * 180) / Math.PI})`}>
-        <polygon points="7,0 -5,-4.5 -3,0 -5,4.5" fill="#ffffff" stroke="#06131f" strokeWidth="1" />
-      </g>
-
-      {/* North compass tick */}
-      <text x="80" y="13" textAnchor="middle" fill="#8aa4b5" fontSize="8" fontFamily="JetBrains Mono, monospace">
-        N
-      </text>
-    </svg>
-  );
-};
 ```
 
-### `src/components/LoadingScreen.tsx` (39 lines)
+### 13. `src/components/LoadingScreen.tsx`
+> Category: React UI & HUD · Lines: 39 · Size: 1,449 bytes
 
 ```tsx
 import React from 'react';
@@ -2331,9 +2649,11 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress }) => {
     </div>
   );
 };
+
 ```
 
-### `src/components/PauseModal.tsx` (1279 lines)
+### 14. `src/components/PauseModal.tsx`
+> Category: React UI & HUD · Lines: 1,398 · Size: 67,072 bytes
 
 ```tsx
 import React, { useEffect, useState } from 'react';
@@ -2361,8 +2681,10 @@ import {
 } from '../game/accessibility';
 import { getDistrictLabel, getDistrictSubtitle, LOCALE_LABELS, t } from '../game/i18n';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from '../game/missions';
+import { VICE_CAMERA_PRESETS, VICE_CAMERA_PRESET_LABELS } from '../game/render/viceCamera';
 import { computeCompletionStats, exportSlotJson } from '../game/save';
 import {
+  CameraViewMode,
   ColorblindMode,
   ControlAction,
   GameSettings,
@@ -3263,6 +3585,93 @@ export const PauseModal: React.FC<PauseModalProps> = ({
               <div className="space-y-4">
                 <h3 className="font-pixel text-xs text-[#00e5ff]">VISUAL &amp; ACCESSIBILITY</h3>
 
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Camera View</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      3D Vice City behind-the-back / chase camera (RMB drag to look, V to cycle) or classic overhead top-down
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(
+                      [
+                        { id: 'third_person', label: '3D Vice City' },
+                        { id: 'top_down', label: 'Top-Down 2D' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() =>
+                          onUpdateSettings({
+                            ...settings,
+                            cameraMode: opt.id as CameraViewMode,
+                          })
+                        }
+                        className={`px-3 py-1 text-xs cursor-pointer ${
+                          (settings.cameraMode ?? 'third_person') === opt.id
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {(settings.cameraMode ?? 'third_person') === 'third_person' && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                    <div>
+                      <div className="text-sm font-semibold text-[#eef6f8]">3D Chase Camera Angle</div>
+                      <div className="text-xs text-[#8aa4b5]">
+                        Press <span className="text-[#ffd166] font-mono-num">V</span> anytime in-game to cycle chase distances
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                      {VICE_CAMERA_PRESETS.map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => onUpdateSettings({ ...settings, cameraPreset: preset })}
+                          className={`px-2.5 py-1 text-xs cursor-pointer ${
+                            (settings.cameraPreset ?? 'chase_close') === preset
+                              ? 'bg-[#ff2e88] text-white font-semibold'
+                              : 'text-[#8aa4b5] hover:text-white'
+                          }`}
+                        >
+                          {VICE_CAMERA_PRESET_LABELS[preset]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">3D Graphics Quality</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Scales shadows, HDR bloom, sky IBL &amp; light budget · Press <span className="text-[#ffd166] font-mono-num">F3</span> for live stats
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['auto', 'low', 'medium', 'high', 'ultra'] as const).map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, qualityPreset: tier })}
+                        className={`px-2.5 py-1 text-xs uppercase cursor-pointer ${
+                          (settings.qualityPreset ?? 'auto') === tier
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">CRT Broadcast Shader</div>
@@ -3307,6 +3716,31 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     }`}
                   >
                     {settings.screenShake !== false ? 'ON' : 'OFF'}
+                  </button>
+                </div>
+
+                <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Near-3D Depth</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Perspective rooftops, building walls &amp; windows, cast shadows and lifted vehicles. Turn off for a flat look on slower devices
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        ...settings,
+                        depth25d: settings.depth25d === false ? true : false,
+                      })
+                    }
+                    className={`px-4 py-1.5 text-xs font-pixel cursor-pointer ${
+                      settings.depth25d !== false
+                        ? 'bg-[#00e5ff] text-[#04101a]'
+                        : 'bg-[#122233] text-[#9cb5c4]'
+                    }`}
+                  >
+                    {settings.depth25d !== false ? 'ON' : 'OFF'}
                   </button>
                 </div>
 
@@ -3366,7 +3800,12 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">Graphics Renderer</div>
                     <div className="text-xs text-[#8aa4b5]">
-                      Active: {hud.rendererKind === 'webgl' ? 'PixiJS WebGL (Hardware)' : 'Canvas 2D (Fallback)'}
+                      Active:{' '}
+                      {hud.rendererKind === 'webgl3d'
+                        ? 'Three.js WebGL 3D (Vice City View)'
+                        : hud.rendererKind === 'webgl'
+                          ? 'PixiJS WebGL (Top-Down Hardware)'
+                          : 'Canvas 2D (Fallback)'}
                     </div>
                   </div>
                   <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
@@ -3614,9 +4053,292 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     </div>
   );
 };
+
 ```
 
-### `src/components/ResultOverlays.tsx` (274 lines)
+### 15. `src/components/Radar.tsx`
+> Category: React UI & HUD · Lines: 275 · Size: 10,296 bytes
+
+```tsx
+import React from 'react';
+import type { AccessiblePalette } from '../game/accessibility';
+import { formatMetricDistance } from '../game/scale';
+import type { HudSnapshot } from '../game/types';
+import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../game/worldData';
+
+interface RadarProps {
+  hud: HudSnapshot;
+  palette: AccessiblePalette;
+}
+
+/**
+ * GTA Vice City / GTA V-inspired Rotating Circular Radar
+ * - Rotates cleanly with the 3D chase camera yaw so "Up" is always forward!
+ * - Zooms out smoothly at higher vehicle speeds so upcoming corners stay readable.
+ * - Renders actual roads, buildings, coastline, colourblind-safe shaped blips,
+ *   edge-clamped off-screen waypoint arrow, rotating North ('N') compass pip,
+ *   and curved Health + Armour rim arcs right around the radar bezel.
+ */
+export const Radar: React.FC<RadarProps> = ({ hud, palette }) => {
+  const is3d = hud.rendererKind === 'webgl3d';
+  // Dynamic speed zoom: tight on foot, wider when driving fast
+  const speedFactor = hud.inVehicle ? Math.min(1, hud.vehicleSpeedKmh / 110) : 0;
+  const scale = 0.088 - speedFactor * 0.026;
+  const cx = 80;
+  const cy = 80;
+
+  // In 3D mode, rotate the map so the camera's forward look vector points straight UP (-90 deg)
+  const camYaw = is3d ? (hud.cameraYaw ?? hud.playerAngle) : -Math.PI / 2;
+  const mapRotateDeg = is3d ? -((camYaw * 180) / Math.PI) - 90 : 0;
+  const mapRotateRad = (mapRotateDeg * Math.PI) / 180;
+  const cosR = Math.cos(mapRotateRad);
+  const sinR = Math.sin(mapRotateRad);
+
+  // Project a world delta into rotated radar SVG coordinates
+  const projectDelta = (wx: number, wy: number) => {
+    const dx = (wx - hud.playerX) * scale;
+    const dy = (wy - hud.playerY) * scale;
+    return {
+      x: dx * cosR - dy * sinR,
+      y: dx * sinR + dy * cosR,
+    };
+  };
+
+  // Edge-clamped mission or custom waypoint
+  let wpPin: { x: number; y: number; distWu: number; clamped: boolean; angleDeg: number } | null = null;
+  if (hud.waypointX !== null && hud.waypointY !== null) {
+    const d = projectDelta(hud.waypointX, hud.waypointY);
+    const distPx = Math.hypot(d.x, d.y);
+    const distWu = Math.hypot(hud.waypointX - hud.playerX, hud.waypointY - hud.playerY);
+    const maxR = 64;
+    const angleDeg = (Math.atan2(d.y, d.x) * 180) / Math.PI;
+    if (distPx > maxR) {
+      wpPin = {
+        x: cx + (d.x / distPx) * maxR,
+        y: cy + (d.y / distPx) * maxR,
+        distWu,
+        clamped: true,
+        angleDeg,
+      };
+    } else {
+      wpPin = { x: cx + d.x, y: cy + d.y, distWu, clamped: false, angleDeg };
+    }
+  }
+
+  // Rotating North compass indicator on radar rim
+  const northRad = -Math.PI / 2 + mapRotateRad;
+  const northX = cx + Math.cos(northRad) * 69;
+  const northY = cy + Math.sin(northRad) * 69;
+
+  // Curved GTA V-style Health (left half) & Armour (right half) rim arcs
+  const hpPct = Math.max(0, Math.min(1, hud.health / Math.max(1, hud.maxHealth)));
+  const armPct = Math.max(0, Math.min(1, hud.armour / Math.max(1, hud.maxArmour)));
+  const arcRadius = 77;
+  const halfCircumference = Math.PI * arcRadius * 0.44;
+
+  // Player arrow heading relative to rotated radar
+  const playerArrowDeg = ((hud.playerAngle * 180) / Math.PI) + mapRotateDeg;
+
+  return (
+    <div className="flex flex-col items-center gap-1.5 shrink-0">
+      <div className="relative w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden border-2 border-[#00e5ff]/55 bg-[#06131f] shadow-[0_8px_28px_rgba(0,0,0,0.65)]">
+        <svg viewBox="0 0 160 160" className="w-full h-full">
+          <defs>
+            <clipPath id="radar-inner-clip">
+              <circle cx="80" cy="80" r="72" />
+            </clipPath>
+          </defs>
+
+          {/* Clipped Rotating City Map Layer */}
+          <g clipPath="url(#radar-inner-clip)">
+            <rect width="160" height="160" fill="#071926" />
+
+            <g transform={`translate(${cx}, ${cy}) rotate(${mapRotateDeg}) translate(${-cx}, ${-cy})`}>
+              {/* Land mass */}
+              <rect
+                x={cx + (180 - hud.playerX) * scale}
+                y={cy + (250 - hud.playerY) * scale}
+                width={(BAY_EAST_X - 180) * scale}
+                height={(SEA_START_Y - 250) * scale}
+                fill="#112230"
+              />
+              {/* Building footprints */}
+              {BUILDINGS.map((b) => (
+                <rect
+                  key={b.id}
+                  x={cx + (b.x - hud.playerX) * scale}
+                  y={cy + (b.y - hud.playerY) * scale}
+                  width={Math.max(1.5, b.w * scale)}
+                  height={Math.max(1.5, b.h * scale)}
+                  fill="#192e40"
+                />
+              ))}
+              {/* Arterial Roads */}
+              {ROADS.map((r, i) => (
+                <rect
+                  key={i}
+                  x={cx + (r.x - hud.playerX) * scale}
+                  y={cy + (r.y - hud.playerY) * scale}
+                  width={Math.max(2.2, r.w * scale)}
+                  height={Math.max(2.2, r.h * scale)}
+                  fill="#314e63"
+                />
+              ))}
+            </g>
+
+            {/* Colourblind-safe Shaped Blips (Circles / Triangles / Diamonds) */}
+            {hud.minimapBlips.map((b, idx) => {
+              const p = projectDelta(b.x, b.y);
+              if (Math.hypot(p.x, p.y) > 68) return null;
+              const bx = cx + p.x;
+              const by = cy + p.y;
+              if (b.kind === 'police') {
+                return (
+                  <polygon
+                    key={idx}
+                    points={`${bx},${by - 4} ${bx + 3.6},${by + 3} ${bx - 3.6},${by + 3}`}
+                    fill={palette.police}
+                    stroke="#06131f"
+                    strokeWidth="0.8"
+                  />
+                );
+              }
+              if (b.kind === 'enemy') {
+                return (
+                  <rect
+                    key={idx}
+                    x={bx - 2.6}
+                    y={by - 2.6}
+                    width="5.2"
+                    height="5.2"
+                    transform={`rotate(45 ${bx} ${by})`}
+                    fill={palette.enemy}
+                    stroke="#06131f"
+                    strokeWidth="0.8"
+                  />
+                );
+              }
+              const fill = b.kind === 'ally' ? palette.ally : palette.target;
+              return (
+                <circle
+                  key={idx}
+                  cx={bx}
+                  cy={by}
+                  r={b.kind === 'reel' ? 2.2 : 3.2}
+                  fill={fill}
+                  stroke="#06131f"
+                  strokeWidth="0.7"
+                />
+              );
+            })}
+
+            {/* Mission / Waypoint Pin with Off-Screen Arrow */}
+            {wpPin && (
+              <g>
+                {wpPin.clamped ? (
+                  <g transform={`translate(${wpPin.x}, ${wpPin.y}) rotate(${wpPin.angleDeg})`}>
+                    <polygon
+                      points="5.5,0 -4,-4 -2,0 -4,4"
+                      fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+                      stroke="#06131f"
+                      strokeWidth="0.9"
+                    />
+                  </g>
+                ) : (
+                  <>
+                    <circle
+                      cx={wpPin.x}
+                      cy={wpPin.y}
+                      r="6.2"
+                      fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+                      fillOpacity="0.28"
+                    />
+                    <circle
+                      cx={wpPin.x}
+                      cy={wpPin.y}
+                      r="3.6"
+                      fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+                    />
+                  </>
+                )}
+              </g>
+            )}
+
+            {/* Player Arrow */}
+            <g transform={`translate(${cx}, ${cy}) rotate(${playerArrowDeg})`}>
+              <polygon points="7.5,0 -5,-4.6 -2.8,0 -5,4.6" fill="#ffffff" stroke="#06131f" strokeWidth="1.1" />
+            </g>
+          </g>
+
+          {/* Curved Rim Arcs: Health (bottom-left) & Armour (bottom-right) */}
+          <circle
+            cx="80"
+            cy="80"
+            r={arcRadius}
+            fill="none"
+            stroke="#0b1b29"
+            strokeWidth="4.2"
+          />
+          {/* Health Arc */}
+          <circle
+            cx="80"
+            cy="80"
+            r={arcRadius}
+            fill="none"
+            stroke={hud.health < 30 ? palette.healthLow : palette.health}
+            strokeWidth="3.8"
+            strokeDasharray={`${halfCircumference * hpPct} ${arcRadius * 2 * Math.PI}`}
+            transform="rotate(96 80 80)"
+            strokeLinecap="butt"
+          />
+          {/* Armour Arc */}
+          <circle
+            cx="80"
+            cy="80"
+            r={arcRadius}
+            fill="none"
+            stroke={palette.armour}
+            strokeWidth="3.8"
+            strokeDasharray={`${halfCircumference * armPct} ${arcRadius * 2 * Math.PI}`}
+            transform="rotate(84 80 80) scale(-1 1) translate(-160 0)"
+            strokeLinecap="butt"
+          />
+
+          {/* Rotating North Compass Marker */}
+          <g transform={`translate(${northX}, ${northY})`}>
+            <circle r="6.5" fill="#06131f" stroke="#ffd166" strokeWidth="1" />
+            <text
+              y="2.7"
+              textAnchor="middle"
+              fill="#ffd166"
+              fontSize="8"
+              fontWeight="bold"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              N
+            </text>
+          </g>
+        </svg>
+      </div>
+
+      {/* Unboxed clean district & waypoint distance readout */}
+      <div className="bg-[#07111a]/90 border border-[#00e5ff]/25 px-3 py-0.5 flex items-center gap-2 text-[11px] font-mono-num">
+        <span className="font-pixel text-[#00e5ff] tracking-wide">{hud.districtLabel}</span>
+        {wpPin && (
+          <>
+            <span className="text-[#4a6678]" aria-hidden="true">·</span>
+            <span className="text-[#ffd166] tabular-nums">{formatMetricDistance(wpPin.distWu)}</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+```
+
+### 16. `src/components/ResultOverlays.tsx`
+> Category: React UI & HUD · Lines: 274 · Size: 10,686 bytes
 
 ```tsx
 import React, { useEffect, useState } from 'react';
@@ -3892,9 +4614,11 @@ export const FinaleOverlay: React.FC<FinaleOverlayProps> = ({
     </div>
   );
 };
+
 ```
 
-### `src/components/ShopModal.tsx` (469 lines)
+### 17. `src/components/ShopModal.tsx`
+> Category: React UI & HUD · Lines: 469 · Size: 20,440 bytes
 
 ```tsx
 import React, { useEffect } from 'react';
@@ -4365,13 +5089,15 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     </div>
   );
 };
+
 ```
 
-### `src/components/TitleScreen.tsx` (294 lines)
+### 18. `src/components/TitleScreen.tsx`
+> Category: React UI & HUD · Lines: 268 · Size: 11,220 bytes
 
 ```tsx
 import React, { useEffect, useState } from 'react';
-import { HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Compass, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { t } from '../game/i18n';
 import { LocaleId, SaveSlotId, SaveSlotMetadata } from '../game/types';
 
@@ -4440,144 +5166,123 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const activeMeta = saveSlots.find((s) => s.slotId === activeSlotId && !s.isEmpty);
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14 bg-gradient-to-r from-[#040a11]/90 via-[#040a11]/55 to-transparent">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14 bg-gradient-to-r from-[#05080f]/92 via-[#05080f]/48 to-transparent">
       {/* Top quiet utility row */}
       <div className="flex items-center justify-between">
-        <div className="text-xs tracking-[0.22em] text-[#8aa4b5] font-mono-num">
-          {t(locale, 'title.eyebrow')}
+        <div className="flex items-center gap-3 text-xs tracking-[0.24em] text-slate-300/80 uppercase font-medium">
+          <span>{t(locale, 'title.eyebrow')}</span>
+          <span aria-hidden="true" className="text-slate-500">·</span>
+          <span className="text-amber-300/90">Madras 1987</span>
         </div>
         <button
           type="button"
           onClick={onToggleMute}
-          className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#cfe4ee] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#0b111b]/80 hover:bg-[#141f30] border border-white/10 text-xs font-medium text-slate-200 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           aria-label={muted ? 'Unmute audio' : 'Mute audio'}
         >
           {muted ? (
-            <VolumeX className="w-4 h-4 text-[#ff2e88]" />
+            <VolumeX className="w-4 h-4 text-rose-400" />
           ) : (
-            <Volume2 className="w-4 h-4 text-[#00e5ff]" />
+            <Volume2 className="w-4 h-4 text-cyan-300" />
           )}
           <span>{muted ? t(locale, 'title.soundOff') : t(locale, 'title.soundOn')}</span>
         </button>
       </div>
 
-      {/* Main Focal Title Lockup over calm left negative space */}
-      <div className="max-w-xl my-auto">
-        {/* Bespoke inline SVG Neon-Monsoon Title Lockup */}
-        <svg
-          viewBox="0 0 540 165"
-          className="w-full max-w-[500px] h-auto mb-5"
-          role="img"
-          aria-label="Marina Nights"
-        >
-          <defs>
-            <linearGradient id="mn-title-grad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#00e5ff" />
-              <stop offset="55%" stopColor="#eef6f8" />
-              <stop offset="100%" stopColor="#ff2e88" />
-            </linearGradient>
-            <linearGradient id="mn-horizon" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#ff2e88" />
-              <stop offset="50%" stopColor="#ff9e3d" />
-              <stop offset="100%" stopColor="#00e5ff" />
-            </linearGradient>
-          </defs>
-          <rect x="2" y="8" width="142" height="3" fill="url(#mn-horizon)" />
-          <text
-            x="0"
-            y="78"
-            fill="url(#mn-title-grad)"
-            fontFamily="Silkscreen, monospace"
-            fontWeight="700"
-            fontSize="66"
-            letterSpacing="2"
-          >
-            MARINA
-          </text>
-          <text
-            x="4"
-            y="138"
-            fill="#ff2e88"
-            fontFamily="Silkscreen, monospace"
-            fontWeight="700"
-            fontSize="54"
-            letterSpacing="6"
-          >
-            NIGHTS
-          </text>
-          <line x1="4" y1="154" x2="355" y2="154" stroke="#00e5ff" strokeWidth="2.5" strokeOpacity="0.85" />
-          <line x1="368" y1="154" x2="430" y2="154" stroke="#ff9e3d" strokeWidth="2.5" />
-        </svg>
+      {/* Modern AAA Editorial Title Lockup over left negative space (75% live 3D city visible) */}
+      <div className="max-w-lg my-auto">
+        <div className="w-16 h-1 bg-gradient-to-r from-[#ff2e7a] via-[#f59e0b] to-[#22d3ee] mb-6" />
 
-        <p className="text-[15px] leading-relaxed text-[#b9d0dc] max-w-md mb-6">
+        <h1 className="font-display uppercase leading-[0.88] tracking-[0.02em] select-none mb-5">
+          <span className="block text-6xl sm:text-7xl md:text-[88px] font-extrabold text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.65)]">
+            MARINA
+          </span>
+          <span className="block text-5xl sm:text-6xl md:text-[74px] font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#ff2e7a] via-[#fb7185] to-[#fbbf24]">
+            NIGHTS
+          </span>
+        </h1>
+
+        <p className="text-[15px] leading-relaxed text-slate-300 max-w-md mb-6 font-normal">
           {t(locale, 'title.blurb')}
         </p>
 
         {activeMeta && (
-          <div className="mb-5 text-xs font-mono-num text-[#8aa4b5]">
-            ACTIVE: <span className="text-[#00e5ff]">{activeMeta.label.toUpperCase()}</span> ·{' '}
-            {activeMeta.completedMissions}/25 Story · ₹{activeMeta.cash.toLocaleString('en-IN')} ·{' '}
-            {activeMeta.completionPct}% Complete
+          <div className="mb-6 flex flex-wrap items-center gap-2 text-xs font-mono-num text-slate-400">
+            <span className="text-white font-medium">{activeMeta.label}</span>
+            <span aria-hidden="true">·</span>
+            <span>{activeMeta.completedMissions}/25 Missions</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-400">₹{activeMeta.cash.toLocaleString('en-IN')}</span>
+            <span aria-hidden="true">·</span>
+            <span>{activeMeta.completionPct}%</span>
           </div>
         )}
 
-        {/* Primary CTA + clean secondary links */}
-        <div className="flex flex-wrap items-center gap-3.5">
+        {/* Primary CTA + sleek secondary actions */}
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={hasSave ? onContinue : () => onNewGame()}
-            className="px-7 py-3.5 bg-[#ff2e88] hover:bg-[#ff4796] active:scale-[0.98] text-white font-pixel text-sm tracking-wider transition-all cursor-pointer shadow-[0_0_24px_rgba(255,46,136,0.45)] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 px-7 py-3.5 rounded-md bg-white hover:bg-slate-100 active:scale-[0.98] text-[#060a10] font-display text-lg uppercase tracking-[0.08em] transition-all cursor-pointer shadow-[0_8px_32px_rgba(0,0,0,0.45)] whitespace-nowrap shrink-0"
           >
-            {hasSave ? t(locale, 'title.continueStory') : t(locale, 'title.startGame')}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowSlots(true)}
-            className="flex items-center gap-2 px-5 py-3.5 bg-[#0c1824] hover:bg-[#14273a] border border-[#00e5ff]/35 text-[#eef6f8] font-pixel text-xs tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <HardDrive className="w-3.5 h-3.5 text-[#00e5ff]" />
-            <span>SAVE SLOTS</span>
+            <Play className="w-4 h-4 fill-current" />
+            <span>{hasSave ? t(locale, 'title.continueStory') : t(locale, 'title.startGame')}</span>
           </button>
 
           <button
             type="button"
             onClick={onFreeRoam}
-            className="px-4 py-3 text-sm font-semibold text-[#00e5ff] hover:text-white underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 px-5 py-3.5 rounded-md bg-[#0c131f]/88 hover:bg-[#162235] border border-white/15 text-white font-display text-base uppercase tracking-[0.08em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            {t(locale, 'title.freeRoam')}
+            <Compass className="w-4 h-4 text-cyan-300" />
+            <span>{t(locale, 'title.freeRoam')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSlots(true)}
+            className="flex items-center gap-2 px-4 py-3.5 rounded-md bg-transparent hover:bg-white/8 text-slate-300 hover:text-white text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <HardDrive className="w-4 h-4 text-slate-400" />
+            <span>Save Slots</span>
           </button>
         </div>
       </div>
 
-      {/* Single flat control-hint line */}
-      <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-[#9cb5c4] font-mono-num">
-        <div>{t(locale, 'title.controls')}</div>
-        <div className="text-[#ffd166]">{t(locale, 'title.pressEnter')}</div>
+      {/* Bottom control hints */}
+      <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400 pt-4 border-t border-white/10">
+        <div className="font-mono-num">
+          WASD Move · Mouse / Q·E Look · F Enter Car · V Camera · Tab Weapon Wheel · F3 Telemetry
+        </div>
+        <div className="font-medium text-amber-300/95 tracking-wide">
+          {t(locale, 'title.pressEnter')}
+        </div>
       </div>
 
-      {/* Save Slot Picker Modal */}
+      {/* Modern Save Slot Picker Modal */}
       {showSlots && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#030810]/85"
+          className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#03060c]/88"
           onClick={() => setShowSlots(false)}
         >
           <div
-            className="w-full max-w-xl bg-[#0a1520] border border-[#00e5ff]/35 p-6 space-y-4 shadow-[0_0_48px_rgba(0,0,0,0.85)]"
+            className="w-full max-w-xl rounded-xl bg-[#0b111b] border border-white/12 p-6 space-y-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#00e5ff]/20 pb-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div>
-                <div className="font-pixel text-sm text-[#eef6f8]">SELECT SAVE SLOT</div>
-                <div className="text-xs font-mono-num text-[#8aa4b5]">
-                  3 Manual Slots + Automatic Autosave (Schema v3)
-                </div>
+                <h2 className="font-display text-2xl uppercase tracking-wide text-white">
+                  Save Slots
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  3 Manual Slots + Automatic Autosave
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSlots(false)}
                 aria-label="Close save slots"
-                className="p-1.5 text-[#8aa4b5] hover:text-white cursor-pointer"
+                className="p-2 rounded-md text-slate-400 hover:text-white hover:bg-white/8 cursor-pointer transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -4587,30 +5292,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {saveSlots.map((slot) => (
                 <div
                   key={slot.slotId}
-                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 border ${
+                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 rounded-lg border transition-colors ${
                     slot.slotId === activeSlotId
-                      ? 'bg-[#102336] border-[#00e5ff]/60'
-                      : 'bg-[#08131f] border-[#00e5ff]/18'
+                      ? 'bg-[#121e30] border-cyan-400/50'
+                      : 'bg-[#080d16] border-white/8 hover:border-white/15'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-xs font-pixel text-[#eef6f8]">
-                      <span>{slot.label.toUpperCase()}</span>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                      <span>{slot.label}</span>
                       {slot.isAutosave && (
-                        <span className="text-[10px] font-mono-num text-[#ffd166]">AUTO</span>
-                      )}
-                      {!slot.isEmpty && (
-                        <span className="text-[10px] font-mono-num text-[#8aa4b5]">
-                          v{slot.version}
-                        </span>
+                        <span className="text-[11px] font-mono-num text-amber-300">Auto</span>
                       )}
                     </div>
                     {slot.isEmpty ? (
-                      <div className="text-xs font-mono-num text-[#6d8a9c] mt-0.5">
-                        Empty slot — start a fresh campaign here
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        Empty slot — start a fresh campaign
                       </div>
                     ) : (
-                      <div className="text-xs font-mono-num text-[#9cb5c4] mt-0.5">
+                      <div className="text-xs font-mono-num text-slate-400 mt-0.5">
                         {slot.completedMissions}/25 Story · ₹{slot.cash.toLocaleString('en-IN')} ·{' '}
                         {slot.completionPct}% · {formatSavedTime(slot.savedAt)}
                       </div>
@@ -4625,10 +5325,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           setShowSlots(false);
                           onLoadSlot(slot.slotId);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-[#00e5ff] hover:bg-[#3df0ff] text-[#04101a] font-pixel text-[11px] cursor-pointer"
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white hover:bg-slate-100 text-[#060a10] text-xs font-semibold cursor-pointer transition-colors"
                       >
-                        <Play className="w-3 h-3" />
-                        <span>LOAD</span>
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Load</span>
                       </button>
                     )}
                     {!slot.isAutosave && (
@@ -4638,9 +5338,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           setShowSlots(false);
                           onNewGame(slot.slotId);
                         }}
-                        className="px-3 py-1.5 bg-[#ff2e88] hover:bg-[#ff4796] text-white font-pixel text-[11px] cursor-pointer"
+                        className="px-3.5 py-2 rounded-md bg-[#ff2e7a] hover:bg-[#ff478b] text-white text-xs font-semibold cursor-pointer transition-colors"
                       >
-                        {slot.isEmpty ? 'START' : 'NEW'}
+                        {slot.isEmpty ? 'Start' : 'New'}
                       </button>
                     )}
                     {!slot.isEmpty && (
@@ -4648,7 +5348,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         type="button"
                         onClick={() => onDeleteSlot(slot.slotId)}
                         title="Delete slot"
-                        className="p-1.5 border border-[#ff3b5c]/35 text-[#ff3b5c] hover:bg-[#ff3b5c]/15 cursor-pointer"
+                        className="p-2 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/15 cursor-pointer transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -4663,9 +5363,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
     </div>
   );
 };
+
 ```
 
-### `src/components/TouchControls.tsx` (189 lines)
+### 19. `src/components/TouchControls.tsx`
+> Category: React UI & HUD · Lines: 189 · Size: 6,993 bytes
 
 ```tsx
 import React, { useEffect, useRef, useState } from 'react';
@@ -4856,9 +5558,109 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
     </div>
   );
 };
+
 ```
 
-### `src/game/__tests__/missionRunner.test.ts` (226 lines)
+### 20. `src/components/WeaponWheel.tsx`
+> Category: React UI & HUD · Lines: 92 · Size: 3,074 bytes
+
+```tsx
+import React from 'react';
+import type { WeaponId } from '../game/types';
+import { WEAPONS } from '../game/worldData';
+
+interface WeaponWheelProps {
+  open: boolean;
+  activeWeapon: WeaponId;
+  unlockedWeapons: WeaponId[];
+  onSelectWeapon: (w: WeaponId) => void;
+  onClose: () => void;
+}
+
+/**
+ * Radial GTA V-style Weapon Wheel (toggled via Tab or the weapon HUD button).
+ * Clean dark translucent geometry with zero backdrop-filter blur over WebGL.
+ */
+export const WeaponWheel: React.FC<WeaponWheelProps> = ({
+  open,
+  activeWeapon,
+  unlockedWeapons,
+  onSelectWeapon,
+  onClose,
+}) => {
+  if (!open || unlockedWeapons.length === 0) return null;
+
+  const radius = 104;
+  const count = unlockedWeapons.length;
+
+  return (
+    <div
+      className="fixed inset-0 z-30 flex items-center justify-center bg-[#040a10]/55 pointer-events-auto"
+      onClick={onClose}
+      role="dialog"
+      aria-label="Weapon Wheel"
+    >
+      <div
+        className="relative w-72 h-72 rounded-full bg-[#07111a]/94 border border-[#00e5ff]/40 shadow-[0_16px_48px_rgba(0,0,0,0.85)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Center Active Weapon Readout */}
+        <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-center px-16">
+          <div className="text-[10px] font-mono-num text-[#8aa4b5]">EQUIPPED</div>
+          <div
+            className="text-sm font-pixel mt-0.5"
+            style={{ color: WEAPONS[activeWeapon].color }}
+          >
+            {WEAPONS[activeWeapon].name}
+          </div>
+          <div className="text-[10px] font-mono-num text-[#9cb5c4] mt-1">
+            DMG {WEAPONS[activeWeapon].damage} · RNG {Math.round(WEAPONS[activeWeapon].range / 13.5)}m
+          </div>
+        </div>
+
+        {/* Radial Weapon Slots */}
+        {unlockedWeapons.map((wid, idx) => {
+          const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
+          const x = 144 + Math.cos(angle) * radius;
+          const y = 144 + Math.sin(angle) * radius;
+          const w = WEAPONS[wid];
+          const isActive = wid === activeWeapon;
+
+          return (
+            <button
+              key={wid}
+              type="button"
+              onClick={() => {
+                onSelectWeapon(wid);
+                onClose();
+              }}
+              style={{
+                left: `${x}px`,
+                top: `${y}px`,
+                transform: 'translate(-50%, -50%)',
+                borderColor: isActive ? '#ff2e88' : 'rgba(0,229,255,0.28)',
+              }}
+              className={`absolute px-2.5 py-1.5 min-w-[74px] text-center border transition-colors cursor-pointer ${
+                isActive
+                  ? 'bg-[#ff2e88] text-white font-bold'
+                  : 'bg-[#0b1b29]/95 text-[#dbe9f0] hover:bg-[#152d42]'
+              }`}
+            >
+              <div className="text-[10px] font-mono-num whitespace-nowrap">
+                {idx + 1}. {w.name.split(' ')[0]}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+```
+
+### 21. `src/game/__tests__/missionRunner.test.ts`
+> Category: Automated Tests · Lines: 226 · Size: 7,566 bytes
 
 ```ts
 import { describe, expect, it, vi } from 'vitest';
@@ -5086,9 +5888,297 @@ describe('MissionRunner', () => {
     expect(hooks.onMissionFinished).toHaveBeenCalledTimes(1);
   });
 });
+
 ```
 
-### `src/game/__tests__/phase2Graphics.test.ts` (98 lines)
+### 22. `src/game/__tests__/phase10RealismDeepDive.test.ts`
+> Category: Automated Tests · Lines: 280 · Size: 8,941 bytes
+
+```ts
+import { describe, expect, it } from 'vitest';
+import {
+  createVehicleSuspensionState,
+  stepVehicleSuspension,
+  SUSPENSION_PROFILES,
+  VehicleKinematicsResult,
+} from '../render/vehicleRig';
+import {
+  createCharacterAnimData,
+  pickPedestrianIdleStyle,
+  resolveCharacterAnimState,
+  stepCharacterAnimation,
+} from '../render/characterRig';
+import {
+  computeWetSurfaceParams,
+  evaluateGerstnerWave,
+  evaluateMonsoonLightning,
+} from '../render/waterMonsoon';
+import { computeSolarPosition } from '../render/solarPosition';
+import {
+  computeDynamicFov,
+  computeOrganicCameraJitter,
+  evaluateTitleFlyoverPose,
+} from '../render/cameraModes';
+import { isSpotClearOfRoadsAndBuildings } from '../render/madrasStreetLife';
+import { BUILDINGS } from '../worldData';
+
+describe('Phase 10: Second-Order Vehicle Suspension Kinematics', () => {
+  it('pitches nose down under hard braking and settles cleanly', () => {
+    const state = createVehicleSuspensionState(0);
+    const out: VehicleKinematicsResult = {
+      pitch: 0,
+      roll: 0,
+      heaveOffset: 0,
+      steerAngle: 0,
+      isBraking: false,
+      isReversing: false,
+      accel: 0,
+    };
+
+    // Establish cruising speed
+    state.prevSpeed = 240;
+    for (let i = 0; i < 6; i++) {
+      stepVehicleSuspension(
+        state,
+        {
+          kind: 'rusty_sedan',
+          signedSpeed: 240 - (i + 1) * 28,
+          angle: 0,
+          hpRatio: 1,
+          isBoat: false,
+          inAir: false,
+          worldTime: i * 0.016,
+          vehicleId: 1,
+          dt: 0.016,
+        },
+        out
+      );
+    }
+
+    expect(out.isBraking).toBe(true);
+    expect(out.pitch).toBeLessThan(0);
+    expect(Math.abs(out.pitch)).toBeLessThanOrEqual(SUSPENSION_PROFILES.rusty_sedan.maxPitchRad * 1.35);
+
+    // Hold steady speed so pitch damps back toward 0
+    for (let i = 0; i < 90; i++) {
+      stepVehicleSuspension(
+        state,
+        {
+          kind: 'rusty_sedan',
+          signedSpeed: 72,
+          angle: 0,
+          hpRatio: 1,
+          isBoat: false,
+          inAir: false,
+          worldTime: 1 + i * 0.016,
+          vehicleId: 1,
+          dt: 0.016,
+        },
+        out
+      );
+    }
+    expect(Math.abs(out.pitch)).toBeLessThan(0.01);
+  });
+
+  it('leans Bajaj Chetak scooter inward into corners while sedan leans outward', () => {
+    const scooterSt = createVehicleSuspensionState(0);
+    const sedanSt = createVehicleSuspensionState(0);
+    const scooterOut: VehicleKinematicsResult = {
+      pitch: 0,
+      roll: 0,
+      heaveOffset: 0,
+      steerAngle: 0,
+      isBraking: false,
+      isReversing: false,
+      accel: 0,
+    };
+    const sedanOut: VehicleKinematicsResult = { ...scooterOut };
+
+    for (let i = 1; i <= 10; i++) {
+      const angle = i * 0.04;
+      stepVehicleSuspension(
+        scooterSt,
+        {
+          kind: 'scooter',
+          signedSpeed: 180,
+          angle,
+          hpRatio: 1,
+          isBoat: false,
+          inAir: false,
+          worldTime: i * 0.016,
+          vehicleId: 2,
+          dt: 0.016,
+        },
+        scooterOut
+      );
+      stepVehicleSuspension(
+        sedanSt,
+        {
+          kind: 'taxi',
+          signedSpeed: 180,
+          angle,
+          hpRatio: 1,
+          isBoat: false,
+          inAir: false,
+          worldTime: i * 0.016,
+          vehicleId: 3,
+          dt: 0.016,
+        },
+        sedanOut
+      );
+    }
+
+    // Opposite roll signs prove inward two-wheeler lean vs outward 4-wheeler body roll
+    expect(Math.sign(scooterOut.roll)).toBe(-Math.sign(sedanOut.roll));
+    expect(Math.abs(scooterOut.roll)).toBeGreaterThan(0.01);
+  });
+
+  it('detects reverse gear cleanly for reverse lamp switching', () => {
+    const st = createVehicleSuspensionState(0);
+    const out: VehicleKinematicsResult = {
+      pitch: 0,
+      roll: 0,
+      heaveOffset: 0,
+      steerAngle: 0,
+      isBraking: false,
+      isReversing: false,
+      accel: 0,
+    };
+    stepVehicleSuspension(
+      st,
+      {
+        kind: 'auto_rickshaw',
+        signedSpeed: -45,
+        angle: 0,
+        hpRatio: 0.9,
+        isBoat: false,
+        inAir: false,
+        worldTime: 0.5,
+        vehicleId: 4,
+        dt: 0.016,
+      },
+      out
+    );
+    expect(out.isReversing).toBe(true);
+    expect(out.isBraking).toBe(true);
+  });
+});
+
+describe('Phase 10: Humanoid Blend-Tree Character Animation', () => {
+  it('resolves priority state transitions across locomotion, combat, panic, and dodge', () => {
+    const base = {
+      speed: 0,
+      walkCycle: 1,
+      worldTime: 2,
+      entityId: 7,
+      isDodging: false,
+      meleeSwingTimer: 0,
+      shootAnimTimer: 0,
+      hitFlash: 0,
+      isPanicking: false,
+      isCallingPolice: false,
+      hasUmbrella: false,
+      dt: 0.016,
+    };
+
+    expect(resolveCharacterAnimState(base)).toBe('idle');
+    expect(resolveCharacterAnimState({ ...base, speed: 55 })).toBe('walk');
+    expect(resolveCharacterAnimState({ ...base, speed: 135 })).toBe('run');
+    expect(resolveCharacterAnimState({ ...base, speed: 210 })).toBe('sprint');
+    expect(resolveCharacterAnimState({ ...base, shootAnimTimer: 0.12 })).toBe('aim_shoot');
+    expect(resolveCharacterAnimState({ ...base, isPanicking: true })).toBe('panic_flee');
+    expect(resolveCharacterAnimState({ ...base, hitFlash: 0.15 })).toBe('hit_stagger');
+    expect(resolveCharacterAnimState({ ...base, meleeSwingTimer: 0.1 })).toBe('melee_swing');
+    expect(resolveCharacterAnimState({ ...base, isDodging: true, meleeSwingTimer: 0.1 })).toBe('dodge_roll');
+  });
+
+  it('blends limb angles smoothly without NaN and assigns deterministic idle styles', () => {
+    const anim = createCharacterAnimData();
+    for (let i = 0; i < 20; i++) {
+      stepCharacterAnimation(anim, {
+        speed: 190,
+        walkCycle: i * 0.25,
+        worldTime: i * 0.016,
+        entityId: 12,
+        isDodging: false,
+        meleeSwingTimer: 0,
+        shootAnimTimer: 0,
+        hitFlash: 0,
+        isPanicking: false,
+        isCallingPolice: false,
+        hasUmbrella: false,
+        dt: 0.016,
+      });
+    }
+    expect(anim.state).toBe('sprint');
+    expect(anim.blendMove).toBeGreaterThan(0.8);
+    expect(Number.isFinite(anim.leftLegZ)).toBe(true);
+    expect(Number.isFinite(anim.torsoPitch)).toBe(true);
+    expect(anim.torsoPitch).toBeLessThan(0); // forward sprint lean
+    expect(pickPedestrianIdleStyle(42)).toBe(pickPedestrianIdleStyle(42));
+  });
+});
+
+describe('Phase 10: Gerstner Ocean, Monsoon Wetness & Storm Lightning', () => {
+  it('computes bounded Gerstner ocean height and finite surface slopes', () => {
+    const sample = evaluateGerstnerWave(4300, 2100, 12.5);
+    expect(Math.abs(sample.height)).toBeLessThanOrEqual(2.5);
+    expect(Number.isFinite(sample.slopeX)).toBe(true);
+    expect(Number.isFinite(sample.slopeZ)).toBe(true);
+  });
+
+  it('drops road roughness and raises reflections progressively from clear -> drizzle -> heavy_monsoon', () => {
+    const sun = computeSolarPosition(14.0);
+    const clear = computeWetSurfaceParams('clear', sun);
+    const drizzle = computeWetSurfaceParams('drizzle', sun);
+    const monsoon = computeWetSurfaceParams('heavy_monsoon', sun);
+
+    expect(monsoon.roadRoughness).toBeLessThan(drizzle.roadRoughness);
+    expect(drizzle.roadRoughness).toBeLessThan(clear.roadRoughness);
+    expect(monsoon.roadEnvIntensity).toBeGreaterThan(clear.roadEnvIntensity);
+  });
+
+  it('fires deterministic lightning only in heavy_monsoon and obeys reducedFlashing', () => {
+    expect(evaluateMonsoonLightning('clear', 0.07, false)).toBe(0);
+    expect(evaluateMonsoonLightning('drizzle', 0.07, false)).toBe(0);
+    expect(evaluateMonsoonLightning('heavy_monsoon', 0.07, true)).toBe(0);
+    expect(evaluateMonsoonLightning('heavy_monsoon', 0.07, false)).toBeGreaterThan(0.8);
+  });
+});
+
+describe('Phase 10: Cinematic Camera Modes & Street Life Placement', () => {
+  it('loops the Title Screen Madras fly-over smoothly and scales FOV with speed', () => {
+    const start = evaluateTitleFlyoverPose(0);
+    const loopEnd = evaluateTitleFlyoverPose(48);
+    expect(start.eyeX).toBeCloseTo(loopEnd.eyeX, 4);
+    expect(start.eyeY).toBeGreaterThan(80);
+
+    const idleFov = computeDynamicFov(58, true, 0, false, false);
+    const fastFov = computeDynamicFov(58, true, 1.0, false, false);
+    const aimFov = computeDynamicFov(58, false, 0.2, true, false);
+    const lockedFov = computeDynamicFov(58, true, 1.0, false, true);
+
+    expect(fastFov).toBeGreaterThan(idleFov + 8);
+    expect(aimFov).toBeLessThan(idleFov);
+    expect(lockedFov).toBe(58);
+
+    const noJitter = computeOrganicCameraJitter(4.2, true, 0.9, true);
+    expect(noJitter.x).toBe(0);
+    expect(noJitter.y).toBe(0);
+  });
+
+  it('rejects street-life placement inside existing building footprints', () => {
+    const first = BUILDINGS[0];
+    expect(isSpotClearOfRoadsAndBuildings(first.x + first.w * 0.5, first.y + first.h * 0.5)).toBe(
+      false
+    );
+  });
+});
+
+```
+
+### 23. `src/game/__tests__/phase2Graphics.test.ts`
+> Category: Automated Tests · Lines: 98 · Size: 4,425 bytes
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -5188,9 +6278,11 @@ describe('Phase 2 Graphics — Day/Night & Weather Cycle', () => {
     expect(storm.wetness).toBe(1);
   });
 });
+
 ```
 
-### `src/game/__tests__/phase3LivingWorld.test.ts` (311 lines)
+### 24. `src/game/__tests__/phase3LivingWorld.test.ts`
+> Category: Automated Tests · Lines: 311 · Size: 10,386 bytes
 
 ```ts
 import { describe, expect, it, vi } from 'vitest';
@@ -5503,9 +6595,11 @@ describe('Phase 3 Living World Systems', () => {
     expect(hitSpy).toHaveBeenCalledWith(car);
   });
 });
+
 ```
 
-### `src/game/__tests__/phase4GameplayDepth.test.ts` (666 lines)
+### 25. `src/game/__tests__/phase4GameplayDepth.test.ts`
+> Category: Automated Tests · Lines: 666 · Size: 21,839 bytes
 
 ```ts
 import { describe, expect, it, vi } from 'vitest';
@@ -6173,9 +7267,11 @@ describe('Phase 4 — Rebuilt Missions, Content Totals & Completion Tracker', ()
     expect(fullStats.totalPct).toBe(100);
   });
 });
+
 ```
 
-### `src/game/__tests__/phase5AudioAndStory.test.ts` (218 lines)
+### 26. `src/game/__tests__/phase5AudioAndStory.test.ts`
+> Category: Automated Tests · Lines: 218 · Size: 8,081 bytes
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -6395,9 +7491,11 @@ describe('Phase 5 — Subtitles, Text Speed & i18n String Tables', () => {
     expect(getDistrictLabel('hi', 'harbour_row')).toBe('हार्बर रो');
   });
 });
+
 ```
 
-### `src/game/__tests__/phase6ShipReady.test.ts` (292 lines)
+### 27. `src/game/__tests__/phase6ShipReady.test.ts`
+> Category: Automated Tests · Lines: 292 · Size: 9,451 bytes
 
 ```ts
 import { describe, expect, it, vi } from 'vitest';
@@ -6691,9 +7789,574 @@ describe('Phase 6 — Multi-Slot Saves, Autosave, Migrations & Settings', () => 
     audio.dispose();
   });
 });
+
 ```
 
-### `src/game/__tests__/save.test.ts` (113 lines)
+### 28. `src/game/__tests__/phase7Depth25d.test.ts`
+> Category: Automated Tests · Lines: 166 · Size: 6,714 bytes
+
+```ts
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_DEPTH_CONFIG,
+  FLAT_DEPTH_CONFIG,
+  computeBuildingGeometry,
+  convexHull,
+  entitySlices,
+  forEachWindow,
+  hash01,
+  perspectiveScale,
+  projectPoint,
+  sunFromClock,
+  vehicleBodyHeight,
+  wallPoint,
+  WINDOW_GROUP_COOL,
+  WINDOW_GROUP_DARK,
+  WINDOW_GROUP_WARM,
+} from '../render/depth25d';
+import { BUILDINGS, VEHICLE_SPECS } from '../worldData';
+
+const sun = sunFromClock(12);
+const B = { id: 'test_b', x: 1000, y: 1000, w: 300, h: 200, heightOffset: 20 };
+
+describe('Phase 7 — 2.5D depth projection', () => {
+  it('perspective scale is 1 at ground level and grows with height', () => {
+    expect(perspectiveScale(0)).toBeCloseTo(1, 6);
+    expect(perspectiveScale(100)).toBeGreaterThan(1);
+    expect(perspectiveScale(200)).toBeGreaterThan(perspectiveScale(100));
+  });
+
+  it('a point directly under the camera does not move when lifted', () => {
+    const p = projectPoint(500, 400, 150, 500, 400);
+    expect(p.x).toBeCloseTo(500, 6);
+    expect(p.y).toBeCloseTo(400, 6);
+  });
+
+  it('lifted points move away from the camera centre', () => {
+    const p = projectPoint(700, 400, 120, 500, 400);
+    expect(p.x).toBeGreaterThan(700);
+    const q = projectPoint(300, 400, 120, 500, 400);
+    expect(q.x).toBeLessThan(300);
+  });
+
+  it('flat config is effectively orthographic', () => {
+    const g = computeBuildingGeometry(B, 400, 400, sun, FLAT_DEPTH_CONFIG);
+    expect(g.scale).toBeCloseTo(1, 4);
+    expect(g.roof.x).toBeCloseTo(B.x, 1);
+    expect(g.roof.w).toBeCloseTo(B.w, 1);
+  });
+
+  it('only wall faces looking toward the camera are generated', () => {
+    // Camera south of and horizontally centred on the building → only the south wall
+    const south = computeBuildingGeometry(B, 1150, 1700, sun);
+    expect(south.walls.map((w) => w.side)).toEqual(['s']);
+    // Camera north-west → north & west faces are visible, south + east hidden
+    const nw = computeBuildingGeometry(B, 600, 600, sun);
+    expect(nw.walls.map((w) => w.side).sort()).toEqual(['n', 'w']);
+    // Camera far east of the building and level with it → only the east wall
+    const east = computeBuildingGeometry(B, 2400, 1100, sun);
+    expect(east.walls.map((w) => w.side)).toEqual(['e']);
+  });
+
+  it('roof is larger than the footprint and wall quads connect ground to roof', () => {
+    const g = computeBuildingGeometry(B, 1150, 1700, sun);
+    expect(g.roof.w).toBeGreaterThan(B.w);
+    const wall = g.walls[0];
+    const bottom = wallPoint(wall, 0.5, 0);
+    const top = wallPoint(wall, 0.5, 1);
+    expect(bottom.y).toBeCloseTo(B.y + B.h, 3);
+    // roof edge of a south wall seen from the south is displaced toward the camera-far side (north)
+    expect(top.y).toBeLessThan(bottom.y);
+  });
+
+  it('shadow hull covers the footprint and extends along the sun vector', () => {
+    const g = computeBuildingGeometry(B, 1150, 1700, sun);
+    const xs = g.shadow.filter((_, i) => i % 2 === 0);
+    const ys = g.shadow.filter((_, i) => i % 2 === 1);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    expect(minX).toBeLessThanOrEqual(B.x + 1e-6);
+    expect(maxX).toBeGreaterThanOrEqual(B.x + B.w - 1e-6);
+    expect(minY).toBeLessThanOrEqual(B.y + 1e-6);
+    expect(maxY).toBeGreaterThanOrEqual(B.y + B.h - 1e-6);
+    const widened = (maxX - minX) + (maxY - minY);
+    expect(widened).toBeGreaterThan(B.w + B.h);
+  });
+
+  it('convexHull of a square with an interior point drops the interior point', () => {
+    const hull = convexHull([0, 0, 10, 0, 10, 10, 0, 10, 5, 5]);
+    expect(hull.length / 2).toBe(4);
+  });
+
+  it('sun model: morning shadows point west, evening east, noon short, night dim', () => {
+    const am = sunFromClock(7.5);
+    const pm = sunFromClock(16.5);
+    const noon = sunFromClock(12);
+    const night = sunFromClock(23);
+    expect(am.dx).toBeLessThan(0);
+    expect(pm.dx).toBeGreaterThan(0);
+    expect(noon.lenPerHeight).toBeLessThan(am.lenPerHeight);
+    expect(night.daylight).toBeLessThan(0.05);
+    expect(noon.alpha).toBeGreaterThan(night.alpha);
+    expect(Math.hypot(am.dx, am.dy)).toBeCloseTo(1, 5);
+    expect(sunFromClock(12, 'heavy_monsoon').alpha).toBeLessThan(noon.alpha);
+  });
+
+  it('window generation is deterministic and lit share rises at night', () => {
+    const g = computeBuildingGeometry(B, 1150, 1700, sun);
+    const wall = g.walls[0];
+    const count = (night: number, grp: number): number => {
+      let n = 0;
+      forEachWindow(B, wall, g.height, night, grp, () => n++);
+      return n;
+    };
+    expect(count(0.9, WINDOW_GROUP_WARM)).toBe(count(0.9, WINDOW_GROUP_WARM));
+    const litNight = count(1, WINDOW_GROUP_WARM) + count(1, WINDOW_GROUP_COOL);
+    const litDay = count(0, WINDOW_GROUP_WARM) + count(0, WINDOW_GROUP_COOL);
+    expect(litNight).toBeGreaterThan(litDay);
+    // every window belongs to exactly one group
+    const all = count(0.5, WINDOW_GROUP_DARK) + count(0.5, WINDOW_GROUP_WARM) + count(0.5, WINDOW_GROUP_COOL);
+    expect(all).toBeGreaterThan(0);
+  });
+
+  it('hash01 stays in [0,1) and is stable', () => {
+    for (let i = 0; i < 200; i++) {
+      const v = hash01(1234, i, i * 3);
+      expect(v).toBeGreaterThanOrEqual(0);
+      expect(v).toBeLessThan(1);
+    }
+    expect(hash01(9, 4, 5)).toBe(hash01(9, 4, 5));
+  });
+
+  it('entity slices rise monotonically and lifted bodies move up the screen', () => {
+    const slices = entitySlices(900, 900, 24, 5, 600, 1000, 0, DEFAULT_DEPTH_CONFIG);
+    expect(slices).toHaveLength(5);
+    expect(slices[0].tone).toBe(0);
+    expect(slices[4].tone).toBe(1);
+    for (let i = 1; i < slices.length; i++) {
+      expect(Math.abs(slices[i].dx)).toBeGreaterThanOrEqual(Math.abs(slices[i - 1].dx));
+    }
+    const air = entitySlices(600, 1000, 24, 2, 600, 1000, 40);
+    expect(air[1].dy).toBeLessThan(0);
+  });
+
+  it('every real map building yields valid geometry from several camera positions', () => {
+    for (const b of BUILDINGS) {
+      for (const cam of [[0, 0], [2800, 2000], [5600, 4160], [b.x + b.w / 2, b.y + b.h + 500]]) {
+        const g = computeBuildingGeometry(b, cam[0], cam[1] + DEFAULT_DEPTH_CONFIG.tiltY, sun);
+        expect(Number.isFinite(g.roof.x) && Number.isFinite(g.roof.w) && g.roof.w > 0).toBe(true);
+        expect(g.walls.length).toBeLessThanOrEqual(2);
+        for (const w of g.walls) expect(w.pts.every(Number.isFinite)).toBe(true);
+      }
+    }
+  });
+
+  it('every vehicle kind has a sensible body height', () => {
+    for (const kind of Object.keys(VEHICLE_SPECS)) {
+      const h = vehicleBodyHeight(kind);
+      expect(h).toBeGreaterThan(8);
+      expect(h).toBeLessThan(60);
+    }
+  });
+});
+
+```
+
+### 29. `src/game/__tests__/phase8ViceCamera.test.ts`
+> Category: Automated Tests · Lines: 161 · Size: 5,502 bytes
+
+```ts
+import { describe, expect, it } from 'vitest';
+import {
+  cameraRelativeMove,
+  computeChaseCameraPose,
+  cycleViceCameraPreset,
+  dampAngle,
+  resolveCameraBuildingCollision,
+  VICE_CAMERA_PRESETS,
+} from '../render/viceCamera';
+import { DEFAULT_SETTINGS, loadSettings, SETTINGS_KEY } from '../save';
+import type { BuildingRect } from '../types';
+
+function makeMemoryStorage(initial: Record<string, string> = {}) {
+  const store = new Map<string, string>(Object.entries(initial));
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, val: string) => {
+      store.set(key, val);
+    },
+    removeItem: (key: string) => {
+      store.delete(key);
+    },
+  };
+}
+
+describe('Phase 8: GTA Vice City 3D Third-Person Chase Camera', () => {
+  it('maps camera-relative WASD input accurately across cardinal camera yaws', () => {
+    // Facing East (yaw = 0): W (iy = -1) moves East (+1, 0), D (ix = +1) moves South (0, +1)
+    const eastForward = cameraRelativeMove(0, -1, 0);
+    expect(eastForward.x).toBeCloseTo(1, 5);
+    expect(eastForward.y).toBeCloseTo(0, 5);
+
+    const eastRight = cameraRelativeMove(1, 0, 0);
+    expect(eastRight.x).toBeCloseTo(0, 5);
+    expect(eastRight.y).toBeCloseTo(1, 5);
+
+    // Facing South (yaw = +PI/2): W moves South (0, +1), D moves West (-1, 0)
+    const southForward = cameraRelativeMove(0, -1, Math.PI / 2);
+    expect(southForward.x).toBeCloseTo(0, 5);
+    expect(southForward.y).toBeCloseTo(1, 5);
+
+    const southRight = cameraRelativeMove(1, 0, Math.PI / 2);
+    expect(southRight.x).toBeCloseTo(-1, 5);
+    expect(southRight.y).toBeCloseTo(0, 5);
+
+    // Diagonal input is clamped to unit magnitude
+    const diag = cameraRelativeMove(1, -1, 0.7);
+    expect(Math.hypot(diag.x, diag.y)).toBeLessThanOrEqual(1.0001);
+  });
+
+  it('places chase camera behind the player/vehicle and expands FOV at high vehicle speeds', () => {
+    const footPose = computeChaseCameraPose({
+      anchorX: 500,
+      anchorY: 800,
+      yaw: 0, // facing East
+      inVehicle: false,
+      speedRatio: 0,
+      preset: 'chase_close',
+    });
+
+    // Camera eye should be West (behind) of anchor, looking East (ahead) of anchor
+    expect(footPose.eyeX).toBeLessThan(500);
+    expect(footPose.targetX).toBeGreaterThan(500);
+    expect(footPose.eyeY).toBeGreaterThan(footPose.targetY);
+
+    const slowCar = computeChaseCameraPose({
+      anchorX: 500,
+      anchorY: 800,
+      yaw: 0,
+      inVehicle: true,
+      speedRatio: 0,
+      preset: 'chase_close',
+    });
+    const fastCar = computeChaseCameraPose({
+      anchorX: 500,
+      anchorY: 800,
+      yaw: 0,
+      inVehicle: true,
+      speedRatio: 1,
+      preset: 'chase_close',
+    });
+
+    // High speed pulls camera further back and widens dynamic FOV
+    expect(fastCar.eyeX).toBeLessThan(slowCar.eyeX);
+    expect(fastCar.fov).toBeGreaterThan(slowCar.fov);
+  });
+
+  it('pulls the camera forward and lifts it when a building occludes the camera boom', () => {
+    const blocker: BuildingRect = {
+      id: 'b_test_wall',
+      x: 380,
+      y: 740,
+      w: 80,
+      h: 120,
+      wallColor: '#1b2b3b',
+      roofColor: '#25394d',
+      district: 'harbour_row',
+      heightOffset: 16,
+    };
+
+    const resolved = resolveCameraBuildingCollision(500, 800, 340, 48, 800, [blocker]);
+    // Pulled closer toward anchorX = 500 and lifted above initial eyeY = 48
+    expect(resolved.eyeX).toBeGreaterThan(340);
+    expect(resolved.eyeX).toBeLessThan(500);
+    expect(resolved.eyeY).toBeGreaterThan(48);
+
+    // No pull-in when clear
+    const clear = resolveCameraBuildingCollision(500, 800, 340, 48, 800, []);
+    expect(clear.eyeX).toBe(340);
+    expect(clear.eyeY).toBe(48);
+  });
+
+  it('cycles seamlessly through all 4 Vice City camera presets and wraps around', () => {
+    let current = VICE_CAMERA_PRESETS[0];
+    const visited = new Set<string>([current]);
+    for (let i = 0; i < VICE_CAMERA_PRESETS.length - 1; i++) {
+      current = cycleViceCameraPreset(current);
+      visited.add(current);
+    }
+    expect(visited.size).toBe(VICE_CAMERA_PRESETS.length);
+    expect(cycleViceCameraPreset(current)).toBe(VICE_CAMERA_PRESETS[0]);
+  });
+
+  it('damps angles across the -PI / +PI wrap boundary along the shortest arc', () => {
+    const next = dampAngle(Math.PI - 0.1, -Math.PI + 0.1, 10, 0.05);
+    // Should step toward PI / -PI rather than sweeping back through 0
+    expect(Math.abs(next)).toBeGreaterThan(2.9);
+  });
+
+  it('defaults settings to 3D Vice City third-person view and sanitizes invalid persisted values', () => {
+    expect(DEFAULT_SETTINGS.cameraMode).toBe('third_person');
+    expect(DEFAULT_SETTINGS.cameraPreset).toBe('chase_close');
+
+    const empty = loadSettings(makeMemoryStorage());
+    expect(empty.cameraMode).toBe('third_person');
+    expect(empty.cameraPreset).toBe('chase_close');
+
+    const corrupted = loadSettings(
+      makeMemoryStorage({
+        [SETTINGS_KEY]: JSON.stringify({
+          cameraMode: 'first_person_broken',
+          cameraPreset: 'invalid_preset',
+        }),
+      })
+    );
+    expect(corrupted.cameraMode).toBe('third_person');
+    expect(corrupted.cameraPreset).toBe('chase_close');
+
+    const validTopDown = loadSettings(
+      makeMemoryStorage({
+        [SETTINGS_KEY]: JSON.stringify({
+          cameraMode: 'top_down',
+          cameraPreset: 'cinematic_low',
+        }),
+      })
+    );
+    expect(validTopDown.cameraMode).toBe('top_down');
+    expect(validTopDown.cameraPreset).toBe('cinematic_low');
+  });
+});
+
+```
+
+### 30. `src/game/__tests__/phase9MadrasRealism.test.ts`
+> Category: Automated Tests · Lines: 218 · Size: 8,266 bytes
+
+```ts
+import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import {
+  formatMetricDistance,
+  MADRAS_1987_MAX_SKYLINE_M,
+  MADRAS_1987_VEHICLE_DIMENSIONS_M,
+  metersToWorld,
+  METERS_PER_WORLD_UNIT,
+  STOREY_HEIGHT_M,
+  WORLD_UNITS_PER_METER,
+  worldSpeedToKmh,
+  worldSpeedToMps,
+  worldToMeters,
+} from '../scale';
+import {
+  computeLunarPosition,
+  computeSolarColorTempK,
+  computeSolarPosition,
+  kelvinToRgb,
+  MADRAS_DEFAULT_DAY_OF_YEAR,
+  MADRAS_LAT_DEG,
+  MADRAS_LON_DEG,
+} from '../render/solarPosition';
+import { QUALITY_PRESET_SPECS, resolveQualityPreset } from '../render/qualityPresets';
+import { ModelRegistry } from '../render/modelRegistry';
+import { classifyMadrasBuilding } from '../render/cityBuilder';
+import { DEFAULT_SETTINGS, loadSettings, persistSettings } from '../save';
+import { BUILDINGS } from '../worldData';
+import type { BuildingRect } from '../types';
+
+describe('Phase 9: 1987 Madras Real-World Scale Contract', () => {
+  it('converts bidirectionally between real-world metres and Marina Coast world units', () => {
+    expect(WORLD_UNITS_PER_METER).toBe(13.5);
+    expect(METERS_PER_WORLD_UNIT).toBeCloseTo(1 / 13.5, 6);
+    expect(metersToWorld(10)).toBeCloseTo(135, 4);
+    expect(worldToMeters(135)).toBeCloseTo(10, 4);
+    expect(STOREY_HEIGHT_M).toBe(3.2);
+    expect(MADRAS_1987_MAX_SKYLINE_M).toBe(54);
+  });
+
+  it('computes accurate metric speed and distance formatting', () => {
+    // 13.5 world units/s = 1 m/s = 3.6 km/h -> 135 wu/s = 10 m/s = 36 km/h
+    expect(worldSpeedToMps(135)).toBeCloseTo(10, 4);
+    expect(worldSpeedToKmh(135)).toBe(36);
+    expect(worldSpeedToKmh(-270)).toBe(72);
+
+    expect(formatMetricDistance(135)).toBe('10 m');
+    expect(formatMetricDistance(13500)).toBe('1.00 km');
+    expect(formatMetricDistance(-50)).toBe('0 m');
+  });
+
+  it('encodes authentic 1987 Madras vehicle dimensions in metres', () => {
+    expect(MADRAS_1987_VEHICLE_DIMENSIONS_M.rusty_sedan.lengthM).toBeCloseTo(4.32, 2);
+    expect(MADRAS_1987_VEHICLE_DIMENSIONS_M.auto_rickshaw.lengthM).toBeCloseTo(2.63, 2);
+    expect(MADRAS_1987_VEHICLE_DIMENSIONS_M.scooter.widthM).toBeLessThan(1.0);
+  });
+});
+
+describe('Phase 9: Madras Astronomical Solar & Lunar Position (13.0827° N, 80.2707° E)', () => {
+  it('places equinox solar noon near 77° altitude in Madras', () => {
+    // Day 80 (~March 21 equinox), IST solar noon in Madras is ~12:15 local time
+    const noon = computeSolarPosition(12.25, 80, MADRAS_LAT_DEG, MADRAS_LON_DEG);
+    expect(noon.altitudeDeg).toBeGreaterThan(72);
+    expect(noon.altitudeDeg).toBeLessThan(82);
+    expect(noon.isDay).toBe(true);
+    expect(noon.daylight).toBeGreaterThan(0.95);
+    // Direction vector is normalized
+    const len = Math.hypot(noon.dirX, noon.dirY, noon.dirZ);
+    expect(len).toBeCloseTo(1, 4);
+  });
+
+  it('rises in the East (+X) and sets in the West (-X) on 15 Oct 1987', () => {
+    const morning = computeSolarPosition(7.0, MADRAS_DEFAULT_DAY_OF_YEAR);
+    const evening = computeSolarPosition(17.2, MADRAS_DEFAULT_DAY_OF_YEAR);
+    const midnight = computeSolarPosition(0.5, MADRAS_DEFAULT_DAY_OF_YEAR);
+
+    // Morning sun is in eastern hemisphere (azimuth 60°..130°, dirX > 0)
+    expect(morning.azimuthDeg).toBeGreaterThan(60);
+    expect(morning.azimuthDeg).toBeLessThan(130);
+    expect(morning.dirX).toBeGreaterThan(0.5);
+
+    // Evening sun is in western hemisphere (azimuth 230°..300°, dirX < 0)
+    expect(evening.azimuthDeg).toBeGreaterThan(230);
+    expect(evening.azimuthDeg).toBeLessThan(300);
+    expect(evening.dirX).toBeLessThan(-0.5);
+
+    // Midnight sun is well below horizon
+    expect(midnight.altitudeDeg).toBeLessThan(-40);
+    expect(midnight.isDay).toBe(false);
+    expect(midnight.daylight).toBe(0);
+  });
+
+  it('produces physically plausible lunar position and Kelvin RGB conversion', () => {
+    const nightSun = computeSolarPosition(22.0, MADRAS_DEFAULT_DAY_OF_YEAR);
+    const moon = computeLunarPosition(nightSun);
+    const len = Math.hypot(moon.dirX, moon.dirY, moon.dirZ);
+    expect(len).toBeCloseTo(1, 4);
+
+    const kTwilight = computeSolarColorTempK(3, false);
+    const kNoon = computeSolarColorTempK(65, false);
+    const kStorm = computeSolarColorTempK(65, true);
+    expect(kTwilight).toBeLessThan(4000);
+    expect(kNoon).toBeGreaterThan(5000);
+    expect(kStorm).toBeGreaterThan(kNoon);
+
+    const warm = kelvinToRgb(2400);
+    const cool = kelvinToRgb(7200);
+    expect(warm.r).toBeGreaterThan(warm.b);
+    expect(cool.b).toBeGreaterThanOrEqual(cool.r * 0.9);
+    for (const c of [warm.r, warm.g, warm.b, cool.r, cool.g, cool.b]) {
+      expect(c).toBeGreaterThanOrEqual(0);
+      expect(c).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe('Phase 9: Quality Presets & Software WebGL Guardrails', () => {
+  it('resolves auto preset by hardware concurrency and respects explicit presets', () => {
+    expect(resolveQualityPreset('auto', false, 2).id).toBe('low');
+    expect(resolveQualityPreset('auto', false, 4).id).toBe('medium');
+    expect(resolveQualityPreset('auto', false, 8).id).toBe('high');
+    expect(resolveQualityPreset('ultra', false, 4).id).toBe('ultra');
+    expect(QUALITY_PRESET_SPECS.ultra.shadowMapSize).toBe(4096);
+  });
+
+  it('forces shadows, bloom, and dynamicSkyIbl off on Software WebGL even if ultra is requested', () => {
+    const resolved = resolveQualityPreset('ultra', true, 16);
+    expect(resolved.shadowsEnabled).toBe(false);
+    expect(resolved.bloomEnabled).toBe(false);
+    expect(resolved.dynamicSkyIbl).toBe(false);
+    expect(resolved.pixelRatioCap).toBe(1.0);
+  });
+});
+
+describe('Phase 9: Offline-First ModelRegistry & 1987 Madras City Typologies', () => {
+  it('falls back synchronously to procedural generators when GLB is absent', async () => {
+    const registry = new ModelRegistry();
+    expect(registry.hasLoaded('vehicle_ambassador_1987')).toBe(false);
+
+    const loaded = await registry.preloadAsset('vehicle_ambassador_1987');
+    expect(loaded).toBe(false);
+
+    let fallbackCalled = false;
+    const rig = registry.resolveSync('vehicle_ambassador_1987', () => {
+      fallbackCalled = true;
+      return { group: new THREE.Group(), kind: 'procedural' };
+    });
+    expect(fallbackCalled).toBe(true);
+    expect(rig.kind).toBe('procedural');
+    expect(rig.group).toBeInstanceOf(THREE.Group);
+
+    registry.dispose();
+  });
+
+  it('classifies Marina Coast buildings into authentic 1987 Madras typologies', () => {
+    const seen = new Set<string>();
+    BUILDINGS.forEach((b, idx) => {
+      seen.add(classifyMadrasBuilding(b, idx));
+    });
+    expect(seen.has('indo_saracenic')).toBe(true);
+    expect(seen.has('cinema_hall')).toBe(true);
+    expect(seen.has('warehouse')).toBe(true);
+    expect(seen.has('shophouse')).toBe(true);
+
+    const syntheticTemple: BuildingRect = {
+      id: 'b_temple_test',
+      x: 100,
+      y: 100,
+      w: 180,
+      h: 140,
+      district: 'marina_hills',
+      roofColor: '#223344',
+      wallColor: '#334455',
+      heightOffset: 10,
+      label: 'Kapaleeshwarar Kovil',
+    };
+    expect(classifyMadrasBuilding(syntheticTemple, 0)).toBe('temple_gopuram');
+
+    const syntheticLic: BuildingRect = {
+      id: 'b_lic_test',
+      x: 500,
+      y: 500,
+      w: 200,
+      h: 140,
+      district: 'film_street',
+      roofColor: '#223344',
+      wallColor: '#334455',
+      heightOffset: 16,
+      label: 'Mount Road Tower',
+    };
+    expect(classifyMadrasBuilding(syntheticLic, 1)).toBe('lic_tower');
+  });
+
+  it('persists and sanitizes qualityPreset in GameSettings', () => {
+    const store = new Map<string, string>();
+    const mockStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        store.set(k, v);
+      },
+    };
+
+    expect(DEFAULT_SETTINGS.qualityPreset).toBe('auto');
+    persistSettings({ ...DEFAULT_SETTINGS, qualityPreset: 'high' }, mockStorage);
+    expect(loadSettings(mockStorage).qualityPreset).toBe('high');
+
+    // Invalid value falls back safely to auto
+    persistSettings(
+      {
+        ...DEFAULT_SETTINGS,
+        qualityPreset: 'invalid_preset' as unknown as typeof DEFAULT_SETTINGS.qualityPreset,
+      },
+      mockStorage
+    );
+    expect(loadSettings(mockStorage).qualityPreset).toBe('auto');
+  });
+});
+
+```
+
+### 31. `src/game/__tests__/save.test.ts`
+> Category: Automated Tests · Lines: 113 · Size: 3,294 bytes
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -6808,9 +8471,11 @@ describe('SeededRng', () => {
     expect(a.next()).toBe(seqA[0]);
   });
 });
+
 ```
 
-### `src/game/__tests__/spatialGrid.test.ts` (149 lines)
+### 32. `src/game/__tests__/spatialGrid.test.ts`
+> Category: Automated Tests · Lines: 149 · Size: 5,177 bytes
 
 ```ts
 import { describe, expect, it } from 'vitest';
@@ -6961,9 +8626,11 @@ describe('MapLoader & Validator', () => {
     expect(map.buildingGrid.collidesCircle(450, 450, 8)).toBe(true);
   });
 });
+
 ```
 
-### `src/game/__tests__/wantedSystem.test.ts` (130 lines)
+### 33. `src/game/__tests__/wantedSystem.test.ts`
+> Category: Automated Tests · Lines: 130 · Size: 3,618 bytes
 
 ```ts
 import { describe, expect, it, vi } from 'vitest';
@@ -7095,9 +8762,11 @@ describe('WantedSystem', () => {
     expect(hooks.onPlayerBusted).toHaveBeenCalledTimes(1);
   });
 });
+
 ```
 
-### `src/game/accessibility.ts` (206 lines)
+### 34. `src/game/accessibility.ts`
+> Category: Core Engine & State · Lines: 206 · Size: 6,480 bytes
 
 ```ts
 import { ColorblindMode, ControlAction, KeyBindings } from './types';
@@ -7305,9 +8974,11 @@ const PALETTES: Record<ColorblindMode, AccessiblePalette> = {
 export function getAccessiblePalette(mode: ColorblindMode | undefined): AccessiblePalette {
   return PALETTES[mode ?? 'none'] ?? PALETTES.none;
 }
+
 ```
 
-### `src/game/assets/animation.ts` (68 lines)
+### 35. `src/game/assets/animation.ts`
+> Category: Core Engine & State · Lines: 68 · Size: 2,096 bytes
 
 ```ts
 export type CardinalDir = 'n' | 's' | 'e' | 'w';
@@ -7377,9 +9048,11 @@ export function resolveVehicleFrame(kind: string, angle: number, numAngles = 16)
   const idx = angleToFrameIndex(angle, numAngles);
   return `veh_${kind}_${String(idx).padStart(2, '0')}`;
 }
+
 ```
 
-### `src/game/assets/atlasLoader.ts` (86 lines)
+### 36. `src/game/assets/atlasLoader.ts`
+> Category: Core Engine & State · Lines: 86 · Size: 2,206 bytes
 
 ```ts
 export interface AtlasFrameRect {
@@ -7467,9 +9140,11 @@ function loadImage(url: string): Promise<HTMLImageElement> {
     img.src = url;
   });
 }
+
 ```
 
-### `src/game/assets/index.ts` (40 lines)
+### 37. `src/game/assets/index.ts`
+> Category: Core Engine & State · Lines: 40 · Size: 1,205 bytes
 
 ```ts
 import {
@@ -7511,9 +9186,11 @@ export async function preloadMarinaAssets(
   cachedAtlas = generated;
   return generated;
 }
+
 ```
 
-### `src/game/assets/palette.ts` (67 lines)
+### 38. `src/game/assets/palette.ts`
+> Category: Core Engine & State · Lines: 67 · Size: 2,969 bytes
 
 ```ts
 /**
@@ -7582,9 +9259,11 @@ export const CHARACTER_PALETTES = {
 } as const;
 
 export type CharacterSpriteVariant = keyof typeof CHARACTER_PALETTES;
+
 ```
 
-### `src/game/assets/proceduralAtlas.ts` (811 lines)
+### 39. `src/game/assets/proceduralAtlas.ts`
+> Category: Core Engine & State · Lines: 811 · Size: 26,758 bytes
 
 ```ts
 import { VehicleKind } from '../types';
@@ -8397,9 +10076,11 @@ function bakePropsAndFx(add: AddSpriteFn): void {
     c.stroke();
   });
 }
+
 ```
 
-### `src/game/audio.ts` (862 lines)
+### 40. `src/game/audio.ts`
+> Category: Core Engine & State · Lines: 862 · Size: 28,544 bytes
 
 ```ts
 // Adaptive Web Audio engine for Marina Nights:
@@ -9263,9 +10944,11 @@ export class MarinaAudio {
     }
   }
 }
+
 ```
 
-### `src/game/data/marinaMap.json` (2766 lines)
+### 41. `src/game/data/marinaMap.json`
+> Category: World & Map Data · Lines: 2,766 · Size: 51,981 bytes
 
 ```json
 {
@@ -12033,9 +13716,11 @@ export class MarinaAudio {
     }
   ]
 }
+
 ```
 
-### `src/game/engine.ts` (1878 lines)
+### 42. `src/game/engine.ts`
+> Category: Core Engine & State · Lines: 1,963 · Size: 69,139 bytes
 
 ```ts
 import { LoadedAtlas } from './assets';
@@ -12043,6 +13728,13 @@ import { MarinaAudio } from './audio';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from './missions';
 import { Canvas2DRenderer } from './render/canvas2dRenderer';
 import { Renderer } from './render/renderer';
+import type { RenderDebugStats } from './render/qualityPresets';
+import { worldSpeedToKmh } from './scale';
+import {
+  cameraRelativeMove,
+  cycleViceCameraPreset,
+  VICE_CAMERA_PRESET_LABELS,
+} from './render/viceCamera';
 import { SeededRng } from './rng';
 import { computeCompletionStats } from './save';
 import {
@@ -12127,6 +13819,7 @@ export interface EngineCallbacks {
   onToggleMap: () => void;
   onOpenShop?: (shop: ShopEntrance) => void;
   onStartOutroCutscene: (mission: MissionData, goldEarned?: boolean) => void;
+  onSettingsChanged?: (settings: GameSettings) => void;
 }
 
 /**
@@ -12202,6 +13895,7 @@ export class MarinaEngine {
 
   private hitstopTimer = 0;
   private slowMoTimer = 0;
+  private weaponWheelOpen = false;
   private worldTime = 0;
   private timeOfDay: TimeOfDay = 'night';
 
@@ -12300,6 +13994,10 @@ export class MarinaEngine {
         },
         onSelectWeapon: (w) => this.selectWeapon(w),
         onDodgeRoll: () => this.triggerDodgeRoll(),
+        onCycleCamera: () => this.cycleCameraPreset(),
+        onCameraOrbit: (deltaYaw, deltaPitch) => {
+          this.renderer.adjustCameraOrbit?.(deltaYaw, deltaPitch);
+        },
       },
       this.settings.keyBindings
     );
@@ -12366,6 +14064,27 @@ export class MarinaEngine {
     this.environment.syncFromSettings(settings);
     this.envState = this.environment.getState();
     this.audio.setWeatherAudio(this.envState.rainAudioGain, this.envState.rainAudioFreq);
+    this.emitHud();
+  }
+
+  public cycleCameraPreset(): void {
+    if ((this.settings.cameraMode ?? 'third_person') === 'top_down') {
+      const next: GameSettings = {
+        ...this.settings,
+        cameraMode: 'third_person',
+        cameraPreset: this.settings.cameraPreset ?? 'chase_close',
+      };
+      this.settings = next;
+      this.callbacks.onSettingsChanged?.(next);
+      this.showToast('Camera: 3D Vice City View');
+      this.emitHud();
+      return;
+    }
+    const nextPreset = cycleViceCameraPreset(this.settings.cameraPreset ?? 'chase_close');
+    const next: GameSettings = { ...this.settings, cameraPreset: nextPreset };
+    this.settings = next;
+    this.callbacks.onSettingsChanged?.(next);
+    this.showToast(`Camera: ${VICE_CAMERA_PRESET_LABELS[nextPreset]}`);
     this.emitHud();
   }
 
@@ -12542,6 +14261,10 @@ export class MarinaEngine {
           }
         : null,
     };
+  }
+
+  public setWeaponWheelOpen(open: boolean): void {
+    this.weaponWheelOpen = open;
   }
 
   public safehouseSaveAndRest(): void {
@@ -12952,7 +14675,9 @@ export class MarinaEngine {
     }
 
     let dt = rawDt;
-    if (this.slowMoTimer > 0) {
+    if (this.weaponWheelOpen) {
+      dt = rawDt * 0.25;
+    } else if (this.slowMoTimer > 0) {
       this.slowMoTimer -= rawDt;
       dt = rawDt * 0.38;
     }
@@ -13171,7 +14896,10 @@ export class MarinaEngine {
     if (this.player.vehicleId !== null) return;
     if ((this.player.dodgeCooldown ?? 0) > 0) return;
 
-    const move = this.input.getMoveVector();
+    const rawMove = this.input.getMoveVector();
+    const move = this.renderer.isThirdPerson?.()
+      ? cameraRelativeMove(rawMove.x, rawMove.y, this.renderer.getCameraYaw?.() ?? 0)
+      : rawMove;
     let dx = move.x;
     let dy = move.y;
 
@@ -13214,10 +14942,25 @@ export class MarinaEngine {
       }
     }
 
-    const move = this.input.getMoveVector();
+    const is3d = Boolean(this.renderer.isThirdPerson?.());
+    const rawMove = this.input.getMoveVector();
+    const camYaw = is3d ? (this.renderer.getCameraYaw?.() ?? 0) : 0;
+    const move = is3d ? cameraRelativeMove(rawMove.x, rawMove.y, camYaw) : rawMove;
     const ix = move.x;
     const iy = move.y;
     const mag = Math.hypot(ix, iy);
+
+    // Authentic GTA Vice City camera follow while running sideways + Q/E manual keyboard orbit
+    if (is3d) {
+      const orbitLeft = this.input.isHeld('q') ? -1 : 0;
+      const orbitRight = this.input.isHeld('e') ? 1 : 0;
+      if (orbitLeft !== 0 || orbitRight !== 0) {
+        this.renderer.adjustCameraOrbit?.((orbitLeft + orbitRight) * dt * 2.1, 0);
+      } else if (Math.abs(rawMove.x) > 0.15 && !this.input.isActionHeld('fire')) {
+        this.renderer.adjustCameraOrbit?.(rawMove.x * dt * 1.15, 0);
+      }
+    }
+
     if ((this.player.dodgeTimer ?? 0) > 0) {
       this.player.vx = (this.player.dodgeDirX ?? Math.cos(this.player.angle)) * 395;
       this.player.vy = (this.player.dodgeDirY ?? Math.sin(this.player.angle)) * 395;
@@ -13241,13 +14984,33 @@ export class MarinaEngine {
     if (!this.collision.isBlockedForFoot(this.player.x, nextY, 12)) this.player.y = nextY;
 
     const padAim = this.input.getAimVector();
-    if (padAim) {
+    if (is3d) {
+      // Authentic GTA Vice City / GTA IV third-person facing:
+      // - When firing or aiming: snap smoothly down the center camera reticle (`camYaw`)
+      // - When walking/running: face the direction of travel (`atan2(iy, ix)`) so Kai never walks backwards!
+      if (padAim) {
+        const aimVec = cameraRelativeMove(padAim.x, padAim.y, camYaw);
+        this.player.angle = Math.atan2(aimVec.y, aimVec.x);
+      } else if (this.input.isActionHeld('fire') || (this.player.shootAnimTimer ?? 0) > 0) {
+        this.player.angle = camYaw;
+      } else if (mag > 0.1) {
+        this.player.angle = Math.atan2(iy, ix);
+      }
+    } else if (padAim) {
       this.player.angle = Math.atan2(padAim.y, padAim.x);
     } else if (this.input.shouldUseMouseAim()) {
-      const vp = this.renderer.getViewportSize();
-      const worldMouseX = this.cam.x - vp.width / 2 + this.input.mouseScreenX;
-      const worldMouseY = this.cam.y - vp.height / 2 + this.input.mouseScreenY;
-      this.player.angle = Math.atan2(worldMouseY - this.player.y, worldMouseX - this.player.x);
+      const projected = this.renderer.screenToWorld?.(
+        this.input.mouseScreenX,
+        this.input.mouseScreenY
+      );
+      if (projected) {
+        this.player.angle = Math.atan2(projected.y - this.player.y, projected.x - this.player.x);
+      } else {
+        const vp = this.renderer.getViewportSize();
+        const worldMouseX = this.cam.x - vp.width / 2 + this.input.mouseScreenX;
+        const worldMouseY = this.cam.y - vp.height / 2 + this.input.mouseScreenY;
+        this.player.angle = Math.atan2(worldMouseY - this.player.y, worldMouseX - this.player.x);
+      }
     } else if (mag > 0.12) {
       this.player.angle = Math.atan2(iy, ix);
     }
@@ -13816,8 +15579,8 @@ export class MarinaEngine {
       }
     } else if (!nearbyPrompt && activeVeh) {
       nearbyPrompt = VEHICLE_SPECS[activeVeh.kind].isBoat
-        ? 'WASD Pilot Boat · Space Brake · F Dock & Exit'
-        : 'Space Drift · H Horn · F Exit Vehicle';
+        ? 'WASD Pilot Boat · Space Brake · V Camera · F Dock & Exit'
+        : 'Space Drift · H Horn · V Camera · F Exit Vehicle';
     }
 
     const wp = this.getCurrentWaypoint();
@@ -13870,7 +15633,7 @@ export class MarinaEngine {
       districtLabel: getDistrictLabel(this.settings.locale, distId),
       inVehicle: activeVeh !== null,
       vehicleName: activeVeh ? VEHICLE_SPECS[activeVeh.kind].name : '',
-      vehicleSpeedKmh: activeVeh ? Math.round(Math.hypot(activeVeh.vx, activeVeh.vy) * 0.28) : 0,
+      vehicleSpeedKmh: activeVeh ? worldSpeedToKmh(Math.hypot(activeVeh.vx, activeVeh.vy)) : 0,
       vehicleHpPct: activeVeh ? Math.round((activeVeh.hp / activeVeh.maxHp) * 100) : 100,
       nearbyPrompt,
       activeMissionTitle: this.missionRunner.activeMission?.title ?? null,
@@ -13907,6 +15670,9 @@ export class MarinaEngine {
       clockLabel: this.envState.clockLabel,
       weatherLabel: this.envState.weatherLabel,
       rendererKind: this.renderer.kind,
+      cameraMode: this.settings.cameraMode ?? 'third_person',
+      cameraPreset: this.settings.cameraPreset ?? 'chase_close',
+      cameraYaw: this.renderer.getCameraYaw?.() ?? this.player.angle,
       subtitleText: this.subtitleText,
       subtitleSpeaker: this.subtitleSpeaker,
       musicIntensity: this.audio.getMusicIntensity(),
@@ -13914,10 +15680,16 @@ export class MarinaEngine {
       autosavePulse: this.autosavePulse,
     });
   }
+
+  public getDebugStats(): RenderDebugStats | null {
+    return this.renderer.getDebugStats?.() ?? null;
+  }
 }
+
 ```
 
-### `src/game/i18n.ts` (258 lines)
+### 43. `src/game/i18n.ts`
+> Category: Core Engine & State · Lines: 258 · Size: 11,173 bytes
 
 ```ts
 import { DistrictId, LocaleId, TextSpeed } from './types';
@@ -14177,9 +15949,11 @@ export function getMissingLocaleKeys(locale: LocaleId): I18nKey[] {
   const table = TABLES[locale];
   return (Object.keys(STRINGS_EN) as I18nKey[]).filter((k) => !table[k]);
 }
+
 ```
 
-### `src/game/mapLoader.ts` (521 lines)
+### 44. `src/game/mapLoader.ts`
+> Category: Core Engine & State · Lines: 521 · Size: 15,854 bytes
 
 ```ts
 import {
@@ -14702,9 +16476,11 @@ export function loadMarinaMap(raw: unknown, gridCellSize = 256): LoadedMarinaMap
     buildingGrid,
   };
 }
+
 ```
 
-### `src/game/missions.ts` (1749 lines)
+### 45. `src/game/missions.ts`
+> Category: Core Engine & State · Lines: 1,749 · Size: 52,044 bytes
 
 ```ts
 import { MissionData } from './types';
@@ -16455,9 +18231,11 @@ export const SIDE_MISSIONS: MissionData[] = [
 ];
 
 export const ALL_MISSIONS: MissionData[] = [...MAIN_MISSIONS, ...SIDE_MISSIONS];
+
 ```
 
-### `src/game/pool.ts` (47 lines)
+### 46. `src/game/pool.ts`
+> Category: Core Engine & State · Lines: 47 · Size: 1,003 bytes
 
 ```ts
 /**
@@ -16506,9 +18284,139 @@ export class EntityPool<T> {
     return this._reusedCount;
   }
 }
+
 ```
 
-### `src/game/render/canvas2dRenderer.ts` (991 lines)
+### 47. `src/game/render/cameraModes.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 122 · Size: 4,114 bytes
+
+```ts
+/**
+ * Cinematic Camera Modes, Sunrise Coastal Fly-Over & Speed-FOV Kinematics (Phase 4.3)
+ *
+ * Extends the existing GTA Vice City chase camera (`viceCamera.ts`) with:
+ *  - Cinematic Title Screen Sunrise Fly-Over gliding over Marina Beach, Harbour Row cranes,
+ *    Indo-Saracenic heritage domes, and the Mount Road skyline
+ *  - Speed-responsive dynamic FOV widening when driving at high speed
+ *  - Subtle driving look-ahead along vehicle velocity vector
+ *  - Organic road/sprint handheld micro-shake (strictly zeroed when `reducedMotion` is on)
+ */
+
+export interface FlyoverPose {
+  eyeX: number;
+  eyeY: number;
+  eyeZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  fov: number;
+}
+
+interface FlyoverWaypoint {
+  eyeX: number;
+  eyeY: number;
+  eyeZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+}
+
+const SUNRISE_FLYOVER_WAYPOINTS: readonly FlyoverWaypoint[] = [
+  // 1. Marina Beach promenade sweeping past kattumaram catamarans toward lighthouse
+  { eyeX: 3920, eyeY: 118, eyeZ: 3440, targetX: 3150, targetY: 42, targetZ: 2820 },
+  // 2. Harbour Row port cranes & Indo-Saracenic Central Jail domes
+  { eyeX: 1180, eyeY: 146, eyeZ: 3120, targetX: 1620, targetY: 54, targetZ: 2240 },
+  // 3. Old Town bazaar & Mount Road LIC skyline anchor
+  { eyeX: 1520, eyeY: 168, eyeZ: 1260, targetX: 2560, targetY: 72, targetZ: 1380 },
+  // 4. Film Street Tamil cinema hoardings & Mylapore gopuram toward Bay of Bengal
+  { eyeX: 3180, eyeY: 134, eyeZ: 1140, targetX: 3720, targetY: 48, targetZ: 2240 },
+];
+
+function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
+  const t2 = t * t;
+  const t3 = t2 * t;
+  return (
+    0.5 *
+    (2 * p1 +
+      (-p0 + p2) * t +
+      (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 +
+      (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+  );
+}
+
+/**
+ * Evaluates a seamless closed Catmull-Rom spline fly-over of 1987 Madras for the Title Screen.
+ */
+export function evaluateTitleFlyoverPose(worldTime: number): FlyoverPose {
+  const n = SUNRISE_FLYOVER_WAYPOINTS.length;
+  const cycleSeconds = 48;
+  const u = (((worldTime % cycleSeconds) + cycleSeconds) % cycleSeconds) / cycleSeconds;
+  const scaled = u * n;
+  const i1 = Math.floor(scaled) % n;
+  const t = scaled - Math.floor(scaled);
+  const i0 = (i1 - 1 + n) % n;
+  const i2 = (i1 + 1) % n;
+  const i3 = (i1 + 2) % n;
+
+  const w0 = SUNRISE_FLYOVER_WAYPOINTS[i0];
+  const w1 = SUNRISE_FLYOVER_WAYPOINTS[i1];
+  const w2 = SUNRISE_FLYOVER_WAYPOINTS[i2];
+  const w3 = SUNRISE_FLYOVER_WAYPOINTS[i3];
+
+  return {
+    eyeX: catmullRom(w0.eyeX, w1.eyeX, w2.eyeX, w3.eyeX, t),
+    eyeY: catmullRom(w0.eyeY, w1.eyeY, w2.eyeY, w3.eyeY, t),
+    eyeZ: catmullRom(w0.eyeZ, w1.eyeZ, w2.eyeZ, w3.eyeZ, t),
+    targetX: catmullRom(w0.targetX, w1.targetX, w2.targetX, w3.targetX, t),
+    targetY: catmullRom(w0.targetY, w1.targetY, w2.targetY, w3.targetY, t),
+    targetZ: catmullRom(w0.targetZ, w1.targetZ, w2.targetZ, w3.targetZ, t),
+    fov: 54 + Math.sin(worldTime * 0.25) * 2.5,
+  };
+}
+
+/**
+ * Computes dynamic cinematic FOV: widens smoothly with driving speed or sprinting,
+ * and respects reducedMotion by staying locked to baseFov.
+ */
+export function computeDynamicFov(
+  baseFov: number,
+  inVehicle: boolean,
+  speedRatio: number,
+  isAiming: boolean,
+  reducedMotion: boolean
+): number {
+  if (reducedMotion) return baseFov;
+  if (isAiming && !inVehicle) {
+    return Math.max(44, baseFov - 7.5);
+  }
+  const clamped = Math.max(0, Math.min(1, speedRatio));
+  const boost = inVehicle ? clamped * clamped * 11.5 : clamped * 3.5;
+  return Math.min(78, baseFov + boost);
+}
+
+/**
+ * Computes subtle organic road/footstep camera vibration (always 0 if reducedMotion is enabled).
+ */
+export function computeOrganicCameraJitter(
+  worldTime: number,
+  inVehicle: boolean,
+  speedRatio: number,
+  reducedMotion: boolean
+): { x: number; y: number } {
+  if (reducedMotion || speedRatio < 0.12) {
+    return { x: 0, y: 0 };
+  }
+  const amp = inVehicle ? speedRatio * 0.55 : speedRatio * 0.28;
+  return {
+    x: Math.sin(worldTime * 19.7) * amp,
+    y: Math.cos(worldTime * 27.3) * amp * 0.8,
+  };
+}
+
+```
+
+### 48. `src/game/render/canvas2dRenderer.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 1,310 · Size: 42,960 bytes
 
 ```ts
 import {
@@ -16541,6 +18449,33 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../worldData';
+import {
+  BuildingGeometry,
+  CHARACTER_HEIGHT,
+  DEFAULT_DEPTH_CONFIG,
+  Depth25Config,
+  FLAT_DEPTH_CONFIG,
+  SunLight,
+  WINDOW_GROUP_COOL,
+  WINDOW_GROUP_DARK,
+  WINDOW_GROUP_WARM,
+  computeBuildingGeometry,
+  ellipsePoly,
+  entitySlices,
+  forEachWindow,
+  liftOffset,
+  mixRgb,
+  projectPoint,
+  rectInView,
+  rgbToCss,
+  scaleRgb,
+  shadowOffset,
+  sunFromClock,
+  vehicleBodyHeight,
+  wallBaseColor,
+  wallPoint,
+  wallSubQuad,
+} from './depth25d';
 import { renderEnvironmentAmbient, renderLightingLayer } from './lighting';
 import { Renderer, ViewportSize } from './renderer';
 
@@ -16552,6 +18487,18 @@ export class Canvas2DRenderer implements Renderer {
   private readonly patterns = new Map<string, CanvasPattern | null>();
   private viewW = 1280;
   private viewH = 720;
+
+  // ── 2.5D depth state (recomputed every frame) ──
+  private depthOn = true;
+  private depthCfg: Depth25Config = DEFAULT_DEPTH_CONFIG;
+  private sun: SunLight = sunFromClock(12);
+  private night = 0.5;
+  /** Camera ground point used by the perspective projection (screen centre + tilt). */
+  private pcx = 0;
+  private pcy = 0;
+  private readonly geoCache: Array<{ b: BuildingRect; g: BuildingGeometry }> = [];
+  private darkSource: HTMLCanvasElement | null = null;
+  private readonly scratchPoly: number[] = [];
 
   constructor(canvas: HTMLCanvasElement, atlas?: LoadedAtlas) {
     this.canvas = canvas;
@@ -16616,7 +18563,8 @@ export class Canvas2DRenderer implements Renderer {
     cy: number,
     scaleX = 1,
     scaleY = 1,
-    rotation = 0
+    rotation = 0,
+    dark = false
   ): boolean {
     if (!this.atlas) return false;
     const entry = this.atlas.descriptor.frames[frameName];
@@ -16627,9 +18575,32 @@ export class Canvas2DRenderer implements Renderer {
     if (rotation !== 0) ctx.rotate(rotation);
     if (scaleX !== 1 || scaleY !== 1) ctx.scale(scaleX, scaleY);
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(this.atlas.source, x, y, w, h, -w / 2, -h / 2, w, h);
+    const src = dark ? this.getDarkSource() : this.atlas.source;
+    ctx.drawImage(src, x, y, w, h, -w / 2, -h / 2, w, h);
     ctx.restore();
     return true;
+  }
+
+  /** Lazily bakes a shadowed copy of the atlas used for the lower "body" slices of stacked sprites. */
+  private getDarkSource(): CanvasImageSource {
+    if (!this.atlas) throw new Error('atlas missing');
+    if (this.darkSource) return this.darkSource;
+    const src = this.atlas.source;
+    const c = document.createElement('canvas');
+    c.width = src.width;
+    c.height = src.height;
+    const cctx = c.getContext('2d');
+    if (!cctx) {
+      this.darkSource = c;
+      return c;
+    }
+    cctx.imageSmoothingEnabled = false;
+    cctx.drawImage(src, 0, 0);
+    cctx.globalCompositeOperation = 'source-atop';
+    cctx.fillStyle = 'rgba(8, 14, 28, 0.56)';
+    cctx.fillRect(0, 0, c.width, c.height);
+    this.darkSource = c;
+    return c;
   }
 
   public resize(width: number, height: number, dpr: number): void {
@@ -16668,6 +18639,14 @@ export class Canvas2DRenderer implements Renderer {
     const camLeft = camX - w / 2 + shakeX;
     const camTop = camY - h / 2 + shakeY;
 
+    // 2.5D: perspective camera hovering above the screen centre (tilted slightly north)
+    this.depthOn = state.settings.depth25d !== false;
+    this.depthCfg = this.depthOn ? DEFAULT_DEPTH_CONFIG : FLAT_DEPTH_CONFIG;
+    this.sun = sunFromClock(state.environment.clockHours, state.environment.weather);
+    this.night = state.environment.nightLightStrength;
+    this.pcx = camLeft + w / 2;
+    this.pcy = camTop + h / 2 + this.depthCfg.tiltY;
+
     ctx.save();
     ctx.translate(-camLeft, -camTop);
 
@@ -16698,6 +18677,11 @@ export class Canvas2DRenderer implements Renderer {
 
     // 6. Active Objective Beacon
     this.renderObjectiveMarker(ctx, state);
+
+    // 6b. 2.5D ground pass: cast shadows, wall faces with windows, wall decals & contact shadows
+    this.renderBuildingBase(ctx, camLeft, camTop, w, h);
+    this.renderPropShadows(ctx, state, camLeft, camTop, w, h);
+    this.renderEntityShadows(ctx, state, t, camLeft, camTop, w, h);
 
     // 7. Downed Bodies (death animation sprites)
     for (const body of state.downedBodies) {
@@ -16808,17 +18792,9 @@ export class Canvas2DRenderer implements Renderer {
     }
     this.renderParticles(ctx, state);
 
-    // 11. Layered Building Facades, Rooftops, Props & Dual-Script Neon Signs
-    for (const b of BUILDINGS) {
-      if (
-        b.x + b.w < camLeft - 120 ||
-        b.x > camLeft + w + 120 ||
-        b.y + b.h < camTop - 120 ||
-        b.y > camTop + h + 120
-      ) {
-        continue;
-      }
-      this.renderBuilding(ctx, b);
+    // 11. Rooftops (perspective-scaled), rooftop props & hanging neon signs — drawn over entities
+    for (const entry of this.geoCache) {
+      this.renderBuildingRoof(ctx, entry.b, entry.g);
     }
 
     // 12. Laundry Lines, Coastal Palm Trees & Marina Lighthouse
@@ -17086,14 +19062,11 @@ export class Canvas2DRenderer implements Renderer {
     const scale = v.airTimer > 0 ? 1 + Math.sin((v.airTimer / 0.85) * Math.PI) * 0.34 : 1;
     const frameKey = resolveVehicleFrame(v.kind, angle, 16);
 
-    if (v.airTimer > 0) {
-      ctx.fillStyle = 'rgba(2, 6, 12, 0.42)';
-      ctx.beginPath();
-      ctx.ellipse(vx + 12, vy + 14, spec.length * 0.45, spec.width * 0.45, angle, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const drawn = this.drawSprite(ctx, frameKey, vx, vy, scale, scale, 0);
+    const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
+    const bodyH = vehicleBodyHeight(v.kind);
+    const drawn = this.depthOn
+      ? this.drawStacked(ctx, frameKey, vx, vy, bodyH, 5, scale, 0, air * 46)
+      : this.drawSprite(ctx, frameKey, vx, vy, scale, scale, 0);
     if (!drawn) {
       ctx.save();
       ctx.translate(vx, vy);
@@ -17234,11 +19207,18 @@ export class Canvas2DRenderer implements Renderer {
     const frameKey = resolveCharacterFrame(variant, animState, dir, npc.walkCycle ?? 0);
     const scale = npc.role === 'boss' ? 1.35 : 1.15;
 
-    this.drawSprite(ctx, frameKey, nx, ny - 4, scale, scale);
+    if (this.depthOn) {
+      this.drawStacked(ctx, frameKey, nx, ny - 4, CHARACTER_HEIGHT * (scale / 1.15), 3, scale);
+    } else {
+      this.drawSprite(ctx, frameKey, nx, ny - 4, scale, scale);
+    }
 
     if (npc.hasUmbrella) {
       const idx = (npc.umbrellaIndex ?? 0) % 6;
-      this.drawSprite(ctx, `prop_umbrella_${idx}`, nx, ny - 6, 1.05, 1.05);
+      const lo = this.depthOn
+        ? liftOffset(nx, ny, CHARACTER_HEIGHT + 12, this.pcx, this.pcy, this.depthCfg)
+        : { x: 0, y: 0 };
+      this.drawSprite(ctx, `prop_umbrella_${idx}`, nx + lo.x, ny - 6 + lo.y, 1.05, 1.05);
     }
   }
 
@@ -17286,7 +19266,11 @@ export class Canvas2DRenderer implements Renderer {
               ? 'walk'
               : 'idle';
     const frameKey = resolveCharacterFrame(state.playerOutfit ?? 'kai', animState, dir, p.walkCycle);
-    this.drawSprite(ctx, frameKey, px, py - 4, 1.2, 1.2);
+    if (this.depthOn) {
+      this.drawStacked(ctx, frameKey, px, py - 4, CHARACTER_HEIGHT * 1.05, 3, 1.2);
+    } else {
+      this.drawSprite(ctx, frameKey, px, py - 4, 1.2, 1.2);
+    }
   }
 
   private renderParticles(ctx: CanvasRenderingContext2D, state: RenderWorldState): void {
@@ -17319,65 +19303,187 @@ export class Canvas2DRenderer implements Renderer {
     ctx.globalAlpha = 1;
   }
 
-  private renderBuilding(ctx: CanvasRenderingContext2D, b: BuildingRect): void {
-    ctx.fillStyle = 'rgba(4, 10, 17, 0.58)';
-    ctx.fillRect(b.x + 10, b.y + 12, b.w, b.h);
+  /* ───────────────────────── 2.5D building passes ───────────────────────── */
 
-    // Lower front facade wall
-    ctx.fillStyle = b.wallColor;
-    ctx.fillRect(b.x, b.y, b.w, b.h);
+  private fillPoly(ctx: CanvasRenderingContext2D, pts: ArrayLike<number>): void {
+    ctx.beginPath();
+    ctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+    ctx.closePath();
+    ctx.fill();
+  }
 
-    // Elevated tiled rooftop
-    const off = b.heightOffset * 0.45;
-    const roofH = b.h - off * 0.4;
-    const roofPat = this.patterns.get(`tile_roof_${b.district}`);
-    ctx.fillStyle = roofPat ?? b.roofColor;
-    ctx.fillRect(b.x, b.y - off, b.w, roofH);
+  /** Cast shadows, ambient-occlusion skirts, wall faces, windows and wall decals (below entities). */
+  private renderBuildingBase(
+    ctx: CanvasRenderingContext2D,
+    camLeft: number,
+    camTop: number,
+    w: number,
+    h: number
+  ): void {
+    this.geoCache.length = 0;
+    const cfg = this.depthCfg;
+    const sun = this.sun;
+    const quad = new Array<number>(8);
 
-    // Rooftop parapet trim
-    ctx.strokeStyle = 'rgba(130, 175, 200, 0.22)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(b.x + 2, b.y - off + 2, b.w - 4, roofH - 4);
+    for (const b of BUILDINGS) {
+      if (!rectInView(b.x, b.y, b.w, b.h, camLeft, camTop, w, h, 320)) continue;
+      const g = computeBuildingGeometry(b, this.pcx, this.pcy, sun, cfg);
+      this.geoCache.push({ b, g });
 
-    // Rooftop sprite props (AC unit & water tank)
-    if (b.w >= 110 && roofH >= 72) {
-      this.drawSprite(ctx, 'prop_ac_unit', b.x + 28, b.y - off + 26, 1.1, 1.1);
-      this.drawSprite(ctx, 'prop_water_tank', b.x + b.w - 30, b.y - off + 28, 1.05, 1.05);
+      // Cast shadow
+      ctx.fillStyle = `rgba(3, 8, 14, ${sun.alpha.toFixed(3)})`;
+      this.fillPoly(ctx, g.shadow);
+
+      // Contact / ambient-occlusion skirt around the footprint
+      ctx.fillStyle = 'rgba(2, 6, 12, 0.26)';
+      ctx.fillRect(b.x - 5, b.y - 5, b.w + 10, b.h + 10);
     }
 
-    // Hand-painted 1987 film posters along front facade
-    if (b.hasPosters) {
-      for (let px = b.x + 36; px < b.x + b.w - 30; px += 58) {
-        this.drawSprite(ctx, 'prop_posters', px, b.y + b.h - 7, 1, 1);
+    if (!this.depthOn) {
+      // Flat mode: footprint block only (roof pass paints the top)
+      for (const { b } of this.geoCache) {
+        ctx.fillStyle = b.wallColor;
+        ctx.fillRect(b.x, b.y, b.w, b.h);
+      }
+      return;
+    }
+
+    for (const { b, g } of this.geoCache) {
+      const baseCol = wallBaseColor(b);
+      const walls = g.walls;
+      for (const wall of walls) {
+        const lit = scaleRgb(baseCol, wall.shade);
+        // 3 vertical bands: dark ground skirt → main face → bright top lip
+        const bands: Array<[number, number, number]> = [
+          [0, 0.1, 0.62],
+          [0.1, 0.9, 1],
+          [0.9, 1, 1.28],
+        ];
+        for (const [v0, v1, k] of bands) {
+          ctx.fillStyle = rgbToCss(scaleRgb(lit, k));
+          wallSubQuad(wall, 0, v0, 1, v1, quad);
+          this.fillPoly(ctx, quad);
+        }
+
+        // Windows (3 colour groups → 3 batched paths)
+        const dark = rgbToCss(mixRgb(scaleRgb(lit, 0.34), [34, 62, 92], 0.5));
+        const groups: Array<[number, string]> = [
+          [WINDOW_GROUP_DARK, dark],
+          [WINDOW_GROUP_WARM, '#ffcf7a'],
+          [WINDOW_GROUP_COOL, '#7fe9ff'],
+        ];
+        for (const [grp, color] of groups) {
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          forEachWindow(
+            b,
+            wall,
+            g.height,
+            this.night,
+            grp,
+            (q) => {
+              ctx.moveTo(q[0], q[1]);
+              ctx.lineTo(q[2], q[3]);
+              ctx.lineTo(q[4], q[5]);
+              ctx.lineTo(q[6], q[7]);
+              ctx.closePath();
+            },
+            cfg
+          );
+          ctx.fill();
+        }
+
+        // Ground-contact line + roof-edge highlight
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(2, 6, 12, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(wall.pts[0], wall.pts[1]);
+        ctx.lineTo(wall.pts[2], wall.pts[3]);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(190, 225, 245, 0.38)';
+        ctx.beginPath();
+        ctx.moveTo(wall.pts[6], wall.pts[7]);
+        ctx.lineTo(wall.pts[4], wall.pts[5]);
+        ctx.stroke();
+
+        // Vertical corner edges
+        ctx.strokeStyle = 'rgba(2, 6, 12, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(wall.pts[2], wall.pts[3]);
+        ctx.lineTo(wall.pts[4], wall.pts[5]);
+        ctx.moveTo(wall.pts[0], wall.pts[1]);
+        ctx.lineTo(wall.pts[6], wall.pts[7]);
+        ctx.stroke();
+      }
+
+      // Decals that live on the street-facing (south) wall
+      const south = walls.find((wl) => wl.side === 's');
+      if (south) {
+        const mapU = (worldX: number): number => (b.x + b.w - worldX) / b.w;
+        if (b.hasPosters) {
+          for (let px = b.x + 36; px < b.x + b.w - 30; px += 58) {
+            const p = wallPoint(south, mapU(px), 0.3);
+            this.drawSprite(ctx, 'prop_posters', p.x, p.y, 1, 1);
+          }
+        }
+        if (b.isTeaStall) {
+          const p = wallPoint(south, mapU(b.x + Math.min(48, b.w * 0.4)), 0.26);
+          this.drawSprite(ctx, 'prop_awning_tea', p.x, p.y, 1, 1);
+        }
       }
     }
+  }
 
-    // Tea stall striped awning
-    if (b.isTeaStall) {
-      this.drawSprite(ctx, 'prop_awning_tea', b.x + Math.min(48, b.w * 0.4), b.y + b.h - 4, 1, 1);
+  private renderBuildingRoof(ctx: CanvasRenderingContext2D, b: BuildingRect, g: BuildingGeometry): void {
+    const { roof, scale: s, height } = g;
+    const roofPat = this.patterns.get(`tile_roof_${b.district}`);
+
+    ctx.save();
+    ctx.translate(roof.x, roof.y);
+    ctx.scale(s, s);
+    ctx.fillStyle = roofPat ?? b.roofColor;
+    ctx.fillRect(0, 0, b.w, b.h);
+    // Soft roof shading so the slab reads as a lit surface, not a texture
+    ctx.fillStyle = 'rgba(6, 14, 24, 0.16)';
+    ctx.fillRect(0, 0, b.w, b.h);
+    ctx.fillStyle = 'rgba(190, 225, 245, 0.10)';
+    ctx.fillRect(0, 0, b.w, 4);
+    // Parapet trim
+    ctx.strokeStyle = 'rgba(150, 195, 220, 0.34)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(2, 2, b.w - 4, b.h - 4);
+    ctx.strokeStyle = 'rgba(2, 6, 12, 0.4)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(6, 6, b.w - 12, b.h - 12);
+    ctx.restore();
+
+    // Rooftop props sit above the roof plane, so they get their own (slightly higher) projection
+    if (b.w >= 110 && b.h >= 72) {
+      const ac = projectPoint(b.x + 28, b.y + 26, height + 9, this.pcx, this.pcy, this.depthCfg);
+      const tank = projectPoint(b.x + b.w - 30, b.y + 28, height + 14, this.pcx, this.pcy, this.depthCfg);
+      this.drawSprite(ctx, 'prop_ac_unit', ac.x, ac.y, 1.1 * s, 1.1 * s);
+      this.drawSprite(ctx, 'prop_water_tank', tank.x, tank.y, 1.05 * s, 1.05 * s);
     }
 
     if (b.label) {
+      const c = projectPoint(b.x + b.w / 2, b.y + b.h * 0.56, height, this.pcx, this.pcy, this.depthCfg);
       ctx.fillStyle = 'rgba(230, 241, 245, 0.46)';
       ctx.font = '700 11px "Silkscreen", monospace';
       ctx.textAlign = 'center';
-      ctx.fillText(b.label, b.x + b.w / 2, b.y - off + roofH * 0.56);
+      ctx.fillText(b.label, c.x, c.y);
     }
 
     if (b.neonSign) {
       const sign = b.neonSign;
-      const sx =
-        sign.side === 'left'
-          ? b.x - 6
-          : sign.side === 'right'
-            ? b.x + b.w + 6
-            : b.x + b.w / 2;
-      const sy =
-        sign.side === 'top'
-          ? b.y - off - 6
-          : sign.side === 'bottom'
-            ? b.y + b.h + 4
-            : b.y + b.h / 2;
+      const wx =
+        sign.side === 'left' ? b.x - 6 : sign.side === 'right' ? b.x + b.w + 6 : b.x + b.w / 2;
+      const wy =
+        sign.side === 'top' ? b.y - 6 : sign.side === 'bottom' ? b.y + b.h + 4 : b.y + b.h / 2;
+      // Blade sign hanging at ~55% of the building height
+      const sp = projectPoint(wx, wy, height * 0.55, this.pcx, this.pcy, this.depthCfg);
+      const sx = sp.x;
+      const sy = sp.y;
 
       ctx.save();
       ctx.font = '700 10px "Silkscreen", monospace';
@@ -17400,6 +19506,121 @@ export class Canvas2DRenderer implements Renderer {
     }
   }
 
+  /** Palm, lighthouse and street-lamp shadows. */
+  private renderPropShadows(
+    ctx: CanvasRenderingContext2D,
+    state: RenderWorldState,
+    camLeft: number,
+    camTop: number,
+    w: number,
+    h: number
+  ): void {
+    const sun = this.sun;
+    ctx.fillStyle = `rgba(3, 8, 14, ${(sun.alpha * 0.9).toFixed(3)})`;
+    const off = { x: 0, y: 0 };
+    for (const palm of PALM_TREES) {
+      if (!rectInView(palm.x - 40, palm.y - 40, 80, 80, camLeft, camTop, w, h, 60)) continue;
+      shadowOffset(52, sun, off);
+      const poly = ellipsePoly(
+        palm.x + off.x * 0.6,
+        palm.y + 18 + off.y * 0.6,
+        24 * (palm.r / 22),
+        11 * (palm.r / 22),
+        0,
+        14,
+        this.scratchPoly
+      );
+      this.fillPoly(ctx, poly);
+    }
+    const lh = LANDMARKS.lighthouse;
+    if (lh && rectInView(lh.x - 160, lh.y - 160, 320, 320, camLeft, camTop, w, h, 40)) {
+      shadowOffset(150, sun, off);
+      ctx.beginPath();
+      ctx.moveTo(lh.x - 16, lh.y + 40);
+      ctx.lineTo(lh.x + 16, lh.y + 40);
+      ctx.lineTo(lh.x + 16 + off.x, lh.y + 40 + off.y);
+      ctx.lineTo(lh.x - 16 + off.x, lh.y + 40 + off.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+    void state;
+  }
+
+  /** Soft contact + cast shadows for vehicles, pedestrians and the player. */
+  private renderEntityShadows(
+    ctx: CanvasRenderingContext2D,
+    state: RenderWorldState,
+    t: number,
+    camLeft: number,
+    camTop: number,
+    w: number,
+    h: number
+  ): void {
+    const sun = this.sun;
+    const off = { x: 0, y: 0 };
+    const a = Math.min(0.62, sun.alpha + 0.12);
+
+    for (const v of state.vehicles) {
+      const vx = lerp(v.prevX, v.x, t);
+      const vy = lerp(v.prevY, v.y, t);
+      if (!rectInView(vx - 60, vy - 60, 120, 120, camLeft, camTop, w, h, 40)) continue;
+      const spec = VEHICLE_SPECS[v.kind];
+      const ang = lerpAngle(v.prevAngle, v.angle, t);
+      const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
+      shadowOffset(vehicleBodyHeight(v.kind) * (0.7 + air * 2.4), sun, off);
+      const grow = 1 + air * 0.12;
+      const poly = ellipsePoly(
+        vx + off.x,
+        vy + off.y,
+        (spec.length * 0.5 + 3) * grow,
+        (spec.width * 0.5 + 2) * grow,
+        ang,
+        16,
+        this.scratchPoly
+      );
+      ctx.fillStyle = `rgba(2, 6, 12, ${(a * (1 - air * 0.4)).toFixed(3)})`;
+      this.fillPoly(ctx, poly);
+    }
+
+    ctx.fillStyle = `rgba(2, 6, 12, ${a.toFixed(3)})`;
+    for (const npc of state.npcs) {
+      const nx = lerp(npc.prevX, npc.x, t);
+      const ny = lerp(npc.prevY, npc.y, t);
+      if (!rectInView(nx - 20, ny - 20, 40, 40, camLeft, camTop, w, h, 30)) continue;
+      shadowOffset(CHARACTER_HEIGHT * 0.9, sun, off);
+      this.fillPoly(ctx, ellipsePoly(nx + off.x, ny + 4 + off.y, 9, 5.5, 0, 12, this.scratchPoly));
+    }
+    if (state.mode !== 'TITLE_DEMO' && state.player.vehicleId === null) {
+      const p = state.player;
+      const px = lerp(p.prevX, p.x, t);
+      const py = lerp(p.prevY, p.y, t);
+      shadowOffset(CHARACTER_HEIGHT * 0.9, sun, off);
+      this.fillPoly(ctx, ellipsePoly(px + off.x, py + 4 + off.y, 10, 6, 0, 12, this.scratchPoly));
+    }
+  }
+
+  /** Draws a sprite as a stack of slices so a flat top-down sprite gains visible body thickness. */
+  private drawStacked(
+    ctx: CanvasRenderingContext2D,
+    frame: string,
+    x: number,
+    y: number,
+    height: number,
+    slices: number,
+    scale: number,
+    rotation = 0,
+    lift = 0
+  ): boolean {
+    const stack = entitySlices(x, y, height, slices, this.pcx, this.pcy, lift, this.depthCfg);
+    let drawn = false;
+    for (let i = 0; i < stack.length; i++) {
+      const sl = stack[i];
+      const top = i === stack.length - 1;
+      drawn = this.drawSprite(ctx, frame, x + sl.dx, y + sl.dy, scale, scale, rotation, !top) || drawn;
+    }
+    return drawn;
+  }
+
   private renderCityDetails(ctx: CanvasRenderingContext2D, worldTime: number): void {
     ctx.strokeStyle = 'rgba(200, 220, 230, 0.35)';
     ctx.lineWidth = 1;
@@ -17420,12 +19641,18 @@ export class Canvas2DRenderer implements Renderer {
     for (const palm of PALM_TREES) {
       const sway = Math.sin(worldTime * 2.2 + palm.x * 0.02) * 3;
       const scale = palm.r / 24;
-      this.drawSprite(ctx, 'prop_palm_tree', palm.x + sway, palm.y, scale, scale);
+      const lo = this.depthOn
+        ? liftOffset(palm.x, palm.y, 44, this.pcx, this.pcy, this.depthCfg)
+        : { x: 0, y: 0 };
+      this.drawSprite(ctx, 'prop_palm_tree', palm.x + sway + lo.x, palm.y + lo.y, scale, scale);
     }
 
     const lh = LANDMARKS.lighthouse;
     if (lh) {
-      this.drawSprite(ctx, 'prop_lighthouse', lh.x, lh.y + 38, 1.05, 1.05);
+      const lo = this.depthOn
+        ? liftOffset(lh.x, lh.y, 90, this.pcx, this.pcy, this.depthCfg)
+        : { x: 0, y: 0 };
+      this.drawSprite(ctx, 'prop_lighthouse', lh.x + lo.x, lh.y + 38 + lo.y, 1.05, 1.05);
     }
   }
 
@@ -17501,9 +19728,1590 @@ export class Canvas2DRenderer implements Renderer {
     ctx.restore();
   }
 }
+
 ```
 
-### `src/game/render/lighting.ts` (214 lines)
+### 49. `src/game/render/characterRig.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 269 · Size: 8,583 bytes
+
+```ts
+import type { CharacterRig } from './threeModels';
+
+/**
+ * Blend-Tree Humanoid Character Animation Controller (Phase 4.1)
+ *
+ * Smoothly blends between:
+ *  - idle (breathing + subtle head glance / vendor wave / chatter)
+ *  - walk (relaxed Madras stride + natural arm counter-swing)
+ *  - run / sprint (athletic forward lean, higher knee lift, crisp torso twist)
+ *  - dodge_roll (tucked evasive roll impulse)
+ *  - aim_shoot (combat stance with recoil kick & raised weapon arm)
+ *  - melee_swing (upper-body strike twist)
+ *  - panic_flee (raised flailing arms & urgent lean)
+ *  - hit_stagger (brief knockback torso recoil)
+ *
+ * Zero per-frame allocations (reuses pooled AnimPoseState per character ID).
+ */
+
+export type CharacterAnimState =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'sprint'
+  | 'dodge_roll'
+  | 'aim_shoot'
+  | 'melee_swing'
+  | 'panic_flee'
+  | 'hit_stagger';
+
+export type PedestrianIdleStyle =
+  | 'breathe'
+  | 'chat_nod'
+  | 'vendor_wave'
+  | 'bus_wait'
+  | 'look_around';
+
+export interface CharacterAnimInput {
+  speed: number;
+  walkCycle: number;
+  worldTime: number;
+  entityId: number;
+  isDodging: boolean;
+  meleeSwingTimer: number;
+  shootAnimTimer: number;
+  hitFlash: number;
+  isPanicking: boolean;
+  isCallingPolice: boolean;
+  hasUmbrella: boolean;
+  dt: number;
+}
+
+export interface CharacterAnimStateData {
+  state: CharacterAnimState;
+  blendMove: number;
+  blendAim: number;
+  blendPanic: number;
+  recoil: number;
+  headYaw: number;
+  headPitch: number;
+  torsoPitch: number;
+  torsoYaw: number;
+  leftLegZ: number;
+  rightLegZ: number;
+  leftArmZ: number;
+  rightArmZ: number;
+  bodyBobY: number;
+  bodyElevY: number;
+}
+
+export function createCharacterAnimData(): CharacterAnimStateData {
+  return {
+    state: 'idle',
+    blendMove: 0,
+    blendAim: 0,
+    blendPanic: 0,
+    recoil: 0,
+    headYaw: 0,
+    headPitch: 0,
+    torsoPitch: 0,
+    torsoYaw: 0,
+    leftLegZ: 0,
+    rightLegZ: 0,
+    leftArmZ: 0,
+    rightArmZ: 0,
+    bodyBobY: 0,
+    bodyElevY: 0,
+  };
+}
+
+export function resolveCharacterAnimState(input: CharacterAnimInput): CharacterAnimState {
+  if (input.isDodging) return 'dodge_roll';
+  if (input.meleeSwingTimer > 0) return 'melee_swing';
+  if (input.hitFlash > 0.08) return 'hit_stagger';
+  if (input.isPanicking) return 'panic_flee';
+  if (input.shootAnimTimer > 0) return 'aim_shoot';
+  if (input.speed > 175) return 'sprint';
+  if (input.speed > 105) return 'run';
+  if (input.speed > 12) return 'walk';
+  return 'idle';
+}
+
+export function pickPedestrianIdleStyle(entityId: number): PedestrianIdleStyle {
+  const styles: readonly PedestrianIdleStyle[] = [
+    'breathe',
+    'chat_nod',
+    'vendor_wave',
+    'bus_wait',
+    'look_around',
+  ];
+  return styles[Math.abs(entityId) % styles.length];
+}
+
+function damp(current: number, target: number, lambda: number, dt: number): number {
+  return current + (target - current) * (1 - Math.exp(-lambda * dt));
+}
+
+/**
+ * Pure kinematic blend-tree evaluation (mutates `data` in-place, zero GC).
+ */
+export function stepCharacterAnimation(
+  data: CharacterAnimStateData,
+  input: CharacterAnimInput
+): CharacterAnimStateData {
+  const dt = Math.min(0.05, Math.max(0.004, input.dt));
+  const nextState = resolveCharacterAnimState(input);
+  data.state = nextState;
+
+  const moving = input.speed > 12;
+  const moveTarget = moving ? Math.min(1, input.speed / 165) : 0;
+  const aimTarget = input.shootAnimTimer > 0 ? 1 : 0;
+  const panicTarget = input.isPanicking ? 1 : 0;
+
+  data.blendMove = damp(data.blendMove, moveTarget, 12, dt);
+  data.blendAim = damp(data.blendAim, aimTarget, 16, dt);
+  data.blendPanic = damp(data.blendPanic, panicTarget, 10, dt);
+
+  const cycle = input.walkCycle * 1.48;
+  const strideAmp =
+    nextState === 'sprint'
+      ? 0.86
+      : nextState === 'run' || nextState === 'panic_flee'
+        ? 0.72
+        : 0.46;
+  const legSwing = Math.sin(cycle) * strideAmp * data.blendMove;
+  const strideBob = Math.abs(Math.cos(cycle)) * (nextState === 'sprint' ? 1.15 : 0.82) * data.blendMove;
+
+  // Idle ambient behaviour per NPC
+  const idleStyle = pickPedestrianIdleStyle(input.entityId);
+  const idlePhase = input.worldTime * 2.3 + input.entityId * 1.37;
+  const idleBreathe = Math.sin(idlePhase) * 0.22 * (1 - data.blendMove);
+
+  let targetHeadYaw = Math.sin(input.worldTime * 0.85 + input.entityId * 2.1) * 0.24 * (1 - data.blendMove);
+  let targetHeadPitch = 0;
+  let idleRightArm = 0;
+  let idleLeftArm = 0;
+
+  if (!moving && !input.isPanicking && input.shootAnimTimer <= 0) {
+    if (idleStyle === 'chat_nod') {
+      targetHeadPitch = Math.sin(input.worldTime * 3.8 + input.entityId) * 0.14;
+      idleRightArm = 0.25 + Math.sin(input.worldTime * 3.1 + input.entityId) * 0.18;
+    } else if (idleStyle === 'vendor_wave') {
+      idleRightArm = 0.72 + Math.sin(input.worldTime * 4.4 + input.entityId) * 0.28;
+    } else if (idleStyle === 'bus_wait') {
+      targetHeadYaw = Math.sin(input.worldTime * 0.55 + input.entityId) * 0.48;
+    } else if (idleStyle === 'look_around') {
+      targetHeadYaw = Math.sin(input.worldTime * 1.25 + input.entityId) * 0.56;
+    }
+  }
+
+  if (input.isCallingPolice) {
+    idleRightArm = 1.35; // holding phone to ear
+    targetHeadPitch = -0.1;
+  }
+
+  // Locomotion & combat arms
+  const walkLeftArm = -legSwing * 0.78 + idleLeftArm * (1 - data.blendMove);
+  const walkRightArm = legSwing * 0.78 + idleRightArm * (1 - data.blendMove);
+
+  let targetLeftArm = walkLeftArm;
+  let targetRightArm = walkRightArm;
+
+  if (input.hasUmbrella) {
+    targetLeftArm = 0.85; // holding monsoon umbrella upright
+  }
+
+  if (data.blendPanic > 0.05) {
+    const flail = Math.sin(input.worldTime * 15 + input.entityId) * 0.42;
+    targetLeftArm = targetLeftArm * (1 - data.blendPanic) + (1.85 + flail) * data.blendPanic;
+    targetRightArm = targetRightArm * (1 - data.blendPanic) + (1.85 - flail) * data.blendPanic;
+  }
+
+  if (input.meleeSwingTimer > 0) {
+    targetRightArm = 2.05 * Math.sin((input.meleeSwingTimer / 0.2) * Math.PI);
+  } else if (data.blendAim > 0.05) {
+    const recoilKick = input.shootAnimTimer > 0.08 ? 0.22 : 0;
+    targetRightArm = targetRightArm * (1 - data.blendAim) + (1.52 + recoilKick) * data.blendAim;
+  }
+
+  // Forward lean, dodge tuck, hit stagger
+  let targetTorsoPitch = moving ? -Math.min(0.22, input.speed / 950) : 0;
+  let targetTorsoYaw = moving ? Math.sin(cycle) * 0.16 * data.blendMove : 0;
+  let targetBodyElev = 0;
+
+  if (input.isDodging) {
+    targetTorsoPitch = -0.74;
+    targetBodyElev = 2.4;
+  } else if (nextState === 'hit_stagger') {
+    targetTorsoPitch = 0.28;
+    targetHeadPitch = 0.24;
+  } else if (input.meleeSwingTimer > 0) {
+    targetTorsoYaw = Math.sin((input.meleeSwingTimer / 0.2) * Math.PI) * 0.52;
+  }
+
+  data.leftLegZ = damp(data.leftLegZ, legSwing, 18, dt);
+  data.rightLegZ = damp(data.rightLegZ, -legSwing, 18, dt);
+  data.leftArmZ = damp(data.leftArmZ, targetLeftArm, 16, dt);
+  data.rightArmZ = damp(data.rightArmZ, targetRightArm, 18, dt);
+  data.torsoPitch = damp(data.torsoPitch, targetTorsoPitch, 14, dt);
+  data.torsoYaw = damp(data.torsoYaw, targetTorsoYaw, 14, dt);
+  data.headYaw = damp(data.headYaw, targetHeadYaw, 10, dt);
+  data.headPitch = damp(data.headPitch, targetHeadPitch, 10, dt);
+  data.bodyBobY = strideBob + idleBreathe;
+  data.bodyElevY = damp(data.bodyElevY, targetBodyElev, 16, dt);
+
+  return data;
+}
+
+/**
+ * Pooled character animation controller managing Kai & all NPC CharacterRigs with zero GC.
+ */
+export class CharacterAnimController {
+  private readonly states = new Map<number, CharacterAnimStateData>();
+
+  public applyToRig(rig: CharacterRig, input: CharacterAnimInput): CharacterAnimStateData {
+    let data = this.states.get(input.entityId);
+    if (!data) {
+      data = createCharacterAnimData();
+      this.states.set(input.entityId, data);
+    }
+
+    stepCharacterAnimation(data, input);
+
+    rig.leftLeg.rotation.z = data.leftLegZ;
+    rig.rightLeg.rotation.z = data.rightLegZ;
+    rig.leftArm.rotation.z = data.leftArmZ;
+    rig.rightArm.rotation.z = data.rightArmZ;
+    rig.torsoGroup.position.y = 10.2 + data.bodyBobY;
+    rig.torsoGroup.rotation.y = data.torsoYaw;
+    rig.torsoGroup.rotation.z = data.torsoPitch;
+    rig.headGroup.rotation.y = data.headYaw;
+    rig.headGroup.rotation.z = data.headPitch;
+    rig.bodyGroup.position.y = data.bodyElevY;
+
+    return data;
+  }
+
+  public prune(activeIds: Set<number>): void {
+    for (const id of this.states.keys()) {
+      if (id !== -1 && !activeIds.has(id)) {
+        this.states.delete(id);
+      }
+    }
+  }
+
+  public clear(): void {
+    this.states.clear();
+  }
+}
+
+```
+
+### 50. `src/game/render/cityBuilder.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 745 · Size: 28,100 bytes
+
+```ts
+import * as THREE from 'three';
+import type { BuildingRect, DistrictId } from '../types';
+import {
+  BAY_EAST_X,
+  BUILDINGS,
+  SEA_START_Y,
+  STREET_LAMPS,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../worldData';
+import type { ThreeMaterialLibrary } from './threeMaterials';
+
+export type MadrasBuildingTypology =
+  | 'indo_saracenic'
+  | 'lic_tower'
+  | 'temple_gopuram'
+  | 'cinema_hall'
+  | 'warehouse'
+  | 'apartment'
+  | 'shophouse';
+
+export interface MadrasCityAdditions {
+  crowInstanced: THREE.InstancedMesh | null;
+  crowOrbitData: Array<{ cx: number; cz: number; radius: number; height: number; speed: number; phase: number }>;
+  beaconLightMat: THREE.MeshStandardMaterial | null;
+  farHorizonGroup: THREE.Group;
+  typologyCounts: Record<MadrasBuildingTypology, number>;
+}
+
+const _dummy = new THREE.Object3D();
+const _color = new THREE.Color();
+
+/**
+ * Classifies each Marina Coast building into an authentic 1987 Madras architectural typology
+ * using deterministic metadata & district heuristics so all 67 existing building IDs stay intact
+ * while gaining rich period silhouettes (domes, LIC skyline tower, gopuram, cinema hoardings, chajjas).
+ */
+export function classifyMadrasBuilding(b: BuildingRect, index: number): MadrasBuildingTypology {
+  const lbl = `${b.label ?? ''} ${b.neonSign?.text ?? ''} ${b.id}`.toLowerCase();
+
+  if (lbl.includes('cinema') || lbl.includes('theatre') || lbl.includes('regal') || lbl.includes('studio')) {
+    return 'cinema_hall';
+  }
+  if (
+    lbl.includes('prison') ||
+    lbl.includes('jail') ||
+    lbl.includes('police') ||
+    lbl.includes('port office') ||
+    lbl.includes('court') ||
+    lbl.includes('exchange')
+  ) {
+    return 'indo_saracenic';
+  }
+  if (
+    lbl.includes('temple') ||
+    lbl.includes('kovil') ||
+    (b.district === 'marina_hills' && b.isLandmark && b.w >= 180)
+  ) {
+    return 'temple_gopuram';
+  }
+  if (
+    b.district === 'film_street' &&
+    b.heightOffset >= 16 &&
+    b.w >= 160 &&
+    !lbl.includes('cinema')
+  ) {
+    return 'lic_tower';
+  }
+  if (
+    b.district === 'harbour_row' &&
+    (lbl.includes('warehouse') || lbl.includes('dock') || lbl.includes('godown') || lbl.includes('shed') || index % 3 === 0)
+  ) {
+    return 'warehouse';
+  }
+  if (b.heightOffset >= 20 || (b.w >= 280 && b.h >= 150)) {
+    return 'apartment';
+  }
+  return 'shophouse';
+}
+
+/**
+ * Builds rich 1987 Madras architectural overlays, landmarks, street furniture, catenary electric wires,
+ * beach kattumaram fishing catamarans, far-horizon skyline, and circling coastal crows.
+ * All geometries and materials are registered through trackGeo/trackMat for leak-free disposal.
+ */
+export function buildMadrasArchitecturalDetails(
+  scene: THREE.Scene,
+  materials: ThreeMaterialLibrary,
+  castShadow: boolean,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T
+): MadrasCityAdditions {
+  const typologyCounts: Record<MadrasBuildingTypology, number> = {
+    indo_saracenic: 0,
+    lic_tower: 0,
+    temple_gopuram: 0,
+    cinema_hall: 0,
+    warehouse: 0,
+    apartment: 0,
+    shophouse: 0,
+  };
+
+  // Shared PBR architectural accent materials
+  const indoRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x8f392c, roughness: 0.78, metalness: 0.04 })
+  );
+  const indoCreamMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xd9cbb2, roughness: 0.72, metalness: 0.03 })
+  );
+  const domeBrassMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xc99c46, roughness: 0.34, metalness: 0.82 })
+  );
+  const chajjaMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x767d82, roughness: 0.85, metalness: 0.05 })
+  );
+  const ironRailingMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x262d33, roughness: 0.5, metalness: 0.72 })
+  );
+  const tinRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x616c73, roughness: 0.62, metalness: 0.52 })
+  );
+  const gopuramTierMats = [
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xc26c48, roughness: 0.76, metalness: 0.04 })),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xd4a45a, roughness: 0.74, metalness: 0.04 })),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x4b878c, roughness: 0.74, metalness: 0.04 })),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xa64d56, roughness: 0.76, metalness: 0.04 })),
+  ];
+  const licConcreteMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xbec5c9, roughness: 0.66, metalness: 0.08 })
+  );
+  const beaconLightMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xff2b3c,
+      emissive: 0xff1e2d,
+      emissiveIntensity: 2.6,
+      roughness: 0.2,
+    })
+  );
+
+  // Reusable LatheGeometry for Indo-Saracenic onion/ribbed domes
+  const domeProfile: THREE.Vector2[] = [
+    new THREE.Vector2(0.01, 24),
+    new THREE.Vector2(2.2, 21),
+    new THREE.Vector2(7.5, 17.5),
+    new THREE.Vector2(13.5, 13.5),
+    new THREE.Vector2(16.8, 8.2),
+    new THREE.Vector2(16.2, 3.0),
+    new THREE.Vector2(14.6, 0),
+  ];
+  const domeGeo = trackGeo(new THREE.LatheGeometry(domeProfile, 16));
+  const finialGeo = trackGeo(new THREE.CylinderGeometry(0.4, 1.5, 9, 8));
+  finialGeo.translate(0, 28, 0);
+
+  // Instanced arrays for chajja sunshades, rooftop Doordarshan Yagi TV antennas, and balconies
+  const chajjaMatrices: THREE.Matrix4[] = [];
+  const antennaPositions: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+  const balconyMatrices: THREE.Matrix4[] = [];
+  const hoardingPlacements: Array<{ b: BuildingRect; h: number }> = [];
+
+  let licBuilt = false;
+  let gopuramBuilt = false;
+
+  BUILDINGS.forEach((b, idx) => {
+    let typo = classifyMadrasBuilding(b, idx);
+    // Guarantee at most ONE LIC-style skyline anchor tower (tallest building in 1987 Madras)
+    if (typo === 'lic_tower') {
+      if (licBuilt) typo = 'apartment';
+      else licBuilt = true;
+    }
+    if (typo === 'temple_gopuram') {
+      if (gopuramBuilt) typo = 'indo_saracenic';
+      else gopuramBuilt = true;
+    }
+    typologyCounts[typo]++;
+
+    const h = 82 + b.heightOffset * 4.6;
+    const cx = b.x + b.w / 2;
+    const cz = b.y + b.h / 2;
+
+    if (typo === 'indo_saracenic') {
+      // Indo-Saracenic Heritage Crown: red-and-cream parapet drums, central ribbed dome, 4 corner chatri turrets
+      const drumGeo = trackGeo(new THREE.CylinderGeometry(18, 19.5, 11, 14));
+      const drum = new THREE.Mesh(drumGeo, indoCreamMat);
+      drum.position.set(cx, h + 7.5, cz);
+      drum.castShadow = castShadow;
+      scene.add(drum);
+
+      const domeScale = Math.min(1.45, Math.max(0.85, Math.min(b.w, b.h) / 145));
+      const dome = new THREE.Mesh(domeGeo, indoRedMat);
+      dome.position.set(cx, h + 12.5, cz);
+      dome.scale.setScalar(domeScale);
+      dome.castShadow = castShadow;
+      scene.add(dome);
+
+      const finial = new THREE.Mesh(finialGeo, domeBrassMat);
+      finial.position.set(cx, h + 12.5, cz);
+      finial.scale.setScalar(domeScale);
+      scene.add(finial);
+
+      // 4 Corner minarets / chatri turrets
+      const turretGeo = trackGeo(new THREE.CylinderGeometry(5.2, 6.0, 18, 10));
+      const capGeo = trackGeo(new THREE.ConeGeometry(6.8, 10, 10));
+      const ox = b.w / 2 - 12;
+      const oz = b.h / 2 - 12;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          const tMesh = new THREE.Mesh(turretGeo, indoCreamMat);
+          tMesh.position.set(cx + sx * ox, h + 10, cz + sz * oz);
+          scene.add(tMesh);
+          const cMesh = new THREE.Mesh(capGeo, indoRedMat);
+          cMesh.position.set(cx + sx * ox, h + 23, cz + sz * oz);
+          scene.add(cMesh);
+        }
+      }
+    } else if (typo === 'lic_tower') {
+      // 1959 LIC Building-inspired Modernist Skyline Anchor (~14-storey stepped vertical-fin tower)
+      const towerW = Math.min(b.w * 0.72, 160);
+      const towerD = Math.min(b.h * 0.62, 74);
+      const towerH = 168; // Tallest silhouette in the 1987 skyline
+      const shaftGeo = trackGeo(new THREE.BoxGeometry(towerW, towerH, towerD));
+      const shaft = new THREE.Mesh(shaftGeo, licConcreteMat);
+      shaft.position.set(cx, h + towerH / 2, cz);
+      shaft.castShadow = castShadow;
+      shaft.receiveShadow = true;
+      scene.add(shaft);
+
+      // Iconic vertical concrete brise-soleil sunbreaker fins on North & South faces
+      const finCount = Math.max(5, Math.floor(towerW / 18));
+      const finGeo = trackGeo(new THREE.BoxGeometry(2.6, towerH - 6, towerD + 5.5));
+      for (let fi = 0; fi < finCount; fi++) {
+        const fx = cx - towerW / 2 + 10 + (fi / Math.max(1, finCount - 1)) * (towerW - 20);
+        const fin = new THREE.Mesh(finGeo, materials.concreteDetailMat);
+        fin.position.set(fx, h + towerH / 2, cz);
+        scene.add(fin);
+      }
+
+      // Cantilevered modernist roof canopy & aviation warning mast
+      const crownGeo = trackGeo(new THREE.BoxGeometry(towerW + 14, 7, towerD + 12));
+      const crown = new THREE.Mesh(crownGeo, indoCreamMat);
+      crown.position.set(cx, h + towerH + 4, cz);
+      scene.add(crown);
+
+      const mastGeo = trackGeo(new THREE.CylinderGeometry(0.9, 1.8, 34, 8));
+      const mast = new THREE.Mesh(mastGeo, ironRailingMat);
+      mast.position.set(cx, h + towerH + 24, cz);
+      scene.add(mast);
+
+      const beaconGeo = trackGeo(new THREE.SphereGeometry(3.2, 10, 8));
+      const beacon = new THREE.Mesh(beaconGeo, beaconLightMat);
+      beacon.position.set(cx, h + towerH + 42, cz);
+      scene.add(beacon);
+    } else if (typo === 'temple_gopuram') {
+      // Mylapore-style Stepped Dravidian Gopuram Tower (6 tapered painted tiers + sala roof + 5 kalasams)
+      const baseW = Math.min(b.w * 0.44, 72);
+      const baseD = Math.min(b.h * 0.36, 48);
+      let curY = h + 2;
+      const tiers = 6;
+      for (let ti = 0; ti < tiers; ti++) {
+        const frac = 1 - ti * 0.135;
+        const tw = baseW * frac;
+        const td = baseD * frac;
+        const th = 14 - ti * 0.8;
+        const tierGeo = trackGeo(new THREE.BoxGeometry(tw, th, td));
+        const tier = new THREE.Mesh(tierGeo, gopuramTierMats[ti % gopuramTierMats.length]);
+        tier.position.set(cx, curY + th / 2, cz);
+        tier.castShadow = castShadow;
+        scene.add(tier);
+
+        // Tiered miniature cornice band
+        const lipGeo = trackGeo(new THREE.BoxGeometry(tw + 3.5, 2.2, td + 3.5));
+        const lip = new THREE.Mesh(lipGeo, indoCreamMat);
+        lip.position.set(cx, curY + th, cz);
+        scene.add(lip);
+        curY += th + 1.2;
+      }
+
+      // Barrel-vaulted Sala crest + 5 gilded Kalasam finials
+      const salaW = baseW * 0.34;
+      const salaGeo = trackGeo(new THREE.CylinderGeometry(8.5, 9.5, salaW, 12, 1, false, 0, Math.PI));
+      salaGeo.rotateZ(Math.PI / 2);
+      const sala = new THREE.Mesh(salaGeo, domeBrassMat);
+      sala.position.set(cx, curY + 2, cz);
+      scene.add(sala);
+
+      const kalGeo = trackGeo(new THREE.ConeGeometry(1.7, 7.5, 8));
+      for (let ki = -2; ki <= 2; ki++) {
+        const kal = new THREE.Mesh(kalGeo, domeBrassMat);
+        kal.position.set(cx + ki * (salaW * 0.2), curY + 13.5, cz);
+        scene.add(kal);
+      }
+    } else if (typo === 'cinema_hall') {
+      // 1987 Madras Cinema Hall: Art-Deco stepped parapet + huge hand-painted Tamil film hoarding!
+      const decoGeo = trackGeo(new THREE.BoxGeometry(b.w * 0.52, 18, 12));
+      const deco = new THREE.Mesh(decoGeo, indoCreamMat);
+      deco.position.set(cx, h + 11, b.y + b.h - 4);
+      scene.add(deco);
+      hoardingPlacements.push({ b, h });
+    } else if (typo === 'warehouse') {
+      // Harbour Row Port Godown: pitched corrugated sheet-metal roof + ridge vent
+      const ridgeH = 18;
+      const shape = new THREE.Shape();
+      shape.moveTo(-b.h / 2, 0);
+      shape.lineTo(0, ridgeH);
+      shape.lineTo(b.h / 2, 0);
+      shape.closePath();
+      const roofGeo = trackGeo(new THREE.ExtrudeGeometry(shape, { depth: b.w, bevelEnabled: false }));
+      roofGeo.rotateY(Math.PI / 2);
+      roofGeo.translate(-b.w / 2, 0, 0);
+      const roof = new THREE.Mesh(roofGeo, tinRoofMat);
+      roof.position.set(cx, h + 1.5, cz);
+      roof.castShadow = castShadow;
+      scene.add(roof);
+    }
+
+    // Add projecting concrete Chajja sunshades & recessed balconies on apartments & shophouses
+    if (typo === 'apartment' || typo === 'shophouse') {
+      const floors = Math.max(1, Math.min(3, Math.floor((h - 28) / 34)));
+      for (let fl = 0; fl < floors; fl++) {
+        const fy = 40 + fl * 32;
+        if (fy >= h - 8) break;
+        // Front & back chajja sunshade ledges
+        _dummy.position.set(cx, fy, b.y + b.h + 2.4);
+        _dummy.rotation.set(0.14, 0, 0);
+        _dummy.scale.set(b.w * 0.88, 1, 1);
+        _dummy.updateMatrix();
+        chajjaMatrices.push(_dummy.matrix.clone());
+
+        _dummy.position.set(cx, fy, b.y - 2.4);
+        _dummy.rotation.set(-0.14, 0, 0);
+        _dummy.updateMatrix();
+        chajjaMatrices.push(_dummy.matrix.clone());
+
+        if (typo === 'apartment' && b.w >= 140) {
+          _dummy.position.set(cx, fy - 7, b.y + b.h + 4.8);
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.set(Math.min(64, b.w * 0.34), 1, 1);
+          _dummy.updateMatrix();
+          balconyMatrices.push(_dummy.matrix.clone());
+        }
+      }
+
+      // 1987 Doordarshan Yagi TV rooftop antenna on residential/shophouse roofs
+      if (idx % 2 === 0) {
+        antennaPositions.push({
+          x: b.x + 22 + ((idx * 37) % Math.max(20, b.w - 44)),
+          y: h + 3,
+          z: b.y + 22 + ((idx * 53) % Math.max(20, b.h - 44)),
+          rotY: (idx * 1.13) % (Math.PI * 2),
+        });
+      }
+    }
+  });
+
+  // Ensure the LIC Skyline Anchor & Mylapore Gopuram exist visually even if map labels differ
+  if (!licBuilt && BUILDINGS.length > 0) {
+    const anchor = BUILDINGS.find((b) => b.district === 'film_street') ?? BUILDINGS[0];
+    const h = 82 + anchor.heightOffset * 4.6;
+    const shaftGeo = trackGeo(new THREE.BoxGeometry(118, 152, 58));
+    const shaft = new THREE.Mesh(shaftGeo, licConcreteMat);
+    shaft.position.set(anchor.x + anchor.w / 2, h + 76, anchor.y + anchor.h / 2);
+    shaft.castShadow = castShadow;
+    scene.add(shaft);
+    typologyCounts.lic_tower++;
+  }
+
+  // Instanced Chajja concrete sunshades (1 draw call for entire city!)
+  if (chajjaMatrices.length > 0) {
+    const chGeo = trackGeo(new THREE.BoxGeometry(1, 1.7, 6.2));
+    const chInst = new THREE.InstancedMesh(chGeo, chajjaMat, chajjaMatrices.length);
+    chajjaMatrices.forEach((m, i) => chInst.setMatrixAt(i, m));
+    chInst.instanceMatrix.needsUpdate = true;
+    chInst.computeBoundingSphere();
+    scene.add(chInst);
+  }
+
+  // Instanced Balcony iron railings (1 draw call)
+  if (balconyMatrices.length > 0) {
+    const balGeo = trackGeo(new THREE.BoxGeometry(1, 7.5, 9.5));
+    const balInst = new THREE.InstancedMesh(balGeo, ironRailingMat, balconyMatrices.length);
+    balconyMatrices.forEach((m, i) => balInst.setMatrixAt(i, m));
+    balInst.instanceMatrix.needsUpdate = true;
+    balInst.computeBoundingSphere();
+    scene.add(balInst);
+  }
+
+  // Instanced 1987 Doordarshan Rooftop TV Yagi Antennas (2 draw calls: masts + crossbars)
+  if (antennaPositions.length > 0) {
+    const mastGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.7, 26, 6));
+    mastGeo.translate(0, 13, 0);
+    const barGeo = trackGeo(new THREE.BoxGeometry(14, 0.55, 0.55));
+    barGeo.translate(0, 23, 0);
+    const mastInst = new THREE.InstancedMesh(mastGeo, ironRailingMat, antennaPositions.length);
+    const barInst = new THREE.InstancedMesh(barGeo, ironRailingMat, antennaPositions.length);
+    antennaPositions.forEach((a, i) => {
+      _dummy.position.set(a.x, a.y, a.z);
+      _dummy.rotation.set(0, a.rotY, 0);
+      _dummy.scale.set(1, 1, 1);
+      _dummy.updateMatrix();
+      mastInst.setMatrixAt(i, _dummy.matrix);
+      barInst.setMatrixAt(i, _dummy.matrix);
+    });
+    mastInst.instanceMatrix.needsUpdate = true;
+    barInst.instanceMatrix.needsUpdate = true;
+    mastInst.computeBoundingSphere();
+    barInst.computeBoundingSphere();
+    scene.add(mastInst, barInst);
+  }
+
+  // Hand-Painted 1987 Madras Cinema Hoardings (iconic towering billboards above cinema halls)
+  hoardingPlacements.slice(0, 4).forEach(({ b, h }, idx) => {
+    const titleList = [
+      { title: 'MARINA KING', sub: 'மரீனா கிங் · 100 DAYS', bg: '#7d1e2b', accent: '#ffd166' },
+      { title: 'MONSOON FURY', sub: 'பருவமழை · 70MM STEREO', bg: '#163854', accent: '#ff7043' },
+      { title: 'HARBOUR DON', sub: 'துறைமுகம் · EASTMANCOLOR', bg: '#261e47', accent: '#00e5ff' },
+      { title: 'MIDNIGHT EXPRESS', sub: 'நள்ளிரவு · 1987 HIT', bg: '#4f211a', accent: '#f7c948' },
+    ];
+    const info = titleList[idx % titleList.length];
+    const tex = createHandPaintedHoardingTexture(info.title, info.sub, info.bg, info.accent);
+    const boardW = Math.min(138, Math.max(92, b.w * 0.65));
+    const boardH = 54;
+
+    const frameMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissive: 0xffe8c2,
+        emissiveMap: tex,
+        emissiveIntensity: 0.45,
+        roughness: 0.55,
+        metalness: 0.05,
+      })
+    );
+    const boardGeo = trackGeo(new THREE.BoxGeometry(boardW, boardH, 3.5));
+    const board = new THREE.Mesh(boardGeo, frameMat);
+    const cx = b.x + b.w / 2;
+    const cz = b.y + b.h - 2;
+    board.position.set(cx, h + boardH / 2 + 10, cz);
+    scene.add(board);
+
+    // Steel truss legs anchoring hoarding to roof
+    const legGeo = trackGeo(new THREE.CylinderGeometry(1.1, 1.3, boardH + 14, 6));
+    for (const sx of [-boardW * 0.36, boardW * 0.36]) {
+      const leg = new THREE.Mesh(legGeo, ironRailingMat);
+      leg.position.set(cx + sx, h + (boardH + 10) / 2, cz - 3);
+      scene.add(leg);
+    }
+  });
+
+  // Harbour Port Dockyard Portal Cranes (3 dramatic steel silhouettes along Harbour Row)
+  const craneMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xb8522e, roughness: 0.58, metalness: 0.55 })
+  );
+  const craneLocations = [
+    { x: 460, z: SEA_START_Y - 38 },
+    { x: 960, z: SEA_START_Y - 38 },
+    { x: 1480, z: SEA_START_Y - 38 },
+  ];
+  const legGeo = trackGeo(new THREE.BoxGeometry(5, 86, 5));
+  const boomGeo = trackGeo(new THREE.BoxGeometry(92, 6, 7));
+  const cabGeo = trackGeo(new THREE.BoxGeometry(16, 14, 14));
+  for (const loc of craneLocations) {
+    const cg = new THREE.Group();
+    cg.position.set(loc.x, 0, loc.z);
+    for (const lx of [-14, 14]) {
+      for (const lz of [-10, 10]) {
+        const leg = new THREE.Mesh(legGeo, craneMat);
+        leg.position.set(lx, 43, lz);
+        cg.add(leg);
+      }
+    }
+    const cab = new THREE.Mesh(cabGeo, indoCreamMat);
+    cab.position.set(0, 88, 0);
+    const boom = new THREE.Mesh(boomGeo, craneMat);
+    boom.position.set(16, 98, 22);
+    boom.rotation.set(0, -Math.PI / 2, 0.24);
+    cg.add(cab, boom);
+    scene.add(cg);
+  }
+
+  // Wooden Fishing Catamarans (Kattumaram) resting along Marina Beach sand
+  const woodMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x6e4f34, roughness: 0.88, metalness: 0.03 })
+  );
+  const boatGeo = trackGeo(new THREE.CylinderGeometry(2.6, 3.2, 34, 7));
+  boatGeo.rotateZ(Math.PI / 2);
+  const kattumaramSpots: Array<{ x: number; z: number; rotY: number }> = [];
+  for (let x = 320; x < BAY_EAST_X - 240; x += 290) {
+    kattumaramSpots.push({ x, z: SEA_START_Y + 26 + ((x * 13) % 18), rotY: 0.22 - ((x % 7) * 0.07) });
+  }
+  for (let z = 440; z < SEA_START_Y - 260; z += 310) {
+    kattumaramSpots.push({ x: BAY_EAST_X + 24 + ((z * 11) % 16), z, rotY: Math.PI / 2 + 0.18 });
+  }
+  if (kattumaramSpots.length > 0) {
+    const kInst = new THREE.InstancedMesh(boatGeo, woodMat, kattumaramSpots.length);
+    kattumaramSpots.forEach((k, i) => {
+      _dummy.position.set(k.x, -0.6, k.z);
+      _dummy.rotation.set(0, k.rotY, 0);
+      _dummy.scale.set(1, 0.55, 1.35);
+      _dummy.updateMatrix();
+      kInst.setMatrixAt(i, _dummy.matrix);
+    });
+    kInst.instanceMatrix.needsUpdate = true;
+    kInst.computeBoundingSphere();
+    scene.add(kInst);
+  }
+
+  // Sagging Catenary Overhead Electric Wires between neighboring Streetlamps (1 LineSegments draw call)
+  if (STREET_LAMPS.length > 1) {
+    const wirePts: number[] = [];
+    const maxSpanSq = 460 * 460;
+    const segments = 6;
+    for (let i = 0; i < STREET_LAMPS.length; i++) {
+      const a = STREET_LAMPS[i];
+      let bestJ = -1;
+      let bestDistSq = maxSpanSq;
+      for (let j = i + 1; j < STREET_LAMPS.length; j++) {
+        const b = STREET_LAMPS[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 60 * 60 && d2 < bestDistSq) {
+          bestDistSq = d2;
+          bestJ = j;
+        }
+      }
+      if (bestJ >= 0) {
+        const b = STREET_LAMPS[bestJ];
+        const topY = 44;
+        const sag = Math.min(11, Math.sqrt(bestDistSq) * 0.028);
+        for (let s = 0; s < segments; s++) {
+          const t0 = s / segments;
+          const t1 = (s + 1) / segments;
+          const x0 = a.x + (b.x - a.x) * t0;
+          const z0 = a.y + (b.y - a.y) * t0;
+          const y0 = topY - 4 * sag * t0 * (1 - t0);
+          const x1 = a.x + (b.x - a.x) * t1;
+          const z1 = a.y + (b.y - a.y) * t1;
+          const y1 = topY - 4 * sag * t1 * (1 - t1);
+          wirePts.push(x0, y0, z0, x1, y1, z1);
+        }
+      }
+    }
+    if (wirePts.length > 0) {
+      const wireGeo = trackGeo(new THREE.BufferGeometry());
+      wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wirePts, 3));
+      const wireMat = trackMat(
+        new THREE.LineBasicMaterial({ color: 0x1e252c, transparent: true, opacity: 0.72 })
+      );
+      const wires = new THREE.LineSegments(wireGeo, wireMat);
+      scene.add(wires);
+    }
+  }
+
+  // Far-Horizon City Perimeter Silhouette (prevents open world from ending in an empty void)
+  const farHorizonGroup = new THREE.Group();
+  const farMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x24303d, roughness: 0.92, metalness: 0.04 })
+  );
+  const farBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+  const farBlocks: Array<{ x: number; z: number; w: number; h: number; d: number }> = [];
+  // Western inland skyline (beyond x=0)
+  for (let i = 0; i < 24; i++) {
+    farBlocks.push({
+      x: -240 - ((i * 97) % 520),
+      z: 180 + i * 140,
+      w: 110 + ((i * 37) % 130),
+      h: 55 + ((i * 43) % 115),
+      d: 100 + ((i * 29) % 120),
+    });
+  }
+  // Northern George Town / North Madras horizon (beyond z=0)
+  for (let i = 0; i < 22; i++) {
+    farBlocks.push({
+      x: 160 + i * 210,
+      z: -240 - ((i * 83) % 480),
+      w: 120 + ((i * 41) % 130),
+      h: 60 + ((i * 53) % 105),
+      d: 110 + ((i * 31) % 110),
+    });
+  }
+  const farInst = new THREE.InstancedMesh(farBoxGeo, farMat, farBlocks.length);
+  farBlocks.forEach((fb, i) => {
+    _dummy.position.set(fb.x, fb.h / 2 - 2, fb.z);
+    _dummy.rotation.set(0, 0, 0);
+    _dummy.scale.set(fb.w, fb.h, fb.d);
+    _dummy.updateMatrix();
+    farInst.setMatrixAt(i, _dummy.matrix);
+  });
+  farInst.instanceMatrix.needsUpdate = true;
+  farInst.computeBoundingSphere();
+  farHorizonGroup.add(farInst);
+  scene.add(farHorizonGroup);
+
+  // Extended inland ground skirt under far horizon so terrain blends smoothly into coastal fog
+  const skirtGeo = trackGeo(new THREE.PlaneGeometry(WORLD_WIDTH + 3200, WORLD_HEIGHT + 3200));
+  skirtGeo.rotateX(-Math.PI / 2);
+  const skirtMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1a222b, roughness: 0.96, metalness: 0.02 })
+  );
+  const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
+  skirtMesh.position.set(WORLD_WIDTH * 0.35, -5.5, WORLD_HEIGHT * 0.35);
+  farHorizonGroup.add(skirtMesh);
+
+  // Ambient Circling Madras Coastal Crows (1 InstancedMesh, 28 animated birds over harbour & beach)
+  const crowShape = new THREE.Shape();
+  crowShape.moveTo(0, 2.2);
+  crowShape.lineTo(5.2, -0.4);
+  crowShape.lineTo(1.4, -0.8);
+  crowShape.lineTo(0, -2.6);
+  crowShape.lineTo(-1.4, -0.8);
+  crowShape.lineTo(-5.2, -0.4);
+  crowShape.closePath();
+  const crowGeo = trackGeo(new THREE.ShapeGeometry(crowShape));
+  crowGeo.rotateX(-Math.PI / 2);
+  const crowMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0x10141a, side: THREE.DoubleSide })
+  );
+  const crowCount = 28;
+  const crowInstanced = new THREE.InstancedMesh(crowGeo, crowMat, crowCount);
+  crowInstanced.frustumCulled = false;
+  const crowOrbitData: MadrasCityAdditions['crowOrbitData'] = [];
+  for (let i = 0; i < crowCount; i++) {
+    crowOrbitData.push({
+      cx: 600 + ((i * 389) % (BAY_EAST_X - 400)),
+      cz: 500 + ((i * 547) % (SEA_START_Y - 300)),
+      radius: 90 + ((i * 43) % 180),
+      height: 118 + ((i * 29) % 120),
+      speed: 0.35 + ((i * 17) % 10) * 0.045,
+      phase: (i * 1.37) % (Math.PI * 2),
+    });
+  }
+  scene.add(crowInstanced);
+
+  return {
+    crowInstanced,
+    crowOrbitData,
+    beaconLightMat,
+    farHorizonGroup,
+    typologyCounts,
+  };
+}
+
+/**
+ * Animates circling Madras coastal crows and the LIC skyline tower aviation beacon (zero GC).
+ */
+export function updateMadrasCityAmbient(
+  additions: MadrasCityAdditions,
+  worldTime: number,
+  nightStrength: number
+): void {
+  if (additions.beaconLightMat) {
+    const pulse = Math.sin(worldTime * 3.8) > 0.15 ? 1 : 0.18;
+    additions.beaconLightMat.emissiveIntensity = (0.6 + nightStrength * 2.4) * pulse;
+  }
+
+  if (additions.crowInstanced) {
+    const list = additions.crowOrbitData;
+    for (let i = 0; i < list.length; i++) {
+      const c = list[i];
+      const a = worldTime * c.speed + c.phase;
+      const x = c.cx + Math.cos(a) * c.radius;
+      const z = c.cz + Math.sin(a) * c.radius;
+      const y = c.height + Math.sin(worldTime * 2.4 + c.phase) * 5;
+      const flap = 0.72 + Math.sin(worldTime * 11 + c.phase) * 0.28;
+      _dummy.position.set(x, y, z);
+      _dummy.rotation.set(0, -a, Math.sin(worldTime * 11 + c.phase) * 0.22);
+      _dummy.scale.set(1.15, flap, 1.15);
+      _dummy.updateMatrix();
+      additions.crowInstanced.setMatrixAt(i, _dummy.matrix);
+    }
+    additions.crowInstanced.instanceMatrix.needsUpdate = true;
+  }
+}
+
+function createHandPaintedHoardingTexture(
+  title: string,
+  sub: string,
+  bgHex: string,
+  accentHex: string
+): THREE.CanvasTexture {
+  const w = 512;
+  const h = 224;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    // Warm dramatic sunburst gradient typical of 1980s Madras hand-painted cut-out hoardings
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, bgHex);
+    g.addColorStop(0.55, '#191421');
+    g.addColorStop(1, '#3b151e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+
+    // Bold painted rays
+    ctx.save();
+    ctx.translate(120, h * 0.55);
+    ctx.fillStyle = 'rgba(255, 209, 102, 0.14)';
+    for (let i = 0; i < 12; i++) {
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 260, i * 0.52, i * 0.52 + 0.2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Stylized hero silhouette on left side of poster
+    ctx.fillStyle = '#0e0b14';
+    ctx.beginPath();
+    ctx.arc(102, 74, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(46, h);
+    ctx.lineTo(66, 114);
+    ctx.lineTo(142, 114);
+    ctx.lineTo(164, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Gold border trim
+    ctx.strokeStyle = accentHex;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, w - 16, h - 16);
+
+    // Painted title typography
+    ctx.fillStyle = '#0c0910';
+    ctx.font = 'bold 46px Impact, sans-serif';
+    ctx.fillText(title, 178, 108);
+    ctx.fillStyle = accentHex;
+    ctx.fillText(title, 174, 104);
+
+    ctx.fillStyle = '#f2ede4';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.fillText(sub, 176, 148);
+
+    ctx.fillStyle = '#ff6b4a';
+    ctx.font = 'bold 14px monospace';
+    ctx.fillText('70MM CINEMASCOPE · MARINA FILM STREET · 1987', 176, 184);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+```
+
+### 51. `src/game/render/depth25d.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 547 · Size: 17,549 bytes
+
+```ts
+/**
+ * depth25d.ts — Shared "near-3D" projection & geometry for the top-down renderers.
+ *
+ * The simulation stays 100% 2D (collision, AI, input all use flat world X/Y).
+ * Only the *drawing* is lifted into 2.5D with a true perspective projection from a
+ * virtual camera hovering `camHeight` px above the screen centre:
+ *
+ *      screenPoint = C + (P - C) * D / (D - h)
+ *
+ *   C = camera ground position, P = world point, h = point height, D = camera height.
+ *
+ * Consequences (all physically consistent, no hand-tuned offsets):
+ *   • Rooftops are scaled up and pushed *away* from the screen centre, so walls
+ *     facing the camera become visible and the city "leans" as you drive past it.
+ *   • Only wall faces that look toward the camera are drawn.
+ *   • Cars / people / palms get a small height-based lift + a light-direction shadow.
+ *
+ * Pure math, zero DOM / Pixi imports, zero Math.random → deterministic & unit-testable.
+ */
+
+import type { BuildingRect } from '../types';
+
+export interface Depth25Config {
+  /** Virtual camera height above the ground plane (px). Larger = flatter. */
+  camHeight: number;
+  /**
+   * The camera "looks" slightly north: its ground point sits `tiltY` px below the screen centre.
+   * That gives the classic 3/4 look (south walls visible, objects lean north) and makes even
+   * things at screen centre — like the player's car — show visible thickness.
+   */
+  tiltY: number;
+  /** Building height = heightBase + heightOffset * heightPerOffset (px). */
+  heightBase: number;
+  heightPerOffset: number;
+  /** Windows are generated per wall: one column roughly every `windowPitch` px. */
+  windowPitch: number;
+  /** Vertical window pitch in px. */
+  floorPitch: number;
+}
+
+export const DEFAULT_DEPTH_CONFIG: Readonly<Depth25Config> = {
+  camHeight: 1500,
+  tiltY: 330,
+  heightBase: 80,
+  heightPerOffset: 4.5,
+  windowPitch: 30,
+  floorPitch: 34,
+};
+
+/** "Depth off" — practically orthographic: no leaning roofs, no visible walls. */
+export const FLAT_DEPTH_CONFIG: Readonly<Depth25Config> = {
+  ...DEFAULT_DEPTH_CONFIG,
+  camHeight: 1e9,
+  tiltY: 0,
+};
+
+/* ------------------------------------------------------------------ */
+/* Colour helpers                                                      */
+/* ------------------------------------------------------------------ */
+
+export type Rgb = [number, number, number];
+
+export function parseRgb(color: string, fallback: Rgb = [22, 34, 48]): Rgb {
+  if (color.startsWith('#')) {
+    let c = color.slice(1);
+    if (c.length === 3) c = c.split('').map((ch) => ch + ch).join('');
+    if (c.length === 6) {
+      const n = Number.parseInt(c, 16);
+      if (!Number.isNaN(n)) return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+  }
+  return fallback;
+}
+
+export function mixRgb(a: Rgb, b: Rgb, t: number): Rgb {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+export function scaleRgb(c: Rgb, k: number): Rgb {
+  return [Math.min(255, c[0] * k), Math.min(255, c[1] * k), Math.min(255, c[2] * k)];
+}
+
+export function rgbToHex(c: Rgb): number {
+  return (
+    (Math.round(Math.max(0, Math.min(255, c[0]))) << 16) |
+    (Math.round(Math.max(0, Math.min(255, c[1]))) << 8) |
+    Math.round(Math.max(0, Math.min(255, c[2])))
+  );
+}
+
+export function rgbToCss(c: Rgb): string {
+  return `rgb(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])})`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Deterministic hashing (no Math.random in src/game)                   */
+/* ------------------------------------------------------------------ */
+
+export function hashString(s: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+/** Stateless 0..1 hash from a seed + integer lattice coordinates. */
+export function hash01(seed: number, a: number, b: number): number {
+  let h = (seed ^ Math.imul(a + 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35)) >>> 0;
+  h ^= h >>> 15;
+  h = Math.imul(h, 0x2c1b3c6d) >>> 0;
+  h ^= h >>> 12;
+  h = Math.imul(h, 0x297a2d39) >>> 0;
+  h ^= h >>> 15;
+  return (h >>> 0) / 4294967296;
+}
+
+/* ------------------------------------------------------------------ */
+/* Projection                                                          */
+/* ------------------------------------------------------------------ */
+
+export function perspectiveScale(height: number, cfg: Depth25Config = DEFAULT_DEPTH_CONFIG): number {
+  const d = cfg.camHeight;
+  return d / Math.max(1, d - height);
+}
+
+export function buildingHeight(
+  b: Pick<BuildingRect, 'heightOffset'>,
+  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
+): number {
+  return cfg.heightBase + b.heightOffset * cfg.heightPerOffset;
+}
+
+export interface Pt {
+  x: number;
+  y: number;
+}
+
+export function projectPoint(
+  x: number,
+  y: number,
+  height: number,
+  camX: number,
+  camY: number,
+  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG,
+  out: Pt = { x: 0, y: 0 }
+): Pt {
+  const s = perspectiveScale(height, cfg);
+  out.x = camX + (x - camX) * s;
+  out.y = camY + (y - camY) * s;
+  return out;
+}
+
+/** Screen-space displacement of a point lifted to `height` (what you add to its ground pos). */
+export function liftOffset(
+  x: number,
+  y: number,
+  height: number,
+  camX: number,
+  camY: number,
+  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG,
+  out: Pt = { x: 0, y: 0 }
+): Pt {
+  const k = perspectiveScale(height, cfg) - 1;
+  out.x = (x - camX) * k;
+  out.y = (y - camY) * k;
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Lighting → shadow direction                                         */
+/* ------------------------------------------------------------------ */
+
+export interface SunLight {
+  /** Unit direction a shadow is cast toward. */
+  dx: number;
+  dy: number;
+  /** Shadow length per px of object height. */
+  lenPerHeight: number;
+  /** 0..1 opacity of cast shadows. */
+  alpha: number;
+  /** 0..1 how "daytime" the scene is (drives wall brightness & window glow). */
+  daylight: number;
+}
+
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Sun/moon model. Morning sun is east (shadow → west), evening sun is west
+ * (shadow → east), noon shadows are short and point south. Night uses a weak,
+ * fixed "street glow" key light so buildings still ground themselves.
+ */
+export function sunFromClock(
+  clockHours: number,
+  weather: 'clear' | 'drizzle' | 'heavy_monsoon' | string = 'clear'
+): SunLight {
+  const h = ((clockHours % 24) + 24) % 24;
+  const daylight = smoothstep(5.2, 7.2, h) * (1 - smoothstep(17.2, 19.2, h));
+
+  // Sun arc 6h → 18h : angle 0 → π
+  const arc = Math.max(0, Math.min(1, (h - 6) / 12)) * Math.PI;
+  const dayDx = -Math.cos(arc);
+  const dayDy = 0.42 + 0.3 * Math.sin(arc);
+  const dayLen = 0.3 + 0.9 * Math.abs(Math.cos(arc));
+
+  // Night key light (neon spill from the south-west)
+  const nightDx = 0.55;
+  const nightDy = 0.84;
+  const nightLen = 0.34;
+
+  let dx = nightDx + (dayDx - nightDx) * daylight;
+  let dy = nightDy + (dayDy - nightDy) * daylight;
+  const norm = Math.hypot(dx, dy) || 1;
+  dx /= norm;
+  dy /= norm;
+
+  const lenPerHeight = nightLen + (dayLen - nightLen) * daylight;
+  const weatherK = weather === 'heavy_monsoon' ? 0.5 : weather === 'drizzle' ? 0.78 : 1;
+  const alpha = (0.3 + 0.24 * daylight) * weatherK;
+
+  return { dx, dy, lenPerHeight, alpha, daylight };
+}
+
+/* ------------------------------------------------------------------ */
+/* Convex hull (for swept shadow volumes)                              */
+/* ------------------------------------------------------------------ */
+
+export function convexHull(points: number[]): number[] {
+  const n = points.length / 2;
+  const idx: number[] = [];
+  for (let i = 0; i < n; i++) idx.push(i);
+  idx.sort((a, b) => points[a * 2] - points[b * 2] || points[a * 2 + 1] - points[b * 2 + 1]);
+  const cross = (o: number, a: number, b: number): number =>
+    (points[a * 2] - points[o * 2]) * (points[b * 2 + 1] - points[o * 2 + 1]) -
+    (points[a * 2 + 1] - points[o * 2 + 1]) * (points[b * 2] - points[o * 2]);
+  const lower: number[] = [];
+  for (const i of idx) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], i) <= 0) lower.pop();
+    lower.push(i);
+  }
+  const upper: number[] = [];
+  for (let k = idx.length - 1; k >= 0; k--) {
+    const i = idx[k];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], i) <= 0) upper.pop();
+    upper.push(i);
+  }
+  lower.pop();
+  upper.pop();
+  const hull = lower.concat(upper);
+  const out: number[] = [];
+  for (const i of hull) out.push(points[i * 2], points[i * 2 + 1]);
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Building geometry                                                   */
+/* ------------------------------------------------------------------ */
+
+export type WallSide = 'n' | 's' | 'e' | 'w';
+
+export interface WallQuad {
+  side: WallSide;
+  /** base0, base1, roof1, roof0 as x,y pairs (8 numbers). base = ground, roof = top edge. */
+  pts: number[];
+  /** Edge length on the ground (px) */
+  length: number;
+  /** 0.4..1.1 sun-facing brightness multiplier */
+  shade: number;
+}
+
+export interface BuildingGeometry {
+  height: number;
+  scale: number;
+  roof: { x: number; y: number; w: number; h: number };
+  walls: WallQuad[];
+  /** Flat x,y polygon of the cast shadow on the ground (convex hull). */
+  shadow: number[];
+}
+
+const SIDE_NORMAL: Record<WallSide, Pt> = {
+  n: { x: 0, y: -1 },
+  s: { x: 0, y: 1 },
+  e: { x: 1, y: 0 },
+  w: { x: -1, y: 0 },
+};
+
+export function computeBuildingGeometry(
+  b: Pick<BuildingRect, 'x' | 'y' | 'w' | 'h' | 'heightOffset'>,
+  camX: number,
+  camY: number,
+  sun: SunLight,
+  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
+): BuildingGeometry {
+  const height = buildingHeight(b, cfg);
+  const s = perspectiveScale(height, cfg);
+
+  const x0 = b.x;
+  const y0 = b.y;
+  const x1 = b.x + b.w;
+  const y1 = b.y + b.h;
+
+  const rx0 = camX + (x0 - camX) * s;
+  const ry0 = camY + (y0 - camY) * s;
+  const rx1 = camX + (x1 - camX) * s;
+  const ry1 = camY + (y1 - camY) * s;
+
+  const walls: WallQuad[] = [];
+  const sunX = -sun.dx;
+  const sunY = -sun.dy;
+
+  const pushWall = (side: WallSide, visible: boolean, pts: number[], length: number): void => {
+    if (!visible) return;
+    const n = SIDE_NORMAL[side];
+    const lambert = Math.max(0, n.x * sunX + n.y * sunY);
+    const shade = 0.5 + 0.5 * lambert * (0.55 + 0.45 * sun.daylight) + 0.06 * (1 - sun.daylight);
+    walls.push({ side, pts, length, shade });
+  };
+
+  // north wall: ground edge (x0,y0)→(x1,y0)
+  pushWall('n', camY < y0, [x0, y0, x1, y0, rx1, ry0, rx0, ry0], b.w);
+  // south wall: ground edge (x1,y1)→(x0,y1)
+  pushWall('s', camY > y1, [x1, y1, x0, y1, rx0, ry1, rx1, ry1], b.w);
+  // east wall: ground edge (x1,y0)→(x1,y1)
+  pushWall('e', camX > x1, [x1, y0, x1, y1, rx1, ry1, rx1, ry0], b.h);
+  // west wall: ground edge (x0,y1)→(x0,y0)
+  pushWall('w', camX < x0, [x0, y1, x0, y0, rx0, ry0, rx0, ry1], b.h);
+
+  // Shadow volume = footprint swept along the shadow vector
+  const sl = height * sun.lenPerHeight;
+  const sx = sun.dx * sl;
+  const sy = sun.dy * sl;
+  const shadow = convexHull([
+    x0, y0, x1, y0, x1, y1, x0, y1,
+    x0 + sx, y0 + sy, x1 + sx, y0 + sy, x1 + sx, y1 + sy, x0 + sx, y1 + sy,
+  ]);
+
+  return {
+    height,
+    scale: s,
+    roof: { x: rx0, y: ry0, w: rx1 - rx0, h: ry1 - ry0 },
+    walls,
+    shadow,
+  };
+}
+
+/** Bilinear point on a wall quad: u along the edge (0..1), v up the wall (0 ground … 1 roof). */
+export function wallPoint(wall: WallQuad, u: number, v: number, out: Pt = { x: 0, y: 0 }): Pt {
+  const p = wall.pts;
+  const bx = p[0] + (p[2] - p[0]) * u;
+  const by = p[1] + (p[3] - p[1]) * u;
+  const tx = p[6] + (p[4] - p[6]) * u;
+  const ty = p[7] + (p[5] - p[7]) * u;
+  out.x = bx + (tx - bx) * v;
+  out.y = by + (ty - by) * v;
+  return out;
+}
+
+/** Sub-quad of a wall between (u0,v0) and (u1,v1) as 8 numbers. */
+export function wallSubQuad(
+  wall: WallQuad,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  out: number[] = new Array<number>(8)
+): number[] {
+  const a = wallPoint(wall, u0, v0);
+  out[0] = a.x;
+  out[1] = a.y;
+  const b = wallPoint(wall, u1, v0);
+  out[2] = b.x;
+  out[3] = b.y;
+  const c = wallPoint(wall, u1, v1);
+  out[4] = c.x;
+  out[5] = c.y;
+  const d = wallPoint(wall, u0, v1);
+  out[6] = d.x;
+  out[7] = d.y;
+  return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Wall colours & windows                                              */
+/* ------------------------------------------------------------------ */
+
+const WALL_LIFT: Rgb = [96, 122, 148];
+
+/** Base wall colour for a building (lifted out of the near-black palette so faces read as volume). */
+export function wallBaseColor(b: Pick<BuildingRect, 'wallColor'>): Rgb {
+  return mixRgb(parseRgb(b.wallColor), WALL_LIFT, 0.4);
+}
+
+export const WINDOW_GROUP_DARK = 0;
+export const WINDOW_GROUP_WARM = 1;
+export const WINDOW_GROUP_COOL = 2;
+
+/**
+ * Enumerates window quads on a wall belonging to one colour group.
+ * Lit chance rises with darkness; lit windows alternate warm tungsten / cool fluorescent.
+ */
+export function forEachWindow(
+  b: Pick<BuildingRect, 'id'>,
+  wall: WallQuad,
+  height: number,
+  nightStrength: number,
+  group: number,
+  cb: (quad: number[]) => void,
+  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
+): void {
+  const cols = Math.max(1, Math.min(22, Math.floor(wall.length / cfg.windowPitch)));
+  const floors = Math.max(1, Math.min(7, Math.floor(height / cfg.floorPitch) - 1));
+  const seed = hashString(`${b.id}:${wall.side}`);
+  const litChance = 0.12 + 0.62 * Math.max(0, Math.min(1, nightStrength));
+  const quad = new Array<number>(8);
+
+  const winU = 0.46 / cols;
+  const v0Base = 0.16;
+  const vSpan = 0.74;
+
+  for (let f = 0; f < floors; f++) {
+    for (let c = 0; c < cols; c++) {
+      const r = hash01(seed, c, f);
+      const lit = r < litChance;
+      const warm = hash01(seed, c + 97, f + 13) < 0.62;
+      const g = lit ? (warm ? WINDOW_GROUP_WARM : WINDOW_GROUP_COOL) : WINDOW_GROUP_DARK;
+      if (g !== group) continue;
+      const uC = (c + 0.5) / cols;
+      const vLo = v0Base + (f / floors) * vSpan + 0.02;
+      const vHi = v0Base + ((f + 0.58) / floors) * vSpan;
+      wallSubQuad(wall, uC - winU * 0.5, vLo, uC + winU * 0.5, vHi, quad);
+      cb(quad);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Entity (vehicle / character / prop) helpers                         */
+/* ------------------------------------------------------------------ */
+
+export interface Slice {
+  dx: number;
+  dy: number;
+  /** 0..1 brightness (0 = darkest bottom layer, 1 = lit top layer) */
+  tone: number;
+}
+
+/**
+ * "Stacked sprite" slices that fake a solid body of `height` px using a flat sprite.
+ * Slice 0 sits on the ground; the last slice is the roof. `lift` raises the whole stack (jumps).
+ */
+export function entitySlices(
+  x: number,
+  y: number,
+  height: number,
+  count: number,
+  camX: number,
+  camY: number,
+  lift = 0,
+  cfg: Depth25Config = DEFAULT_DEPTH_CONFIG
+): Slice[] {
+  const out: Slice[] = [];
+  const n = Math.max(1, count);
+  for (let i = 0; i < n; i++) {
+    const t = n === 1 ? 1 : i / (n - 1);
+    const h = height * t + lift;
+    const k = perspectiveScale(h, cfg) - 1;
+    out.push({ dx: (x - camX) * k, dy: (y - camY) * k - lift * 0.55, tone: t });
+  }
+  return out;
+}
+
+/** Polygon approximating an oriented ellipse — used for contact / cast shadows. */
+export function ellipsePoly(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  angle: number,
+  segments = 14,
+  out: number[] = []
+): number[] {
+  out.length = 0;
+  const ca = Math.cos(angle);
+  const sa = Math.sin(angle);
+  for (let i = 0; i < segments; i++) {
+    const a = (i / segments) * Math.PI * 2;
+    const ex = Math.cos(a) * rx;
+    const ey = Math.sin(a) * ry;
+    out.push(cx + ex * ca - ey * sa, cy + ex * sa + ey * ca);
+  }
+  return out;
+}
+
+/** Shadow centre offset for an object of `height` under the current sun. */
+export function shadowOffset(height: number, sun: SunLight, out: Pt = { x: 0, y: 0 }): Pt {
+  const l = height * sun.lenPerHeight;
+  out.x = sun.dx * l;
+  out.y = sun.dy * l;
+  return out;
+}
+
+/** True when a rect (with margin) overlaps the viewport. Roofs lean, so callers pass a generous margin. */
+export function rectInView(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  viewLeft: number,
+  viewTop: number,
+  viewW: number,
+  viewH: number,
+  margin: number
+): boolean {
+  return !(
+    x + w < viewLeft - margin ||
+    x > viewLeft + viewW + margin ||
+    y + h < viewTop - margin ||
+    y > viewTop + viewH + margin
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Per-kind body heights (world px)                                    */
+/* ------------------------------------------------------------------ */
+
+const VEHICLE_HEIGHTS: Record<string, number> = {
+  rusty_sedan: 24,
+  taxi: 24,
+  police_cruiser: 25,
+  sports_coupe: 18,
+  auto_rickshaw: 28,
+  scooter: 16,
+  armoured_van: 36,
+  gold_truck: 38,
+  speedboat: 13,
+};
+
+export function vehicleBodyHeight(kind: string): number {
+  return VEHICLE_HEIGHTS[kind] ?? 24;
+}
+
+export const CHARACTER_HEIGHT = 20;
+
+```
+
+### 52. `src/game/render/lighting.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 214 · Size: 6,809 bytes
 
 ```ts
 import { getAccessiblePalette } from '../accessibility';
@@ -17719,9 +21527,597 @@ export function renderEnvironmentAmbient(
   }
   ctx.fillRect(0, 0, viewW, viewH);
 }
+
 ```
 
-### `src/game/render/pixiRenderer.ts` (1205 lines)
+### 53. `src/game/render/madrasStreetLife.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 333 · Size: 11,453 bytes
+
+```ts
+import * as THREE from 'three';
+import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../worldData';
+
+/**
+ * 1987 Madras Street Life & Animated Ambient Props (Phase 2.7 & 4.4)
+ *
+ * Adds authentic period street-level details safely positioned off roads & buildings:
+ *  - Roadside Tea Stalls (Chai Kadai) with corrugated awnings, wooden counters, brass samovar & glowing bulb
+ *  - Pallavan Transport Bus Stops along major avenues
+ *  - Stray Madras Zebu Cows peacefully resting/grazing near bazaar corners & beach promenade
+ *  - Colorful paper kites fluttering high above Marina Beach sand
+ *
+ * All geometry & materials are tracked via trackGeo/trackMat for clean GPU disposal.
+ */
+
+export interface MadrasStreetLifeRig {
+  group: THREE.Group;
+  kites: Array<{ mesh: THREE.Group; baseX: number; baseY: number; baseZ: number; phase: number }>;
+  cowTails: Array<{ mesh: THREE.Object3D; phase: number }>;
+  teaBulbMat: THREE.MeshStandardMaterial;
+  counts: {
+    teaStalls: number;
+    busStops: number;
+    cows: number;
+    kites: number;
+  };
+}
+
+export function isSpotClearOfRoadsAndBuildings(x: number, z: number, pad = 18): boolean {
+  for (let i = 0; i < BUILDINGS.length; i++) {
+    const b = BUILDINGS[i];
+    if (x >= b.x - pad && x <= b.x + b.w + pad && z >= b.y - pad && z <= b.y + b.h + pad) {
+      return false;
+    }
+  }
+  for (let i = 0; i < ROADS.length; i++) {
+    const r = ROADS[i];
+    if (x >= r.x - pad && x <= r.x + r.w + pad && z >= r.y - pad && z <= r.y + r.h + pad) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function buildMadrasStreetLife(
+  scene: THREE.Scene,
+  castShadow: boolean,
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T
+): MadrasStreetLifeRig {
+  const group = new THREE.Group();
+  group.name = 'madras_street_life';
+
+  // Shared PBR materials
+  const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.85, metalness: 0.04 }));
+  const tinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x63717a, roughness: 0.56, metalness: 0.52 }));
+  const brassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd4a446, roughness: 0.28, metalness: 0.86 }));
+  const busBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c4b75, roughness: 0.62, metalness: 0.18 }));
+  const busYellowMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2b23b, roughness: 0.54, metalness: 0.1 }));
+  const teaBulbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfff0c4,
+      emissive: 0xffb84d,
+      emissiveIntensity: 1.6,
+      roughness: 0.25,
+    })
+  );
+  const cowCreamMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 0.88, metalness: 0.02 }));
+  const cowBrownMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c5338, roughness: 0.88, metalness: 0.02 }));
+  const hornMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x2c2824, roughness: 0.65, metalness: 0.1 }));
+
+  // Shared sub-geometries
+  const counterGeo = trackGeo(new THREE.BoxGeometry(24, 10, 12));
+  const awningGeo = trackGeo(new THREE.BoxGeometry(28, 1.4, 18));
+  const postGeo = trackGeo(new THREE.CylinderGeometry(0.65, 0.75, 20, 6));
+  const samovarGeo = trackGeo(new THREE.CylinderGeometry(2.2, 2.5, 6.2, 10));
+  const bulbGeo = trackGeo(new THREE.SphereGeometry(1.1, 8, 6));
+
+  // 1. Roadside Tea Stalls (Chai Kadai) near key Madras junctions
+  const teaCandidates: Array<[number, number, number]> = [
+    [610, 2610, 0],
+    [1380, 1980, Math.PI * 0.5],
+    [2240, 1280, Math.PI],
+    [3090, 2240, -Math.PI * 0.5],
+    [1860, 3260, 0],
+    [3540, 1650, Math.PI * 0.5],
+    [980, 1090, 0],
+    [2760, 3255, Math.PI],
+  ];
+  let teaStalls = 0;
+
+  for (const [tx, tz, rotY] of teaCandidates) {
+    if (!isSpotClearOfRoadsAndBuildings(tx, tz, 10)) continue;
+    const stall = new THREE.Group();
+    stall.position.set(tx, 0.9, tz);
+    stall.rotation.y = rotY;
+
+    const counter = new THREE.Mesh(counterGeo, woodMat);
+    counter.position.y = 5;
+    counter.castShadow = castShadow;
+    counter.receiveShadow = true;
+    stall.add(counter);
+
+    const awning = new THREE.Mesh(awningGeo, tinMat);
+    awning.position.set(0, 20.5, 0);
+    awning.rotation.x = 0.14;
+    awning.castShadow = castShadow;
+    stall.add(awning);
+
+    for (const px of [-11, 11]) {
+      for (const pz of [-5.5, 5.5]) {
+        const post = new THREE.Mesh(postGeo, woodMat);
+        post.position.set(px, 10, pz);
+        stall.add(post);
+      }
+    }
+
+    const samovar = new THREE.Mesh(samovarGeo, brassMat);
+    samovar.position.set(-6, 13.1, 0);
+    stall.add(samovar);
+
+    const bulb = new THREE.Mesh(bulbGeo, teaBulbMat);
+    bulb.position.set(2, 18.4, 2.5);
+    stall.add(bulb);
+
+    group.add(stall);
+    teaStalls++;
+  }
+
+  // 2. Pallavan Transport Bus Stops
+  const busBackGeo = trackGeo(new THREE.BoxGeometry(36, 20, 1.4));
+  const busRoofGeo = trackGeo(new THREE.BoxGeometry(38, 1.6, 15));
+  const busBenchGeo = trackGeo(new THREE.BoxGeometry(30, 1.6, 4.5));
+  const busSignGeo = trackGeo(new THREE.BoxGeometry(10, 5.5, 1.2));
+
+  const busCandidates: Array<[number, number, number]> = [
+    [1140, 2560, 0],
+    [2160, 2560, 0],
+    [3220, 2560, 0],
+    [1640, 1520, Math.PI],
+    [2980, 1520, Math.PI],
+    [3920, 2120, Math.PI * 0.5],
+  ];
+  let busStops = 0;
+
+  for (const [bx, bz, rotY] of busCandidates) {
+    if (!isSpotClearOfRoadsAndBuildings(bx, bz, 12)) continue;
+    const stop = new THREE.Group();
+    stop.position.set(bx, 0.9, bz);
+    stop.rotation.y = rotY;
+
+    const back = new THREE.Mesh(busBackGeo, busBlueMat);
+    back.position.set(0, 10, -6);
+    back.castShadow = castShadow;
+    stop.add(back);
+
+    const roof = new THREE.Mesh(busRoofGeo, tinMat);
+    roof.position.set(0, 20.5, 0);
+    roof.rotation.x = -0.12;
+    roof.castShadow = castShadow;
+    stop.add(roof);
+
+    const bench = new THREE.Mesh(busBenchGeo, busYellowMat);
+    bench.position.set(0, 4.2, -3.2);
+    stop.add(bench);
+
+    const sign = new THREE.Mesh(busSignGeo, busYellowMat);
+    sign.position.set(16, 17, 4);
+    stop.add(sign);
+
+    group.add(stop);
+    busStops++;
+  }
+
+  // 3. Stray Madras Zebu Cows (multi-part 3D silhouettes with wagging tails)
+  const cowBodyGeo = trackGeo(new THREE.BoxGeometry(16, 8.5, 7.2));
+  const cowHumpGeo = trackGeo(new THREE.SphereGeometry(3.1, 8, 6));
+  const cowHeadGeo = trackGeo(new THREE.BoxGeometry(5.8, 4.4, 4.2));
+  const cowLegGeo = trackGeo(new THREE.CylinderGeometry(0.9, 0.75, 7.5, 6));
+  const cowHornGeo = trackGeo(new THREE.ConeGeometry(0.45, 3.2, 5));
+  const cowTailGeo = trackGeo(new THREE.CylinderGeometry(0.3, 0.45, 6.2, 5));
+  cowTailGeo.translate(0, -3.1, 0);
+
+  const cowSpots: Array<[number, number, number, boolean]> = [
+    [840, 3365, 0.4, false],
+    [1490, 3370, 2.3, true],
+    [2520, 3368, -0.7, false],
+    [3480, 3375, 1.6, true],
+    [4185, 1280, -1.2, false],
+    [4182, 2320, 0.8, true],
+    [760, 1340, 0.2, false],
+    [2060, 960, 2.6, true],
+  ];
+  const cowTails: Array<{ mesh: THREE.Object3D; phase: number }> = [];
+  let cows = 0;
+
+  for (let i = 0; i < cowSpots.length; i++) {
+    const [cx, cz, rotY, isBrown] = cowSpots[i];
+    if (cz < SEA_START_Y - 10 && cx < BAY_EAST_X - 10 && !isSpotClearOfRoadsAndBuildings(cx, cz, 8)) {
+      continue;
+    }
+    const cowMat = isBrown ? cowBrownMat : cowCreamMat;
+    const cow = new THREE.Group();
+    const groundY = cz >= SEA_START_Y - 4 || cx >= BAY_EAST_X - 4 ? -2.2 : 0.9;
+    cow.position.set(cx, groundY, cz);
+    cow.rotation.y = rotY;
+
+    const body = new THREE.Mesh(cowBodyGeo, cowMat);
+    body.position.set(0, 9.6, 0);
+    body.castShadow = castShadow;
+    cow.add(body);
+
+    const hump = new THREE.Mesh(cowHumpGeo, cowMat);
+    hump.position.set(3.2, 14.2, 0);
+    cow.add(hump);
+
+    const head = new THREE.Mesh(cowHeadGeo, cowMat);
+    head.position.set(9.4, 11.4, 0);
+    head.rotation.z = -0.22;
+    cow.add(head);
+
+    for (const hz of [-1.7, 1.7]) {
+      const horn = new THREE.Mesh(cowHornGeo, hornMat);
+      horn.position.set(9.2, 14.2, hz);
+      horn.rotation.x = hz > 0 ? 0.45 : -0.45;
+      horn.rotation.z = 0.25;
+      cow.add(horn);
+    }
+
+    for (const lx of [-5.8, 5.8]) {
+      for (const lz of [-2.4, 2.4]) {
+        const leg = new THREE.Mesh(cowLegGeo, cowMat);
+        leg.position.set(lx, 3.75, lz);
+        cow.add(leg);
+      }
+    }
+
+    const tail = new THREE.Mesh(cowTailGeo, cowMat);
+    tail.position.set(-8.1, 11.2, 0);
+    cow.add(tail);
+    cowTails.push({ mesh: tail, phase: i * 1.43 });
+
+    group.add(cow);
+    cows++;
+  }
+
+  // 4. Marina Beach Paper Kites drifting in the Bay of Bengal breeze
+  const kiteColors = [0xff4b7d, 0xffd166, 0x00e5ff, 0x4be38a, 0xff8c42, 0xc97bff];
+  const kiteShape = new THREE.Shape();
+  kiteShape.moveTo(0, 6.5);
+  kiteShape.lineTo(4.6, 0.8);
+  kiteShape.lineTo(0, -7.2);
+  kiteShape.lineTo(-4.6, 0.8);
+  kiteShape.closePath();
+  const kiteGeo = trackGeo(new THREE.ShapeGeometry(kiteShape));
+  const kiteStringGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 95, 4));
+  kiteStringGeo.translate(0, -47.5, 0);
+  const stringMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0xe6eff5, transparent: true, opacity: 0.32 })
+  );
+
+  const kites: Array<{ mesh: THREE.Group; baseX: number; baseY: number; baseZ: number; phase: number }> = [];
+  for (let i = 0; i < 6; i++) {
+    const kGroup = new THREE.Group();
+    const kMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: kiteColors[i % kiteColors.length],
+        emissive: kiteColors[i % kiteColors.length],
+        emissiveIntensity: 0.12,
+        roughness: 0.6,
+        side: THREE.DoubleSide,
+      })
+    );
+    const body = new THREE.Mesh(kiteGeo, kMat);
+    body.rotation.x = -0.32;
+    kGroup.add(body);
+
+    const str = new THREE.Mesh(kiteStringGeo, stringMat);
+    str.rotation.z = 0.25;
+    kGroup.add(str);
+
+    const baseX = 720 + i * 580;
+    const baseY = 92 + (i % 3) * 26;
+    const baseZ = SEA_START_Y + 26 + (i % 2) * 18;
+    kGroup.position.set(baseX, baseY, baseZ);
+    group.add(kGroup);
+    kites.push({ mesh: kGroup, baseX, baseY, baseZ, phase: i * 1.17 });
+  }
+
+  scene.add(group);
+  return {
+    group,
+    kites,
+    cowTails,
+    teaBulbMat,
+    counts: { teaStalls, busStops, cows, kites: kites.length },
+  };
+}
+
+/**
+ * Animates Marina beach kites, stray cow tails, and Chai Kadai evening incandescent glow.
+ * Zero per-frame allocations.
+ */
+export function updateMadrasStreetLife(
+  rig: MadrasStreetLifeRig,
+  worldTime: number,
+  nightLightStrength: number,
+  daylight: number
+): void {
+  // Tea stall hanging bulbs glow warmly at dusk/night
+  rig.teaBulbMat.emissiveIntensity = 0.25 + nightLightStrength * 2.2;
+
+  // Beach kites fly brightly in daytime / golden hour and dip gently at night
+  const kiteVis = daylight > 0.08;
+  for (let i = 0; i < rig.kites.length; i++) {
+    const k = rig.kites[i];
+    k.mesh.visible = kiteVis;
+    if (!kiteVis) continue;
+    const t = worldTime * 1.65 + k.phase;
+    k.mesh.position.x = k.baseX + Math.sin(t * 0.72) * 14;
+    k.mesh.position.y = k.baseY + Math.sin(t * 1.35) * 6.5;
+    k.mesh.position.z = k.baseZ + Math.cos(t * 0.58) * 9;
+    k.mesh.rotation.z = Math.sin(t * 1.9) * 0.28;
+    k.mesh.rotation.y = Math.cos(t * 0.85) * 0.35;
+  }
+
+  // Gentle cow tail swish
+  for (let i = 0; i < rig.cowTails.length; i++) {
+    const ct = rig.cowTails[i];
+    ct.mesh.rotation.x = Math.sin(worldTime * 3.2 + ct.phase) * 0.32;
+  }
+}
+
+```
+
+### 54. `src/game/render/modelRegistry.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 123 · Size: 4,082 bytes
+
+```ts
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+export interface ModelManifestEntry {
+  id: string;
+  url: string;
+  scale?: number;
+  lod1Url?: string;
+  lod2Url?: string;
+  targetTriangles?: { lod0: number; lod1: number; lod2: number };
+}
+
+export interface ModelManifest {
+  version: number;
+  unitsPerMeter: number;
+  assets: Record<string, ModelManifestEntry>;
+}
+
+/**
+ * GLTF/GLB Model Registry with mandatory offline-first procedural fallback.
+ *
+ * - Never triggers 404 requests unless explicitly enabled with a valid manifest.
+ * - If a GLB file is supplied in `/public/models/` and listed in the manifest,
+ *   `resolveModel()` returns a cloned, ground-pivoted `THREE.Group` with tracked resources.
+ * - If missing, offline, or failing to parse, ALWAYS invokes `proceduralFallback()`
+ *   transparently so the game runs 100% deterministically with zero broken assets.
+ */
+export class ModelRegistry {
+  private readonly loader = new GLTFLoader();
+  private readonly cache = new Map<string, THREE.Group>();
+  private readonly failedIds = new Set<string>();
+  private manifest: ModelManifest = { version: 1, unitsPerMeter: 1, assets: {} };
+
+  public setManifest(manifest: ModelManifest): void {
+    this.manifest = manifest;
+  }
+
+  public getManifest(): ModelManifest {
+    return this.manifest;
+  }
+
+  /**
+   * Synchronously resolves a cached GLB clone if already preloaded,
+   * otherwise invokes the procedural generator immediately (never blocks frame 0).
+   */
+  public resolveSync<T extends { group: THREE.Group }>(
+    assetId: string,
+    proceduralFallback: () => T
+  ): T {
+    const cached = this.cache.get(assetId);
+    if (cached) {
+      const rig = proceduralFallback();
+      const clone = cached.clone(true);
+      clone.name = `glb_${assetId}`;
+      rig.group.add(clone);
+      return rig;
+    }
+    return proceduralFallback();
+  }
+
+  /**
+   * Attempts to preload a GLB from the manifest; resolves `true` on load or `false` on safe fallback.
+   */
+  public async preloadAsset(assetId: string): Promise<boolean> {
+    if (this.cache.has(assetId)) return true;
+    if (this.failedIds.has(assetId)) return false;
+    const entry = this.manifest.assets[assetId];
+    if (!entry || !entry.url) {
+      this.failedIds.add(assetId);
+      return false;
+    }
+
+    try {
+      const gltf = await this.loader.loadAsync(entry.url);
+      const root = gltf.scene;
+      if (entry.scale && entry.scale !== 1) {
+        root.scale.setScalar(entry.scale);
+      }
+      // Enforce sRGB color space on albedo/emissive maps and linear on normal/roughness
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) {
+            const std = mat as THREE.MeshStandardMaterial;
+            if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+            if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+            if (std.normalMap) std.normalMap.colorSpace = THREE.NoColorSpace;
+            if (std.roughnessMap) std.roughnessMap.colorSpace = THREE.NoColorSpace;
+            if (std.metalnessMap) std.metalnessMap.colorSpace = THREE.NoColorSpace;
+          }
+        }
+      });
+      this.cache.set(assetId, root);
+      return true;
+    } catch {
+      this.failedIds.add(assetId);
+      return false;
+    }
+  }
+
+  public hasLoaded(assetId: string): boolean {
+    return this.cache.has(assetId);
+  }
+
+  public dispose(): void {
+    for (const root of this.cache.values()) {
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry?.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) mat?.dispose();
+        }
+      });
+    }
+    this.cache.clear();
+    this.failedIds.clear();
+  }
+}
+
+```
+
+### 55. `src/game/render/modernPostFx.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 112 · Size: 3,707 bytes
+
+```ts
+import * as THREE from 'three';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+
+/**
+ * Modern AAA Cinematic Post-Processing Stack (FXAA + Optical Grade + Subtle CA + Anti-Banding Grain)
+ *
+ * Runs cleanly inside Three.js EffectComposer on hardware GPUs and is skipped automatically
+ * on Software WebGL (`isSoftwareGl`) or Low quality preset.
+ */
+
+export const ModernCinematicShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uAberration: { value: 0.00085 },
+    uGrain: { value: 0.014 },
+    uVignette: { value: 0.24 },
+    uContrast: { value: 1.06 },
+    uSaturation: { value: 1.08 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime;
+    uniform float uAberration;
+    uniform float uGrain;
+    uniform float uVignette;
+    uniform float uContrast;
+    uniform float uSaturation;
+    varying vec2 vUv;
+
+    float hash12(vec2 p) {
+      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+      p3 += dot(p3, p3.yzx + 33.33);
+      return fract((p3.x + p3.y) * p3.z);
+    }
+
+    void main() {
+      vec2 centered = vUv - 0.5;
+      float dist2 = dot(centered, centered);
+
+      // Subtle radial optical chromatic aberration at frame periphery
+      vec2 offset = centered * dist2 * uAberration * 3.0;
+      float r = texture2D(tDiffuse, vUv + offset).r;
+      float g = texture2D(tDiffuse, vUv).g;
+      float b = texture2D(tDiffuse, vUv - offset).b;
+      vec3 col = vec3(r, g, b);
+
+      // Clean modern filmic contrast & vibrance boost
+      col = (col - 0.5) * uContrast + 0.5;
+      float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(luma), col, uSaturation);
+
+      // Subtle cool-shadow / warm-highlight split tone for modern AAA atmospheric depth
+      vec3 shadowTint = vec3(0.96, 0.99, 1.04);
+      vec3 highlightTint = vec3(1.03, 1.00, 0.96);
+      col *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.82, luma));
+
+      // Optical lens edge vignette
+      float vig = 1.0 - dist2 * uVignette * 2.1;
+      col *= clamp(vig, 0.65, 1.0);
+
+      // Fine micro film grain (eliminates sky gradient banding)
+      float noise = (hash12(gl_FragCoord.xy + fract(uTime) * 100.0) - 0.5) * uGrain;
+      col += noise;
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `,
+};
+
+export interface ModernPostFxPasses {
+  fxaaPass: ShaderPass;
+  gradePass: ShaderPass;
+  resize: (width: number, height: number, pixelRatio: number) => void;
+  update: (worldTime: number, speedRatio: number, reducedFlashing: boolean) => void;
+}
+
+export function createModernPostFxPasses(
+  width: number,
+  height: number,
+  pixelRatio: number
+): ModernPostFxPasses {
+  const fxaaPass = new ShaderPass(FXAAShader);
+  const gradePass = new ShaderPass(ModernCinematicShader);
+
+  const resize = (w: number, h: number, pr: number) => {
+    const rw = Math.max(1, w * pr);
+    const rh = Math.max(1, h * pr);
+    fxaaPass.material.uniforms['resolution'].value.set(1 / rw, 1 / rh);
+  };
+
+  resize(width, height, pixelRatio);
+
+  const update = (worldTime: number, speedRatio: number, reducedFlashing: boolean) => {
+    gradePass.uniforms['uTime'].value = reducedFlashing ? 0 : worldTime;
+    // Slight speed-coupled peripheral lens pull when tearing down Marina roads
+    gradePass.uniforms['uAberration'].value = reducedFlashing
+      ? 0.0003
+      : 0.00075 + Math.max(0, Math.min(1, speedRatio)) * 0.0012;
+  };
+
+  return { fxaaPass, gradePass, resize, update };
+}
+
+```
+
+### 56. `src/game/render/pixiRenderer.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 1,494 · Size: 53,488 bytes
 
 ```ts
 import {
@@ -17745,6 +22141,7 @@ import {
   resolveVehicleFrame,
 } from '../assets';
 import { RenderWorldState, lerp, lerpAngle } from '../simTypes';
+import type { BuildingRect } from '../types';
 import {
   BAY_EAST_X,
   BUILDINGS,
@@ -17763,6 +22160,33 @@ import {
   WORLD_WIDTH,
 } from '../worldData';
 import { Renderer, ViewportSize } from './renderer';
+import {
+  BuildingGeometry,
+  CHARACTER_HEIGHT,
+  DEFAULT_DEPTH_CONFIG,
+  Depth25Config,
+  FLAT_DEPTH_CONFIG,
+  SunLight,
+  WINDOW_GROUP_COOL,
+  WINDOW_GROUP_DARK,
+  WINDOW_GROUP_WARM,
+  computeBuildingGeometry,
+  ellipsePoly,
+  entitySlices,
+  forEachWindow,
+  liftOffset,
+  mixRgb,
+  projectPoint,
+  rectInView,
+  rgbToHex,
+  scaleRgb,
+  shadowOffset,
+  sunFromClock,
+  vehicleBodyHeight,
+  wallBaseColor,
+  wallPoint,
+  wallSubQuad,
+} from './depth25d';
 
 const CRT_FRAGMENT_SHADER = `
 in vec2 vTextureCoord;
@@ -17859,6 +22283,19 @@ class SpritePool {
   }
 }
 
+interface BuildingView {
+  b: BuildingRect;
+  roofGroup: Container;
+  roof: TilingSprite;
+  trim: Graphics;
+  ac?: Sprite;
+  tank?: Sprite;
+  label?: Text;
+  posters: Array<{ spr: Sprite; worldX: number }>;
+  awning?: { spr: Sprite; worldX: number };
+  sign?: { group: Container; halo: Sprite; wx: number; wy: number };
+}
+
 interface NeonLightRef {
   halo: Sprite;
   reflection: Sprite;
@@ -17892,6 +22329,20 @@ export class PixiRenderer implements Renderer {
   private readonly bulletGraphics = new Graphics();
   private readonly particleLayer = new Container();
   private readonly buildingLayer = new Container();
+  // 2.5D ground-level layers (below entities)
+  private readonly shadowGfx = new Graphics();
+  private readonly wallGfx = new Graphics();
+  private readonly wallDecalLayer = new Container();
+  private readonly entityShadowGfx = new Graphics();
+  private readonly buildingViews: BuildingView[] = [];
+  private readonly playerSlices: Sprite[] = [];
+  private lighthouseSprite: Sprite | null = null;
+  private depthOn = true;
+  private depthCfg: Depth25Config = DEFAULT_DEPTH_CONFIG;
+  private sun: SunLight = sunFromClock(12);
+  private night = 0.5;
+  private pcx = 0;
+  private pcy = 0;
   private readonly laundryGraphics = new Graphics();
   private readonly lightingLayer = new Container();
   private readonly waypointGraphics = new Graphics();
@@ -17954,6 +22405,10 @@ export class PixiRenderer implements Renderer {
       this.puddleLayer,
       this.rampLayer,
       this.reelLayer,
+      this.shadowGfx,
+      this.wallGfx,
+      this.wallDecalLayer,
+      this.entityShadowGfx,
       this.bodyLayer,
       this.vehicleLayer,
       this.npcRingGraphics,
@@ -17983,6 +22438,13 @@ export class PixiRenderer implements Renderer {
     this.particlePool = new SpritePool(this.particleLayer, this.tex('fx_particle_dot'));
     this.dynamicLightPool = new SpritePool(this.lightingLayer, glowTex);
 
+    for (let i = 0; i < 2; i++) {
+      const slice = new Sprite(this.tex('char_kai_idle_s'));
+      slice.anchor.set(0.5);
+      slice.scale.set(1.2);
+      this.characterLayer.addChild(slice);
+      this.playerSlices.push(slice);
+    }
     this.playerSprite = new Sprite(this.tex('char_kai_idle_s'));
     this.playerSprite.anchor.set(0.5);
     this.playerSprite.scale.set(1.2);
@@ -18127,75 +22589,65 @@ export class PixiRenderer implements Renderer {
       this.reelSprites.push({ id: reel.id, x: reel.x, y: reel.y, spr });
     }
 
-    // 5. Layered Building Facades, Tiled Rooftops, Rooftop Props, Posters, Awnings & Dual-Script Neon Signs
-    const wallAndShadowGfx = new Graphics();
-    this.buildingLayer.addChild(wallAndShadowGfx);
-
-    const roofContainer = new Container();
+    // 5. Buildings: every roof, prop and sign is a *dynamic* view re-projected each frame
+    //    (perspective lean). Walls & shadows are drawn per-frame into wallGfx / shadowGfx.
+    const roofLayer = new Container();
     const detailContainer = new Container();
     const signContainer = new Container();
-    this.buildingLayer.addChild(roofContainer, detailContainer, signContainer);
+    this.buildingLayer.addChild(roofLayer, detailContainer, signContainer);
 
     const glowTex = this.tex('fx_glow_soft');
 
     for (const b of BUILDINGS) {
-      const off = b.heightOffset * 0.45;
-      const roofH = b.h - off * 0.4;
+      const roofGroup = new Container();
+      roofLayer.addChild(roofGroup);
 
-      // Drop shadow & front extruded wall
-      wallAndShadowGfx.rect(b.x + 10, b.y + 12, b.w, b.h).fill({ color: 0x040a11, alpha: 0.56 });
-      wallAndShadowGfx.rect(b.x, b.y, b.w, b.h).fill(parseCssColorToHex(b.wallColor, 0x162230));
-
-      // Tiled Rooftop
       const roof = new TilingSprite({
         texture: this.tex(`tile_roof_${b.district}`),
         width: b.w,
-        height: roofH,
+        height: b.h,
       });
-      roof.position.set(b.x, b.y - off);
-      roofContainer.addChild(roof);
+      roofGroup.addChild(roof);
 
-      // Rooftop parapet trim
+      // Roof shading + parapet trim, authored in local (unscaled) roof space
       const trim = new Graphics();
-      trim
-        .rect(b.x + 2, b.y - off + 2, b.w - 4, roofH - 4)
-        .stroke({ color: 0x82afc8, alpha: 0.22, width: 2 });
-      detailContainer.addChild(trim);
+      trim.rect(0, 0, b.w, b.h).fill({ color: 0x060e18, alpha: 0.16 });
+      trim.rect(0, 0, b.w, 4).fill({ color: 0xbee1f5, alpha: 0.1 });
+      trim.rect(2, 2, b.w - 4, b.h - 4).stroke({ color: 0x96c3dc, alpha: 0.34, width: 2 });
+      trim.rect(6, 6, b.w - 12, b.h - 12).stroke({ color: 0x02060c, alpha: 0.4, width: 1.2 });
+      roofGroup.addChild(trim);
 
-      // Rooftop AC unit & Water Tank sprites
-      if (b.w >= 110 && roofH >= 72) {
+      const view: BuildingView = { b, roofGroup, roof, trim, posters: [] };
+
+      if (b.w >= 110 && b.h >= 72) {
         const ac = new Sprite(this.tex('prop_ac_unit'));
         ac.anchor.set(0.5);
-        ac.position.set(b.x + 28, b.y - off + 26);
-        ac.scale.set(1.1);
-        detailContainer.addChild(ac);
-
+        roofGroup.addChild(ac);
+        view.ac = ac;
         const tank = new Sprite(this.tex('prop_water_tank'));
         tank.anchor.set(0.5);
-        tank.position.set(b.x + b.w - 30, b.y - off + 28);
-        tank.scale.set(1.05);
-        detailContainer.addChild(tank);
+        roofGroup.addChild(tank);
+        view.tank = tank;
       }
 
-      // 1987 Hand-Painted Film Posters
       if (b.hasPosters) {
         for (let px = b.x + 36; px < b.x + b.w - 30; px += 58) {
           const poster = new Sprite(this.tex('prop_posters'));
           poster.anchor.set(0.5);
-          poster.position.set(px, b.y + b.h - 7);
-          detailContainer.addChild(poster);
+          poster.visible = false;
+          this.wallDecalLayer.addChild(poster);
+          view.posters.push({ spr: poster, worldX: px });
         }
       }
 
-      // Tea Stall Striped Awning
       if (b.isTeaStall) {
         const awning = new Sprite(this.tex('prop_awning_tea'));
         awning.anchor.set(0.5);
-        awning.position.set(b.x + Math.min(48, b.w * 0.4), b.y + b.h - 4);
-        detailContainer.addChild(awning);
+        awning.visible = false;
+        this.wallDecalLayer.addChild(awning);
+        view.awning = { spr: awning, worldX: b.x + Math.min(48, b.w * 0.4) };
       }
 
-      // Rooftop Landmark Label
       if (b.label) {
         const lbl = new Text({
           text: b.label,
@@ -18208,27 +22660,20 @@ export class PixiRenderer implements Renderer {
         });
         lbl.alpha = 0.46;
         lbl.anchor.set(0.5);
-        lbl.position.set(b.x + b.w / 2, b.y - off + roofH * 0.54);
-        detailContainer.addChild(lbl);
+        roofGroup.addChild(lbl);
+        view.label = lbl;
       }
 
-      // Hanging Dual-Script Neon Sign + Bloom Halo + Wet-Road Reflection
+      // Hanging Dual-Script Neon Blade Sign + Bloom Halo + Wet-Road Reflection
       if (b.neonSign) {
         const sign = b.neonSign;
         const signHex = parseCssColorToHex(sign.color, 0xff2e88);
-        const sx =
-          sign.side === 'left'
-            ? b.x - 6
-            : sign.side === 'right'
-              ? b.x + b.w + 6
-              : b.x + b.w / 2;
-        const sy =
-          sign.side === 'top'
-            ? b.y - off - 6
-            : sign.side === 'bottom'
-              ? b.y + b.h + 4
-              : b.y + b.h / 2;
+        const wx =
+          sign.side === 'left' ? b.x - 6 : sign.side === 'right' ? b.x + b.w + 6 : b.x + b.w / 2;
+        const wy =
+          sign.side === 'top' ? b.y - 6 : sign.side === 'bottom' ? b.y + b.h + 4 : b.y + b.h / 2;
 
+        const group = new Container();
         const mainTxt = new Text({
           text: sign.text,
           style: {
@@ -18244,13 +22689,13 @@ export class PixiRenderer implements Renderer {
 
         const frame = new Graphics();
         frame
-          .rect(sx - boxW / 2, sy - 11, boxW, boxH)
+          .rect(-boxW / 2, -11, boxW, boxH)
           .fill(0x040a11)
           .stroke({ color: signHex, width: 1.8 });
-        signContainer.addChild(frame);
+        group.addChild(frame);
 
-        mainTxt.position.set(sx, sy - 2);
-        signContainer.addChild(mainTxt);
+        mainTxt.position.set(0, -2);
+        group.addChild(mainTxt);
 
         if (sign.subText) {
           const subTxt = new Text({
@@ -18263,30 +22708,31 @@ export class PixiRenderer implements Renderer {
             },
           });
           subTxt.anchor.set(0.5);
-          subTxt.position.set(sx, sy + 9);
-          signContainer.addChild(subTxt);
+          subTxt.position.set(0, 9);
+          group.addChild(subTxt);
         }
+        signContainer.addChild(group);
 
-        // Additive Neon Bloom Halo
         const halo = new Sprite(glowTex);
         halo.anchor.set(0.5);
-        halo.position.set(sx, sy);
         halo.tint = signHex;
         halo.scale.set(1.5);
         halo.alpha = 0.45;
         this.lightingLayer.addChild(halo);
 
-        // Wet-Road Elongated Neon Reflection
         const reflection = new Sprite(glowTex);
         reflection.anchor.set(0.5);
-        reflection.position.set(sx, sy + 42);
+        reflection.position.set(wx, wy + 42);
         reflection.tint = signHex;
         reflection.scale.set(1.35, 0.85);
         reflection.alpha = 0.36;
         this.wetReflectionLayer.addChild(reflection);
 
-        this.neonLightRefs.push({ halo, reflection, seed: sx * 0.13 + sy * 0.07 });
+        this.neonLightRefs.push({ halo, reflection, seed: wx * 0.13 + wy * 0.07 });
+        view.sign = { group, halo, wx, wy };
       }
+
+      this.buildingViews.push(view);
     }
 
     // 6. Coastal Palms & Marina Lighthouse
@@ -18307,6 +22753,7 @@ export class PixiRenderer implements Renderer {
       lhSpr.position.set(lh.x, lh.y + 38);
       lhSpr.scale.set(1.05);
       detailContainer.addChild(lhSpr);
+      this.lighthouseSprite = lhSpr;
     }
 
     // 7. Static Streetlamp Glow Pools (Sodium Amber / Neon Film Street)
@@ -18351,6 +22798,158 @@ export class PixiRenderer implements Renderer {
     }
   }
 
+  /** Re-projects every visible building: cast shadows, wall faces + windows, roofs, props, signs. */
+  private updateBuildings(camLeft: number, camTop: number, w: number, h: number): void {
+    const cfg = this.depthCfg;
+    const sun = this.sun;
+    const sg = this.shadowGfx;
+    const wg = this.wallGfx;
+    sg.clear();
+    wg.clear();
+
+    const visible: Array<{ v: BuildingView; g: BuildingGeometry }> = [];
+    for (const v of this.buildingViews) {
+      const b = v.b;
+      const inView = rectInView(b.x, b.y, b.w, b.h, camLeft, camTop, w, h, 320);
+      v.roofGroup.visible = inView;
+      if (v.sign) v.sign.group.visible = inView;
+      for (const p of v.posters) p.spr.visible = false;
+      if (v.awning) v.awning.spr.visible = false;
+      if (!inView) continue;
+
+      const g = computeBuildingGeometry(b, this.pcx, this.pcy, sun, cfg);
+      visible.push({ v, g });
+
+      sg.poly(g.shadow).fill({ color: 0x030810, alpha: sun.alpha });
+      sg.rect(b.x - 5, b.y - 5, b.w + 10, b.h + 10).fill({ color: 0x02060c, alpha: 0.26 });
+    }
+
+    const darkGroupAlpha = 0.92;
+    for (const { v, g } of visible) {
+      const b = v.b;
+
+      if (!this.depthOn) {
+        wg.rect(b.x, b.y, b.w, b.h).fill(parseCssColorToHex(b.wallColor, 0x162230));
+      } else {
+        const baseCol = wallBaseColor(b);
+        for (const wall of g.walls) {
+          const lit = scaleRgb(baseCol, wall.shade);
+          const bands: Array<[number, number, number]> = [
+            [0, 0.1, 0.62],
+            [0.1, 0.9, 1],
+            [0.9, 1, 1.28],
+          ];
+          for (const [v0, v1, k] of bands) {
+            wg.poly(wallSubQuad(wall, 0, v0, 1, v1, new Array<number>(8))).fill(
+              rgbToHex(scaleRgb(lit, k))
+            );
+          }
+
+          const darkWin = rgbToHex(mixRgb(scaleRgb(lit, 0.34), [34, 62, 92], 0.5));
+          const groups: Array<[number, number, number]> = [
+            [WINDOW_GROUP_DARK, darkWin, darkGroupAlpha],
+            [WINDOW_GROUP_WARM, 0xffcf7a, 1],
+            [WINDOW_GROUP_COOL, 0x7fe9ff, 1],
+          ];
+          for (const [grp, color, alpha] of groups) {
+            let any = false;
+            forEachWindow(
+              b,
+              wall,
+              g.height,
+              this.night,
+              grp,
+              (q) => {
+                wg.poly(q.slice());
+                any = true;
+              },
+              cfg
+            );
+            if (any) wg.fill({ color, alpha });
+          }
+
+          const p = wall.pts;
+          wg.moveTo(p[0], p[1]).lineTo(p[2], p[3]).stroke({ color: 0x02060c, alpha: 0.55, width: 1.5 });
+          wg.moveTo(p[6], p[7]).lineTo(p[4], p[5]).stroke({ color: 0xbee1f5, alpha: 0.38, width: 1.5 });
+          wg
+            .moveTo(p[2], p[3])
+            .lineTo(p[4], p[5])
+            .moveTo(p[0], p[1])
+            .lineTo(p[6], p[7])
+            .stroke({ color: 0x02060c, alpha: 0.35, width: 1.5 });
+        }
+
+        // Decals on the street-facing wall
+        const south = g.walls.find((wl) => wl.side === 's');
+        if (south) {
+          const mapU = (worldX: number): number => (b.x + b.w - worldX) / b.w;
+          for (const poster of v.posters) {
+            const pt = wallPoint(south, mapU(poster.worldX), 0.3);
+            poster.spr.position.set(pt.x, pt.y);
+            poster.spr.visible = true;
+          }
+          if (v.awning) {
+            const pt = wallPoint(south, mapU(v.awning.worldX), 0.26);
+            v.awning.spr.position.set(pt.x, pt.y);
+            v.awning.spr.visible = true;
+          }
+        }
+      }
+
+      // Roof slab (perspective scaled & shifted)
+      const s = g.scale;
+      v.roof.position.set(g.roof.x, g.roof.y);
+      v.roof.width = g.roof.w;
+      v.roof.height = g.roof.h;
+      v.roof.tileScale.set(s);
+      v.trim.position.set(g.roof.x, g.roof.y);
+      v.trim.scale.set(s);
+
+      if (v.ac && v.tank) {
+        const ac = projectPoint(b.x + 28, b.y + 26, g.height + 9, this.pcx, this.pcy, cfg);
+        const tank = projectPoint(b.x + b.w - 30, b.y + 28, g.height + 14, this.pcx, this.pcy, cfg);
+        v.ac.position.set(ac.x, ac.y);
+        v.ac.scale.set(1.1 * s);
+        v.tank.position.set(tank.x, tank.y);
+        v.tank.scale.set(1.05 * s);
+      }
+      if (v.label) {
+        const c = projectPoint(b.x + b.w / 2, b.y + b.h * 0.54, g.height, this.pcx, this.pcy, cfg);
+        v.label.position.set(c.x, c.y);
+      }
+      if (v.sign) {
+        const sp = projectPoint(v.sign.wx, v.sign.wy, g.height * 0.55, this.pcx, this.pcy, cfg);
+        v.sign.group.position.set(sp.x, sp.y);
+        v.sign.halo.position.set(sp.x, sp.y);
+      }
+    }
+  }
+
+  /** Palm / lighthouse cast shadows. */
+  private updatePropShadows(camLeft: number, camTop: number, w: number, h: number): void {
+    const sun = this.sun;
+    const g = this.entityShadowGfx;
+    for (const palm of PALM_TREES) {
+      if (!rectInView(palm.x - 40, palm.y - 40, 80, 80, camLeft, camTop, w, h, 60)) continue;
+      const off = shadowOffset(52, sun);
+      const k = palm.r / 22;
+      g.poly(ellipsePoly(palm.x + off.x * 0.6, palm.y + 18 + off.y * 0.6, 24 * k, 11 * k, 0, 14)).fill({
+        color: 0x030810,
+        alpha: sun.alpha * 0.9,
+      });
+    }
+    const lh = LANDMARKS.lighthouse;
+    if (lh && rectInView(lh.x - 160, lh.y - 160, 320, 320, camLeft, camTop, w, h, 40)) {
+      const off = shadowOffset(150, sun);
+      g.poly([
+        lh.x - 16, lh.y + 40,
+        lh.x + 16, lh.y + 40,
+        lh.x + 16 + off.x, lh.y + 40 + off.y,
+        lh.x - 16 + off.x, lh.y + 40 + off.y,
+      ]).fill({ color: 0x030810, alpha: sun.alpha * 0.9 });
+    }
+  }
+
   public render(state: RenderWorldState, alpha: number): void {
     if (this.disposed) return;
 
@@ -18372,6 +22971,17 @@ export class PixiRenderer implements Renderer {
     const camTop = camY - h / 2 + shakeY;
 
     this.worldContainer.position.set(-camLeft, -camTop);
+
+    // 2.5D: perspective camera above the screen centre (tilted slightly north)
+    this.depthOn = state.settings.depth25d !== false;
+    this.depthCfg = this.depthOn ? DEFAULT_DEPTH_CONFIG : FLAT_DEPTH_CONFIG;
+    this.sun = sunFromClock(env.clockHours, env.weather);
+    this.night = env.nightLightStrength;
+    this.pcx = camLeft + w / 2;
+    this.pcy = camTop + h / 2 + this.depthCfg.tiltY;
+    this.updateBuildings(camLeft, camTop, w, h);
+    this.entityShadowGfx.clear();
+    this.updatePropShadows(camLeft, camTop, w, h);
 
     // 2. Animated Marina Bay Water Tiles
     const waterTex = this.tex(Math.floor(state.worldTime * 2) % 2 === 0 ? 'tile_water_0' : 'tile_water_1');
@@ -18546,11 +23156,40 @@ export class PixiRenderer implements Renderer {
       const spec = VEHICLE_SPECS[v.kind];
       const scale = v.airTimer > 0 ? 1 + Math.sin((v.airTimer / 0.85) * Math.PI) * 0.34 : 1;
 
-      const spr = this.vehiclePool.acquire(this.tex(resolveVehicleFrame(v.kind, vAngle, 16)));
-      spr.position.set(vx, vy);
-      spr.scale.set(scale);
-      spr.tint = v.hitFlash > 0 ? 0xffffff : 0xffffff;
-      spr.alpha = v.hitFlash > 0 ? 0.72 : 1;
+      const vehTex = this.tex(resolveVehicleFrame(v.kind, vAngle, 16));
+      const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
+      const bodyH = vehicleBodyHeight(v.kind);
+
+      // Cast shadow stays on the ground even while airborne
+      const so = shadowOffset(bodyH * (0.7 + air * 2.4), this.sun);
+      const grow = 1 + air * 0.12;
+      this.entityShadowGfx
+        .poly(
+          ellipsePoly(
+            vx + so.x,
+            vy + so.y,
+            (spec.length * 0.5 + 3) * grow,
+            (spec.width * 0.5 + 2) * grow,
+            vAngle,
+            16
+          )
+        )
+        .fill({ color: 0x02060c, alpha: Math.min(0.62, this.sun.alpha + 0.12) * (1 - air * 0.4) });
+
+      // Stacked slices → solid body thickness from a flat pre-rotated sprite
+      const stack = this.depthOn
+        ? entitySlices(vx, vy, bodyH, 5, this.pcx, this.pcy, air * 46, this.depthCfg)
+        : [{ dx: 0, dy: 0, tone: 1 }];
+      for (let si = 0; si < stack.length; si++) {
+        const sl = stack[si];
+        const top = si === stack.length - 1;
+        const spr = this.vehiclePool.acquire(vehTex);
+        spr.position.set(vx + sl.dx, vy + sl.dy);
+        spr.scale.set(scale);
+        const g = top ? 255 : 88 + Math.round(sl.tone * 60);
+        spr.tint = (g << 16) | (Math.min(255, g + 6) << 8) | Math.min(255, g + 16);
+        spr.alpha = top && v.hitFlash > 0 ? 0.72 : 1;
+      }
 
       // Dynamic Headlight Cone
       if (lightStr > 0.14) {
@@ -18693,17 +23332,33 @@ export class PixiRenderer implements Renderer {
             : moving
               ? 'walk'
               : 'idle';
-      const spr = this.charPool.acquire(
-        this.tex(resolveCharacterFrame(variant, animState, dir, npc.walkCycle ?? 0))
-      );
-      spr.position.set(nx, ny - 4);
-      spr.scale.set(npc.role === 'boss' ? 1.35 : 1.15);
+      const charTex = this.tex(resolveCharacterFrame(variant, animState, dir, npc.walkCycle ?? 0));
+      const charScale = npc.role === 'boss' ? 1.35 : 1.15;
+      const cso = shadowOffset(CHARACTER_HEIGHT * 0.9, this.sun);
+      this.entityShadowGfx
+        .poly(ellipsePoly(nx + cso.x, ny + 4 + cso.y, 9, 5.5, 0, 12))
+        .fill({ color: 0x02060c, alpha: Math.min(0.62, this.sun.alpha + 0.12) });
+      const cStack = this.depthOn
+        ? entitySlices(nx, ny - 4, CHARACTER_HEIGHT * (charScale / 1.15), 3, this.pcx, this.pcy, 0, this.depthCfg)
+        : [{ dx: 0, dy: 0, tone: 1 }];
+      for (let si = 0; si < cStack.length; si++) {
+        const sl = cStack[si];
+        const top = si === cStack.length - 1;
+        const spr = this.charPool.acquire(charTex);
+        spr.position.set(nx + sl.dx, ny - 4 + sl.dy);
+        spr.scale.set(charScale);
+        const g = top ? 255 : 92 + Math.round(sl.tone * 50);
+        spr.tint = (g << 16) | (Math.min(255, g + 6) << 8) | Math.min(255, g + 16);
+      }
 
       if (npc.hasUmbrella) {
         const umb = this.umbrellaPool.acquire(
           this.tex(`prop_umbrella_${(npc.umbrellaIndex ?? 0) % 6}`)
         );
-        umb.position.set(nx, ny - 6);
+        const lo = this.depthOn
+          ? liftOffset(nx, ny, CHARACTER_HEIGHT + 12, this.pcx, this.pcy, this.depthCfg)
+          : { x: 0, y: 0 };
+        umb.position.set(nx + lo.x, ny - 6 + lo.y);
         umb.scale.set(1.05);
       }
     }
@@ -18747,9 +23402,28 @@ export class PixiRenderer implements Renderer {
       this.playerSprite.texture = this.tex(
         resolveCharacterFrame(state.playerOutfit ?? 'kai', animState, dir, p.walkCycle)
       );
-      this.playerSprite.position.set(px, py - 4);
+      const pTex = this.playerSprite.texture;
+      const pso = shadowOffset(CHARACTER_HEIGHT * 0.9, this.sun);
+      this.entityShadowGfx
+        .poly(ellipsePoly(px + pso.x, py + 4 + pso.y, 10, 6, 0, 12))
+        .fill({ color: 0x02060c, alpha: Math.min(0.62, this.sun.alpha + 0.12) });
+      const pStack = this.depthOn
+        ? entitySlices(px, py - 4, CHARACTER_HEIGHT * 1.05, 3, this.pcx, this.pcy, 0, this.depthCfg)
+        : [{ dx: 0, dy: 0, tone: 1 }];
+      for (let si = 0; si < this.playerSlices.length; si++) {
+        const slice = this.playerSlices[si];
+        const sl = pStack[si] ?? pStack[0];
+        slice.visible = this.depthOn;
+        slice.texture = pTex;
+        slice.position.set(px + sl.dx, py - 4 + sl.dy);
+        const g = 92 + Math.round(sl.tone * 50);
+        slice.tint = (g << 16) | (Math.min(255, g + 6) << 8) | Math.min(255, g + 16);
+      }
+      const pTop = pStack[pStack.length - 1];
+      this.playerSprite.position.set(px + pTop.dx, py - 4 + pTop.dy);
     } else {
       this.playerSprite.visible = false;
+      for (const slice of this.playerSlices) slice.visible = false;
     }
 
     // 10. Molotov Fire Zones, Thrown Projectiles, Bullets & Sprite Particles
@@ -18819,7 +23493,18 @@ export class PixiRenderer implements Renderer {
 
     // 11. Animated Coastal Palms & Hanging Laundry Lines
     for (const palm of this.palmSprites) {
-      palm.spr.x = palm.baseX + Math.sin(state.worldTime * 2.2 + palm.baseX * 0.02) * 3;
+      const lo = this.depthOn
+        ? liftOffset(palm.baseX, palm.y, 44, this.pcx, this.pcy, this.depthCfg)
+        : { x: 0, y: 0 };
+      palm.spr.x = palm.baseX + Math.sin(state.worldTime * 2.2 + palm.baseX * 0.02) * 3 + lo.x;
+      palm.spr.y = palm.y + lo.y;
+    }
+    const lhPos = LANDMARKS.lighthouse;
+    if (this.lighthouseSprite && lhPos) {
+      const lo = this.depthOn
+        ? liftOffset(lhPos.x, lhPos.y, 90, this.pcx, this.pcy, this.depthCfg)
+        : { x: 0, y: 0 };
+      this.lighthouseSprite.position.set(lhPos.x + lo.x, lhPos.y + 38 + lo.y);
     }
 
     this.laundryGraphics.clear();
@@ -18928,12 +23613,147 @@ export class PixiRenderer implements Renderer {
     this.app.render();
   }
 }
+
 ```
 
-### `src/game/render/renderer.ts` (22 lines)
+### 57. `src/game/render/qualityPresets.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 126 · Size: 3,119 bytes
+
+```ts
+/**
+ * Graphics Quality Presets & Real-Time GPU Telemetry Definitions
+ *
+ * Enforces explicit hardware budgets for Low / Medium / High / Ultra / Auto
+ * while guaranteeing Software WebGL (SwiftShader / llvmpipe) safely disables
+ * shadows, MSAA, and multi-pass bloom without altering scene content.
+ */
+
+import type { QualityPreset } from '../types';
+
+export interface QualityPresetSpec {
+  id: Exclude<QualityPreset, 'auto'>;
+  label: string;
+  pixelRatioCap: number;
+  shadowsEnabled: boolean;
+  shadowMapSize: number;
+  bloomEnabled: boolean;
+  bloomStrengthScale: number;
+  maxDynamicLights: number;
+  rainScale: number;
+  dynamicSkyIbl: boolean;
+  farHorizonEnabled: boolean;
+  drawCallBudget: number;
+}
+
+export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, QualityPresetSpec> = {
+  low: {
+    id: 'low',
+    label: 'Low (Battery / Integrated)',
+    pixelRatioCap: 1.0,
+    shadowsEnabled: false,
+    shadowMapSize: 1024,
+    bloomEnabled: false,
+    bloomStrengthScale: 0,
+    maxDynamicLights: 4,
+    rainScale: 0.45,
+    dynamicSkyIbl: false,
+    farHorizonEnabled: false,
+    drawCallBudget: 350,
+  },
+  medium: {
+    id: 'medium',
+    label: 'Medium (60 FPS Balanced)',
+    pixelRatioCap: 1.5,
+    shadowsEnabled: true,
+    shadowMapSize: 2048,
+    bloomEnabled: true,
+    bloomStrengthScale: 0.85,
+    maxDynamicLights: 6,
+    rainScale: 0.8,
+    dynamicSkyIbl: true,
+    farHorizonEnabled: true,
+    drawCallBudget: 700,
+  },
+  high: {
+    id: 'high',
+    label: 'High (Realistic PBR)',
+    pixelRatioCap: 2.0,
+    shadowsEnabled: true,
+    shadowMapSize: 2048,
+    bloomEnabled: true,
+    bloomStrengthScale: 1.0,
+    maxDynamicLights: 8,
+    rainScale: 1.0,
+    dynamicSkyIbl: true,
+    farHorizonEnabled: true,
+    drawCallBudget: 900,
+  },
+  ultra: {
+    id: 'ultra',
+    label: 'Ultra (Cinematic Madras)',
+    pixelRatioCap: 2.0,
+    shadowsEnabled: true,
+    shadowMapSize: 4096,
+    bloomEnabled: true,
+    bloomStrengthScale: 1.12,
+    maxDynamicLights: 10,
+    rainScale: 1.0,
+    dynamicSkyIbl: true,
+    farHorizonEnabled: true,
+    drawCallBudget: 1200,
+  },
+};
+
+export function resolveQualityPreset(
+  requested: QualityPreset | undefined,
+  isSoftwareGl: boolean,
+  hardwareConcurrency = 4
+): QualityPresetSpec {
+  if (isSoftwareGl) {
+    return {
+      ...QUALITY_PRESET_SPECS.low,
+      pixelRatioCap: 1.0,
+      shadowsEnabled: false,
+      bloomEnabled: false,
+      dynamicSkyIbl: false,
+    };
+  }
+
+  if (!requested || requested === 'auto') {
+    const autoTier: Exclude<QualityPreset, 'auto'> =
+      hardwareConcurrency >= 8 ? 'high' : hardwareConcurrency >= 4 ? 'medium' : 'low';
+    return QUALITY_PRESET_SPECS[autoTier];
+  }
+
+  return QUALITY_PRESET_SPECS[requested] ?? QUALITY_PRESET_SPECS.medium;
+}
+
+export interface RenderDebugStats {
+  fps: number;
+  frameMs: number;
+  drawCalls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  activeLights: number;
+  estVramMb: number;
+  preset: string;
+  isSoftwareGl: boolean;
+  solarAltDeg: number;
+  solarAzDeg: number;
+  colorTempK: number;
+  worldXMeters: number;
+  worldZMeters: number;
+}
+
+```
+
+### 58. `src/game/render/renderer.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 34 · Size: 1,422 bytes
 
 ```ts
 import { RenderWorldState } from '../simTypes';
+import type { RenderDebugStats } from './qualityPresets';
 
 export interface ViewportSize {
   width: number;
@@ -18942,10 +23762,11 @@ export interface ViewportSize {
 
 /**
  * Swappable rendering backend interface.
- * Canvas2DRenderer is the default/fallback implementation; Phase 2 plugs in PixiJS WebGL here.
+ * Supports Three.js 3D Vice City Chase View ('webgl3d'), PixiJS Top-Down ('webgl'),
+ * and Canvas 2D fallback ('canvas2d').
  */
 export interface Renderer {
-  readonly kind: 'canvas2d' | 'webgl';
+  readonly kind: 'canvas2d' | 'webgl' | 'webgl3d';
   resize(width: number, height: number, dpr: number): void;
   getViewportSize(): ViewportSize;
   /**
@@ -18953,10 +23774,5944 @@ export interface Renderer {
    */
   render(state: RenderWorldState, alpha: number): void;
   dispose(): void;
+  /** True when the renderer presents a 3D third-person behind-the-back view (GTA Vice City style). */
+  isThirdPerson?(): boolean;
+  /** Current horizontal camera look heading in 2D world radians (0 = East, +PI/2 = South). */
+  getCameraYaw?(): number;
+  /** Applies user mouse/gamepad orbit deltas in 3D third-person mode. */
+  adjustCameraOrbit?(deltaYaw: number, deltaPitch: number): void;
+  /** Projects screen pixel coordinates onto the 2D simulation world plane for mouse aiming. */
+  screenToWorld?(screenX: number, screenY: number): { x: number; y: number } | null;
+  /** Returns live GPU / frame / solar telemetry for the optional F3 debug overlay. */
+  getDebugStats?(): RenderDebugStats;
 }
+
 ```
 
-### `src/game/rng.ts` (64 lines)
+### 59. `src/game/render/skyAtmosphere.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 279 · Size: 10,650 bytes
+
+```ts
+import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
+import type { WeatherKind } from '../systems/environment';
+import { computeLunarPosition, computeSolarPosition, kelvinToRgb, SolarPosition } from './solarPosition';
+
+const _sunVec = new THREE.Vector3();
+const _skyColor = new THREE.Color();
+
+export interface SkyAtmosphereState {
+  solar: SolarPosition;
+  fogColorHex: number;
+  sunLightHex: number;
+  sunIntensity: number;
+  hemiSkyHex: number;
+  hemiGroundHex: number;
+  hemiIntensity: number;
+  exposure: number;
+}
+
+/**
+ * Physical atmospheric scattering sky + layered monsoon cloud deck + night starfield + moon.
+ * Uses Three.js's Preetham/Hosek-Wilkie `Sky` shader driven by the real 1987 Madras NOAA sun vector,
+ * and regenerates a PMREM IBL cube map periodically (every ~12 in-game minutes) so puddles and
+ * clearcoat vehicles reflect the actual dawn/noon/dusk/night sky without per-frame stalls.
+ */
+export class SkyAtmosphere {
+  public readonly group = new THREE.Group();
+  private readonly sky: Sky;
+  private readonly starPoints: THREE.Points;
+  private readonly starMat: THREE.PointsMaterial;
+  private readonly moonMesh: THREE.Mesh;
+  private readonly moonMat: THREE.MeshBasicMaterial;
+  private readonly cloudDeck: THREE.Mesh;
+  private readonly cloudMat: THREE.MeshBasicMaterial;
+  private readonly cloudTex: THREE.CanvasTexture;
+
+  private readonly pmremScene = new THREE.Scene();
+  private readonly pmremSky: Sky;
+  private lastIblBucket = -1;
+  private currentEnvRT: THREE.WebGLRenderTarget | null = null;
+
+  constructor() {
+    // 1. Physical Sky Dome (Preetham atmospheric scattering)
+    this.sky = new Sky();
+    this.sky.scale.setScalar(4500);
+    this.sky.frustumCulled = false;
+    this.group.add(this.sky);
+
+    // Clone sky into lightweight PMREM capture scene for periodic real-sky IBL reflections
+    this.pmremSky = new Sky();
+    this.pmremSky.scale.setScalar(100);
+    this.pmremScene.add(this.pmremSky);
+
+    // 2. Deterministic Night Starfield (visible above Madras when night falls)
+    const starCount = 520;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      // Deterministic golden-angle hemisphere distribution
+      const u = ((i * 0.61803398875) % 1) * Math.PI * 2;
+      const v = 0.14 + (((i * 197 + 41) % 997) / 997) * 0.84;
+      const r = 3400;
+      const cosElev = Math.sqrt(Math.max(0, 1 - v * v));
+      starPositions[i * 3] = Math.cos(u) * cosElev * r;
+      starPositions[i * 3 + 1] = v * r;
+      starPositions[i * 3 + 2] = Math.sin(u) * cosElev * r;
+      const tint = (i % 5 === 0) ? 0.92 : (i % 3 === 0) ? 0.82 : 1.0;
+      starColors[i * 3] = tint;
+      starColors[i * 3 + 1] = 0.94;
+      starColors[i * 3 + 2] = 1.0;
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+    this.starMat = new THREE.PointsMaterial({
+      size: 16,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.75,
+      depthWrite: false,
+      fog: false,
+    });
+    this.starPoints = new THREE.Points(starGeo, this.starMat);
+    this.starPoints.frustumCulled = false;
+    this.group.add(this.starPoints);
+
+    // 3. Moon Disc with soft halo
+    const moonGeo = new THREE.SphereGeometry(72, 16, 12);
+    this.moonMat = new THREE.MeshBasicMaterial({
+      color: 0xdce8ff,
+      transparent: true,
+      opacity: 0.9,
+      fog: false,
+    });
+    this.moonMesh = new THREE.Mesh(moonGeo, this.moonMat);
+    this.moonMesh.frustumCulled = false;
+    this.group.add(this.moonMesh);
+
+    // 4. Layered Moving Monsoon Cloud Deck
+    this.cloudTex = createMonsoonCloudTexture();
+    const cloudGeo = new THREE.PlaneGeometry(7600, 7600);
+    cloudGeo.rotateX(Math.PI / 2);
+    this.cloudMat = new THREE.MeshBasicMaterial({
+      map: this.cloudTex,
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: true,
+    });
+    this.cloudDeck = new THREE.Mesh(cloudGeo, this.cloudMat);
+    this.cloudDeck.position.y = 760;
+    this.cloudDeck.frustumCulled = false;
+    this.group.add(this.cloudDeck);
+  }
+
+  public update(
+    clockHours: number,
+    weather: WeatherKind,
+    worldTime: number,
+    cameraPos: THREE.Vector3,
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    enableDynamicIbl: boolean
+  ): SkyAtmosphereState {
+    const solar = computeSolarPosition(clockHours);
+    const lunar = computeLunarPosition(solar);
+    const overcast = weather === 'heavy_monsoon' || weather === 'drizzle';
+    const heavyStorm = weather === 'heavy_monsoon';
+
+    // Center sky dome & clouds smoothly over the camera
+    this.group.position.set(cameraPos.x, 0, cameraPos.z);
+
+    // Animate drifting NE monsoon cloud canopy
+    this.cloudTex.offset.x = (worldTime * 0.0045) % 1;
+    this.cloudTex.offset.y = (worldTime * 0.0022) % 1;
+    this.cloudMat.opacity = heavyStorm ? 0.78 : overcast ? 0.56 : 0.28;
+    if (solar.daylight < 0.25) {
+      this.cloudMat.color.setHex(heavyStorm ? 0x162230 : 0x1f2e42);
+    } else if (solar.altitudeDeg < 14) {
+      this.cloudMat.color.setHex(0xd48e78); // warm golden-pink monsoon sunset/sunrise clouds
+    } else {
+      this.cloudMat.color.setHex(heavyStorm ? 0x5c6d7a : 0xdbe6f0);
+    }
+
+    // Drive physical Sky uniforms
+    const applySkyUniforms = (targetSky: Sky) => {
+      const uniforms = targetSky.material.uniforms;
+      uniforms['turbidity'].value = heavyStorm ? 14 : overcast ? 9.5 : 4.2;
+      uniforms['rayleigh'].value = solar.daylight < 0.15 ? 0.35 : heavyStorm ? 1.1 : 2.1;
+      uniforms['mieCoefficient'].value = heavyStorm ? 0.018 : 0.006;
+      uniforms['mieDirectionalG'].value = heavyStorm ? 0.72 : 0.84;
+      // Clamp sun direction slightly above -3 deg for clean horizon scattering gradient
+      const skyY = Math.max(-0.04, solar.dirY);
+      _sunVec.set(solar.dirX, skyY, solar.dirZ).normalize();
+      uniforms['sunPosition'].value.copy(_sunVec);
+    };
+    applySkyUniforms(this.sky);
+
+    // Night stars & moon visibility
+    const nightVis = Math.max(0, 1 - solar.daylight * 1.45) * (heavyStorm ? 0.2 : 1);
+    this.starPoints.visible = nightVis > 0.04;
+    this.starMat.opacity = nightVis * 0.85;
+
+    this.moonMesh.visible = nightVis > 0.08;
+    this.moonMat.opacity = nightVis * 0.92;
+    this.moonMesh.position.set(lunar.dirX * 3100, lunar.dirY * 3100, lunar.dirZ * 3100);
+
+    // Periodic real-sky PMREM IBL refresh (~every 15 in-game minutes, GPU only)
+    const iblBucket = Math.floor(clockHours * 4) * 10 + (heavyStorm ? 2 : overcast ? 1 : 0);
+    if (enableDynamicIbl && iblBucket !== this.lastIblBucket) {
+      this.lastIblBucket = iblBucket;
+      applySkyUniforms(this.pmremSky);
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const nextRT = pmrem.fromScene(this.pmremScene, 0.05);
+      pmrem.dispose();
+      if (this.currentEnvRT) this.currentEnvRT.dispose();
+      this.currentEnvRT = nextRT;
+      scene.environment = nextRT.texture;
+    }
+
+    // Physical lighting intensities & Kelvin-calibrated colours
+    const isTwilight = solar.altitudeDeg > -5 && solar.altitudeDeg < 14;
+    const tempK = solar.daylight < 0.12 ? 8400 : overcast && solar.altitudeDeg > 8 ? 6900 : solar.colorTempK;
+    const rgb = kelvinToRgb(tempK);
+    _skyColor.setRGB(rgb.r, rgb.g, rgb.b);
+    const sunLightHex = _skyColor.getHex();
+
+    let fogColorHex = 0x0f1826;
+    if (solar.daylight < 0.15) {
+      fogColorHex = heavyStorm ? 0x0c141f : 0x101c2d;
+    } else if (isTwilight) {
+      fogColorHex = clockHours < 12 ? 0x7a5758 : 0x6b3e4c; // Madras Bay sunrise gold / dusk rose
+    } else {
+      fogColorHex = heavyStorm ? 0x485b69 : overcast ? 0x6b8496 : 0x89aec4;
+    }
+
+    const stormAtten = heavyStorm ? 0.58 : overcast ? 0.78 : 1.0;
+    const sunIntensity =
+      solar.daylight < 0.12
+        ? 0.52 // cool moonlit key
+        : (0.65 + solar.daylight * 1.95) * stormAtten;
+
+    const hemiSkyHex =
+      solar.daylight < 0.15 ? 0x4b6594 : isTwilight ? 0xd48e7d : heavyStorm ? 0x738899 : 0xaad4f5;
+    const hemiGroundHex = solar.daylight < 0.15 ? 0x181f29 : 0x4a453c;
+    const hemiIntensity = (0.52 + solar.daylight * 0.75) * (heavyStorm ? 0.85 : 1.0);
+
+    // Subtle physical eye-adaptation exposure (slightly lifted at night for legibility, controlled at noon)
+    const exposure = solar.daylight < 0.2 ? 1.14 : isTwilight ? 1.08 : 1.0;
+
+    return {
+      solar,
+      fogColorHex,
+      sunLightHex,
+      sunIntensity,
+      hemiSkyHex,
+      hemiGroundHex,
+      hemiIntensity,
+      exposure,
+    };
+  }
+
+  public dispose(): void {
+    this.sky.geometry.dispose();
+    (this.sky.material as THREE.Material).dispose();
+    this.pmremSky.geometry.dispose();
+    (this.pmremSky.material as THREE.Material).dispose();
+    this.starPoints.geometry.dispose();
+    this.starMat.dispose();
+    this.moonMesh.geometry.dispose();
+    this.moonMat.dispose();
+    this.cloudDeck.geometry.dispose();
+    this.cloudMat.dispose();
+    this.cloudTex.dispose();
+    if (this.currentEnvRT) {
+      this.currentEnvRT.dispose();
+      this.currentEnvRT = null;
+    }
+  }
+}
+
+function createMonsoonCloudTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, size, size);
+    // Deterministic layered soft cumulus/monsoon cloud puffs (tileable across 256x256)
+    for (let i = 0; i < 64; i++) {
+      const cx = ((i * 73 + 19) % size);
+      const cy = ((i * 137 + 53) % size);
+      const r = 24 + ((i * 29) % 44);
+      const alpha = 0.08 + ((i * 17) % 10) * 0.014;
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          const gx = cx + ox;
+          const gy = cy + oy;
+          if (gx < -r || gx > size + r || gy < -r || gy > size + r) continue;
+          const g = ctx.createRadialGradient(gx, gy, r * 0.1, gx, gy, r);
+          g.addColorStop(0, `rgba(255,255,255,${alpha.toFixed(3)})`);
+          g.addColorStop(0.6, `rgba(230,238,248,${(alpha * 0.45).toFixed(3)})`);
+          g.addColorStop(1, 'rgba(220,230,242,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
+        }
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  return tex;
+}
+
+```
+
+### 60. `src/game/render/solarPosition.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 201 · Size: 6,589 bytes
+
+```ts
+/**
+ * Astronomical Solar & Lunar Position Calculator for Madras (Chennai), India — 1987
+ *
+ * Uses the NOAA / Jean Meeus simplified solar equations:
+ *  - Latitude:  13.0827° N
+ *  - Longitude: 80.2707° E
+ *  - Timezone:  IST (UTC +5:30)
+ *  - Default Date: 15 October 1987 (Northeast Monsoon season, Day-of-Year 288)
+ *
+ * World coordinate convention in ThreeRenderer:
+ *  - +X = East (Bay of Bengal coast, sunrise rises over the eastern bay)
+ *  - -X = West (inland Mount Road / Kodambakkam, sunset drops behind the city)
+ *  - +Z = South (Marina Beach south sea)
+ *  - -Z = North (George Town / Parry's Corner)
+ *  - +Y = Up (zenith)
+ */
+
+export const MADRAS_LAT_DEG = 13.0827;
+export const MADRAS_LON_DEG = 80.2707;
+export const MADRAS_TZ_OFFSET_HOURS = 5.5; // IST UTC+5:30
+export const MADRAS_DEFAULT_DAY_OF_YEAR = 288; // 15 October 1987 (NE Monsoon)
+
+const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
+
+export interface SolarPosition {
+  /** Altitude angle above horizon in degrees (-90..+90). */
+  altitudeDeg: number;
+  /** Compass azimuth in degrees clockwise from true North (0=N, 90=E, 180=S, 270=W). */
+  azimuthDeg: number;
+  /** Unit direction vector toward the sun in Three.js world coordinates (+X East, +Y Up, +Z South). */
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+  /** True when the sun disc is above the civil twilight horizon (-3°). */
+  isDay: boolean;
+  /** Smooth 0..1 daylight factor (0 = full night, 1 = full sun). */
+  daylight: number;
+  /** Estimated natural sky/sun colour temperature in Kelvin (2100K..7200K). */
+  colorTempK: number;
+}
+
+export interface LunarPosition {
+  altitudeDeg: number;
+  azimuthDeg: number;
+  dirX: number;
+  dirY: number;
+  dirZ: number;
+}
+
+/**
+ * Computes astronomical solar altitude, compass azimuth, and Three.js world direction vector
+ * using NOAA solar declination & equation-of-time approximations.
+ */
+export function computeSolarPosition(
+  localHours: number,
+  dayOfYear: number = MADRAS_DEFAULT_DAY_OF_YEAR,
+  latDeg: number = MADRAS_LAT_DEG,
+  lonDeg: number = MADRAS_LON_DEG,
+  tzOffsetHours: number = MADRAS_TZ_OFFSET_HOURS
+): SolarPosition {
+  const h = ((localHours % 24) + 24) % 24;
+  const doy = Math.max(1, Math.min(365, dayOfYear));
+
+  // Fractional year gamma (radians)
+  const gamma = ((2 * Math.PI) / 365) * (doy - 1 + (h - 12) / 24);
+
+  // Equation of time (minutes)
+  const eqTime =
+    229.18 *
+    (0.000075 +
+      0.001868 * Math.cos(gamma) -
+      0.032077 * Math.sin(gamma) -
+      0.014615 * Math.cos(2 * gamma) -
+      0.040849 * Math.sin(2 * gamma));
+
+  // Solar declination angle (radians)
+  const decl =
+    0.006918 -
+    0.399912 * Math.cos(gamma) +
+    0.070257 * Math.sin(gamma) -
+    0.006758 * Math.cos(2 * gamma) +
+    0.000907 * Math.sin(2 * gamma) -
+    0.002697 * Math.cos(3 * gamma) +
+    0.00148 * Math.sin(3 * gamma);
+
+  // True Solar Time (minutes)
+  const timeOffset = eqTime + 4 * lonDeg - 60 * tzOffsetHours;
+  const tst = h * 60 + timeOffset;
+
+  // Hour angle (degrees, negative in morning, positive in afternoon)
+  const haDeg = tst / 4 - 180;
+  const haRad = haDeg * DEG2RAD;
+  const latRad = latDeg * DEG2RAD;
+
+  // Solar zenith angle
+  const cosZenith = Math.max(
+    -1,
+    Math.min(1, Math.sin(latRad) * Math.sin(decl) + Math.cos(latRad) * Math.cos(decl) * Math.cos(haRad))
+  );
+  const zenithRad = Math.acos(cosZenith);
+  const altitudeRad = Math.PI / 2 - zenithRad;
+  const altitudeDeg = altitudeRad * RAD2DEG;
+
+  // Solar azimuth (clockwise from North: 0=N, 90=E, 180=S, 270=W)
+  const sinZenith = Math.max(1e-6, Math.sin(zenithRad));
+  const cosAz = Math.max(
+    -1,
+    Math.min(1, (Math.sin(decl) - Math.sin(latRad) * cosZenith) / (Math.cos(latRad) * sinZenith))
+  );
+  let azimuthDeg = Math.acos(cosAz) * RAD2DEG;
+  if (haDeg > 0) {
+    azimuthDeg = 360 - azimuthDeg;
+  }
+  const azRad = azimuthDeg * DEG2RAD;
+
+  // Convert (altitude, azimuth) to Three.js world vector:
+  // +X = East (sin az), -Z = North (cos az -> +Z = -cos az), +Y = Up (sin alt)
+  const cosAlt = Math.cos(altitudeRad);
+  const dirX = cosAlt * Math.sin(azRad);
+  const dirY = Math.sin(altitudeRad);
+  const dirZ = -cosAlt * Math.cos(azRad);
+
+  // Smooth daylight factor from civil twilight (-6°) to bright morning (+16°)
+  const daylight = Math.max(0, Math.min(1, (altitudeDeg + 6) / 22));
+  const isDay = altitudeDeg > -3;
+
+  const colorTempK = computeSolarColorTempK(altitudeDeg, false);
+
+  return {
+    altitudeDeg,
+    azimuthDeg,
+    dirX,
+    dirY,
+    dirZ,
+    isDay,
+    daylight,
+    colorTempK,
+  };
+}
+
+/**
+ * Computes a realistic moon arc opposite the sun for humid Madras nights.
+ */
+export function computeLunarPosition(sun: SolarPosition): LunarPosition {
+  const moonAlt = Math.max(18, Math.min(68, -sun.altitudeDeg * 0.85 + 24));
+  const moonAz = (sun.azimuthDeg + 165) % 360;
+  const altRad = moonAlt * DEG2RAD;
+  const azRad = moonAz * DEG2RAD;
+  const cosAlt = Math.cos(altRad);
+  return {
+    altitudeDeg: moonAlt,
+    azimuthDeg: moonAz,
+    dirX: cosAlt * Math.sin(azRad),
+    dirY: Math.sin(altRad),
+    dirZ: -cosAlt * Math.cos(azRad),
+  };
+}
+
+/**
+ * Maps solar altitude + weather overcast flag to realistic physical Kelvin colour temperature:
+ *  - Sunrise/sunset (0..8°): 2100K..3400K warm amber-gold
+ *  - Midday (>35°): 5600K..6000K crisp tropical daylight
+ *  - Monsoon overcast: 6800K..7200K cool diffused cloud sky
+ *  - Night (<-4°): 8500K cool lunar silver-blue
+ */
+export function computeSolarColorTempK(altitudeDeg: number, overcast: boolean): number {
+  if (altitudeDeg < -4) return 8500;
+  if (overcast && altitudeDeg > 6) return 7000;
+  const t = Math.max(0, Math.min(1, (altitudeDeg + 4) / 38));
+  // Smooth ease-out curve from 2100K at horizon to 5900K at high sun
+  const eased = 1 - Math.pow(1 - t, 2.1);
+  return Math.round(2100 + eased * 3800);
+}
+
+/**
+ * Tanner Helland approximation converting Kelvin (1800K..10000K) into sRGB [0..1] channels.
+ */
+export function kelvinToRgb(kelvin: number): { r: number; g: number; b: number } {
+  const temp = Math.max(1800, Math.min(10000, kelvin)) / 100;
+  let r: number;
+  let g: number;
+  let b: number;
+
+  if (temp <= 66) {
+    r = 255;
+    g = 99.4708025861 * Math.log(temp) - 161.1195681661;
+    b = temp <= 19 ? 0 : 138.5177312231 * Math.log(temp - 10) - 305.0447927307;
+  } else {
+    r = 329.698727446 * Math.pow(temp - 60, -0.1332047592);
+    g = 288.1221695283 * Math.pow(temp - 60, -0.0755148492);
+    b = 255;
+  }
+
+  return {
+    r: Math.max(0, Math.min(255, r)) / 255,
+    g: Math.max(0, Math.min(255, g)) / 255,
+    b: Math.max(0, Math.min(255, b)) / 255,
+  };
+}
+
+```
+
+### 61. `src/game/render/threeMaterials.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 1,094 · Size: 36,199 bytes
+
+```ts
+import * as THREE from 'three';
+import type { DistrictId } from '../types';
+
+export interface ThreeMaterialLibrary {
+  roadMatH: THREE.MeshPhysicalMaterial;
+  roadMatV: THREE.MeshPhysicalMaterial;
+  crosswalkMat: THREE.MeshStandardMaterial;
+  curbMat: THREE.MeshStandardMaterial;
+  seawallMat: THREE.MeshStandardMaterial;
+  sandMat: THREE.MeshStandardMaterial;
+  oceanMat: THREE.MeshPhysicalMaterial;
+  podiumMat: THREE.MeshStandardMaterial;
+  concreteDetailMat: THREE.MeshStandardMaterial;
+  groundMats: Record<DistrictId, THREE.MeshStandardMaterial>;
+  roofMats: Record<DistrictId, THREE.MeshStandardMaterial>;
+  facadeMats: Record<DistrictId, THREE.MeshStandardMaterial>;
+  skyTexture: THREE.CanvasTexture;
+  contactShadowTex: THREE.CanvasTexture;
+  glowSpriteTex: THREE.CanvasTexture;
+  smokeTex: THREE.CanvasTexture;
+  rippleTex: THREE.CanvasTexture;
+  lampPoolTex: THREE.CanvasTexture;
+  createNeonSignTexture: (text: string, subText: string | undefined, color: string) => THREE.CanvasTexture;
+  updateEnvironmentMaterials: (
+    wetness: number,
+    nightStrength: number,
+    worldTime: number,
+    clockHours: number
+  ) => void;
+  dispose: () => void;
+}
+
+// Deterministic tileable 2D value noise (zero Math.random)
+function hash2(ix: number, iy: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function tileNoise(u: number, v: number, period: number, seed: number): number {
+  const x = u * period;
+  const y = v * period;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const ix0 = ((x0 % period) + period) % period;
+  const iy0 = ((y0 % period) + period) % period;
+  const ix1 = (ix0 + 1) % period;
+  const iy1 = (iy0 + 1) % period;
+
+  const n00 = hash2(ix0, iy0, seed);
+  const n10 = hash2(ix1, iy0, seed);
+  const n01 = hash2(ix0, iy1, seed);
+  const n11 = hash2(ix1, iy1, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function tileFbm(u: number, v: number, basePeriod: number, octaves: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let p = basePeriod;
+  for (let o = 0; o < octaves; o++) {
+    sum += tileNoise(u, v, p, seed + o * 31) * amp;
+    norm += amp;
+    amp *= 0.5;
+    p *= 2;
+  }
+  return sum / norm;
+}
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) throw new Error('2D canvas unavailable for procedural texture');
+  return [c, ctx];
+}
+
+function finalizeCanvasTexture(
+  canvas: HTMLCanvasElement,
+  anisotropy: number,
+  repeat = true,
+  isColor = true
+): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  if (isColor) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.anisotropy = Math.max(1, anisotropy);
+  if (repeat) {
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+  }
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Converts a scalar heightfield (0..1) into a seamless linear-space tangent Normal Map DataTexture.
+ */
+function buildNormalTexture(
+  height: Float32Array,
+  size: number,
+  strength: number,
+  anisotropy: number
+): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  const sample = (x: number, y: number): number => {
+    const sx = ((x % size) + size) % size;
+    const sy = ((y % size) + size) % size;
+    return height[sy * size + sx];
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const hL = sample(x - 1, y);
+      const hR = sample(x + 1, y);
+      const hD = sample(x, y - 1);
+      const hU = sample(x, y + 1);
+      const dx = (hL - hR) * strength;
+      const dy = (hD - hU) * strength;
+      const dz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, dz);
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((dx * invLen * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((dy * invLen * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.max(1, anisotropy);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+interface RoadPbrSet {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+}
+
+function createRealisticRoadTextures(horizontal: boolean, anisotropy: number): RoadPbrSet {
+  const size = 512;
+  const [c, ctx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  const rimg = rctx.createImageData(size, size);
+
+  const nSize = 256;
+  const heightField = new Float32Array(nSize * nSize);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Coordinate across the road width (0..1) and along the road length
+      const across = horizontal ? v : u;
+      const along = horizontal ? u : v;
+
+      const grain = tileFbm(u, v, 32, 3, 17);
+      const macro = tileFbm(u, v, 6, 3, 41);
+      const puddleField = tileFbm(u, v, 4, 3, 93);
+
+      // Tire wear corridors at ~0.28 and ~0.72 across road width
+      const wearL = Math.exp(-Math.pow((across - 0.28) / 0.11, 2));
+      const wearR = Math.exp(-Math.pow((across - 0.72) / 0.11, 2));
+      const tireWear = Math.max(wearL, wearR);
+
+      // Rainwater puddles pool near shoulders & subtle low dips
+      const shoulderBias = across < 0.16 || across > 0.84 ? 0.1 : 0;
+      const puddleMask = Math.max(0, Math.min(1, (puddleField + shoulderBias - 0.56) * 5.2));
+
+      // Realistic dark wet charcoal asphalt tone
+      let lum = 26 + grain * 18 + (macro - 0.5) * 10 - tireWear * 6 - puddleMask * 9;
+      // Hairline tar crack
+      const crackNoise = Math.abs(tileNoise(along, across, 10, 77) - 0.5);
+      if (crackNoise < 0.009) {
+        lum -= 10;
+      }
+
+      const rCol = Math.max(10, Math.min(255, Math.round(lum * 0.94)));
+      const gCol = Math.max(12, Math.min(255, Math.round(lum * 1.0)));
+      const bCol = Math.max(15, Math.min(255, Math.round(lum * 1.1)));
+
+      const idx = (y * size + x) * 4;
+      img.data[idx] = rCol;
+      img.data[idx + 1] = gCol;
+      img.data[idx + 2] = bCol;
+      img.data[idx + 3] = 255;
+
+      // Roughness: puddles = 0.06 mirror gloss, tire wear = 0.44, aggregate asphalt = 0.78
+      const baseRough = 0.78 - tireWear * 0.26 + (grain - 0.5) * 0.14;
+      const rough = baseRough * (1 - puddleMask) + 0.06 * puddleMask;
+      const rByte = Math.max(12, Math.min(245, Math.round(rough * 255)));
+      rimg.data[idx] = rByte;
+      rimg.data[idx + 1] = rByte;
+      rimg.data[idx + 2] = rByte;
+      rimg.data[idx + 3] = 255;
+
+      // Downsample height for normal map (flatten inside puddles so puddles act as smooth water mirrors)
+      if ((x & 1) === 0 && (y & 1) === 0) {
+        const hIdx = (y >> 1) * nSize + (x >> 1);
+        heightField[hIdx] = grain * (1 - puddleMask * 0.92);
+      }
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  rctx.putImageData(rimg, 0, 0);
+
+  // Realistic faded thermoplastic road markings (weathered slightly by monsoon traffic)
+  const paintLine = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    // Painted lines are slightly smoother than bare stone aggregate
+    rctx.fillStyle = '#888888';
+    rctx.fillRect(x, y, w, h);
+  };
+
+  if (horizontal) {
+    // Crisp weathered white shoulder lines
+    paintLine(0, 22, size, 7, 'rgba(218, 226, 232, 0.72)');
+    paintLine(0, size - 29, size, 7, 'rgba(218, 226, 232, 0.72)');
+    // Double coastal amber center divider (broken dash)
+    for (let x = 20; x < size; x += 128) {
+      paintLine(x, size * 0.5 - 10, 68, 6, 'rgba(232, 174, 72, 0.85)');
+      paintLine(x, size * 0.5 + 4, 68, 6, 'rgba(232, 174, 72, 0.85)');
+    }
+    // Subtle dark oil drip staining along lane centers
+    ctx.fillStyle = 'rgba(6, 9, 14, 0.16)';
+    ctx.fillRect(0, size * 0.25, size, 28);
+    ctx.fillRect(0, size * 0.75 - 28, size, 28);
+  } else {
+    paintLine(22, 0, 7, size, 'rgba(218, 226, 232, 0.72)');
+    paintLine(size - 29, 0, 7, size, 'rgba(218, 226, 232, 0.72)');
+    for (let y = 20; y < size; y += 128) {
+      paintLine(size * 0.5 - 10, y, 6, 68, 'rgba(232, 174, 72, 0.85)');
+      paintLine(size * 0.5 + 4, y, 6, 68, 'rgba(232, 174, 72, 0.85)');
+    }
+    ctx.fillStyle = 'rgba(6, 9, 14, 0.16)';
+    ctx.fillRect(size * 0.25, 0, 28, size);
+    ctx.fillRect(size * 0.75 - 28, 0, 28, size);
+  }
+
+  return {
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(heightField, nSize, 2.8, anisotropy),
+  };
+}
+
+interface GroundPbrSet {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+}
+
+function createGroundPbr(district: DistrictId, anisotropy: number): GroundPbrSet {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const height = new Float32Array(size * size);
+
+  const palettes: Record<DistrictId, { base: [number, number, number]; alt: [number, number, number] }> = {
+    harbour_row: { base: [44, 52, 60], alt: [38, 46, 54] },
+    old_town: { base: [68, 56, 50], alt: [58, 48, 43] },
+    film_street: { base: [52, 50, 62], alt: [44, 43, 54] },
+    marina_hills: { base: [62, 68, 64], alt: [54, 60, 56] },
+  };
+  const pal = palettes[district];
+
+  const img = ctx.createImageData(size, size);
+  const rimg = rctx.createImageData(size, size);
+  const tilePx = 32;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const tx = Math.floor(x / tilePx);
+      const ty = Math.floor(y / tilePx);
+      const lx = x % tilePx;
+      const ly = y % tilePx;
+      const isSeam = lx <= 1 || ly <= 1;
+
+      const noise = tileFbm(u, v, 16, 3, 21 + district.length * 7);
+      const damp = tileFbm(u, v, 4, 2, 53);
+      const col = (tx + ty) % 2 === 0 ? pal.base : pal.alt;
+      const shade = isSeam ? 0.62 : 0.88 + noise * 0.24 - (damp > 0.6 ? 0.14 : 0);
+
+      const idx = (y * size + x) * 4;
+      img.data[idx] = Math.min(255, Math.round(col[0] * shade));
+      img.data[idx + 1] = Math.min(255, Math.round(col[1] * shade));
+      img.data[idx + 2] = Math.min(255, Math.round(col[2] * shade));
+      img.data[idx + 3] = 255;
+
+      const rough = isSeam ? 0.95 : damp > 0.62 ? 0.22 : 0.76 + (noise - 0.5) * 0.14;
+      const rb = Math.round(Math.max(0.08, Math.min(0.98, rough)) * 255);
+      rimg.data[idx] = rb;
+      rimg.data[idx + 1] = rb;
+      rimg.data[idx + 2] = rb;
+      rimg.data[idx + 3] = 255;
+
+      height[y * size + x] = isSeam ? 0.1 : 0.65 + noise * 0.35;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  rctx.putImageData(rimg, 0, 0);
+
+  return {
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(height, size, 3.2, anisotropy),
+  };
+}
+
+interface FacadePbrSet {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+}
+
+function createRealisticFacadePbr(district: DistrictId, anisotropy: number): FacadePbrSet {
+  const size = 512;
+  const [c, ctx] = makeCanvas(size, size);
+  const [ec, ectx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const nSize = 256;
+  const height = new Float32Array(nSize * nSize);
+
+  const palettes: Record<
+    DistrictId,
+    {
+      wall: [number, number, number];
+      ledge: string;
+      frame: string;
+      warm: string[];
+      cool: string[];
+    }
+  > = {
+    harbour_row: {
+      wall: [72, 82, 90],
+      ledge: '#333d45',
+      frame: '#1a232b',
+      warm: ['#ffcf86', '#f2a65a', '#ffe3a8'],
+      cool: ['#8ee4f5', '#a9d6e5'],
+    },
+    old_town: {
+      wall: [132, 98, 84],
+      ledge: '#5e453b',
+      frame: '#2d211d',
+      warm: ['#ffd27d', '#ffaf5f', '#ffe8ad'],
+      cool: ['#e0c097', '#9fd3c7'],
+    },
+    film_street: {
+      wall: [84, 82, 102],
+      ledge: '#3e3b52',
+      frame: '#1d1c2b',
+      warm: ['#ffd199', '#ff9ebc', '#ffe4b5'],
+      cool: ['#70e4ff', '#b5d6ff'],
+    },
+    marina_hills: {
+      wall: [152, 156, 150],
+      ledge: '#757d7b',
+      frame: '#2a373b',
+      warm: ['#ffe0a3', '#ffd085', '#fff0c7'],
+      cool: ['#b0e8f0', '#c7e3ed'],
+    },
+  };
+  const pal = palettes[district];
+
+  // Plaster / weathered concrete base with vertical monsoon rain streaks
+  const baseImg = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const plaster = tileFbm(u, v, 14, 3, 11 + district.length);
+      const streak = tileNoise(u, v * 0.25, 24, 67);
+      const grime = (v * 0.16) + (streak - 0.5) * 0.12;
+      const mult = 0.86 + plaster * 0.22 - grime;
+      const idx = (y * size + x) * 4;
+      baseImg.data[idx] = Math.max(16, Math.min(240, Math.round(pal.wall[0] * mult)));
+      baseImg.data[idx + 1] = Math.max(16, Math.min(240, Math.round(pal.wall[1] * mult)));
+      baseImg.data[idx + 2] = Math.max(16, Math.min(240, Math.round(pal.wall[2] * mult)));
+      baseImg.data[idx + 3] = 255;
+
+      if ((x & 1) === 0 && (y & 1) === 0) {
+        height[(y >> 1) * nSize + (x >> 1)] = 0.68 + plaster * 0.16;
+      }
+    }
+  }
+  ctx.putImageData(baseImg, 0, 0);
+
+  // Emissive default black, roughness default matte concrete/plaster (~0.84)
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#d6d6d6';
+  rctx.fillRect(0, 0, size, size);
+
+  const rows = 4;
+  const cols = 4;
+  const rowH = size / rows;
+  const colW = size / cols;
+
+  const setHeightRect = (rx: number, ry: number, rw: number, rh: number, val: number) => {
+    const x0 = Math.max(0, Math.floor(rx * 0.5));
+    const y0 = Math.max(0, Math.floor(ry * 0.5));
+    const x1 = Math.min(nSize, Math.ceil((rx + rw) * 0.5));
+    const y1 = Math.min(nSize, Math.ceil((ry + rh) * 0.5));
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
+        height[py * nSize + px] = val;
+      }
+    }
+  };
+
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rowH;
+    // Projecting concrete floor slab cornice + drop shadow under ledge
+    ctx.fillStyle = pal.ledge;
+    ctx.fillRect(0, y0, size, 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillRect(0, y0, size, 3);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(0, y0 + 12, size, 7);
+    setHeightRect(0, y0, size, 12, 0.98);
+
+    for (let col = 0; col < cols; col++) {
+      const x0 = col * colW;
+      const wx = x0 + 22;
+      const wy = y0 + 28;
+      const ww = colW - 44;
+      const wh = rowH - 48;
+
+      // Exterior window concrete sill + lintel
+      ctx.fillStyle = pal.ledge;
+      ctx.fillRect(wx - 6, wy + wh + 2, ww + 12, 8);
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.fillRect(wx - 4, wy + wh + 10, ww + 8, 6);
+      setHeightRect(wx - 6, wy + wh + 2, ww + 12, 8, 0.96);
+
+      // Deep recessed window surround
+      ctx.fillStyle = pal.frame;
+      ctx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+      setHeightRect(wx, wy, ww, wh, 0.14);
+
+      // Glossy glass roughness
+      rctx.fillStyle = '#181818';
+      rctx.fillRect(wx, wy, ww, wh);
+
+      const h = ((r * 37 + col * 19 + district.length * 29) * 2654435761) >>> 0;
+      const lit = (h % 100) < 56;
+      const isWarm = ((h >> 8) % 100) < 70;
+
+      if (lit) {
+        const list = isWarm ? pal.warm : pal.cool;
+        const winCol = list[(h >> 12) % list.length];
+        // Interior room vertical light gradient (ceiling lamp brighter at top)
+        const g = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+        g.addColorStop(0, winCol);
+        g.addColorStop(0.7, winCol);
+        g.addColorStop(1, '#3b2c20');
+        ctx.fillStyle = g;
+        ctx.fillRect(wx, wy, ww, wh);
+
+        ectx.fillStyle = g;
+        ectx.fillRect(wx, wy, ww, wh);
+
+        // Curtains / Venetian blinds silhouette
+        const blindRatio = ((h >> 16) % 4) * 0.12;
+        if (blindRatio > 0) {
+          ctx.fillStyle = 'rgba(12, 16, 22, 0.55)';
+          ctx.fillRect(wx, wy, ww, wh * blindRatio);
+          ectx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+          ectx.fillRect(wx, wy, ww, wh * blindRatio);
+        }
+      } else {
+        // Reflective dark interior glass catching coastal sky tint
+        const g = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+        g.addColorStop(0, '#203242');
+        g.addColorStop(0.45, '#13202b');
+        g.addColorStop(1, '#0b121a');
+        ctx.fillStyle = g;
+        ctx.fillRect(wx, wy, ww, wh);
+        // Subtle specular reflection diagonal
+        ctx.fillStyle = 'rgba(170, 210, 235, 0.12)';
+        ctx.beginPath();
+        ctx.moveTo(wx + 4, wy + 4);
+        ctx.lineTo(wx + ww * 0.58, wy + 4);
+        ctx.lineTo(wx + 4, wy + wh * 0.55);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Window cross mullions
+      ctx.fillStyle = pal.frame;
+      ctx.fillRect(wx + ww * 0.5 - 2, wy, 4, wh);
+      ctx.fillRect(wx, wy + wh * 0.52, ww, 4);
+      ectx.fillStyle = '#000000';
+      ectx.fillRect(wx + ww * 0.5 - 2, wy, 4, wh);
+      ectx.fillRect(wx, wy + wh * 0.52, ww, 4);
+      setHeightRect(wx + ww * 0.5 - 2, wy, 4, wh, 0.42);
+      setHeightRect(wx, wy + wh * 0.52, ww, 4, 0.42);
+    }
+  }
+
+  return {
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    emissiveMap: finalizeCanvasTexture(ec, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(height, nSize, 3.6, anisotropy),
+  };
+}
+
+function createOceanNormalMap(anisotropy: number): THREE.DataTexture {
+  const size = 256;
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Overlapping ocean capillary wave swells
+      const swell1 = Math.sin((u * 4 + v * 2) * Math.PI * 2) * 0.25;
+      const swell2 = Math.sin((u * -3 + v * 5) * Math.PI * 2) * 0.2;
+      const chop = tileFbm(u, v, 8, 4, 307) * 0.55;
+      height[y * size + x] = 0.5 + swell1 + swell2 + (chop - 0.5);
+    }
+  }
+  return buildNormalTexture(height, size, 2.4, anisotropy);
+}
+
+function createCrosswalkTexture(anisotropy: number): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.fillStyle = 'rgba(226, 232, 238, 0.72)';
+  for (let y = 18; y < 240; y += 44) {
+    ctx.fillRect(28, y, 200, 24);
+  }
+  return finalizeCanvasTexture(c, anisotropy, false, true);
+}
+
+function createRadialTexture(
+  innerColor: string,
+  midColor: string,
+  outerColor: string,
+  size = 128
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(size, size);
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, size * 0.04, half, half, half - 2);
+  grad.addColorStop(0, innerColor);
+  grad.addColorStop(0.5, midColor);
+  grad.addColorStop(1, outerColor);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createRippleRingTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(200, 235, 255, 0.75)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(200, 235, 255, 0.35)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(64, 64, 30, 0, Math.PI * 2);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function paintRealisticSky(canvas: HTMLCanvasElement, clockHours: number, wetness: number): void {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const w = canvas.width;
+  const hPx = canvas.height;
+  const h = ((clockHours % 24) + 24) % 24;
+
+  // Physically grounded atmospheric scattering gradients for tropical Bay of Bengal coast
+  let zenith = '#040812';
+  let upper = '#0c1629';
+  let horizon = '#222b44';
+  let haze = '#121c2c';
+  let cloudLit = 'rgba(130, 118, 150, 0.24)';
+  let cloudDark = 'rgba(12, 18, 30, 0.52)';
+  let sunColor = '#fff0d4';
+  let sunGlow = 'rgba(255, 195, 120, 0.45)';
+  let sunAlt = 0.24; // vertical normalized height (0.5 = horizon, 0.0 = zenith)
+  let isNight = false;
+
+  if (h >= 5.2 && h < 7.8) {
+    // Golden coastal dawn
+    zenith = '#162747';
+    upper = '#4a4a6e';
+    horizon = '#f08b5c';
+    haze = '#4a3742';
+    cloudLit = 'rgba(255, 168, 115, 0.42)';
+    cloudDark = 'rgba(46, 38, 62, 0.48)';
+    sunColor = '#ffe4ad';
+    sunGlow = 'rgba(255, 148, 86, 0.58)';
+    sunAlt = 0.46 - ((h - 5.2) / 2.6) * 0.14;
+  } else if (h >= 7.8 && h < 16.5) {
+    // Humid tropical monsoon day
+    const overcast = Math.max(0, Math.min(1, wetness));
+    zenith = overcast > 0.6 ? '#2a4157' : '#1b5891';
+    upper = overcast > 0.6 ? '#536c82' : '#4a8ec2';
+    horizon = overcast > 0.6 ? '#8ea5b5' : '#b7d7e6';
+    haze = '#556e7f';
+    cloudLit = 'rgba(235, 244, 250, 0.52)';
+    cloudDark = 'rgba(72, 92, 112, 0.45)';
+    sunColor = '#fff9e6';
+    sunGlow = 'rgba(255, 245, 210, 0.4)';
+    sunAlt = 0.22 + Math.abs((h - 12.2) / 5) * 0.14;
+  } else if (h >= 16.5 && h < 19.6) {
+    // Cinematic tropical sunset (burnt amber, rose-violet, deep slate)
+    zenith = '#131b38';
+    upper = '#4d3257';
+    horizon = '#e86f58';
+    haze = '#3d2538';
+    cloudLit = 'rgba(255, 134, 96, 0.48)';
+    cloudDark = 'rgba(35, 26, 48, 0.55)';
+    sunColor = '#ffd08a';
+    sunGlow = 'rgba(255, 102, 74, 0.62)';
+    sunAlt = 0.34 + ((h - 16.5) / 3.1) * 0.15;
+  } else {
+    // Realistic humid coastal night with faint city sodium skyglow on horizon
+    isNight = true;
+    zenith = '#03060e';
+    upper = '#091224';
+    horizon = '#1d273d';
+    haze = '#0b1422';
+    cloudLit = 'rgba(78, 92, 125, 0.22)';
+    cloudDark = 'rgba(6, 10, 18, 0.65)';
+    sunColor = '#dcecff';
+    sunGlow = 'rgba(155, 198, 255, 0.28)';
+    sunAlt = 0.28;
+  }
+
+  const grad = ctx.createLinearGradient(0, 0, 0, hPx);
+  grad.addColorStop(0.0, zenith);
+  grad.addColorStop(0.36, upper);
+  grad.addColorStop(0.51, horizon);
+  grad.addColorStop(0.60, haze);
+  grad.addColorStop(1.0, '#040912');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, hPx);
+
+  // Subtle realistic stars at night
+  if (isNight) {
+    for (let i = 0; i < 220; i++) {
+      const sx = (i * 197 + 41) % w;
+      const sy = (i * 89 + 17) % Math.floor(hPx * 0.44);
+      const bright = 0.25 + ((i * 37) % 10) * 0.065;
+      ctx.fillStyle = `rgba(225, 240, 255, ${bright.toFixed(2)})`;
+      const sz = i % 7 === 0 ? 2 : 1.2;
+      ctx.fillRect(sx, sy, sz, sz);
+    }
+  }
+
+  // Sun / Moon disc & Mie atmospheric scattering glow
+  const sunX = w * (isNight ? 0.28 : 0.72);
+  const sunY = hPx * sunAlt;
+  const glowR = isNight ? 95 : 175;
+  const halo = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, glowR);
+  halo.addColorStop(0, sunColor);
+  halo.addColorStop(0.16, sunGlow);
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(sunX - glowR, sunY - glowR, glowR * 2, glowR * 2);
+
+  ctx.fillStyle = sunColor;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, isNight ? 11 : 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Layered realistic coastal monsoon cloud deck
+  for (let i = 0; i < 42; i++) {
+    const cx = ((i * 173 + 50) % (w + 160)) - 80;
+    const cy = hPx * (0.14 + ((i * 47) % 34) * 0.01);
+    const cw = 90 + ((i * 59) % 160);
+    const ch = 16 + ((i * 23) % 24);
+    ctx.fillStyle = cloudDark;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, cw, ch, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Lit underside edge from horizon / sunset / city glow
+    ctx.fillStyle = cloudLit;
+    ctx.beginPath();
+    ctx.ellipse(cx + 6, cy + ch * 0.35, cw * 0.84, ch * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterialLibrary {
+  const disposableTextures: THREE.Texture[] = [];
+  const disposableMaterials: THREE.Material[] = [];
+
+  const trackTex = <T extends THREE.Texture>(t: T): T => {
+    disposableTextures.push(t);
+    return t;
+  };
+  const trackMat = <T extends THREE.Material>(m: T): T => {
+    disposableMaterials.push(m);
+    return m;
+  };
+
+  // 1. Wet Monsoon Roads (Albedo + Roughness/Puddle Map + Normal Map + Clearcoat)
+  const roadH = createRealisticRoadTextures(true, maxAnisotropy);
+  const roadV = createRealisticRoadTextures(false, maxAnisotropy);
+  trackTex(roadH.map);
+  trackTex(roadH.roughnessMap);
+  trackTex(roadH.normalMap);
+  trackTex(roadV.map);
+  trackTex(roadV.roughnessMap);
+  trackTex(roadV.normalMap);
+
+  const roadMatH = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: roadH.map,
+      roughnessMap: roadH.roughnessMap,
+      normalMap: roadH.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.72,
+      metalness: 0.08,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.25,
+      clearcoatRoughnessMap: roadH.roughnessMap,
+      envMapIntensity: 1.35,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+
+  const roadMatV = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      map: roadV.map,
+      roughnessMap: roadV.roughnessMap,
+      normalMap: roadV.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.72,
+      metalness: 0.08,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.25,
+      clearcoatRoughnessMap: roadV.roughnessMap,
+      envMapIntensity: 1.35,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+
+  const crosswalkTex = trackTex(createCrosswalkTexture(maxAnisotropy));
+  const crosswalkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: crosswalkTex,
+      transparent: true,
+      opacity: 0.86,
+      roughness: 0.6,
+      metalness: 0.05,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+
+  const curbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x5c6670,
+      roughness: 0.86,
+      metalness: 0.04,
+    })
+  );
+  const seawallMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x525d66,
+      roughness: 0.88,
+      metalness: 0.05,
+    })
+  );
+  const sandMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x8f7d63,
+      roughness: 0.92,
+      metalness: 0.02,
+    })
+  );
+  const podiumMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x262e36,
+      roughness: 0.72,
+      metalness: 0.14,
+    })
+  );
+  const concreteDetailMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x67727c,
+      roughness: 0.82,
+      metalness: 0.08,
+    })
+  );
+
+  // 2. Realistic Coastal Ocean (MeshPhysicalMaterial + animated capillary normal map + wave shader)
+  const oceanNormal = trackTex(createOceanNormalMap(maxAnisotropy));
+  oceanNormal.repeat.set(95, 95);
+  const oceanTimeUniform = { value: 0 };
+
+  const oceanMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x072638,
+      normalMap: oceanNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.12,
+      metalness: 0.18,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      reflectivity: 0.92,
+      envMapIntensity: 1.65,
+    })
+  );
+  oceanMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uOceanTime = oceanTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uOceanTime;
+         varying vec3 vOceanWorldPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         vec4 wpOcean = modelMatrix * vec4(transformed, 1.0);
+         float wave = sin(wpOcean.x * 0.014 + uOceanTime * 1.45) * 1.15
+                    + cos(wpOcean.z * 0.018 - uOceanTime * 1.1) * 0.95
+                    + sin((wpOcean.x + wpOcean.z) * 0.009 + uOceanTime * 0.85) * 0.7;
+         transformed.y += wave;
+         vOceanWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uOceanTime;
+         varying vec3 vOceanWorldPos;`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `// Subtle realistic shoreline surf foam along Bay East (x ~ 4160) & Marina South (z ~ 3320)
+         float distEast = max(0.0, vOceanWorldPos.x - 4148.0);
+         float distSouth = max(0.0, vOceanWorldPos.z - 3310.0);
+         float inLandX = step(vOceanWorldPos.x, 4210.0);
+         float inLandZ = step(vOceanWorldPos.z, 3380.0);
+         float coastDist = min(
+           mix(999.0, distSouth, inLandX),
+           mix(999.0, distEast, inLandZ)
+         );
+         float surfWave = sin(coastDist * 0.24 - uOceanTime * 2.6 + sin(vOceanWorldPos.x * 0.03) * 2.0);
+         float foam = smoothstep(55.0, 0.0, coastDist) * smoothstep(0.15, 0.85, surfWave) * 0.42;
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.74, 0.86, 0.90), foam);
+         #include <dithering_fragment>`
+      );
+  };
+
+  // 3. District Sidewalks, Rooftops, and Multi-Map Architectural Facades
+  const districts: DistrictId[] = ['harbour_row', 'old_town', 'film_street', 'marina_hills'];
+  const groundMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
+  const roofMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
+  const facadeMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
+
+  const roofHex: Record<DistrictId, number> = {
+    harbour_row: 0x38414a,
+    old_town: 0x544540,
+    film_street: 0x3b3a4a,
+    marina_hills: 0x4b5452,
+  };
+
+  for (const d of districts) {
+    const gSet = createGroundPbr(d, maxAnisotropy);
+    trackTex(gSet.map);
+    trackTex(gSet.roughnessMap);
+    trackTex(gSet.normalMap);
+    gSet.map.repeat.set(28, 28);
+    gSet.roughnessMap.repeat.set(28, 28);
+    gSet.normalMap.repeat.set(28, 28);
+
+    groundMats[d] = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: gSet.map,
+        roughnessMap: gSet.roughnessMap,
+        normalMap: gSet.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.82,
+        metalness: 0.05,
+      })
+    );
+
+    roofMats[d] = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: roofHex[d],
+        normalMap: gSet.normalMap,
+        normalScale: new THREE.Vector2(0.4, 0.4),
+        roughness: 0.88,
+        metalness: 0.05,
+      })
+    );
+
+    const fac = createRealisticFacadePbr(d, maxAnisotropy);
+    trackTex(fac.map);
+    trackTex(fac.emissiveMap);
+    trackTex(fac.roughnessMap);
+    trackTex(fac.normalMap);
+    facadeMats[d] = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: fac.map,
+        emissive: 0xffffff,
+        emissiveMap: fac.emissiveMap,
+        emissiveIntensity: 0.9,
+        roughnessMap: fac.roughnessMap,
+        normalMap: fac.normalMap,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        roughness: 0.85,
+        metalness: 0.14,
+      })
+    );
+  }
+
+  const [skyCanvas] = makeCanvas(1024, 512);
+  paintRealisticSky(skyCanvas, 22, 0.65);
+  const skyTexture = trackTex(new THREE.CanvasTexture(skyCanvas));
+  skyTexture.colorSpace = THREE.SRGBColorSpace;
+  skyTexture.needsUpdate = true;
+
+  const contactShadowTex = trackTex(
+    createRadialTexture('rgba(2, 4, 8, 0.82)', 'rgba(2, 4, 8, 0.42)', 'rgba(2, 4, 8, 0)')
+  );
+  const glowSpriteTex = trackTex(
+    createRadialTexture('rgba(255, 255, 255, 0.95)', 'rgba(255, 240, 210, 0.35)', 'rgba(255, 240, 210, 0)')
+  );
+  const smokeTex = trackTex(
+    createRadialTexture('rgba(200, 206, 214, 0.75)', 'rgba(130, 138, 148, 0.38)', 'rgba(90, 96, 104, 0)')
+  );
+  const lampPoolTex = trackTex(
+    createRadialTexture('rgba(255, 215, 145, 0.62)', 'rgba(255, 178, 92, 0.22)', 'rgba(255, 150, 60, 0)')
+  );
+  const rippleTex = trackTex(createRippleRingTexture());
+
+  const createNeonSignTexture = (
+    text: string,
+    subText: string | undefined,
+    color: string
+  ): THREE.CanvasTexture => {
+    const [c, ctx] = makeCanvas(512, 128);
+    // Dark weathered metal lightbox cabinet
+    ctx.fillStyle = '#090e14';
+    ctx.fillRect(0, 0, 512, 128);
+
+    // Subtle horizontal louver grille lines
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    for (let y = 10; y < 120; y += 8) {
+      ctx.fillRect(8, y, 496, 2);
+    }
+
+    // Outer glowing neon glass tube border with realistic core bloom
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, 492, 108);
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(10, 10, 492, 108);
+
+    // Main title lettering with luminous hot center
+    ctx.font = '700 36px "Silkscreen", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(text, 256, subText ? 48 : 64, 460);
+
+    ctx.shadowBlur = 4;
+    ctx.fillStyle = 'rgba(255, 252, 245, 0.78)';
+    ctx.fillText(text, 256, subText ? 48 : 64, 460);
+
+    if (subText) {
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#e8f1f5';
+      ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(subText, 256, 94, 460);
+    }
+    ctx.shadowBlur = 0;
+
+    return trackTex(finalizeCanvasTexture(c, maxAnisotropy, false, true));
+  };
+
+  let lastSkyKey = '';
+
+  const updateEnvironmentMaterials = (
+    wetness: number,
+    nightStrength: number,
+    worldTime: number,
+    clockHours: number
+  ): void => {
+    const wet = Math.max(0, Math.min(1, wetness));
+    // Wet monsoon roads turn mirror-slick inside puddles while preserving coarse aggregate sheen
+    const roadRough = 0.86 - wet * 0.42;
+    roadMatH.roughness = roadRough;
+    roadMatV.roughness = roadRough;
+    roadMatH.clearcoat = 0.15 + wet * 0.85;
+    roadMatV.clearcoat = 0.15 + wet * 0.85;
+    roadMatH.envMapIntensity = 0.85 + wet * 0.95;
+    roadMatV.envMapIntensity = 0.85 + wet * 0.95;
+
+    // Animated coastal ocean waves & normal drift
+    oceanTimeUniform.value = worldTime;
+    oceanNormal.offset.x = (worldTime * 0.018) % 1;
+    oceanNormal.offset.y = (worldTime * 0.011 + Math.sin(worldTime * 0.3) * 0.015) % 1;
+
+    // Window emissive glow ramps up naturally at dusk & night
+    const winGlow = 0.12 + Math.max(0, Math.min(1, nightStrength)) * 1.18;
+    for (const d of districts) {
+      facadeMats[d].emissiveIntensity = winGlow;
+    }
+
+    // Repaint atmospheric sky when time-of-day or wetness bucket changes
+    const hourBucket = Math.floor((((clockHours % 24) + 24) % 24) * 3);
+    const wetBucket = wet > 0.55 ? 1 : 0;
+    const key = `${hourBucket}_${wetBucket}`;
+    if (key !== lastSkyKey) {
+      lastSkyKey = key;
+      paintRealisticSky(skyCanvas, clockHours, wet);
+      skyTexture.needsUpdate = true;
+    }
+  };
+
+  const dispose = (): void => {
+    for (const t of disposableTextures) t.dispose();
+    for (const m of disposableMaterials) m.dispose();
+  };
+
+  return {
+    roadMatH,
+    roadMatV,
+    crosswalkMat,
+    curbMat,
+    seawallMat,
+    sandMat,
+    oceanMat,
+    podiumMat,
+    concreteDetailMat,
+    groundMats,
+    roofMats,
+    facadeMats,
+    skyTexture,
+    contactShadowTex,
+    glowSpriteTex,
+    smokeTex,
+    rippleTex,
+    lampPoolTex,
+    createNeonSignTexture,
+    updateEnvironmentMaterials,
+    dispose,
+  };
+}
+
+```
+
+### 62. `src/game/render/threeModels.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 1,300 · Size: 50,331 bytes
+
+```ts
+import * as THREE from 'three';
+import type { CharacterSpriteVariant } from '../assets/palette';
+import type { VehicleKind, WeaponId } from '../types';
+import { VEHICLE_SPECS } from '../worldData';
+
+export interface VehicleRig {
+  group: THREE.Group;
+  bodyPivot: THREE.Group;
+  kind: VehicleKind;
+  wheels: THREE.Mesh[];
+  frontWheelPivots: THREE.Group[];
+  chassisMat: THREE.MeshPhysicalMaterial;
+  brakeLightMat: THREE.MeshStandardMaterial;
+  baseColor: THREE.Color;
+  headlightCones: THREE.Mesh[];
+  lightbarRed?: THREE.Mesh;
+  lightbarBlue?: THREE.Mesh;
+  sirenRedMat?: THREE.MeshStandardMaterial;
+  sirenBlueMat?: THREE.MeshStandardMaterial;
+  wakeMesh?: THREE.Mesh;
+  // Kinematic suspension state (zero per-frame allocations)
+  prevSpeed: number;
+  prevAngle: number;
+  suspPitch: number;
+  suspRoll: number;
+  steerAngle: number;
+}
+
+export interface CharacterRig {
+  group: THREE.Group;
+  bodyGroup: THREE.Group;
+  torsoGroup: THREE.Group;
+  headGroup: THREE.Group;
+  leftLeg: THREE.Group;
+  rightLeg: THREE.Group;
+  leftArm: THREE.Group;
+  rightArm: THREE.Group;
+  weaponGroup: THREE.Group;
+  weaponMeshes: {
+    pipe: THREE.Object3D;
+    pistol: THREE.Object3D;
+    smg: THREE.Object3D;
+    shotgun: THREE.Object3D;
+    throwable: THREE.Object3D;
+  };
+  umbrellaGroup: THREE.Group;
+  umbrellaCanopyMat: THREE.MeshStandardMaterial;
+  ringMesh: THREE.Mesh;
+  ringMat: THREE.MeshBasicMaterial;
+  shirtMat: THREE.MeshStandardMaterial;
+  pantsMat: THREE.MeshStandardMaterial;
+  baseShirtColor: THREE.Color;
+}
+
+export interface LighthouseRig {
+  group: THREE.Group;
+  beamPivot: THREE.Group;
+  beamMat: THREE.MeshBasicMaterial;
+}
+
+export interface PalmInstancedGeometries {
+  trunkGeo: THREE.BufferGeometry;
+  crownGeo: THREE.BufferGeometry;
+  coconutGeo: THREE.BufferGeometry;
+}
+
+export interface StreetlampGeometries {
+  poleGeo: THREE.BufferGeometry;
+  armGeo: THREE.BufferGeometry;
+  housingGeo: THREE.BufferGeometry;
+  lensGeo: THREE.BufferGeometry;
+}
+
+function parseHex(css: string, fallback: number): number {
+  if (css.startsWith('#')) {
+    const clean = css.slice(1);
+    const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+    const n = Number.parseInt(full, 16);
+    if (!Number.isNaN(n)) return n;
+  }
+  return fallback;
+}
+
+/**
+ * Merges a small array of non-indexed or indexed BufferGeometries (positions + normals) into one
+ * so InstancedMesh can render rich organic palm crowns or lamp fixtures in a single draw call.
+ */
+function mergeSimpleGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = geos.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalVerts = 0;
+  for (const g of nonIndexed) {
+    totalVerts += g.attributes.position.count;
+  }
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  let offset = 0;
+
+  for (const g of nonIndexed) {
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const pos = g.attributes.position;
+    const norm = g.attributes.normal;
+    for (let i = 0; i < pos.count; i++) {
+      const idx = (offset + i) * 3;
+      positions[idx] = pos.getX(i);
+      positions[idx + 1] = pos.getY(i);
+      positions[idx + 2] = pos.getZ(i);
+      normals[idx] = norm.getX(i);
+      normals[idx + 1] = norm.getY(i);
+      normals[idx + 2] = norm.getZ(i);
+    }
+    offset += pos.count;
+    if (g !== geos[nonIndexed.indexOf(g)]) {
+      g.dispose();
+    }
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  return merged;
+}
+
+/**
+ * Builds realistic curved coastal coconut palm tree geometries (curved trunk + 10 arching pinnate fronds + coconuts).
+ */
+export function createCurvedPalmGeometries(): PalmInstancedGeometries {
+  // Gently curved slender tropical palm trunk
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0),
+    new THREE.Vector3(2.8, 18, 1.2),
+    new THREE.Vector3(6.5, 40, 2.4),
+    new THREE.Vector3(9.0, 62, 3.0),
+  ]);
+  const trunkGeo = new THREE.TubeGeometry(curve, 12, 3.0, 8, false);
+  // Taper trunk realistically from sturdy base (~4.6) to slender crown neck (~2.1)
+  const tPos = trunkGeo.attributes.position;
+  for (let i = 0; i < tPos.count; i++) {
+    const y = tPos.getY(i);
+    const t = Math.max(0, Math.min(1, y / 62));
+    const center = curve.getPoint(t);
+    const scale = 1.48 - t * 0.78 + Math.sin(t * 28) * 0.06; // subtle bark growth rings
+    tPos.setXYZ(
+      i,
+      center.x + (tPos.getX(i) - center.x) * scale,
+      y,
+      center.z + (tPos.getZ(i) - center.z) * scale
+    );
+  }
+  trunkGeo.computeVertexNormals();
+
+  // Build 10 arching tapered palm fronds radiating in two natural tiers from crown top (9, 62, 3)
+  const frondGeos: THREE.BufferGeometry[] = [];
+  const crownX = 9.0;
+  const crownY = 62.0;
+  const crownZ = 3.0;
+
+  const makeFrond = (yaw: number, length: number, lift: number, droop: number, width: number) => {
+    const segs = 6;
+    const verts: number[] = [];
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+    const sideX = -sinY;
+    const sideZ = cosY;
+
+    const pt = (s: number, lateral: number): [number, number, number] => {
+      const dist = s * length;
+      const archY = Math.sin(s * Math.PI * 0.72) * lift - s * s * droop;
+      const wScale = Math.sin(Math.pow(s, 0.7) * Math.PI) * width;
+      const vDrop = Math.abs(lateral) * 2.2; // natural V-fold along palm leaflet spine
+      return [
+        crownX + cosY * dist + sideX * lateral * wScale,
+        crownY + archY - vDrop,
+        crownZ + sinY * dist + sideZ * lateral * wScale,
+      ];
+    };
+
+    for (let i = 0; i < segs; i++) {
+      const s0 = i / segs;
+      const s1 = (i + 1) / segs;
+      // Left leaflet strip
+      const c0 = pt(s0, 0);
+      const l0 = pt(s0, -1);
+      const c1 = pt(s1, 0);
+      const l1 = pt(s1, -1);
+      verts.push(...c0, ...l0, ...c1, ...l0, ...l1, ...c1);
+      // Right leaflet strip
+      const r0 = pt(s0, 1);
+      const r1 = pt(s1, 1);
+      verts.push(...c0, ...c1, ...r0, ...r0, ...c1, ...r1);
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    g.computeVertexNormals();
+    return g;
+  };
+
+  // Lower drooping canopy tier (6 long fronds)
+  for (let i = 0; i < 6; i++) {
+    const yaw = (i / 6) * Math.PI * 2 + 0.15;
+    frondGeos.push(makeFrond(yaw, 34, 10, 18, 5.2));
+  }
+  // Upper reaching canopy tier (5 shorter upright fronds)
+  for (let i = 0; i < 5; i++) {
+    const yaw = (i / 5) * Math.PI * 2 + 0.55;
+    frondGeos.push(makeFrond(yaw, 25, 16, 8, 4.4));
+  }
+
+  const crownGeo = mergeSimpleGeometries(frondGeos);
+  for (const g of frondGeos) g.dispose();
+
+  // Clustered coconuts right below the crown
+  const cocoParts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    const c = new THREE.SphereGeometry(2.1, 6, 5);
+    c.translate(crownX + Math.cos(a) * 3.1, crownY - 2.6, crownZ + Math.sin(a) * 3.1);
+    cocoParts.push(c);
+  }
+  const coconutGeo = mergeSimpleGeometries(cocoParts);
+  for (const g of cocoParts) g.dispose();
+
+  return { trunkGeo, crownGeo, coconutGeo };
+}
+
+/**
+ * Builds realistic galvanized cobra-head highway streetlamp geometries (pole + curved mast arm + fixture + glowing lens).
+ */
+export function createCobraStreetlampGeometries(): StreetlampGeometries {
+  const poleGeo = new THREE.CylinderGeometry(1.0, 1.75, 52, 8);
+  poleGeo.translate(0, 26, 0);
+
+  const armCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 48, 0),
+    new THREE.Vector3(4, 54.5, 0),
+    new THREE.Vector3(12, 56, 0),
+    new THREE.Vector3(17, 55.2, 0),
+  ]);
+  const armGeo = new THREE.TubeGeometry(armCurve, 8, 0.72, 6, false);
+
+  const housingGeo = new THREE.BoxGeometry(7.2, 2.2, 3.6);
+  housingGeo.translate(18.5, 55.0, 0);
+
+  const lensGeo = new THREE.BoxGeometry(5.4, 0.9, 2.8);
+  lensGeo.translate(18.5, 53.7, 0);
+
+  return { poleGeo, armGeo, housingGeo, lensGeo };
+}
+
+/**
+ * Builds a beveled extruded automotive profile along local +X (front) centered in Z (width).
+ */
+function buildExtrudedProfile(
+  pts: Array<[number, number]>,
+  width: number,
+  bevelSize = 1.2
+): THREE.BufferGeometry {
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) {
+    shape.lineTo(pts[i][0], pts[i][1]);
+  }
+  shape.closePath();
+
+  const innerDepth = Math.max(2, width - bevelSize * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: innerDepth,
+    bevelEnabled: bevelSize > 0,
+    bevelThickness: bevelSize,
+    bevelSize: bevelSize * 0.75,
+    bevelSegments: 2,
+  });
+  geo.translate(0, 0, -innerDepth / 2);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Shared reusable geometries & materials for realistic composite 3D vehicles and articulated characters. */
+export class ThreeModelFactory {
+  private readonly geos: THREE.BufferGeometry[] = [];
+  private readonly mats: THREE.Material[] = [];
+
+  private readonly wheelGeo: THREE.CylinderGeometry;
+  private readonly rimOuterGeo: THREE.CylinderGeometry;
+  private readonly rimHubGeo: THREE.CylinderGeometry;
+  private readonly headlightConeGeo: THREE.ConeGeometry;
+  private readonly tireMat: THREE.MeshStandardMaterial;
+  private readonly rimMat: THREE.MeshStandardMaterial;
+  private readonly chromeMat: THREE.MeshStandardMaterial;
+  private readonly darkTrimMat: THREE.MeshStandardMaterial;
+  private readonly exhaustMat: THREE.MeshStandardMaterial;
+  private readonly glassMat: THREE.MeshPhysicalMaterial;
+  private readonly interiorMat: THREE.MeshStandardMaterial;
+  private readonly headlightMat: THREE.MeshStandardMaterial;
+  private readonly headlightBeamMat: THREE.MeshBasicMaterial;
+  private readonly licensePlateMat: THREE.MeshStandardMaterial;
+  private readonly teakMat: THREE.MeshStandardMaterial;
+  private readonly contactShadowGeo: THREE.PlaneGeometry;
+  private readonly contactShadowMat: THREE.MeshBasicMaterial;
+
+  // Shared realistic organic character geometries
+  private readonly thighGeo: THREE.CapsuleGeometry;
+  private readonly shoeGeo: THREE.BoxGeometry;
+  private readonly upperArmGeo: THREE.CapsuleGeometry;
+  private readonly forearmGeo: THREE.CapsuleGeometry;
+  private readonly torsoGeo: THREE.CylinderGeometry;
+  private readonly pelvisGeo: THREE.CylinderGeometry;
+  private readonly beltGeo: THREE.CylinderGeometry;
+  private readonly collarGeo: THREE.CylinderGeometry;
+  private readonly neckGeo: THREE.CylinderGeometry;
+  private readonly headGeo: THREE.SphereGeometry;
+  private readonly hairCapGeo: THREE.SphereGeometry;
+  private readonly shadesGeo: THREE.BoxGeometry;
+  private readonly umbrellaDomeGeo: THREE.ConeGeometry;
+  private readonly umbrellaPoleGeo: THREE.CylinderGeometry;
+  private readonly ringGeo: THREE.RingGeometry;
+  private readonly skinMat: THREE.MeshStandardMaterial;
+  private readonly hairMat: THREE.MeshStandardMaterial;
+  private readonly shoeMat: THREE.MeshStandardMaterial;
+  private readonly leatherMat: THREE.MeshStandardMaterial;
+  private readonly weaponMetalMat: THREE.MeshStandardMaterial;
+  private readonly woodStockMat: THREE.MeshStandardMaterial;
+  private readonly flameTipMat: THREE.MeshStandardMaterial;
+
+  constructor(contactShadowTex: THREE.CanvasTexture) {
+    const g = <T extends THREE.BufferGeometry>(geo: T): T => {
+      this.geos.push(geo);
+      return geo;
+    };
+    const m = <T extends THREE.Material>(mat: T): T => {
+      this.mats.push(mat);
+      return mat;
+    };
+
+    // High-segment automotive tires & alloy rims
+    this.wheelGeo = g(new THREE.CylinderGeometry(5.8, 5.8, 4.4, 18));
+    this.rimOuterGeo = g(new THREE.CylinderGeometry(3.7, 3.7, 4.7, 14));
+    this.rimHubGeo = g(new THREE.CylinderGeometry(1.5, 1.5, 5.0, 8));
+
+    this.headlightConeGeo = g(new THREE.ConeGeometry(22, 115, 14, 1, true));
+    this.headlightConeGeo.translate(0, -57.5, 0);
+    this.headlightConeGeo.rotateZ(Math.PI / 2);
+
+    this.tireMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x13161a, roughness: 0.92, metalness: 0.04 })
+    );
+    this.rimMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xd8e0e6, roughness: 0.2, metalness: 0.9 })
+    );
+    this.chromeMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xe6edf2, roughness: 0.14, metalness: 0.96 })
+    );
+    this.darkTrimMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x1a2026, roughness: 0.72, metalness: 0.22 })
+    );
+    this.exhaustMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x8e99a3, roughness: 0.28, metalness: 0.88 })
+    );
+    this.interiorMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x11151a, roughness: 0.9, metalness: 0.05 })
+    );
+    this.glassMat = m(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0e1c28,
+        roughness: 0.07,
+        metalness: 0.12,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        reflectivity: 0.95,
+        envMapIntensity: 1.8,
+      })
+    );
+    this.headlightMat = m(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff8e0,
+        emissive: 0xfff0c4,
+        emissiveIntensity: 2.2,
+        roughness: 0.15,
+        metalness: 0.1,
+      })
+    );
+    this.headlightBeamMat = m(
+      new THREE.MeshBasicMaterial({
+        color: 0xfff0c2,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      })
+    );
+    this.licensePlateMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xe8e4d5, roughness: 0.45, metalness: 0.2 })
+    );
+    this.teakMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x7a4c28, roughness: 0.42, metalness: 0.08 })
+    );
+
+    this.contactShadowGeo = g(new THREE.PlaneGeometry(1, 1));
+    this.contactShadowGeo.rotateX(-Math.PI / 2);
+    this.contactShadowMat = m(
+      new THREE.MeshBasicMaterial({
+        map: contactShadowTex,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+      })
+    );
+
+    // Organic sculpted character sub-geometries
+    this.thighGeo = g(new THREE.CapsuleGeometry(1.75, 6.4, 5, 8));
+    this.thighGeo.translate(0, -4.6, 0);
+    this.shoeGeo = g(new THREE.BoxGeometry(4.4, 2.0, 2.6));
+    this.shoeGeo.translate(0.9, -8.8, 0);
+
+    this.upperArmGeo = g(new THREE.CapsuleGeometry(1.32, 3.6, 4, 8));
+    this.upperArmGeo.translate(0, -2.6, 0);
+    this.forearmGeo = g(new THREE.CapsuleGeometry(1.12, 3.4, 4, 8));
+    this.forearmGeo.translate(0, -6.2, 0);
+
+    this.torsoGeo = g(new THREE.CylinderGeometry(4.3, 3.5, 9.2, 10));
+    this.pelvisGeo = g(new THREE.CylinderGeometry(3.6, 3.4, 2.6, 10));
+    this.beltGeo = g(new THREE.CylinderGeometry(3.75, 3.75, 1.1, 10));
+    this.collarGeo = g(new THREE.CylinderGeometry(2.6, 3.4, 1.4, 10));
+    this.neckGeo = g(new THREE.CylinderGeometry(1.35, 1.55, 2.4, 8));
+    this.headGeo = g(new THREE.SphereGeometry(3.25, 12, 10));
+    this.hairCapGeo = g(new THREE.SphereGeometry(3.45, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.56));
+    this.shadesGeo = g(new THREE.BoxGeometry(1.2, 1.15, 4.6));
+
+    this.umbrellaDomeGeo = g(new THREE.ConeGeometry(13.5, 5.2, 10));
+    this.umbrellaPoleGeo = g(new THREE.CylinderGeometry(0.4, 0.4, 13, 6));
+    this.ringGeo = g(new THREE.RingGeometry(12.2, 14.8, 24));
+    this.ringGeo.rotateX(-Math.PI / 2);
+
+    this.skinMat = m(
+      new THREE.MeshStandardMaterial({ color: 0xc18154, roughness: 0.68, metalness: 0.02 })
+    );
+    this.hairMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x161314, roughness: 0.82, metalness: 0.06 })
+    );
+    this.shoeMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.65, metalness: 0.12 })
+    );
+    this.leatherMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x2a1c15, roughness: 0.55, metalness: 0.1 })
+    );
+    this.weaponMetalMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x2b343e, roughness: 0.28, metalness: 0.88 })
+    );
+    this.woodStockMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x5c361e, roughness: 0.62, metalness: 0.05 })
+    );
+    this.flameTipMat = m(
+      new THREE.MeshStandardMaterial({
+        color: 0xff9e3d,
+        emissive: 0xff621a,
+        emissiveIntensity: 2.2,
+        roughness: 0.4,
+      })
+    );
+  }
+
+  /**
+   * Builds a realistic sculpted composite 3D vehicle aligned along local +X (front) and seated at y = 0.
+   * Features beveled ExtrudeGeometry body profiles, steerable front wheels, suspension pivot, and glowing lights.
+   */
+  public createVehicle(kind: VehicleKind, castShadow: boolean): VehicleRig {
+    const spec = VEHICLE_SPECS[kind];
+    const len = spec.length;
+    const wid = spec.width;
+    const halfL = len * 0.5;
+    const halfW = wid * 0.5;
+
+    const group = new THREE.Group();
+    const bodyPivot = new THREE.Group();
+    group.add(bodyPivot);
+
+    const baseColor = new THREE.Color(parseHex(spec.primaryColor, 0x4c707d));
+    const accentHex = parseHex(spec.accentColor, 0xff9e3d);
+
+    // Automotive clearcoat metallic paint finish
+    const chassisMat = new THREE.MeshPhysicalMaterial({
+      color: baseColor.clone(),
+      roughness: kind === 'rusty_sedan' ? 0.54 : kind === 'armoured_van' ? 0.45 : 0.2,
+      metalness: kind === 'sports_coupe' ? 0.72 : kind === 'rusty_sedan' ? 0.32 : 0.52,
+      clearcoat: kind === 'rusty_sedan' ? 0.22 : kind === 'armoured_van' ? 0.3 : 1.0,
+      clearcoatRoughness: kind === 'rusty_sedan' ? 0.42 : 0.1,
+      envMapIntensity: 1.55,
+    });
+    this.mats.push(chassisMat);
+
+    const accentMat = new THREE.MeshPhysicalMaterial({
+      color: accentHex,
+      roughness: 0.3,
+      metalness: 0.45,
+      clearcoat: 0.75,
+      clearcoatRoughness: 0.16,
+    });
+    this.mats.push(accentMat);
+
+    const brakeLightMat = new THREE.MeshStandardMaterial({
+      color: 0xb81426,
+      emissive: 0xff1e38,
+      emissiveIntensity: 0.9,
+      roughness: 0.18,
+      metalness: 0.1,
+    });
+    this.mats.push(brakeLightMat);
+
+    // Grounded soft contact shadow under axles
+    const shadowDisc = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
+    shadowDisc.scale.set(len * 1.32, 1, wid * 1.44);
+    shadowDisc.position.y = 0.28;
+    group.add(shadowDisc);
+
+    const wheels: THREE.Mesh[] = [];
+    const frontWheelPivots: THREE.Group[] = [];
+    const headlightCones: THREE.Mesh[] = [];
+    let lightbarRed: THREE.Mesh | undefined;
+    let lightbarBlue: THREE.Mesh | undefined;
+    let sirenRedMat: THREE.MeshStandardMaterial | undefined;
+    let sirenBlueMat: THREE.MeshStandardMaterial | undefined;
+    let wakeMesh: THREE.Mesh | undefined;
+
+    const addWheel = (wx: number, wz: number, radiusScale = 1, isFront = false): void => {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(wx, 5.8 * radiusScale, wz);
+      group.add(steerPivot);
+      if (isFront) frontWheelPivots.push(steerPivot);
+
+      const wheel = new THREE.Mesh(this.wheelGeo, this.tireMat);
+      wheel.rotation.x = Math.PI / 2;
+      wheel.scale.set(radiusScale, 1, radiusScale);
+      wheel.castShadow = castShadow;
+
+      const rim = new THREE.Mesh(this.rimOuterGeo, this.rimMat);
+      const hub = new THREE.Mesh(this.rimHubGeo, this.darkTrimMat);
+      wheel.add(rim, hub);
+      steerPivot.add(wheel);
+      wheels.push(wheel);
+    };
+
+    const addBodyPart = (
+      geo: THREE.BufferGeometry,
+      px: number,
+      py: number,
+      pz: number,
+      mat: THREE.Material,
+      rotX = 0,
+      rotY = 0,
+      rotZ = 0
+    ): THREE.Mesh => {
+      this.geos.push(geo);
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(px, py, pz);
+      mesh.rotation.set(rotX, rotY, rotZ);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = true;
+      bodyPivot.add(mesh);
+      return mesh;
+    };
+
+    const addBox = (
+      sx: number,
+      sy: number,
+      sz: number,
+      px: number,
+      py: number,
+      pz: number,
+      mat: THREE.Material,
+      rotZ = 0
+    ): THREE.Mesh => addBodyPart(new THREE.BoxGeometry(sx, sy, sz), px, py, pz, mat, 0, 0, rotZ);
+
+    if (kind === 'speedboat') {
+      // Sculpted V-hull coastal speedboat with teak deck, curved marine glass & outboard engine
+      const hullGeo = buildExtrudedProfile(
+        [
+          [-halfL * 0.94, 3.0],
+          [halfL * 0.65, 3.0],
+          [halfL * 1.04, 10.6],
+          [halfL * 0.55, 11.4],
+          [-halfL * 0.96, 10.8],
+        ],
+        wid * 0.88,
+        1.1
+      );
+      addBodyPart(hullGeo, 0, 0, 0, chassisMat);
+      // Varnished teakwood foredeck inlay
+      addBox(len * 0.44, 1.4, wid * 0.66, halfL * 0.34, 11.4, 0, this.teakMat);
+      // Racing trim stripe
+      addBox(len * 0.82, 2.0, wid * 0.91, -1, 8.6, 0, accentMat);
+      // Recessed dark cockpit tub + leather bucket seats
+      addBox(len * 0.44, 4.2, wid * 0.68, -halfL * 0.26, 10.2, 0, this.interiorMat);
+      addBox(7.5, 5.5, 7.5, -halfL * 0.16, 12.2, -wid * 0.18, this.leatherMat);
+      addBox(7.5, 5.5, 7.5, -halfL * 0.16, 12.2, wid * 0.18, this.leatherMat);
+      // Raked marine windshield
+      addBox(10, 6.2, wid * 0.74, halfL * 0.08, 13.8, 0, this.glassMat, -0.35);
+      // Stainless bow grab rails
+      addBox(len * 0.36, 0.9, 0.9, halfL * 0.4, 12.6, wid * 0.35, this.chromeMat);
+      addBox(len * 0.36, 0.9, 0.9, halfL * 0.4, 12.6, -wid * 0.35, this.chromeMat);
+      // Sculpted outboard motor cowling
+      addBox(8.5, 11.5, 7.2, -halfL * 0.98, 10.8, 0, this.darkTrimMat);
+      addBox(6.5, 3.0, 7.5, -halfL * 0.98, 15.2, 0, accentMat);
+
+      // Frothy dual-trail water wake
+      const wakeGeo = new THREE.PlaneGeometry(46, wid * 1.25);
+      wakeGeo.rotateX(-Math.PI / 2);
+      this.geos.push(wakeGeo);
+      const wakeMat = new THREE.MeshBasicMaterial({
+        color: 0xd4f4ff,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      });
+      this.mats.push(wakeMat);
+      wakeMesh = new THREE.Mesh(wakeGeo, wakeMat);
+      wakeMesh.position.set(-halfL * 1.48, 0.6, 0);
+      group.add(wakeMesh);
+    } else if (kind === 'scooter') {
+      // Realistic 1987 coastal Italian/Indian scooter (Vespa/Bajaj Chetak style)
+      addWheel(len * 0.34, 0, 0.7, true);
+      addWheel(-len * 0.34, 0, 0.7, false);
+      const frameGeo = buildExtrudedProfile(
+        [
+          [-halfL * 0.85, 6.5],
+          [halfL * 0.42, 5.2],
+          [halfL * 0.62, 18.2],
+          [halfL * 0.32, 18.4],
+          [halfL * 0.14, 8.2],
+          [-halfL * 0.25, 11.8],
+          [-halfL * 0.9, 11.5],
+        ],
+        wid * 0.52,
+        0.9
+      );
+      addBodyPart(frameGeo, 0, 0, 0, chassisMat);
+      // Curved side engine cowls
+      addBox(len * 0.38, 6.2, wid * 0.76, -halfL * 0.44, 9.2, 0, chassisMat);
+      // Stepped leather saddle
+      addBox(len * 0.42, 3.6, wid * 0.56, -halfL * 0.28, 13.4, 0, this.leatherMat);
+      // Chrome handlebars + round headlamp nacelle + tail lamp
+      addBox(2.6, 2.2, wid * 0.96, halfL * 0.44, 19.2, 0, this.chromeMat);
+      addBodyPart(new THREE.CylinderGeometry(2.3, 2.3, 2.4, 10), halfL * 0.54, 18.4, 0, this.headlightMat, 0, 0, Math.PI / 2);
+      addBox(2.0, 2.6, 3.4, -halfL * 0.9, 11.2, 0, brakeLightMat);
+      addBox(8.5, 1.4, 1.4, -halfL * 0.56, 5.5, wid * 0.34, this.exhaustMat);
+    } else if (kind === 'auto_rickshaw') {
+      // Iconic black & yellow Indian 3-wheeler auto-rickshaw
+      addWheel(len * 0.38, 0, 0.78, true);
+      addWheel(-len * 0.3, halfW * 0.9, 0.78, false);
+      addWheel(-len * 0.3, -halfW * 0.9, 0.78, false);
+
+      // Sculpted lower black steel tub + curved front nose fairing
+      const tubGeo = buildExtrudedProfile(
+        [
+          [-halfL * 0.9, 5.8],
+          [halfL * 0.78, 5.8],
+          [halfL * 0.96, 13.8],
+          [halfL * 0.54, 21.8],
+          [halfL * 0.34, 21.8],
+          [halfL * 0.25, 14.5],
+          [-halfL * 0.9, 14.5],
+        ],
+        wid * 0.9,
+        0.9
+      );
+      addBodyPart(tubGeo, 0, 0, 0, chassisMat);
+      // Iconic bright yellow mid-body belt & arched vinyl canopy roof
+      addBox(len * 0.92, 3.4, wid * 0.95, -0.5, 13.2, 0, accentMat);
+      const roofGeo = buildExtrudedProfile(
+        [
+          [-halfL * 0.88, 24.4],
+          [halfL * 0.48, 24.4],
+          [halfL * 0.36, 27.6],
+          [-halfL * 0.78, 27.8],
+        ],
+        wid * 0.92,
+        0.8
+      );
+      addBodyPart(roofGeo, 0, 0, 0, accentMat);
+      // Sloped windshield + tubular canopy stanchions + passenger bench
+      addBox(2.0, 8.2, wid * 0.68, halfL * 0.48, 20.6, 0, this.glassMat, -0.22);
+      addBox(1.5, 10.5, 1.5, -halfL * 0.8, 19.6, halfW * 0.8, this.chromeMat);
+      addBox(1.5, 10.5, 1.5, -halfL * 0.8, 19.6, -halfW * 0.8, this.chromeMat);
+      addBox(8.5, 5.0, wid * 0.78, -halfL * 0.46, 13.2, 0, this.leatherMat);
+      // Center headlamp + twin rear brake lights + rear spare wheel
+      addBodyPart(new THREE.CylinderGeometry(2.6, 2.6, 2.2, 10), halfL * 0.94, 11.4, 0, this.headlightMat, 0, 0, Math.PI / 2);
+      addBox(1.8, 2.8, 3.6, -halfL * 0.9, 10.8, halfW * 0.65, brakeLightMat);
+      addBox(1.8, 2.8, 3.6, -halfL * 0.9, 10.8, -halfW * 0.65, brakeLightMat);
+      addBodyPart(new THREE.CylinderGeometry(4.2, 4.2, 2.6, 12), -halfL * 0.94, 11.2, 0, this.tireMat, 0, 0, Math.PI / 2);
+    } else {
+      // Four-wheel sculpted vehicles (sports_coupe, sedan, rusty_sedan, taxi, police_cruiser, armoured_van, gold_truck)
+      const isHeavy = kind === 'gold_truck' || kind === 'armoured_van';
+      const isSport = kind === 'sports_coupe';
+      const wheelX = len * 0.31;
+      const wheelZ = halfW * 0.92;
+      const wheelScale = isHeavy ? 1.14 : isSport ? 0.96 : 0.94;
+
+      addWheel(wheelX, wheelZ, wheelScale, true);
+      addWheel(wheelX, -wheelZ, wheelScale, true);
+      addWheel(-wheelX, wheelZ, wheelScale, false);
+      addWheel(-wheelX, -wheelZ, wheelScale, false);
+
+      if (kind === 'gold_truck') {
+        // Heavy commercial bullion truck: sloped armored cab + ribbed cargo vault
+        const cabGeo = buildExtrudedProfile(
+          [
+            [halfL * 0.14, 6.2],
+            [halfL * 0.95, 6.2],
+            [halfL * 0.98, 17.5],
+            [halfL * 0.78, 27.5],
+            [halfL * 0.16, 28.0],
+          ],
+          wid * 0.88,
+          1.0
+        );
+        addBodyPart(cabGeo, 0, 0, 0, chassisMat);
+        // Wide windshield + side cab windows
+        addBox(3.0, 8.2, wid * 0.78, halfL * 0.84, 21.8, 0, this.glassMat, -0.22);
+        addBox(len * 0.22, 7.6, wid * 0.92, halfL * 0.5, 21.8, 0, this.glassMat);
+        // Heavy armored bullion vault box with structural ribs
+        addBox(len * 0.64, 26.5, wid * 0.98, -halfL * 0.31, 20.5, 0, accentMat);
+        addBox(len * 0.66, 3.0, wid * 1.01, -halfL * 0.31, 32.8, 0, this.chromeMat);
+        addBox(len * 0.66, 3.0, wid * 1.01, -halfL * 0.31, 8.8, 0, this.darkTrimMat);
+        // Vertical chrome exhaust stacks
+        addBodyPart(new THREE.CylinderGeometry(1.1, 1.1, 22, 8), halfL * 0.12, 22, halfW * 0.94, this.exhaustMat);
+        addBodyPart(new THREE.CylinderGeometry(1.1, 1.1, 22, 8), halfL * 0.12, 22, -halfW * 0.94, this.exhaustMat);
+        // Heavy front grille & bumpers
+        addBox(2.5, 7.2, wid * 0.62, halfL * 0.97, 12.2, 0, this.darkTrimMat);
+        addBox(3.4, 4.2, wid * 1.02, halfL * 0.99, 7.5, 0, this.chromeMat);
+        addBox(3.2, 4.2, wid * 1.02, -halfL * 0.97, 7.5, 0, this.chromeMat);
+      } else if (kind === 'armoured_van') {
+        // Tactical SWAT / bank armored van with beveled nose, slit windshields & roof turret hatch
+        const vanGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.96, 6.4],
+            [halfL * 0.94, 6.4],
+            [halfL * 0.96, 15.8],
+            [halfL * 0.62, 17.5],
+            [halfL * 0.42, 27.6],
+            [-halfL * 0.94, 27.6],
+          ],
+          wid * 0.94,
+          1.1
+        );
+        addBodyPart(vanGeo, 0, 0, 0, chassisMat);
+        // Armored recessed windshield + side armor trim
+        addBox(2.8, 6.8, wid * 0.78, halfL * 0.54, 22.2, 0, this.glassMat, -0.34);
+        addBox(len * 0.88, 2.8, wid * 0.98, 0, 14.5, 0, this.darkTrimMat);
+        // Heavy push bullbar + roof hatch
+        addBox(4.0, 8.0, wid * 0.7, halfL * 0.98, 11.2, 0, this.darkTrimMat);
+        addBodyPart(new THREE.CylinderGeometry(6.2, 6.6, 3.2, 10), -4, 29.2, 0, this.darkTrimMat);
+      } else if (isSport) {
+        // Sleek 1987 low-slung GT Sports Coupe (Ferrari Testarossa / Countach coastal wedge!)
+        const coupeGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.96, 5.2],
+            [halfL * 0.94, 4.8],
+            [halfL * 0.98, 10.6],
+            [halfL * 0.46, 13.0],
+            [halfL * 0.08, 19.6],
+            [-halfL * 0.48, 19.4],
+            [-halfL * 0.94, 14.4],
+          ],
+          wid * 0.94,
+          1.25
+        );
+        addBodyPart(coupeGeo, 0, 0, 0, chassisMat);
+        // Raked front windshield & fastback rear glass
+        addBox(len * 0.24, 1.4, wid * 0.78, halfL * 0.28, 16.5, 0, this.glassMat, -0.48);
+        addBox(len * 0.26, 1.4, wid * 0.76, -halfL * 0.66, 16.8, 0, this.glassMat, 0.36);
+        // Side glass windows
+        addBox(len * 0.38, 5.2, wid * 0.86, -halfL * 0.16, 16.2, 0, this.glassMat);
+        // Side intake strakes (signature 1987 exotic styling)
+        addBox(len * 0.32, 3.8, wid * 0.98, -halfL * 0.18, 9.6, 0, this.darkTrimMat);
+        // Sculpted GT rear spoiler wing + twin stanchions
+        addBox(6.2, 1.5, wid * 0.96, -halfL * 0.86, 19.2, 0, chassisMat, 0.08);
+        addBox(3.4, 4.8, 1.6, -halfL * 0.84, 16.4, halfW * 0.66, this.darkTrimMat);
+        addBox(3.4, 4.8, 1.6, -halfL * 0.84, 16.4, -halfW * 0.66, this.darkTrimMat);
+        // Front chin splitter + rear diffuser + quad chrome exhaust pipes
+        addBox(3.6, 2.0, wid * 0.98, halfL * 0.94, 5.6, 0, this.darkTrimMat);
+        addBox(3.0, 2.8, wid * 0.92, -halfL * 0.95, 6.2, 0, this.darkTrimMat);
+        for (const ez of [-halfW * 0.46, -halfW * 0.26, halfW * 0.26, halfW * 0.46]) {
+          addBodyPart(new THREE.CylinderGeometry(0.95, 0.95, 3.6, 8), -halfL * 0.98, 6.0, ez, this.exhaustMat, 0, 0, Math.PI / 2);
+        }
+        // Aerodynamic side wing mirrors
+        addBox(2.4, 1.8, 3.2, halfL * 0.24, 14.0, halfW * 0.98, chassisMat);
+        addBox(2.4, 1.8, 3.2, halfL * 0.24, 14.0, -halfW * 0.98, chassisMat);
+      } else {
+        // Authentic 1987 Hindustan Ambassador / Premier Padmini Coastal Sedan silhouette
+        const sedanGeo = buildExtrudedProfile(
+          [
+            [-halfL * 0.96, 5.6],
+            [halfL * 0.96, 5.6],
+            [halfL * 0.98, 13.6],
+            [halfL * 0.72, 15.2], // classic rounded Ambassador bonnet arch
+            [halfL * 0.42, 15.0],
+            [halfL * 0.14, 23.0],
+            [-halfL * 0.46, 23.0],
+            [-halfL * 0.74, 15.4],
+            [-halfL * 0.97, 14.4],
+          ],
+          wid * 0.94,
+          1.25
+        );
+        addBodyPart(sedanGeo, 0, 0, 0, chassisMat);
+
+        // Interior cabin silhouette (dashboard, bucket seats & steering wheel visible under glass)
+        addBox(len * 0.14, 4.2, wid * 0.72, halfL * 0.18, 15.8, 0, this.interiorMat);
+        addBox(5.2, 6.2, wid * 0.3, -halfL * 0.08, 17.0, -halfW * 0.32, this.interiorMat);
+        addBox(5.2, 6.2, wid * 0.3, -halfL * 0.08, 17.0, halfW * 0.32, this.interiorMat);
+        addBodyPart(
+          new THREE.TorusGeometry(2.1, 0.38, 6, 12),
+          halfL * 0.12,
+          17.6,
+          halfW * 0.32, // Right-hand drive (India!)
+          this.darkTrimMat,
+          0,
+          Math.PI / 2,
+          0
+        );
+
+        // Raked windshield, rear glass & side cabin greenhouse windows
+        addBox(len * 0.2, 1.5, wid * 0.8, halfL * 0.3, 19.0, 0, this.glassMat, -0.68);
+        addBox(len * 0.19, 1.5, wid * 0.8, -halfL * 0.59, 19.2, 0, this.glassMat, 0.65);
+        addBox(len * 0.46, 6.2, wid * 0.86, -halfL * 0.15, 19.0, 0, this.glassMat);
+
+        // Chrome front grille, chrome bumper overriders & side body molding
+        addBox(2.2, 4.6, wid * 0.54, halfL * 0.97, 10.6, 0, this.darkTrimMat);
+        addBox(2.7, 1.1, wid * 0.58, halfL * 0.98, 11.6, 0, this.chromeMat);
+        addBox(2.7, 0.9, wid * 0.56, halfL * 0.98, 9.8, 0, this.chromeMat);
+        addBox(3.4, 3.2, wid * 1.0, halfL * 0.98, 7.2, 0, this.chromeMat);
+        addBox(3.2, 3.2, wid * 1.0, -halfL * 0.98, 7.2, 0, this.chromeMat);
+        // Classic Ambassador vertical chrome bumper overriders
+        addBox(1.8, 4.6, 1.6, halfL * 1.01, 7.8, halfW * 0.45, this.chromeMat);
+        addBox(1.8, 4.6, 1.6, halfL * 1.01, 7.8, -halfW * 0.45, this.chromeMat);
+        addBox(len * 0.9, 1.6, wid * 0.97, 0, 11.4, 0, accentMat);
+
+        // Round chrome Ambassador headlamp bezels
+        addBodyPart(
+          new THREE.TorusGeometry(2.3, 0.48, 6, 12),
+          halfL * 0.98,
+          11.4,
+          halfW * 0.64,
+          this.chromeMat,
+          0,
+          Math.PI / 2,
+          0
+        );
+        addBodyPart(
+          new THREE.TorusGeometry(2.3, 0.48, 6, 12),
+          halfL * 0.98,
+          11.4,
+          -halfW * 0.64,
+          this.chromeMat,
+          0,
+          Math.PI / 2,
+          0
+        );
+
+        // Side mirrors & chrome exhaust pipe
+        addBox(2.2, 2.0, 2.8, halfL * 0.26, 15.4, halfW * 0.98, this.darkTrimMat);
+        addBox(2.2, 2.0, 2.8, halfL * 0.26, 15.4, -halfW * 0.98, this.darkTrimMat);
+        addBodyPart(new THREE.CylinderGeometry(0.95, 0.95, 4.2, 8), -halfL * 0.98, 6.0, -halfW * 0.52, this.exhaustMat, 0, 0, Math.PI / 2);
+
+        if (kind === 'taxi') {
+          // Iconic 1987 Madras black-and-yellow Ambassador taxi roof cap & illuminated TAXI crown
+          addBox(len * 0.56, 1.4, wid * 0.88, -halfL * 0.16, 23.2, 0, accentMat);
+          const taxiSignMat = new THREE.MeshStandardMaterial({
+            color: 0xffd866,
+            emissive: 0xffb833,
+            emissiveIntensity: 1.5,
+            roughness: 0.25,
+          });
+          this.mats.push(taxiSignMat);
+          addBox(6.8, 3.4, 12.2, -halfL * 0.12, 25.4, 0, taxiSignMat);
+        } else if (kind === 'police_cruiser') {
+          // Heavy front police bullbar + translucent dual-dome roof siren lightbar + whip radio antenna
+          addBox(3.5, 6.8, wid * 0.52, halfL * 1.02, 10.6, 0, this.darkTrimMat);
+          addBodyPart(
+            new THREE.CylinderGeometry(0.22, 0.35, 22, 6),
+            -halfL * 0.78,
+            24,
+            halfW * 0.74,
+            this.chromeMat
+          );
+          sirenRedMat = new THREE.MeshStandardMaterial({
+            color: 0xff2644,
+            emissive: 0xff1e3c,
+            emissiveIntensity: 2.4,
+            roughness: 0.15,
+          });
+          sirenBlueMat = new THREE.MeshStandardMaterial({
+            color: 0x1ea8ff,
+            emissive: 0x00a2ff,
+            emissiveIntensity: 2.4,
+            roughness: 0.15,
+          });
+          this.mats.push(sirenRedMat, sirenBlueMat);
+          const barY = 24.8;
+          addBox(4.8, 2.0, 4.2, -halfL * 0.1, barY, 0, this.chromeMat);
+          lightbarRed = addBox(4.6, 3.2, 7.6, -halfL * 0.1, barY + 0.4, -5.4, sirenRedMat);
+          lightbarBlue = addBox(4.6, 3.2, 7.6, -halfL * 0.1, barY + 0.4, 5.4, sirenBlueMat);
+        }
+      }
+
+      // Twin glowing headlights + dynamic red tail/brake lights + amber corner indicators + license plate
+      const headY = isSport ? 9.4 : isHeavy ? 11.4 : 11.2;
+      const tailY = isSport ? 11.2 : isHeavy ? 11.4 : 11.8;
+      addBox(2.2, 2.8, 5.2, halfL * 0.96, headY, halfW * 0.64, this.headlightMat);
+      addBox(2.2, 2.8, 5.2, halfL * 0.96, headY, -halfW * 0.64, this.headlightMat);
+      addBox(2.2, 2.6, 6.0, -halfL * 0.96, tailY, halfW * 0.62, brakeLightMat);
+      addBox(2.2, 2.6, 6.0, -halfL * 0.96, tailY, -halfW * 0.62, brakeLightMat);
+      addBox(1.2, 2.6, 6.6, -halfL * 0.97, tailY - 2.2, 0, this.licensePlateMat);
+    }
+
+    // Volumetric road headlight beams attached to bodyPivot so they pitch with suspension!
+    if (kind !== 'speedboat') {
+      const coneOffsets =
+        kind === 'scooter' || kind === 'auto_rickshaw' ? [0] : [halfW * 0.56, -halfW * 0.56];
+      for (const cz of coneOffsets) {
+        const cone = new THREE.Mesh(this.headlightConeGeo, this.headlightBeamMat);
+        cone.position.set(halfL * 0.94, 9.2, cz);
+        cone.scale.set(1, 0.2, 1);
+        bodyPivot.add(cone);
+        headlightCones.push(cone);
+      }
+    }
+
+    return {
+      group,
+      bodyPivot,
+      kind,
+      wheels,
+      frontWheelPivots,
+      chassisMat,
+      brakeLightMat,
+      baseColor,
+      headlightCones,
+      lightbarRed,
+      lightbarBlue,
+      sirenRedMat,
+      sirenBlueMat,
+      wakeMesh,
+      prevSpeed: 0,
+      prevAngle: 0,
+      suspPitch: 0,
+      suspRoll: 0,
+      steerAngle: 0,
+    };
+  }
+
+  /**
+   * Builds a realistic organic articulated 3D human figure grounded at y = 0, facing +X.
+   */
+  public createCharacter(
+    variant: CharacterSpriteVariant,
+    isBoss: boolean,
+    castShadow: boolean
+  ): CharacterRig {
+    const group = new THREE.Group();
+    const bodyGroup = new THREE.Group();
+    group.add(bodyGroup);
+
+    const palette = this.resolveCharacterPalette(variant);
+    const shirtMat = new THREE.MeshStandardMaterial({
+      color: palette.shirt,
+      roughness: 0.78,
+      metalness: 0.04,
+    });
+    const pantsMat = new THREE.MeshStandardMaterial({
+      color: palette.pants,
+      roughness: 0.86,
+      metalness: 0.03,
+    });
+    const umbrellaCanopyMat = new THREE.MeshStandardMaterial({
+      color: 0x243447,
+      roughness: 0.45,
+      metalness: 0.08,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x00e5ff,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.mats.push(shirtMat, pantsMat, umbrellaCanopyMat, ringMat);
+
+    // Soft grounded contact shadow
+    const shadowDisc = new THREE.Mesh(this.contactShadowGeo, this.contactShadowMat);
+    shadowDisc.scale.set(21, 1, 21);
+    shadowDisc.position.y = 0.25;
+    group.add(shadowDisc);
+
+    // Subtle ground indicator ring (only shown on key enemies/bosses/VIPs)
+    const ringMesh = new THREE.Mesh(this.ringGeo, ringMat);
+    ringMesh.position.y = 0.55;
+    group.add(ringMesh);
+
+    const scale = isBoss ? 1.2 : 1.0;
+    bodyGroup.scale.setScalar(scale);
+
+    // Articulated organic legs + shoes
+    const makeLeg = (zOffset: number): THREE.Group => {
+      const legGroup = new THREE.Group();
+      legGroup.position.set(0, 9.8, zOffset);
+      const limb = new THREE.Mesh(this.thighGeo, pantsMat);
+      limb.castShadow = castShadow;
+      const shoe = new THREE.Mesh(this.shoeGeo, this.shoeMat);
+      shoe.castShadow = castShadow;
+      legGroup.add(limb, shoe);
+      return legGroup;
+    };
+    const leftLeg = makeLeg(-2.15);
+    const rightLeg = makeLeg(2.15);
+    bodyGroup.add(leftLeg, rightLeg);
+
+    // Articulated upper torso group (enables breathing, stride twist, and forward sprint lean)
+    const torsoGroup = new THREE.Group();
+    torsoGroup.position.set(0, 10.2, 0);
+    bodyGroup.add(torsoGroup);
+
+    const pelvis = new THREE.Mesh(this.pelvisGeo, pantsMat);
+    pelvis.position.y = 0.6;
+    const belt = new THREE.Mesh(this.beltGeo, this.leatherMat);
+    belt.position.y = 1.6;
+    const torso = new THREE.Mesh(this.torsoGeo, shirtMat);
+    torso.position.y = 6.2;
+    torso.scale.set(0.84, 1, 1.12); // broader shoulders along Z, slimmer chest front-to-back
+    torso.castShadow = castShadow;
+    const collar = new THREE.Mesh(this.collarGeo, shirtMat);
+    collar.position.y = 10.9;
+    torsoGroup.add(pelvis, belt, torso, collar);
+
+    // Articulated arms (sleeved upper arm + bare forearm)
+    const makeArm = (zOffset: number): THREE.Group => {
+      const armGroup = new THREE.Group();
+      armGroup.position.set(0.2, 9.6, zOffset);
+      const upper = new THREE.Mesh(this.upperArmGeo, shirtMat);
+      upper.castShadow = castShadow;
+      const fore = new THREE.Mesh(this.forearmGeo, this.skinMat);
+      fore.castShadow = castShadow;
+      armGroup.add(upper, fore);
+      return armGroup;
+    };
+    const leftArm = makeArm(-5.1);
+    const rightArm = makeArm(5.1);
+    torsoGroup.add(leftArm, rightArm);
+
+    // Head group with neck, realistic sculpted skull, hair cap, and optional 1987 aviator shades
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0.2, 11.4, 0);
+    torsoGroup.add(headGroup);
+
+    const neck = new THREE.Mesh(this.neckGeo, this.skinMat);
+    neck.position.y = 0.9;
+    const head = new THREE.Mesh(this.headGeo, this.skinMat);
+    head.position.y = 3.6;
+    head.scale.set(1.0, 1.12, 0.92);
+    head.castShadow = castShadow;
+    // Subtle sculpted nose ridge so silhouettes read naturally in close third-person camera
+    const noseGeo = new THREE.BoxGeometry(1.1, 1.4, 0.9);
+    this.geos.push(noseGeo);
+    const nose = new THREE.Mesh(noseGeo, this.skinMat);
+    nose.position.set(3.2, 3.5, 0);
+    const hair = new THREE.Mesh(this.hairCapGeo, this.hairMat);
+    hair.position.set(-0.2, 4.1, 0);
+    hair.scale.set(1.04, 1.08, 0.96);
+    headGroup.add(neck, head, nose, hair);
+
+    if (variant.startsWith('kai') || isBoss) {
+      const shades = new THREE.Mesh(this.shadesGeo, this.glassMat);
+      shades.position.set(2.9, 3.8, 0);
+      headGroup.add(shades);
+    }
+
+    // Period 1987 Madras character accents: Tamil Nadu Police peaked cap, draped saree pallu, or boss tie
+    if (variant === 'police') {
+      const capCrownGeo = new THREE.CylinderGeometry(3.4, 3.1, 1.9, 10);
+      const capVisorGeo = new THREE.BoxGeometry(2.6, 0.5, 4.4);
+      this.geos.push(capCrownGeo, capVisorGeo);
+      const capCrown = new THREE.Mesh(capCrownGeo, shirtMat);
+      capCrown.position.set(0, 6.6, 0);
+      const capVisor = new THREE.Mesh(capVisorGeo, this.leatherMat);
+      capVisor.position.set(2.6, 5.7, 0);
+      capVisor.rotation.z = -0.18;
+      headGroup.add(capCrown, capVisor);
+    } else if (variant === 'civilian_b') {
+      // Draped Madras cotton saree pallu diagonally across shoulder
+      const palluGeo = new THREE.BoxGeometry(7.2, 1.2, 2.2);
+      this.geos.push(palluGeo);
+      const palluMat = new THREE.MeshStandardMaterial({
+        color: 0xd4a03e,
+        roughness: 0.72,
+        metalness: 0.06,
+      });
+      this.mats.push(palluMat);
+      const pallu = new THREE.Mesh(palluGeo, palluMat);
+      pallu.position.set(0.2, 6.8, -0.4);
+      pallu.rotation.set(0.55, 0.2, 0.65);
+      torsoGroup.add(pallu);
+    } else if (variant === 'boss_rathnavel') {
+      const tieGeo = new THREE.BoxGeometry(0.8, 6.2, 1.2);
+      this.geos.push(tieGeo);
+      const tieMat = new THREE.MeshStandardMaterial({ color: 0x8c1c2c, roughness: 0.45, metalness: 0.12 });
+      this.mats.push(tieMat);
+      const tie = new THREE.Mesh(tieGeo, tieMat);
+      tie.position.set(3.6, 6.4, 0);
+      torsoGroup.add(tie);
+    }
+
+    // Detailed weapon visuals mounted in right hand
+    const weaponGroup = new THREE.Group();
+    weaponGroup.position.set(4.2, 5.2, 4.8);
+    torsoGroup.add(weaponGroup);
+
+    const makeWeaponMesh = (parts: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; pos: [number, number, number] }>) => {
+      const wg = new THREE.Group();
+      for (const p of parts) {
+        this.geos.push(p.geo);
+        const mesh = new THREE.Mesh(p.geo, p.mat);
+        mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
+        wg.add(mesh);
+      }
+      wg.visible = false;
+      weaponGroup.add(wg);
+      return wg;
+    };
+
+    const pipeMesh = makeWeaponMesh([
+      { geo: new THREE.CylinderGeometry(0.65, 0.65, 13.5, 8).rotateZ(Math.PI / 2), mat: this.chromeMat, pos: [4.8, 0, 0] },
+    ]);
+    const pistolMesh = makeWeaponMesh([
+      { geo: new THREE.BoxGeometry(6.5, 1.6, 1.3), mat: this.weaponMetalMat, pos: [2.6, 0.5, 0] },
+      { geo: new THREE.BoxGeometry(1.8, 3.2, 1.2), mat: this.darkTrimMat, pos: [0.4, -1.0, 0] },
+    ]);
+    const smgMesh = makeWeaponMesh([
+      { geo: new THREE.BoxGeometry(9.6, 2.2, 1.6), mat: this.weaponMetalMat, pos: [3.6, 0.4, 0] },
+      { geo: new THREE.BoxGeometry(1.4, 4.5, 1.1), mat: this.darkTrimMat, pos: [4.6, -2.0, 0] },
+      { geo: new THREE.BoxGeometry(1.6, 3.0, 1.2), mat: this.darkTrimMat, pos: [0.4, -1.2, 0] },
+    ]);
+    const shotgunMesh = makeWeaponMesh([
+      { geo: new THREE.CylinderGeometry(0.65, 0.65, 12.5, 8).rotateZ(Math.PI / 2), mat: this.weaponMetalMat, pos: [5.4, 0.6, 0] },
+      { geo: new THREE.BoxGeometry(4.6, 1.8, 1.7), mat: this.woodStockMat, pos: [4.8, -0.3, 0] },
+      { geo: new THREE.BoxGeometry(4.5, 2.2, 1.5), mat: this.woodStockMat, pos: [-1.4, -0.2, 0] },
+    ]);
+    const throwableMesh = makeWeaponMesh([
+      { geo: new THREE.CylinderGeometry(1.1, 1.3, 3.8, 8), mat: this.glassMat, pos: [1.5, 0, 0] },
+      { geo: new THREE.SphereGeometry(0.9, 6, 6), mat: this.flameTipMat, pos: [1.5, 2.4, 0] },
+    ]);
+
+    // Optional realistic monsoon umbrella
+    const umbrellaGroup = new THREE.Group();
+    umbrellaGroup.position.set(0, 15, 0);
+    const pole = new THREE.Mesh(this.umbrellaPoleGeo, this.chromeMat);
+    pole.position.y = 3;
+    const dome = new THREE.Mesh(this.umbrellaDomeGeo, umbrellaCanopyMat);
+    dome.position.y = 9.2;
+    umbrellaGroup.add(pole, dome);
+    umbrellaGroup.visible = false;
+    torsoGroup.add(umbrellaGroup);
+
+    return {
+      group,
+      bodyGroup,
+      torsoGroup,
+      headGroup,
+      leftLeg,
+      rightLeg,
+      leftArm,
+      rightArm,
+      weaponGroup,
+      weaponMeshes: {
+        pipe: pipeMesh,
+        pistol: pistolMesh,
+        smg: smgMesh,
+        shotgun: shotgunMesh,
+        throwable: throwableMesh,
+      },
+      umbrellaGroup,
+      umbrellaCanopyMat,
+      ringMesh,
+      ringMat,
+      shirtMat,
+      pantsMat,
+      baseShirtColor: new THREE.Color(palette.shirt),
+    };
+  }
+
+  public updateCharacterWeaponVisual(rig: CharacterRig, weapon: WeaponId): void {
+    rig.weaponGroup.visible = weapon !== 'fists';
+    rig.weaponMeshes.pipe.visible = weapon === 'pipe';
+    rig.weaponMeshes.pistol.visible = weapon === 'pistol';
+    rig.weaponMeshes.smg.visible = weapon === 'smg';
+    rig.weaponMeshes.shotgun.visible = weapon === 'shotgun';
+    rig.weaponMeshes.throwable.visible = weapon === 'molotov' || weapon === 'grenade';
+  }
+
+  public resolveCharacterPalette(variant: CharacterSpriteVariant): { shirt: number; pants: number } {
+    switch (variant) {
+      case 'kai':
+        return { shirt: 0x1e8ca6, pants: 0x1c2530 }; // Grounded coastal teal linen shirt & charcoal slacks
+      case 'kai_amber':
+        return { shirt: 0xc9732e, pants: 0x242b33 };
+      case 'kai_pink':
+        return { shirt: 0xb8336a, pants: 0x1d1d2b };
+      case 'kai_stealth':
+        return { shirt: 0x26313d, pants: 0x141a21 };
+      case 'police':
+        return { shirt: 0xb89f6d, pants: 0x2d3b4d }; // Realistic khaki Tamil Nadu police uniform
+      case 'boss_rathnavel':
+        return { shirt: 0xebe3cf, pants: 0xe3dbc8 }; // Crisp ivory coastal linen suit
+      case 'ally':
+        return { shirt: 0x287a60, pants: 0x222c33 };
+      case 'enemy_guard':
+        return { shirt: 0x8f2938, pants: 0x1c1f24 };
+      case 'enemy_shark':
+        return { shirt: 0x6b3a7d, pants: 0x212730 };
+      case 'enemy_zafar':
+        return { shirt: 0xa66328, pants: 0x22262e };
+      case 'civilian_b':
+        return { shirt: 0xb87a46, pants: 0x2d3845 };
+      default:
+        return { shirt: 0x4f788f, pants: 0x27313d };
+    }
+  }
+
+  /**
+   * Builds the realistic Marina Lighthouse with masonry tower, balcony gallery, Fresnel glass lantern & rotating beam.
+   */
+  public createLighthouse(): LighthouseRig {
+    const group = new THREE.Group();
+
+    const baseGeo = new THREE.CylinderGeometry(26, 33, 22, 16);
+    const towerGeo = new THREE.CylinderGeometry(14.5, 23, 168, 16);
+    const stripeGeo = new THREE.CylinderGeometry(17.5, 20.1, 46, 16);
+    const galleryGeo = new THREE.CylinderGeometry(22, 18.5, 9, 16);
+    const railGeo = new THREE.TorusGeometry(20.5, 0.9, 6, 20);
+    railGeo.rotateX(Math.PI / 2);
+    const lanternGlassGeo = new THREE.CylinderGeometry(11.5, 11.5, 22, 14);
+    const coreGeo = new THREE.CylinderGeometry(5.5, 5.5, 14, 10);
+    const capGeo = new THREE.ConeGeometry(16, 17, 14);
+    const beamGeo = new THREE.ConeGeometry(96, 680, 16, 1, true);
+    beamGeo.translate(0, -340, 0);
+    beamGeo.rotateZ(Math.PI / 2);
+
+    this.geos.push(baseGeo, towerGeo, stripeGeo, galleryGeo, railGeo, lanternGlassGeo, coreGeo, capGeo, beamGeo);
+
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4a5560, roughness: 0.88, metalness: 0.05 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xdfe6ea, roughness: 0.68, metalness: 0.05 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xb8353f, roughness: 0.62, metalness: 0.08 });
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: 0xfff7d4,
+      emissive: 0xffe494,
+      emissiveIntensity: 3.0,
+      roughness: 0.1,
+    });
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffe8a6,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.mats.push(stoneMat, whiteMat, redMat, beaconMat, beamMat);
+
+    const base = new THREE.Mesh(baseGeo, stoneMat);
+    base.position.y = 11;
+    const tower = new THREE.Mesh(towerGeo, whiteMat);
+    tower.position.y = 104;
+    const stripe = new THREE.Mesh(stripeGeo, redMat);
+    stripe.position.y = 112;
+    const gallery = new THREE.Mesh(galleryGeo, stoneMat);
+    gallery.position.y = 190;
+    const rail = new THREE.Mesh(railGeo, this.darkTrimMat);
+    rail.position.y = 198;
+    const lanternGlass = new THREE.Mesh(lanternGlassGeo, this.glassMat);
+    lanternGlass.position.y = 204;
+    const core = new THREE.Mesh(coreGeo, beaconMat);
+    core.position.y = 204;
+    const cap = new THREE.Mesh(capGeo, redMat);
+    cap.position.y = 223;
+
+    const beamPivot = new THREE.Group();
+    beamPivot.position.y = 204;
+    const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+    beamPivot.add(beamMesh);
+
+    group.add(base, tower, stripe, gallery, rail, lanternGlass, core, cap, beamPivot);
+    return { group, beamPivot, beamMat };
+  }
+
+  public dispose(): void {
+    for (const geo of this.geos) geo.dispose();
+    for (const mat of this.mats) mat.dispose();
+  }
+}
+
+```
+
+### 63. `src/game/render/threeRenderer.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 2,142 · Size: 83,661 bytes
+
+```ts
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { getAccessiblePalette } from '../accessibility';
+import type { CharacterSpriteVariant } from '../assets/palette';
+import { RenderWorldState, lerp, lerpAngle, normalizeAngle } from '../simTypes';
+import type { BuildingRect, DistrictId } from '../types';
+import {
+  BAY_EAST_X,
+  BUILDINGS,
+  DISTRICT_SPLIT_X,
+  DISTRICT_SPLIT_Y,
+  FILM_REELS,
+  LANDMARKS,
+  LAUNDRY_LINES,
+  PALM_TREES,
+  ROADS,
+  SEA_START_Y,
+  SHOPS,
+  STREET_LAMPS,
+  STUNT_RAMPS,
+  VEHICLE_SPECS,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+} from '../worldData';
+import { Renderer, ViewportSize } from './renderer';
+import {
+  buildMadrasArchitecturalDetails,
+  MadrasCityAdditions,
+  updateMadrasCityAmbient,
+} from './cityBuilder';
+import {
+  QualityPresetSpec,
+  RenderDebugStats,
+  resolveQualityPreset,
+} from './qualityPresets';
+import { SkyAtmosphere } from './skyAtmosphere';
+import { computeLunarPosition, SolarPosition } from './solarPosition';
+import { worldToMeters } from '../scale';
+import { createThreeMaterialLibrary, ThreeMaterialLibrary } from './threeMaterials';
+import {
+  CharacterRig,
+  createCobraStreetlampGeometries,
+  createCurvedPalmGeometries,
+  LighthouseRig,
+  ThreeModelFactory,
+  VehicleRig,
+} from './threeModels';
+import {
+  computeChaseCameraPose,
+  dampAngle,
+  resolveCameraBuildingCollision,
+  ViceCameraPreset,
+} from './viceCamera';
+import {
+  computeDynamicFov,
+  computeOrganicCameraJitter,
+  evaluateTitleFlyoverPose,
+} from './cameraModes';
+import { CharacterAnimController } from './characterRig';
+import {
+  buildMadrasStreetLife,
+  MadrasStreetLifeRig,
+  updateMadrasStreetLife,
+} from './madrasStreetLife';
+import { VehicleSuspensionController } from './vehicleRig';
+import {
+  applyMonsoonSurfaceMaterials,
+  evaluateGerstnerWave,
+  evaluateMonsoonLightning,
+} from './waterMonsoon';
+import { createModernPostFxPasses, ModernPostFxPasses } from './modernPostFx';
+
+// Pre-allocated math helpers (zero per-frame GC)
+const _v1 = new THREE.Vector3();
+const _v2 = new THREE.Vector3();
+const _ndc = new THREE.Vector2();
+const _raycaster = new THREE.Raycaster();
+const _aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -16);
+const _hitPoint = new THREE.Vector3();
+const _color = new THREE.Color();
+const _dummy = new THREE.Object3D();
+
+const MAX_RAIN_STREAKS = 620;
+const MAX_PARTICLES = 180;
+const MAX_BULLETS = 80;
+const MAX_SKIDS = 120;
+const MAX_RIPPLES = 36;
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+function parseHex(css: string, fallback: number): number {
+  if (css.startsWith('#')) {
+    const clean = css.slice(1);
+    const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+    const n = Number.parseInt(full, 16);
+    if (!Number.isNaN(n)) return n;
+  }
+  return fallback;
+}
+
+/**
+ * Photorealistic 3D Three.js GTA Vice City-style third-person chase renderer.
+ * Features procedural tangent normal maps, rainwater puddle roughness maps, animated Gerstner ocean waves,
+ * sculpted beveled vehicles with real suspension kinematics & steerable front wheels, organic articulated characters,
+ * curved palm fronds, cobra-head streetlamps with wet-asphalt light pools, and GPU HDR Bloom post-processing.
+ */
+export class ThreeRenderer implements Renderer {
+  public readonly kind = 'webgl3d' as const;
+
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly isSoftwareGl: boolean;
+  private readonly materials: ThreeMaterialLibrary;
+  private readonly models: ThreeModelFactory;
+  private readonly envRT: THREE.WebGLRenderTarget;
+
+  // Hardware GPU Post-Processing (HDR Bloom + AgX Output + FXAA + Modern Cinematic Grade)
+  private readonly composer: EffectComposer | null = null;
+  private readonly bloomPass: UnrealBloomPass | null = null;
+  private readonly postFx: ModernPostFxPasses | null = null;
+
+  private readonly disposableGeos: THREE.BufferGeometry[] = [];
+  private readonly disposableMats: THREE.Material[] = [];
+
+  private viewW = 1280;
+  private viewH = 720;
+  private disposed = false;
+
+  // Lighting & Physical Atmosphere
+  private readonly skyAtmosphere: SkyAtmosphere;
+  private readonly fog: THREE.FogExp2;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly rimLight: THREE.DirectionalLight;
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly dynamicLights: THREE.PointLight[] = [];
+  private madrasCity: MadrasCityAdditions | null = null;
+  private activeQuality: QualityPresetSpec;
+  private appliedQualityId = '';
+  private baseDpr = 1;
+  private smoothFrameMs = 16.67;
+  private lastActiveLightCount = 0;
+  private lastPlayerX = 0;
+  private lastPlayerZ = 0;
+  private lastSolar: SolarPosition | null = null;
+
+  // Static & interactive world refs
+  private readonly reelMeshes: Array<{ id: string; mesh: THREE.Mesh; baseY: number }> = [];
+  private readonly rampMats: Array<{ id: string; mat: THREE.MeshStandardMaterial }> = [];
+  private readonly neonSignMats: Array<{ mat: THREE.MeshStandardMaterial; seed: number }> = [];
+  private readonly shopRings: Array<{ mesh: THREE.Mesh; x: number; z: number }> = [];
+  private lampPoolMat: THREE.MeshBasicMaterial | null = null;
+  private lampLensMat: THREE.MeshStandardMaterial | null = null;
+  private lighthouseRig: LighthouseRig | null = null;
+  private palmCrownInstanced: THREE.InstancedMesh | null = null;
+  private madrasStreetLife: MadrasStreetLifeRig | null = null;
+
+  // Dynamic entity pools & realism kinematic controllers
+  private readonly vehicleRigs = new Map<number, VehicleRig>();
+  private readonly vehicleSuspension = new VehicleSuspensionController();
+  private readonly npcRigs = new Map<number, CharacterRig>();
+  private readonly npcVariants = new Map<number, CharacterSpriteVariant>();
+  private readonly charAnim = new CharacterAnimController();
+  private readonly playerRig: CharacterRig;
+  private playerOutfitCached: CharacterSpriteVariant = 'kai';
+
+  private readonly waypointGroup = new THREE.Group();
+  private readonly waypointBeamMat: THREE.MeshBasicMaterial;
+  private readonly waypointRingMat: THREE.MeshBasicMaterial;
+  private readonly waypointRingMesh: THREE.Mesh;
+
+  private readonly bulletPool: THREE.Mesh[] = [];
+  private readonly particlePool: THREE.Mesh[] = [];
+  private readonly smokePool: THREE.Sprite[] = [];
+  private readonly firePool: THREE.Mesh[] = [];
+  private readonly thrownPool: THREE.Mesh[] = [];
+  private readonly spikePool: THREE.Group[] = [];
+  private readonly bodyPool: THREE.Mesh[] = [];
+  private readonly skidPool: THREE.Mesh[] = [];
+  private readonly ripplePool: THREE.Mesh[] = [];
+  private readonly stealthConePool: THREE.Mesh[] = [];
+  private readonly sniperBeamPool: THREE.Mesh[] = [];
+
+  // 3D rain curtain around the camera
+  private readonly rainLines: THREE.LineSegments;
+  private readonly rainPositions: Float32Array;
+  private readonly rainMat: THREE.LineBasicMaterial;
+
+  // GTA Vice City Third-Person Camera State
+  private cameraYaw = 0;
+  private userOrbitOffset = 0;
+  private userPitchOffset = 0;
+  private userOrbitHoldTimer = 0;
+  private currentEye = new THREE.Vector3(520, 90, 2820);
+  private currentTarget = new THREE.Vector3(520, 24, 2680);
+  private cameraInitialized = false;
+  private prevMode: RenderWorldState['mode'] | null = null;
+  private lastRenderTime = 0;
+
+  constructor(canvas: HTMLCanvasElement, width: number, height: number, dpr: number) {
+    this.isSoftwareGl = detectSoftwareWebGL();
+    this.baseDpr = Math.max(1, dpr);
+    const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
+    this.activeQuality = resolveQualityPreset('auto', this.isSoftwareGl, hwCores);
+    this.viewW = Math.max(320, Math.floor(width));
+    this.viewH = Math.max(240, Math.floor(height));
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // AgX preserves rich 1987 Madras hues and bright neon/headlights without crushing blacks
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.setPixelRatio(Math.min(this.baseDpr, this.activeQuality.pixelRatioCap));
+    this.renderer.setSize(this.viewW, this.viewH, false);
+    this.renderer.shadowMap.enabled = this.activeQuality.shadowsEnabled;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    this.scene = new THREE.Scene();
+    this.fog = new THREE.FogExp2(0x101828, 0.00054);
+    this.scene.fog = this.fog;
+    this.scene.background = new THREE.Color(0x09101c);
+
+    // Initial studio IBL environment map (upgraded dynamically from real sky on Medium+ GPUs)
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    pmrem.dispose();
+
+    this.camera = new THREE.PerspectiveCamera(58, this.viewW / this.viewH, 4, 5200);
+
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    this.materials = createThreeMaterialLibrary(maxAniso);
+    this.models = new ThreeModelFactory(this.materials.contactShadowTex);
+
+    // Physical Atmospheric Scattering Sky + Monsoon Cloud Deck + Night Stars & Moon
+    this.skyAtmosphere = new SkyAtmosphere();
+    this.scene.add(this.skyAtmosphere.group);
+
+    // 3-Point Physically Grounded Outdoor Lighting Rig (Warm Key Sun/Moon + Cool Sky Hemi + Back Rim Fill)
+    this.hemiLight = new THREE.HemisphereLight(0x7ca2cc, 0x262c33, 0.85);
+    this.scene.add(this.hemiLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xffe7c4, 1.55);
+    this.sunLight.castShadow = this.activeQuality.shadowsEnabled;
+    this.sunLight.shadow.mapSize.set(
+      this.activeQuality.shadowMapSize,
+      this.activeQuality.shadowMapSize
+    );
+    this.sunLight.shadow.camera.near = 40;
+    this.sunLight.shadow.camera.far = 1350;
+    this.sunLight.shadow.camera.left = -320;
+    this.sunLight.shadow.camera.right = 320;
+    this.sunLight.shadow.camera.top = 320;
+    this.sunLight.shadow.camera.bottom = -320;
+    this.sunLight.shadow.bias = -0.00035;
+    this.sunLight.shadow.normalBias = 0.025;
+    this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
+
+    // Subtle cool coastal rim backlight (no shadow map cost)
+    this.rimLight = new THREE.DirectionalLight(0x6fa8d9, 0.42);
+    this.scene.add(this.rimLight);
+    this.scene.add(this.rimLight.target);
+
+    // Dynamic real-time PointLight pool (capped at 10 max; active budget governed by QualityPreset)
+    const lightPoolCount = this.isSoftwareGl ? 4 : 10;
+    for (let i = 0; i < lightPoolCount; i++) {
+      const pl = new THREE.PointLight(0xffd699, 0, 280, 1.65);
+      this.scene.add(pl);
+      this.dynamicLights.push(pl);
+    }
+
+    // Build detailed static 3D coastal city
+    this.buildStaticCity();
+
+    // Dedicated Player Rig (Kai)
+    this.playerRig = this.models.createCharacter('kai', false, !this.isSoftwareGl);
+    this.scene.add(this.playerRig.group);
+
+    // Objective Waypoint Beacon Column
+    const beamGeo = this.trackGeo(new THREE.CylinderGeometry(14, 20, 320, 16, 1, true));
+    beamGeo.translate(0, 160, 0);
+    this.waypointBeamMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.2,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const beamMesh = new THREE.Mesh(beamGeo, this.waypointBeamMat);
+    const ringGeo = this.trackGeo(new THREE.RingGeometry(24, 32, 28));
+    ringGeo.rotateX(-Math.PI / 2);
+    this.waypointRingMat = this.trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x00e5ff,
+        transparent: true,
+        opacity: 0.8,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.waypointRingMesh = new THREE.Mesh(ringGeo, this.waypointRingMat);
+    this.waypointRingMesh.position.y = 1.25;
+    this.waypointGroup.add(beamMesh, this.waypointRingMesh);
+    this.waypointGroup.visible = false;
+    this.scene.add(this.waypointGroup);
+
+    // Initialize dynamic object pools
+    this.initPools();
+
+    // 3D falling monsoon rain streak curtain
+    this.rainPositions = new Float32Array(MAX_RAIN_STREAKS * 6);
+    for (let i = 0; i < MAX_RAIN_STREAKS; i++) {
+      const rx = (((i * 197) % 1000) / 1000 - 0.5) * 620;
+      const ry = (i * 73) % 280;
+      const rz = (((i * 353) % 1000) / 1000 - 0.5) * 620;
+      const idx = i * 6;
+      this.rainPositions[idx] = rx;
+      this.rainPositions[idx + 1] = ry;
+      this.rainPositions[idx + 2] = rz;
+      this.rainPositions[idx + 3] = rx - 2.4;
+      this.rainPositions[idx + 4] = ry - 20;
+      this.rainPositions[idx + 5] = rz - 1.1;
+    }
+    const rainGeo = this.trackGeo(new THREE.BufferGeometry());
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
+    this.rainMat = this.trackMat(
+      new THREE.LineBasicMaterial({
+        color: 0xc2e2f2,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+      })
+    );
+    this.rainLines = new THREE.LineSegments(rainGeo, this.rainMat);
+    this.rainLines.frustumCulled = false;
+    this.scene.add(this.rainLines);
+
+    // Setup Modern AAA Post-Processing on hardware GPUs (HDR Bloom + Output + FXAA + Filmic Grade)
+    if (!this.isSoftwareGl) {
+      const pr = Math.min(dpr, this.activeQuality.pixelRatioCap);
+      const composer = new EffectComposer(this.renderer);
+      composer.setPixelRatio(pr);
+      composer.setSize(this.viewW, this.viewH);
+      composer.addPass(new RenderPass(this.scene, this.camera));
+      const bloom = new UnrealBloomPass(
+        new THREE.Vector2(this.viewW, this.viewH),
+        0.36, // subtle cinematic HDR bloom strength
+        0.46, // soft glow spread
+        0.90  // only true HDR emissives (headlights, brake lights, neon, fires) bloom
+      );
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+      const postFx = createModernPostFxPasses(this.viewW, this.viewH, pr);
+      composer.addPass(postFx.fxaaPass);
+      composer.addPass(postFx.gradePass);
+      this.composer = composer;
+      this.bloomPass = bloom;
+      this.postFx = postFx;
+      this.renderer.compile(this.scene, this.camera);
+    }
+  }
+
+  private trackGeo<T extends THREE.BufferGeometry>(g: T): T {
+    this.disposableGeos.push(g);
+    return g;
+  }
+
+  private trackMat<T extends THREE.Material>(m: T): T {
+    this.disposableMats.push(m);
+    return m;
+  }
+
+  public isThirdPerson(): boolean {
+    return true;
+  }
+
+  public getCameraYaw(): number {
+    return this.cameraYaw;
+  }
+
+  public adjustCameraOrbit(deltaYaw: number, deltaPitch: number): void {
+    this.userOrbitOffset = normalizeAngle(this.userOrbitOffset + deltaYaw);
+    this.userPitchOffset = Math.max(-0.14, Math.min(0.34, this.userPitchOffset + deltaPitch));
+    this.userOrbitHoldTimer = 1.25;
+  }
+
+  public screenToWorld(screenX: number, screenY: number): { x: number; y: number } | null {
+    if (this.viewW <= 0 || this.viewH <= 0) return null;
+    _ndc.set((screenX / this.viewW) * 2 - 1, -(screenY / this.viewH) * 2 + 1);
+    _raycaster.setFromCamera(_ndc, this.camera);
+    const hit = _raycaster.ray.intersectPlane(_aimPlane, _hitPoint);
+    if (!hit) return null;
+    return { x: _hitPoint.x, y: _hitPoint.z };
+  }
+
+  public resize(width: number, height: number, dpr: number): void {
+    if (this.disposed) return;
+    this.baseDpr = Math.max(1, dpr);
+    this.viewW = Math.max(320, Math.floor(width));
+    this.viewH = Math.max(240, Math.floor(height));
+    this.camera.aspect = this.viewW / this.viewH;
+    this.camera.updateProjectionMatrix();
+    const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(this.viewW, this.viewH, false);
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+      this.composer.setSize(this.viewW, this.viewH);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.resolution.set(this.viewW, this.viewH);
+    }
+    this.postFx?.resize(this.viewW, this.viewH, pr);
+  }
+
+  public getViewportSize(): ViewportSize {
+    return { width: this.viewW, height: this.viewH };
+  }
+
+  public getDebugStats(): RenderDebugStats {
+    const info = this.renderer.info;
+    const estVramMb = Math.round(
+      (info.memory.textures * 2.8 +
+        info.memory.geometries * 0.14 +
+        (this.activeQuality.shadowsEnabled ? (this.activeQuality.shadowMapSize === 4096 ? 64 : 16) : 0) +
+        (this.composer && this.activeQuality.bloomEnabled ? 28 : 0)) *
+        10
+    ) / 10;
+    return {
+      fps: Math.round(1000 / Math.max(1, this.smoothFrameMs)),
+      frameMs: Math.round(this.smoothFrameMs * 10) / 10,
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      activeLights: this.lastActiveLightCount,
+      estVramMb,
+      preset: this.activeQuality.id.toUpperCase(),
+      isSoftwareGl: this.isSoftwareGl,
+      solarAltDeg: this.lastSolar ? Math.round(this.lastSolar.altitudeDeg * 10) / 10 : 0,
+      solarAzDeg: this.lastSolar ? Math.round(this.lastSolar.azimuthDeg) : 0,
+      colorTempK: this.lastSolar?.colorTempK ?? 5800,
+      worldXMeters: Math.round(worldToMeters(this.lastPlayerX)),
+      worldZMeters: Math.round(worldToMeters(this.lastPlayerZ)),
+    };
+  }
+
+  private applyQualityPreset(state: RenderWorldState): void {
+    const req = state.settings.qualityPreset ?? 'auto';
+    if (req === this.appliedQualityId) return;
+    this.appliedQualityId = req;
+    const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
+    this.activeQuality = resolveQualityPreset(req, this.isSoftwareGl, hwCores);
+
+    const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.shadowMap.enabled = this.activeQuality.shadowsEnabled;
+    this.sunLight.castShadow = this.activeQuality.shadowsEnabled;
+    if (
+      this.sunLight.shadow.mapSize.width !== this.activeQuality.shadowMapSize &&
+      this.activeQuality.shadowsEnabled
+    ) {
+      this.sunLight.shadow.mapSize.set(
+        this.activeQuality.shadowMapSize,
+        this.activeQuality.shadowMapSize
+      );
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+    }
+    if (this.composer) {
+      this.composer.setPixelRatio(pr);
+    }
+    if (this.madrasCity) {
+      this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
+    }
+  }
+
+  private buildStaticCity(): void {
+    const cast = !this.isSoftwareGl;
+
+    // 1. Subdivided Realistic Animated Coastal Ocean extending seamlessly to the horizon
+    const oceanGeo = this.trackGeo(new THREE.PlaneGeometry(18000, 18000, 96, 96));
+    oceanGeo.rotateX(-Math.PI / 2);
+    const ocean = new THREE.Mesh(oceanGeo, this.materials.oceanMat);
+    ocean.position.set(WORLD_WIDTH * 0.5, -4.2, WORLD_HEIGHT * 0.5);
+    ocean.receiveShadow = true;
+    this.scene.add(ocean);
+
+    // Coastal beach sand slope & breakwater foundation under the city
+    const landW = BAY_EAST_X - 80;
+    const landH = SEA_START_Y - 100;
+    const landGeo = this.trackGeo(new THREE.BoxGeometry(landW, 10, landH));
+    const landMesh = new THREE.Mesh(landGeo, this.materials.seawallMat);
+    landMesh.position.set(80 + landW / 2, -5.1, 100 + landH / 2);
+    landMesh.receiveShadow = true;
+    this.scene.add(landMesh);
+
+    // Coastal beach sand shore strip along South Marina & East Bay
+    const southSandGeo = this.trackGeo(new THREE.PlaneGeometry(BAY_EAST_X + 60, 56));
+    southSandGeo.rotateX(-Math.PI / 2);
+    const southSand = new THREE.Mesh(southSandGeo, this.materials.sandMat);
+    southSand.position.set(100 + (BAY_EAST_X - 100) / 2, -2.5, SEA_START_Y + 18);
+    southSand.receiveShadow = true;
+    this.scene.add(southSand);
+
+    const eastSandGeo = this.trackGeo(new THREE.PlaneGeometry(56, SEA_START_Y + 60));
+    eastSandGeo.rotateX(-Math.PI / 2);
+    const eastSand = new THREE.Mesh(eastSandGeo, this.materials.sandMat);
+    eastSand.position.set(BAY_EAST_X + 18, -2.5, 100 + (SEA_START_Y - 100) / 2);
+    eastSand.receiveShadow = true;
+    this.scene.add(eastSand);
+
+    // 2. Four District Normal-Mapped Sidewalk Pavement Zones
+    const addDistrictGround = (district: DistrictId, x: number, y: number, w: number, h: number) => {
+      const geo = this.trackGeo(new THREE.PlaneGeometry(w, h));
+      geo.rotateX(-Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, this.materials.groundMats[district]);
+      mesh.position.set(x + w / 2, 0.05, y + h / 2);
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    };
+    addDistrictGround('old_town', 120, 140, DISTRICT_SPLIT_X - 120, DISTRICT_SPLIT_Y - 140);
+    addDistrictGround('film_street', DISTRICT_SPLIT_X, 140, BAY_EAST_X - DISTRICT_SPLIT_X, DISTRICT_SPLIT_Y - 140);
+    addDistrictGround('harbour_row', 120, DISTRICT_SPLIT_Y, DISTRICT_SPLIT_X - 120, SEA_START_Y - DISTRICT_SPLIT_Y);
+    addDistrictGround('marina_hills', DISTRICT_SPLIT_X, DISTRICT_SPLIT_Y, BAY_EAST_X - DISTRICT_SPLIT_X, SEA_START_Y - DISTRICT_SPLIT_Y);
+
+    // Concrete seawall promenade ledge + instanced coastal bollards
+    const southWallGeo = this.trackGeo(new THREE.BoxGeometry(BAY_EAST_X - 100, 7.5, 22));
+    const southWall = new THREE.Mesh(southWallGeo, this.materials.seawallMat);
+    southWall.position.set(100 + (BAY_EAST_X - 100) / 2, -0.6, SEA_START_Y - 8);
+    southWall.receiveShadow = true;
+    this.scene.add(southWall);
+
+    const eastWallGeo = this.trackGeo(new THREE.BoxGeometry(22, 7.5, SEA_START_Y - 100));
+    const eastWall = new THREE.Mesh(eastWallGeo, this.materials.seawallMat);
+    eastWall.position.set(BAY_EAST_X - 8, -0.6, 100 + (SEA_START_Y - 100) / 2);
+    eastWall.receiveShadow = true;
+    this.scene.add(eastWall);
+
+    // Instanced concrete coastal bollards along the Marina promenade
+    const bollardPts: Array<[number, number]> = [];
+    for (let x = 220; x < BAY_EAST_X - 40; x += 95) {
+      bollardPts.push([x, SEA_START_Y - 12]);
+    }
+    for (let z = 220; z < SEA_START_Y - 40; z += 95) {
+      bollardPts.push([BAY_EAST_X - 12, z]);
+    }
+    if (bollardPts.length > 0) {
+      const bollGeo = this.trackGeo(new THREE.CylinderGeometry(2.0, 2.4, 9.5, 8));
+      bollGeo.translate(0, 4.75, 0);
+      const bollInst = new THREE.InstancedMesh(bollGeo, this.materials.concreteDetailMat, bollardPts.length);
+      bollardPts.forEach(([bx, bz], idx) => {
+        _dummy.position.set(bx, 2.8, bz);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        bollInst.setMatrixAt(idx, _dummy.matrix);
+      });
+      bollInst.instanceMatrix.needsUpdate = true;
+      bollInst.computeBoundingSphere();
+      this.scene.add(bollInst);
+    }
+
+    // 3. Raised Curbs, Wet Puddle-Mapped Monsoon Roads & Zebra Crosswalks at Intersections
+    const hRoads = ROADS.filter((r) => r.orientation === 'h');
+    const vRoads = ROADS.filter((r) => r.orientation === 'v');
+
+    for (const r of ROADS) {
+      const curbGeo = this.trackGeo(new THREE.BoxGeometry(r.w + 18, 1.5, r.h + 18));
+      const curb = new THREE.Mesh(curbGeo, this.materials.curbMat);
+      curb.position.set(r.x + r.w / 2, 0.2, r.y + r.h / 2);
+      curb.receiveShadow = true;
+      this.scene.add(curb);
+
+      const roadGeo = this.trackGeo(new THREE.PlaneGeometry(r.w, r.h));
+      roadGeo.rotateX(-Math.PI / 2);
+      const uv = roadGeo.attributes.uv;
+      const repX = r.orientation === 'h' ? Math.max(1, r.w / 160) : 1;
+      const repY = r.orientation === 'v' ? Math.max(1, r.h / 160) : 1;
+      for (let i = 0; i < uv.count; i++) {
+        uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
+      }
+      const roadMesh = new THREE.Mesh(
+        roadGeo,
+        r.orientation === 'h' ? this.materials.roadMatH : this.materials.roadMatV
+      );
+      roadMesh.position.set(r.x + r.w / 2, 0.92, r.y + r.h / 2);
+      roadMesh.receiveShadow = true;
+      this.scene.add(roadMesh);
+    }
+
+    // Pedestrian Zebra Crosswalks at H/V road intersections
+    const cwGeo = this.trackGeo(new THREE.PlaneGeometry(24, 96));
+    cwGeo.rotateX(-Math.PI / 2);
+    const cwMatrices: THREE.Matrix4[] = [];
+    for (const hr of hRoads) {
+      for (const vr of vRoads) {
+        const ix = vr.x + vr.w / 2;
+        const iz = hr.y + hr.h / 2;
+        if (ix >= hr.x && ix <= hr.x + hr.w && iz >= vr.y && iz <= vr.y + vr.h) {
+          // East & West crosswalk strips across H road
+          _dummy.position.set(vr.x - 16, 1.0, iz);
+          _dummy.rotation.set(0, 0, 0);
+          _dummy.scale.set(1, hr.h / 96, 1);
+          _dummy.updateMatrix();
+          cwMatrices.push(_dummy.matrix.clone());
+
+          _dummy.position.set(vr.x + vr.w + 16, 1.0, iz);
+          _dummy.updateMatrix();
+          cwMatrices.push(_dummy.matrix.clone());
+        }
+      }
+    }
+    if (cwMatrices.length > 0) {
+      const cwInst = new THREE.InstancedMesh(cwGeo, this.materials.crosswalkMat, cwMatrices.length);
+      cwMatrices.forEach((m, i) => cwInst.setMatrixAt(i, m));
+      cwInst.instanceMatrix.needsUpdate = true;
+      cwInst.computeBoundingSphere();
+      this.scene.add(cwInst);
+    }
+
+    // 4. Multi-Layer Realistic 3D Architecture (Podiums, Normal-Mapped Towers, Cornices, Rooftop Penthouses & Neon)
+    const acPositions: Array<{ x: number; y: number; z: number }> = [];
+    const tankPositions: Array<{ x: number; y: number; z: number }> = [];
+    const penthousePositions: Array<{ x: number; y: number; z: number; sx: number; sz: number }> = [];
+    const awningPositions: Array<{ x: number; y: number; z: number; w: number; rotY: number; color: number }> = [];
+
+    for (const b of BUILDINGS) {
+      const h = 82 + b.heightOffset * 4.6;
+      const cx = b.x + b.w / 2;
+      const cz = b.y + b.h / 2;
+
+      // Ground-floor dark concrete/stone commercial podium (adds grounded human-scale street detail)
+      const podH = 22;
+      const podGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 2.5, podH, b.h + 2.5));
+      const podMesh = new THREE.Mesh(podGeo, this.materials.podiumMat);
+      podMesh.position.set(cx, podH / 2, cz);
+      podMesh.castShadow = cast;
+      podMesh.receiveShadow = true;
+      this.scene.add(podMesh);
+
+      // Projecting first-floor architectural cornice band
+      const bandGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 6, 3.4, b.h + 6));
+      const bandMesh = new THREE.Mesh(bandGeo, this.materials.concreteDetailMat);
+      bandMesh.position.set(cx, podH + 1.5, cz);
+      this.scene.add(bandMesh);
+
+      // Upper main architectural tower with paired Albedo + Normal + Roughness + Emissive maps
+      const upperH = Math.max(36, h - podH);
+      const bGeo = this.trackGeo(new THREE.BoxGeometry(b.w, upperH, b.h));
+      const sideMat = this.materials.facadeMats[b.district];
+      const roofMat = this.materials.roofMats[b.district];
+
+      const uvAttr = bGeo.attributes.uv;
+      const normAttr = bGeo.attributes.normal;
+      for (let i = 0; i < uvAttr.count; i++) {
+        const nx = Math.abs(normAttr.getX(i));
+        const ny = Math.abs(normAttr.getY(i));
+        if (ny < 0.5) {
+          const spanW = nx > 0.5 ? b.h : b.w;
+          uvAttr.setXY(
+            i,
+            uvAttr.getX(i) * Math.max(1, Math.round(spanW / 86)),
+            uvAttr.getY(i) * Math.max(1, Math.round(upperH / 76))
+          );
+        }
+      }
+
+      const bMesh = new THREE.Mesh(bGeo, [sideMat, sideMat, roofMat, roofMat, sideMat, sideMat]);
+      bMesh.position.set(cx, podH + upperH / 2, cz);
+      bMesh.castShadow = cast;
+      bMesh.receiveShadow = true;
+      this.scene.add(bMesh);
+
+      // Rooftop concrete parapet lip
+      const paraGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 5, 5.2, b.h + 5));
+      const para = new THREE.Mesh(paraGeo, this.materials.concreteDetailMat);
+      para.position.set(cx, h + 1.8, cz);
+      this.scene.add(para);
+
+      // Rooftop mechanicals (stairwell penthouse, chiller AC units, coastal water tanks)
+      if (b.w >= 110 && b.h >= 72) {
+        acPositions.push({ x: b.x + 28, y: h + 8.5, z: b.y + 28 });
+        tankPositions.push({ x: b.x + b.w - 30, y: h + 12, z: b.y + 30 });
+        if (b.w >= 150 && b.h >= 100) {
+          penthousePositions.push({
+            x: cx,
+            y: h + 11.5,
+            z: cz,
+            sx: Math.min(48, b.w * 0.28),
+            sz: Math.min(42, b.h * 0.28),
+          });
+        }
+      }
+
+      // Ground-floor shop awnings for tea stalls & landmark buildings
+      if (b.isTeaStall || b.neonSign) {
+        const awColor = b.isTeaStall ? 0xa63c2e : b.district === 'film_street' ? 0x26486e : 0x285449;
+        awningPositions.push({
+          x: cx,
+          y: 19.5,
+          z: b.y + b.h + 5.5,
+          w: Math.min(b.w * 0.72, 110),
+          rotY: 0,
+          color: awColor,
+        });
+      }
+
+      // Glowing 1987 Dual-Script Neon Sign mounted inside a dark steel lightbox frame
+      if (b.neonSign) {
+        const sign = b.neonSign;
+        const signTex = this.materials.createNeonSignTexture(sign.text, sign.subText, sign.color);
+        const signW = Math.min(Math.max(94, sign.text.length * 8.5), Math.max(b.w, b.h) * 0.9);
+        const signH = sign.subText ? 26 : 19;
+
+        const signGroup = new THREE.Group();
+        const boxGeo = this.trackGeo(new THREE.BoxGeometry(signW + 4, signH + 4, 4.2));
+        const boxMesh = new THREE.Mesh(boxGeo, this.materials.podiumMat);
+        boxMesh.position.z = -2.2;
+
+        const faceGeo = this.trackGeo(new THREE.PlaneGeometry(signW, signH));
+        const signMat = this.trackMat(
+          new THREE.MeshStandardMaterial({
+            map: signTex,
+            emissive: 0xffffff,
+            emissiveMap: signTex,
+            emissiveIntensity: 1.45,
+            roughness: 0.2,
+            metalness: 0.1,
+          })
+        );
+        const faceMesh = new THREE.Mesh(faceGeo, signMat);
+        signGroup.add(boxMesh, faceMesh);
+
+        const sy = Math.min(h - 18, Math.max(38, h * 0.52));
+        const pad = 4.6;
+        if (sign.side === 'top') {
+          signGroup.position.set(cx, sy, b.y - pad);
+          signGroup.rotation.y = Math.PI;
+        } else if (sign.side === 'left') {
+          signGroup.position.set(b.x - pad, sy, cz);
+          signGroup.rotation.y = -Math.PI / 2;
+        } else if (sign.side === 'right') {
+          signGroup.position.set(b.x + b.w + pad, sy, cz);
+          signGroup.rotation.y = Math.PI / 2;
+        } else {
+          signGroup.position.set(cx, sy, b.y + b.h + pad);
+        }
+        this.scene.add(signGroup);
+        this.neonSignMats.push({ mat: signMat, seed: b.x * 0.13 + b.y * 0.07 });
+      }
+    }
+
+    // Instanced Rooftop Mechanicals & Street Awnings
+    if (acPositions.length > 0) {
+      const acGeo = this.trackGeo(new THREE.BoxGeometry(18, 11, 15));
+      const acMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x6f7c87, roughness: 0.55, metalness: 0.48 })
+      );
+      const acInst = new THREE.InstancedMesh(acGeo, acMat, acPositions.length);
+      acPositions.forEach((p, idx) => {
+        _dummy.position.set(p.x, p.y, p.z);
+        _dummy.rotation.set(0, (idx % 4) * (Math.PI / 2), 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        acInst.setMatrixAt(idx, _dummy.matrix);
+      });
+      acInst.instanceMatrix.needsUpdate = true;
+      acInst.computeBoundingSphere();
+      this.scene.add(acInst);
+    }
+    if (tankPositions.length > 0) {
+      const tankGeo = this.trackGeo(new THREE.CylinderGeometry(11, 11, 19, 12));
+      const tankMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x3b5970, roughness: 0.48, metalness: 0.35 })
+      );
+      const tankInst = new THREE.InstancedMesh(tankGeo, tankMat, tankPositions.length);
+      tankPositions.forEach((p, idx) => {
+        _dummy.position.set(p.x, p.y, p.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        tankInst.setMatrixAt(idx, _dummy.matrix);
+      });
+      tankInst.instanceMatrix.needsUpdate = true;
+      tankInst.computeBoundingSphere();
+      this.scene.add(tankInst);
+    }
+    if (penthousePositions.length > 0) {
+      const phGeo = this.trackGeo(new THREE.BoxGeometry(1, 18, 1));
+      const phInst = new THREE.InstancedMesh(phGeo, this.materials.concreteDetailMat, penthousePositions.length);
+      penthousePositions.forEach((p, idx) => {
+        _dummy.position.set(p.x, p.y, p.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.set(p.sx, 1, p.sz);
+        _dummy.updateMatrix();
+        phInst.setMatrixAt(idx, _dummy.matrix);
+      });
+      phInst.instanceMatrix.needsUpdate = true;
+      phInst.computeBoundingSphere();
+      this.scene.add(phInst);
+    }
+    if (awningPositions.length > 0) {
+      const awGeo = this.trackGeo(new THREE.BoxGeometry(1, 1.8, 12));
+      const awMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.05 })
+      );
+      const awInst = new THREE.InstancedMesh(awGeo, awMat, awningPositions.length);
+      awningPositions.forEach((a, idx) => {
+        _dummy.position.set(a.x, a.y, a.z);
+        _dummy.rotation.set(0.24, a.rotY, 0);
+        _dummy.scale.set(a.w, 1, 1);
+        _dummy.updateMatrix();
+        awInst.setMatrixAt(idx, _dummy.matrix);
+        _color.setHex(a.color);
+        awInst.setColorAt(idx, _color);
+      });
+      awInst.instanceMatrix.needsUpdate = true;
+      if (awInst.instanceColor) awInst.instanceColor.needsUpdate = true;
+      awInst.computeBoundingSphere();
+      this.scene.add(awInst);
+    }
+
+    // 5. Realistic Curved Coconut Palm Trees (Curved Tube Trunks + 11 Arching Pinnate Fronds + Coconuts)
+    if (PALM_TREES.length > 0) {
+      const palmGeos = createCurvedPalmGeometries();
+      this.trackGeo(palmGeos.trunkGeo);
+      this.trackGeo(palmGeos.crownGeo);
+      this.trackGeo(palmGeos.coconutGeo);
+
+      const trunkMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x6b523e, roughness: 0.92, metalness: 0.02 })
+      );
+      const crownMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.65,
+          metalness: 0.04,
+          side: THREE.DoubleSide,
+        })
+      );
+      const cocoMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x4d351f, roughness: 0.85, metalness: 0.03 })
+      );
+
+      const trunkInst = new THREE.InstancedMesh(palmGeos.trunkGeo, trunkMat, PALM_TREES.length);
+      const crownInst = new THREE.InstancedMesh(palmGeos.crownGeo, crownMat, PALM_TREES.length);
+      const cocoInst = new THREE.InstancedMesh(palmGeos.coconutGeo, cocoMat, PALM_TREES.length);
+      trunkInst.castShadow = cast;
+      crownInst.castShadow = cast;
+
+      PALM_TREES.forEach((palm, idx) => {
+        const s = 0.85 + (palm.r / 24) * 0.32;
+        const yaw = (idx * 2.17 + palm.x * 0.01) % (Math.PI * 2);
+        _dummy.position.set(palm.x, 0, palm.y);
+        _dummy.rotation.set(0, yaw, 0);
+        _dummy.scale.set(s, s, s);
+        _dummy.updateMatrix();
+        trunkInst.setMatrixAt(idx, _dummy.matrix);
+        crownInst.setMatrixAt(idx, _dummy.matrix);
+        cocoInst.setMatrixAt(idx, _dummy.matrix);
+        _color.setHex(idx % 3 === 0 ? 0x265c34 : idx % 3 === 1 ? 0x2f6939 : 0x1f4f2d);
+        crownInst.setColorAt(idx, _color);
+      });
+      trunkInst.instanceMatrix.needsUpdate = true;
+      crownInst.instanceMatrix.needsUpdate = true;
+      cocoInst.instanceMatrix.needsUpdate = true;
+      if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      crownInst.computeBoundingSphere();
+      cocoInst.computeBoundingSphere();
+      this.scene.add(trunkInst, crownInst, cocoInst);
+      this.palmCrownInstanced = crownInst;
+    }
+
+    // 6. Realistic Galvanized Cobra-Head Streetlamps + Wet-Road Sodium Light Pools
+    if (STREET_LAMPS.length > 0) {
+      const lampGeos = createCobraStreetlampGeometries();
+      this.trackGeo(lampGeos.poleGeo);
+      this.trackGeo(lampGeos.armGeo);
+      this.trackGeo(lampGeos.housingGeo);
+      this.trackGeo(lampGeos.lensGeo);
+
+      const poleMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x4b5763, roughness: 0.42, metalness: 0.78 })
+      );
+      const housingMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x2c353d, roughness: 0.52, metalness: 0.65 })
+      );
+      this.lampLensMat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff0cc,
+          emissive: 0xffc66e,
+          emissiveIntensity: 2.2,
+          roughness: 0.15,
+        })
+      );
+
+      const poolGeo = this.trackGeo(new THREE.PlaneGeometry(92, 92));
+      poolGeo.rotateX(-Math.PI / 2);
+      this.lampPoolMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: this.materials.lampPoolTex,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+
+      const poleInst = new THREE.InstancedMesh(lampGeos.poleGeo, poleMat, STREET_LAMPS.length);
+      const armInst = new THREE.InstancedMesh(lampGeos.armGeo, poleMat, STREET_LAMPS.length);
+      const housingInst = new THREE.InstancedMesh(lampGeos.housingGeo, housingMat, STREET_LAMPS.length);
+      const lensInst = new THREE.InstancedMesh(lampGeos.lensGeo, this.lampLensMat, STREET_LAMPS.length);
+      const poolInst = new THREE.InstancedMesh(poolGeo, this.lampPoolMat, STREET_LAMPS.length);
+
+      STREET_LAMPS.forEach((lamp, idx) => {
+        // Point mast arm cleanly out toward the road
+        const yaw = (idx % 2 === 0 ? 0 : Math.PI) + ((idx % 4) >= 2 ? Math.PI / 2 : 0);
+        _dummy.position.set(lamp.x, 0, lamp.y);
+        _dummy.rotation.set(0, yaw, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        poleInst.setMatrixAt(idx, _dummy.matrix);
+        armInst.setMatrixAt(idx, _dummy.matrix);
+        housingInst.setMatrixAt(idx, _dummy.matrix);
+        lensInst.setMatrixAt(idx, _dummy.matrix);
+
+        // Ground light pool centered under the cantilevered luminaire head
+        const poolX = lamp.x + Math.cos(-yaw) * 18;
+        const poolZ = lamp.y + Math.sin(-yaw) * 18;
+        _dummy.position.set(poolX, 1.08, poolZ);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.updateMatrix();
+        poolInst.setMatrixAt(idx, _dummy.matrix);
+
+        _color.setHex(parseHex(lamp.color, 0xffb35c));
+        poolInst.setColorAt(idx, _color);
+      });
+
+      poleInst.instanceMatrix.needsUpdate = true;
+      armInst.instanceMatrix.needsUpdate = true;
+      housingInst.instanceMatrix.needsUpdate = true;
+      lensInst.instanceMatrix.needsUpdate = true;
+      poolInst.instanceMatrix.needsUpdate = true;
+      if (poolInst.instanceColor) poolInst.instanceColor.needsUpdate = true;
+      poleInst.computeBoundingSphere();
+      armInst.computeBoundingSphere();
+      housingInst.computeBoundingSphere();
+      lensInst.computeBoundingSphere();
+      poolInst.computeBoundingSphere();
+      this.scene.add(poleInst, armInst, housingInst, lensInst, poolInst);
+    }
+
+    // 7. Stunt Ramps (Concrete/steel angled stunt wedges with hazard chevrons)
+    for (const ramp of STUNT_RAMPS) {
+      const shape = new THREE.Shape();
+      shape.moveTo(-ramp.length / 2, 0);
+      shape.lineTo(ramp.length / 2, 0);
+      shape.lineTo(ramp.length / 2, 16);
+      shape.closePath();
+      const geo = this.trackGeo(
+        new THREE.ExtrudeGeometry(shape, { depth: ramp.width, bevelEnabled: true, bevelSize: 0.4, bevelThickness: 0.4 })
+      );
+      geo.translate(0, 0, -ramp.width / 2);
+      const mat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xd97b29,
+          emissive: 0x7a3808,
+          emissiveIntensity: 0.32,
+          roughness: 0.58,
+          metalness: 0.35,
+        })
+      );
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(ramp.x, 0.85, ramp.y);
+      mesh.rotation.y = -ramp.angle;
+      mesh.castShadow = cast;
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+      this.rampMats.push({ id: ramp.id, mat });
+    }
+
+    // 8. Spinning Golden 1987 Film Reels
+    const reelGeo = this.trackGeo(new THREE.TorusGeometry(8.5, 2.4, 10, 20));
+    const reelMat = this.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd166,
+        emissive: 0xff9e3d,
+        emissiveIntensity: 1.15,
+        roughness: 0.2,
+        metalness: 0.92,
+      })
+    );
+    for (const reel of FILM_REELS) {
+      const mesh = new THREE.Mesh(reelGeo, reelMat);
+      mesh.position.set(reel.x, 18, reel.y);
+      this.scene.add(mesh);
+      this.reelMeshes.push({ id: reel.id, mesh, baseY: 18 });
+    }
+
+    // 9. Shop & Safehouse Ground Markers
+    const shopRingGeo = this.trackGeo(new THREE.RingGeometry(18, 24, 24));
+    shopRingGeo.rotateX(-Math.PI / 2);
+    for (const shop of SHOPS) {
+      const mat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: parseHex(shop.accent, 0x00e5ff),
+          transparent: true,
+          opacity: 0.65,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      const ring = new THREE.Mesh(shopRingGeo, mat);
+      ring.position.set(shop.x, 1.25, shop.y);
+      this.scene.add(ring);
+      this.shopRings.push({ mesh: ring, x: shop.x, z: shop.y });
+    }
+
+    // 10. Hanging Old Town Laundry Lines
+    const linePts: number[] = [];
+    for (const line of LAUNDRY_LINES) {
+      linePts.push(line.x1, 56, line.y1, line.x2, 56, line.y2);
+    }
+    if (linePts.length > 0) {
+      const lGeo = this.trackGeo(new THREE.BufferGeometry());
+      lGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePts, 3));
+      const lMat = this.trackMat(
+        new THREE.LineBasicMaterial({ color: 0xc2cfd6, transparent: true, opacity: 0.42 })
+      );
+      this.scene.add(new THREE.LineSegments(lGeo, lMat));
+    }
+
+    // 11. Marina Lighthouse Landmark
+    const lh = LANDMARKS.lighthouse;
+    if (lh) {
+      this.lighthouseRig = this.models.createLighthouse();
+      this.lighthouseRig.group.position.set(lh.x, 0, lh.y + 38);
+      this.scene.add(this.lighthouseRig.group);
+    }
+
+    // 12. 1987 Madras Modular Architectural Landmarks, Indo-Saracenic Domes, LIC Tower,
+    // Mylapore Gopuram, Cinema Hoardings, Harbour Cranes, Catenary Wires & Coastal Crows
+    this.madrasCity = buildMadrasArchitecturalDetails(
+      this.scene,
+      this.materials,
+      cast,
+      (g) => this.trackGeo(g),
+      (m) => this.trackMat(m)
+    );
+    this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
+
+    // 13. 1987 Madras Street Life (Chai Kadai tea stalls, Pallavan bus stops, stray cows, beach kites)
+    this.madrasStreetLife = buildMadrasStreetLife(
+      this.scene,
+      cast,
+      (g) => this.trackGeo(g),
+      (m) => this.trackMat(m)
+    );
+  }
+
+  private initPools(): void {
+    // High-visibility hot tracer bullets (HDR emissive blooms cleanly)
+    const bulletGeo = this.trackGeo(new THREE.BoxGeometry(20, 1.4, 1.4));
+    for (let i = 0; i < MAX_BULLETS; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffe082,
+          emissive: 0xffc145,
+          emissiveIntensity: 2.6,
+          roughness: 0.2,
+        })
+      );
+      const mesh = new THREE.Mesh(bulletGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.bulletPool.push(mesh);
+    }
+
+    // Sparks / debris particles
+    const partGeo = this.trackGeo(new THREE.SphereGeometry(2.8, 6, 6));
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshBasicMaterial({ color: 0xffb35c, transparent: true, opacity: 0.9 })
+      );
+      const mesh = new THREE.Mesh(partGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.particlePool.push(mesh);
+    }
+
+    // Realistic soft billowing tire/explosion smoke sprites
+    for (let i = 0; i < 64; i++) {
+      const smMat = this.trackMat(
+        new THREE.SpriteMaterial({
+          map: this.materials.smokeTex,
+          color: 0xb8c0c9,
+          transparent: true,
+          opacity: 0.4,
+          depthWrite: false,
+        })
+      );
+      const sp = new THREE.Sprite(smMat);
+      sp.visible = false;
+      this.scene.add(sp);
+      this.smokePool.push(sp);
+    }
+
+    // Realistic 3D tire skid marks on asphalt
+    const skidGeo = this.trackGeo(new THREE.PlaneGeometry(1, 3.6));
+    skidGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < MAX_SKIDS; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x090b0e,
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        })
+      );
+      const mesh = new THREE.Mesh(skidGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.skidPool.push(mesh);
+    }
+
+    // 3D rain puddle splash ripples on wet streets
+    const ripGeo = this.trackGeo(new THREE.PlaneGeometry(18, 18));
+    ripGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: this.materials.rippleTex,
+          transparent: true,
+          opacity: 0.45,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const mesh = new THREE.Mesh(ripGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.ripplePool.push(mesh);
+    }
+
+    const fireGeo = this.trackGeo(new THREE.CylinderGeometry(0.85, 1.15, 18, 12, 1, true));
+    fireGeo.translate(0, 9, 0);
+    for (let i = 0; i < 12; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xff6b2b,
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      const mesh = new THREE.Mesh(fireGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.firePool.push(mesh);
+    }
+
+    const thrownGeo = this.trackGeo(new THREE.SphereGeometry(4.0, 8, 6));
+    for (let i = 0; i < 12; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xff9e3d,
+          emissive: 0xff6b1a,
+          emissiveIntensity: 1.8,
+          roughness: 0.3,
+        })
+      );
+      const mesh = new THREE.Mesh(thrownGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.thrownPool.push(mesh);
+    }
+
+    const spikeBarGeo = this.trackGeo(new THREE.BoxGeometry(1, 2.5, 1));
+    const spikeMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x263544, roughness: 0.35, metalness: 0.85 })
+    );
+    const hazardMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.2 })
+    );
+    for (let i = 0; i < 10; i++) {
+      const g = new THREE.Group();
+      const bar = new THREE.Mesh(spikeBarGeo, spikeMat);
+      bar.position.y = 1.5;
+      const capL = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5, 4, 8)), hazardMat);
+      const capR = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(5, 4, 8)), hazardMat);
+      g.add(bar, capL, capR);
+      g.visible = false;
+      this.scene.add(g);
+      this.spikePool.push(g);
+    }
+
+    const bodyGeo = this.trackGeo(new THREE.CapsuleGeometry(3.2, 13, 4, 8));
+    bodyGeo.rotateZ(Math.PI / 2);
+    for (let i = 0; i < 24; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x38434f, roughness: 0.85, transparent: true, opacity: 0.92 })
+      );
+      const mesh = new THREE.Mesh(bodyGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.bodyPool.push(mesh);
+    }
+
+    // Stealth vision cone pool
+    const coneGeo = this.trackGeo(new THREE.CircleGeometry(1, 16, -0.54, 1.08));
+    coneGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 16; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0x00e5ff,
+          transparent: true,
+          opacity: 0.2,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+      );
+      const mesh = new THREE.Mesh(coneGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.stealthConePool.push(mesh);
+    }
+
+    const laserGeo = this.trackGeo(new THREE.BoxGeometry(440, 1.0, 1.0));
+    laserGeo.translate(220, 0, 0);
+    for (let i = 0; i < 8; i++) {
+      const mat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xff2e54,
+          transparent: true,
+          opacity: 0.78,
+        })
+      );
+      const mesh = new THREE.Mesh(laserGeo, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.sniperBeamPool.push(mesh);
+    }
+  }
+
+  public render(state: RenderWorldState, alpha: number): void {
+    if (this.disposed) return;
+
+    const now = typeof performance !== 'undefined' ? performance.now() * 0.001 : state.worldTime;
+    const dt = this.lastRenderTime > 0 ? Math.min(0.05, Math.max(0.001, now - this.lastRenderTime)) : 1 / 60;
+    this.lastRenderTime = now;
+    this.smoothFrameMs = this.smoothFrameMs * 0.9 + dt * 1000 * 0.1;
+
+    this.applyQualityPreset(state);
+
+    const t = Math.max(0, Math.min(1, alpha));
+    const env = state.environment;
+    const reducedFlashing = Boolean(state.settings.reducedFlashing);
+    const cbPalette = getAccessiblePalette(state.settings.colorblindMode);
+
+    // 1. Update procedural PBR materials, ocean waves, physical Madras sky & solar lighting
+    this.materials.updateEnvironmentMaterials(
+      env.wetness,
+      env.nightLightStrength,
+      state.worldTime,
+      env.clockHours
+    );
+    this.updateAtmosphereAndLights(state, t);
+
+    // Modulate streetlamp ground light pools & bloom with day/night + quality preset
+    if (this.lampPoolMat) {
+      this.lampPoolMat.opacity = env.nightLightStrength * (0.45 + env.wetness * 0.28);
+    }
+    if (this.lampLensMat) {
+      this.lampLensMat.emissiveIntensity = 0.2 + env.nightLightStrength * 2.4;
+    }
+    if (this.bloomPass) {
+      this.bloomPass.strength =
+        (0.24 + env.nightLightStrength * 0.2) * this.activeQuality.bloomStrengthScale;
+    }
+
+    // 2. Sync Realistic 3D Vehicles with Suspension Pitch/Roll, Steerable Front Wheels & Brake Lights
+    const activeVehIds = new Set<number>();
+    let lightIdx = 0;
+    const px = lerp(state.player.prevX, state.player.x, t);
+    const py = lerp(state.player.prevY, state.player.y, t);
+    this.lastPlayerX = px;
+    this.lastPlayerZ = py;
+
+    let playerVehSpeedRatio = 0;
+    let playerVehElev = 0;
+    let playerVehAngle = lerpAngle(state.player.prevAngle, state.player.angle, t);
+    let playerVehVx = state.player.vx;
+    let playerVehVy = state.player.vy;
+
+    for (const v of state.vehicles) {
+      activeVehIds.add(v.id);
+      const vx = lerp(v.prevX, v.x, t);
+      const vy = lerp(v.prevY, v.y, t);
+      const vAngle = lerpAngle(v.prevAngle, v.angle, t);
+
+      let rig = this.vehicleRigs.get(v.id);
+      if (!rig || rig.kind !== v.kind) {
+        if (rig) this.scene.remove(rig.group);
+        rig = this.models.createVehicle(v.kind, !this.isSoftwareGl);
+        rig.prevAngle = vAngle;
+        this.scene.add(rig.group);
+        this.vehicleRigs.set(v.id, rig);
+      }
+
+      const air = v.airTimer > 0 ? Math.sin((v.airTimer / 0.85) * Math.PI) : 0;
+      const spec = VEHICLE_SPECS[v.kind];
+      const spd = Math.hypot(v.vx, v.vy);
+      const forwardSign = v.vx * Math.cos(vAngle) + v.vy * Math.sin(vAngle) >= -5 ? 1 : -1;
+      const signedSpd = spd * forwardSign;
+      const hpRatio = Math.max(0, Math.min(1, v.hp / Math.max(1, v.maxHp)));
+
+      // Second-order spring-damper vehicle suspension (Ambassador, Auto-Rickshaw, Scooter, Truck, Boat)
+      this.vehicleSuspension.applyToRig(
+        v.id,
+        rig,
+        signedSpd,
+        vAngle,
+        hpRatio,
+        Boolean(spec.isBoat),
+        air > 0.05,
+        state.worldTime,
+        env.nightLightStrength,
+        dt
+      );
+
+      const waveY = spec.isBoat ? evaluateGerstnerWave(vx, vy, state.worldTime).height * 0.85 : 0;
+      const baseElev = spec.isBoat ? -2.4 + waveY : 0.92;
+      const elev = baseElev + air * 52;
+
+      rig.group.visible = true;
+      rig.group.position.set(vx, elev, vy);
+      rig.group.rotation.set(0, -vAngle, air > 0.05 ? air * 0.24 : 0);
+
+      // Hit flash
+      if (v.hitFlash > 0) {
+        rig.chassisMat.emissive.setHex(0xffffff);
+        rig.chassisMat.emissiveIntensity = 0.55;
+      } else {
+        rig.chassisMat.emissive.setHex(0x000000);
+        rig.chassisMat.emissiveIntensity = 0;
+      }
+
+      // Headlights at dusk/night
+      const hlOn = env.nightLightStrength > 0.16;
+      for (const cone of rig.headlightCones) {
+        cone.visible = hlOn;
+      }
+
+      // Speedboat wake foam
+      if (rig.wakeMesh) {
+        rig.wakeMesh.visible = spd > 32;
+        rig.wakeMesh.scale.set(0.65 + Math.min(1.8, spd / 190), 1, 0.85 + Math.min(0.6, spd / 240));
+      }
+
+      // Police siren strobe lights
+      if (v.isPolice && rig.sirenRedMat && rig.sirenBlueMat) {
+        const activeSiren = state.wantedLevel > 0 || v.driverIsPlayer;
+        const phase = reducedFlashing ? 0.5 : Math.sin(v.sirenPhase);
+        const redOn = activeSiren && phase >= 0;
+        const blueOn = activeSiren && (reducedFlashing || phase < 0);
+        rig.sirenRedMat.color.setHex(redOn ? cbPalette.sirenPrimaryHex : 0x3b1018);
+        rig.sirenRedMat.emissive.setHex(redOn ? cbPalette.sirenPrimaryHex : 0x000000);
+        rig.sirenRedMat.emissiveIntensity = redOn ? 2.8 : 0;
+        rig.sirenBlueMat.color.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x0b263b);
+        rig.sirenBlueMat.emissive.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x000000);
+        rig.sirenBlueMat.emissiveIntensity = blueOn ? 2.8 : 0;
+
+        if (activeSiren && lightIdx < this.dynamicLights.length && Math.hypot(vx - px, vy - py) < 580) {
+          const pl = this.dynamicLights[lightIdx++];
+          pl.position.set(vx, 30, vy);
+          pl.color.setHex(blueOn && !redOn ? cbPalette.sirenSecondaryHex : cbPalette.sirenPrimaryHex);
+          pl.intensity = reducedFlashing ? 420 : 850;
+          pl.distance = 260;
+        }
+      }
+
+      if (v.id === state.player.vehicleId) {
+        playerVehSpeedRatio = Math.min(1, spd / Math.max(120, spec.maxSpeed));
+        playerVehElev = elev;
+        playerVehAngle = vAngle;
+        playerVehVx = v.vx;
+        playerVehVy = v.vy;
+
+        // Real headlight illumination pool on the wet road ahead of the player's car at night!
+        if (hlOn && !spec.isBoat && lightIdx < this.dynamicLights.length) {
+          const pl = this.dynamicLights[lightIdx++];
+          pl.position.set(vx + Math.cos(vAngle) * 76, 18, vy + Math.sin(vAngle) * 76);
+          pl.color.setHex(0xffecc2);
+          pl.intensity = 620 * env.nightLightStrength;
+          pl.distance = 230;
+        }
+      }
+    }
+
+    for (const [id, rig] of this.vehicleRigs) {
+      if (!activeVehIds.has(id)) {
+        this.scene.remove(rig.group);
+        this.vehicleRigs.delete(id);
+      }
+    }
+    this.vehicleSuspension.prune(activeVehIds);
+
+    // 3. Sync Organic Articulated 3D NPCs + Stealth Cones + Sniper Lasers
+    const activeNpcIds = new Set<number>();
+    let coneIdx = 0;
+    let sniperIdx = 0;
+
+    for (const npc of state.npcs) {
+      activeNpcIds.add(npc.id);
+      const nx = lerp(npc.prevX, npc.x, t);
+      const ny = lerp(npc.prevY, npc.y, t);
+      const nAngle = lerpAngle(npc.prevAngle, npc.angle, t);
+
+      const variant: CharacterSpriteVariant =
+        npc.spriteVariant ??
+        (npc.role === 'boss'
+          ? 'boss_rathnavel'
+          : npc.role === 'police'
+            ? 'police'
+            : npc.role === 'ally'
+              ? 'ally'
+              : npc.role === 'enemy'
+                ? 'enemy_guard'
+                : 'civilian_a');
+
+      let rig = this.npcRigs.get(npc.id);
+      if (!rig || this.npcVariants.get(npc.id) !== variant) {
+        if (rig) this.scene.remove(rig.group);
+        rig = this.models.createCharacter(variant, npc.role === 'boss', !this.isSoftwareGl);
+        this.scene.add(rig.group);
+        this.npcRigs.set(npc.id, rig);
+        this.npcVariants.set(npc.id, variant);
+      }
+
+      rig.group.position.set(nx, 0.9, ny);
+      rig.group.rotation.y = -nAngle;
+
+      const moveSpd = Math.hypot(npc.vx, npc.vy);
+      this.charAnim.applyToRig(rig, {
+        speed: moveSpd,
+        walkCycle: npc.walkCycle ?? state.worldTime * 8,
+        worldTime: state.worldTime,
+        entityId: npc.id,
+        isDodging: false,
+        meleeSwingTimer: 0,
+        shootAnimTimer: npc.shootAnimTimer ?? 0,
+        hitFlash: npc.hitFlash,
+        isPanicking: npc.pedState === 'flee',
+        isCallingPolice: npc.pedState === 'call_police',
+        hasUmbrella: Boolean(npc.hasUmbrella),
+        dt,
+      });
+
+      if (npc.hitFlash > 0) {
+        rig.shirtMat.emissive.setHex(0xffffff);
+        rig.shirtMat.emissiveIntensity = 0.75;
+      } else {
+        rig.shirtMat.emissive.setHex(0x000000);
+        rig.shirtMat.emissiveIntensity = 0;
+      }
+
+      this.models.updateCharacterWeaponVisual(rig, npc.weapon);
+      rig.umbrellaGroup.visible = Boolean(npc.hasUmbrella);
+      if (npc.hasUmbrella) {
+        rig.umbrellaCanopyMat.color.setHex(parseHex(npc.umbrellaColor, 0x2c4257));
+      }
+
+      // Subtle tactical ground indicator only on combat/mission NPCs (keeps civilians grounded & realistic)
+      if (npc.isVip) {
+        rig.ringMesh.visible = true;
+        rig.ringMat.color.setHex(0x00e5ff);
+      } else if (npc.isFollowTarget) {
+        rig.ringMesh.visible = true;
+        rig.ringMat.color.setHex(0xff2e88);
+      } else if (npc.role === 'boss') {
+        rig.ringMesh.visible = true;
+        rig.ringMat.color.setHex(0xffd166);
+      } else if (npc.role === 'enemy') {
+        rig.ringMesh.visible = true;
+        rig.ringMat.color.setHex(0xff3b5c);
+      } else if (npc.role === 'ally') {
+        rig.ringMesh.visible = true;
+        rig.ringMat.color.setHex(0x10b981);
+      } else if (npc.role === 'civilian' && npc.pedState === 'call_police') {
+        rig.ringMesh.visible = true;
+        rig.ringMat.color.setHex(0xff3b5c);
+      } else {
+        rig.ringMesh.visible = false;
+      }
+
+      if (npc.isStealthGuard && coneIdx < this.stealthConePool.length) {
+        const cone = this.stealthConePool[coneIdx++];
+        const range = npc.visionRange ?? 215;
+        const alert = npc.alertLevel ?? 0;
+        cone.visible = true;
+        cone.position.set(nx, 1.35, ny);
+        cone.rotation.y = -nAngle;
+        cone.scale.set(range, 1, range);
+        (cone.material as THREE.MeshBasicMaterial).color.setHex(
+          alert > 60 ? 0xff2e88 : alert > 10 ? 0xff9e3d : 0x00e5ff
+        );
+      }
+
+      if (npc.archetype === 'sniper' && (npc.sniperCharge ?? 0) > 0.05 && sniperIdx < this.sniperBeamPool.length) {
+        const beam = this.sniperBeamPool[sniperIdx++];
+        beam.visible = true;
+        beam.position.set(nx, 16.5, ny);
+        beam.rotation.y = -nAngle;
+      }
+    }
+
+    for (const [id, rig] of this.npcRigs) {
+      if (!activeNpcIds.has(id)) {
+        this.scene.remove(rig.group);
+        this.npcRigs.delete(id);
+        this.npcVariants.delete(id);
+      }
+    }
+    this.charAnim.prune(activeNpcIds);
+    for (let i = coneIdx; i < this.stealthConePool.length; i++) this.stealthConePool[i].visible = false;
+    for (let i = sniperIdx; i < this.sniperBeamPool.length; i++) this.sniperBeamPool[i].visible = false;
+
+    // 4. Sync Articulated 3D Player Character (Kai)
+    if (state.mode !== 'TITLE_DEMO' && state.player.vehicleId === null) {
+      const p = state.player;
+      const pAngle = lerpAngle(p.prevAngle, p.angle, t);
+      const outfit = (state.playerOutfit ?? 'kai') as CharacterSpriteVariant;
+      if (outfit !== this.playerOutfitCached) {
+        this.playerOutfitCached = outfit;
+        const pal = this.models.resolveCharacterPalette(outfit);
+        this.playerRig.shirtMat.color.setHex(pal.shirt);
+        this.playerRig.pantsMat.color.setHex(pal.pants);
+      }
+
+      this.playerRig.group.visible = true;
+      this.playerRig.group.position.set(px, 0.9, py);
+      this.playerRig.group.rotation.y = -pAngle;
+
+      const pSpd = Math.hypot(p.vx, p.vy);
+      const dodging = (p.dodgeTimer ?? 0) > 0;
+      this.charAnim.applyToRig(this.playerRig, {
+        speed: pSpd,
+        walkCycle: p.walkCycle,
+        worldTime: state.worldTime,
+        entityId: -1,
+        isDodging: dodging,
+        meleeSwingTimer: p.meleeSwingTimer,
+        shootAnimTimer: p.shootAnimTimer ?? 0,
+        hitFlash: p.hitFlash,
+        isPanicking: false,
+        isCallingPolice: false,
+        hasUmbrella: false,
+        dt,
+      });
+
+      if (p.hitFlash > 0) {
+        this.playerRig.shirtMat.emissive.setHex(0xffffff);
+        this.playerRig.shirtMat.emissiveIntensity = 0.75;
+      } else {
+        this.playerRig.shirtMat.emissive.setHex(0x000000);
+        this.playerRig.shirtMat.emissiveIntensity = 0;
+      }
+      this.models.updateCharacterWeaponVisual(this.playerRig, p.weapon);
+      this.playerRig.ringMesh.visible = dodging;
+      this.playerRig.ringMat.color.setHex(0x00e5ff);
+      this.playerRig.ringMat.opacity = 0.85;
+    } else {
+      this.playerRig.group.visible = false;
+    }
+
+    // 5. Sync Collectibles, Ramps, Shops, Neon Signs, Waypoint & Lighthouse
+    for (const rl of this.reelMeshes) {
+      const collected = state.save.collectedReels.includes(rl.id);
+      rl.mesh.visible = !collected;
+      if (!collected) {
+        rl.mesh.rotation.y = state.worldTime * 2.2;
+        rl.mesh.position.y = rl.baseY + Math.sin(state.worldTime * 3.6 + rl.mesh.position.x) * 2.8;
+      }
+    }
+    for (const rm of this.rampMats) {
+      const done = state.save.completedJumps.includes(rm.id);
+      rm.mat.color.setHex(done ? 0x268599 : 0xd97b29);
+      rm.mat.emissive.setHex(done ? 0x0b4c5c : 0x7a3808);
+    }
+    for (const sr of this.shopRings) {
+      const pulse = 1 + Math.sin(state.worldTime * 3.2 + sr.x * 0.02) * 0.08;
+      sr.mesh.scale.set(pulse, 1, pulse);
+    }
+    for (const ns of this.neonSignMats) {
+      const flicker = reducedFlashing ? 1.0 : 0.92 + Math.sin(state.worldTime * 7.5 + ns.seed) * 0.08;
+      ns.mat.emissiveIntensity = (0.45 + env.nightLightStrength * 1.45) * flicker;
+    }
+    if (this.lighthouseRig) {
+      this.lighthouseRig.beamPivot.rotation.y = -state.worldTime * 0.62;
+      this.lighthouseRig.beamMat.opacity = 0.18 * env.nightLightStrength;
+      this.lighthouseRig.beamPivot.visible = env.nightLightStrength > 0.15;
+    }
+
+    if (state.waypoint) {
+      const isCustom = !state.hasActiveMission && state.hasCustomWaypoint;
+      const col = isCustom ? 0xffd166 : 0x00e5ff;
+      this.waypointGroup.visible = true;
+      this.waypointGroup.position.set(state.waypoint.x, 0, state.waypoint.y);
+      this.waypointBeamMat.color.setHex(col);
+      this.waypointRingMat.color.setHex(col);
+      const pulse = 0.88 + Math.sin(state.worldTime * 4.2) * 0.2;
+      this.waypointRingMesh.scale.set(pulse, 1, pulse);
+    } else {
+      this.waypointGroup.visible = false;
+    }
+
+    // 6. Sync Bullets, Fire Zones, Thrown Projectiles, Particles/Smoke, Skid Marks, Ripples & Muzzle Flashes
+    let bIdx = 0;
+    for (const b of state.bullets) {
+      if (bIdx >= this.bulletPool.length) break;
+      const mesh = this.bulletPool[bIdx++];
+      const bx = lerp(b.prevX, b.x, t);
+      const by = lerp(b.prevY, b.y, t);
+      mesh.visible = true;
+      mesh.position.set(bx, 15.8, by);
+      mesh.rotation.y = -Math.atan2(b.vy, b.vx);
+      const bm = mesh.material as THREE.MeshStandardMaterial;
+      const bHex = parseHex(b.color, 0xffd166);
+      bm.color.setHex(bHex);
+      bm.emissive.setHex(bHex);
+    }
+    for (let i = bIdx; i < this.bulletPool.length; i++) this.bulletPool[i].visible = false;
+
+    let fIdx = 0;
+    if (state.fireZones) {
+      for (const fz of state.fireZones) {
+        if (fIdx >= this.firePool.length) break;
+        const mesh = this.firePool[fIdx++];
+        const ratio = Math.max(0, Math.min(1, fz.life / fz.maxLife));
+        const flick = 0.9 + Math.sin(state.worldTime * 19 + fz.x) * 0.14;
+        mesh.visible = true;
+        mesh.position.set(fz.x, 1, fz.y);
+        mesh.scale.set(fz.radius * flick, 0.85 + ratio * 0.85, fz.radius * flick);
+        (mesh.material as THREE.MeshBasicMaterial).opacity = 0.52 * ratio;
+        if (lightIdx < this.dynamicLights.length) {
+          const pl = this.dynamicLights[lightIdx++];
+          pl.position.set(fz.x, 22, fz.y);
+          pl.color.setHex(0xff6b2b);
+          pl.intensity = 950 * ratio;
+          pl.distance = 240;
+        }
+      }
+    }
+    for (let i = fIdx; i < this.firePool.length; i++) this.firePool[i].visible = false;
+
+    let thIdx = 0;
+    if (state.thrownProjectiles) {
+      for (const pr of state.thrownProjectiles) {
+        if (thIdx >= this.thrownPool.length) break;
+        const mesh = this.thrownPool[thIdx++];
+        mesh.visible = true;
+        mesh.position.set(pr.x, 10 + pr.z * 0.85, pr.y);
+        const tm = mesh.material as THREE.MeshStandardMaterial;
+        const thCol = pr.kind === 'molotov' ? 0xff8c2e : 0x268c5c;
+        tm.color.setHex(thCol);
+        tm.emissive.setHex(pr.kind === 'molotov' ? 0xff5a1a : 0x104028);
+      }
+    }
+    for (let i = thIdx; i < this.thrownPool.length; i++) this.thrownPool[i].visible = false;
+
+    // Split soft tire/exhaust smoke sprites from glowing sparks/debris
+    let pIdx = 0;
+    let smIdx = 0;
+    for (const part of state.particles) {
+      const ratio = Math.max(0, part.life / part.maxLife);
+      if (part.kind === 'smoke' && smIdx < this.smokePool.length) {
+        const sp = this.smokePool[smIdx++];
+        sp.visible = true;
+        sp.position.set(part.x, 6 + (1 - ratio) * 28, part.y);
+        const sScale = 14 + (1 - ratio) * 28;
+        sp.scale.set(sScale, sScale, 1);
+        const smMat = sp.material as THREE.SpriteMaterial;
+        smMat.color.setHex(parseHex(part.color, 0xc2cbd4));
+        smMat.opacity = ratio * 0.44;
+      } else if (pIdx < this.particlePool.length) {
+        const mesh = this.particlePool[pIdx++];
+        mesh.visible = true;
+        mesh.position.set(part.x, 12 + (1 - ratio) * 11, part.y);
+        mesh.scale.setScalar(Math.max(0.32, (part.size / 3.4) * ratio));
+        const pm = mesh.material as THREE.MeshBasicMaterial;
+        pm.color.setHex(parseHex(part.color, 0xffb35c));
+        pm.opacity = ratio;
+      }
+    }
+    for (let i = pIdx; i < this.particlePool.length; i++) this.particlePool[i].visible = false;
+    for (let i = smIdx; i < this.smokePool.length; i++) this.smokePool[i].visible = false;
+
+    // 3D Tire Skid Marks on Asphalt
+    let skIdx = 0;
+    const skStart = Math.max(0, state.skids.length - MAX_SKIDS);
+    for (let i = skStart; i < state.skids.length && skIdx < this.skidPool.length; i++) {
+      const s = state.skids[i];
+      const dx = s.x2 - s.x1;
+      const dz = s.y2 - s.y1;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 1) continue;
+      const mesh = this.skidPool[skIdx++];
+      mesh.visible = true;
+      mesh.position.set((s.x1 + s.x2) * 0.5, 1.05, (s.y1 + s.y2) * 0.5);
+      mesh.rotation.y = -Math.atan2(dz, dx);
+      mesh.scale.set(dist + 2, 1, 1);
+      (mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(0.6, s.alpha);
+    }
+    for (let i = skIdx; i < this.skidPool.length; i++) this.skidPool[i].visible = false;
+
+    // 3D Rain Puddle Splash Ripples
+    let ripIdx = 0;
+    for (const rip of state.puddleRipples) {
+      if (ripIdx >= this.ripplePool.length) break;
+      const ratio = Math.max(0, Math.min(1, rip.life / rip.maxLife));
+      const mesh = this.ripplePool[ripIdx++];
+      mesh.visible = true;
+      mesh.position.set(rip.x, 1.1, rip.y);
+      const rScale = 0.4 + (1 - ratio) * 1.45;
+      mesh.scale.set(rScale, 1, rScale);
+      (mesh.material as THREE.MeshBasicMaterial).opacity = ratio * 0.48;
+    }
+    for (let i = ripIdx; i < this.ripplePool.length; i++) this.ripplePool[i].visible = false;
+
+    let spIdx = 0;
+    for (const strip of state.spikeStrips) {
+      if (spIdx >= this.spikePool.length) break;
+      const g = this.spikePool[spIdx++];
+      g.visible = true;
+      g.position.set(strip.x, 0.9, strip.y);
+      g.rotation.y = -strip.angle;
+      g.children[0].scale.set(strip.length, 1, strip.width);
+      g.children[1].position.set(-strip.length / 2, 2.5, 0);
+      g.children[2].position.set(strip.length / 2, 2.5, 0);
+    }
+    for (let i = spIdx; i < this.spikePool.length; i++) this.spikePool[i].visible = false;
+
+    let dbIdx = 0;
+    for (const body of state.downedBodies) {
+      if (dbIdx >= this.bodyPool.length) break;
+      const mesh = this.bodyPool[dbIdx++];
+      mesh.visible = true;
+      mesh.position.set(body.x, 2.8, body.y);
+      (mesh.material as THREE.MeshStandardMaterial).opacity = Math.min(1, body.life / 1.5);
+    }
+    for (let i = dbIdx; i < this.bodyPool.length; i++) this.bodyPool[i].visible = false;
+
+    // Muzzle flash dynamic point lights
+    for (const mf of state.muzzleFlashes) {
+      if (lightIdx >= this.dynamicLights.length) break;
+      const ratio = Math.max(0, mf.life / mf.maxLife);
+      const pl = this.dynamicLights[lightIdx++];
+      pl.position.set(mf.x, 18, mf.y);
+      pl.color.setHex(parseHex(mf.color, 0xffd166));
+      pl.intensity = 1350 * ratio;
+      pl.distance = 240;
+    }
+    for (let i = lightIdx; i < this.dynamicLights.length; i++) {
+      this.dynamicLights[i].intensity = 0;
+    }
+
+    // Clamp active dynamic lights to the active QualityPreset budget
+    const maxLights = Math.min(this.dynamicLights.length, this.activeQuality.maxDynamicLights);
+    let activeCount = 0;
+    for (let i = 0; i < this.dynamicLights.length; i++) {
+      if (i >= maxLights) {
+        this.dynamicLights[i].intensity = 0;
+      } else if (this.dynamicLights[i].intensity > 0.01) {
+        activeCount++;
+      }
+    }
+    this.lastActiveLightCount = activeCount;
+
+    // 7. Update GTA Vice City Third-Person Camera
+    this.updateViceCamera(
+      state,
+      t,
+      dt,
+      px,
+      py,
+      playerVehAngle,
+      playerVehSpeedRatio,
+      playerVehElev,
+      playerVehVx,
+      playerVehVy
+    );
+
+    // Keep Rain Curtain & Madras Ambient World Life animated
+    this.updateRain3D(state, dt);
+    if (this.madrasCity) {
+      updateMadrasCityAmbient(this.madrasCity, state.worldTime, env.nightLightStrength);
+    }
+    if (this.madrasStreetLife) {
+      updateMadrasStreetLife(
+        this.madrasStreetLife,
+        state.worldTime,
+        env.nightLightStrength,
+        this.lastSolar?.daylight ?? 0.5
+      );
+    }
+    if (this.lastSolar) {
+      applyMonsoonSurfaceMaterials(this.materials, env.weather, this.lastSolar, dt);
+    }
+
+    // Subtle organic coastal wind sway on curved palm crowns
+    if (this.palmCrownInstanced) {
+      this.palmCrownInstanced.position.x = Math.sin(state.worldTime * 1.9) * 1.6;
+      this.palmCrownInstanced.position.z = Math.cos(state.worldTime * 1.3) * 0.9;
+    }
+
+    // 8. Submit Modern AAA WebGL 3D Render (HDR Bloom + FXAA + Filmic Grade on GPU, direct render otherwise)
+    if (this.composer && this.activeQuality.bloomEnabled) {
+      this.postFx?.update(state.worldTime, playerVehSpeedRatio, reducedFlashing);
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  private updateAtmosphereAndLights(state: RenderWorldState, alpha: number): void {
+    const env = state.environment;
+    const skyState = this.skyAtmosphere.update(
+      env.clockHours,
+      env.weather,
+      state.worldTime,
+      this.camera.position,
+      this.renderer,
+      this.scene,
+      this.activeQuality.dynamicSkyIbl && !this.isSoftwareGl
+    );
+    this.lastSolar = skyState.solar;
+
+    // Horizon fog matched to physical atmospheric scattering sky
+    this.fog.color.setHex(skyState.fogColorHex);
+    this.fog.density =
+      env.weather === 'heavy_monsoon'
+        ? 0.00078
+        : env.weather === 'drizzle'
+          ? 0.00062
+          : 0.00046;
+
+    // Auto-exposure eye adaptation
+    this.renderer.toneMappingExposure = THREE.MathUtils.damp(
+      this.renderer.toneMappingExposure,
+      skyState.exposure,
+      2.5,
+      0.016
+    );
+
+    // Monsoon storm lightning sky illumination (strictly disabled when reducedFlashing is enabled)
+    const lightning = evaluateMonsoonLightning(
+      env.weather,
+      state.worldTime,
+      Boolean(state.settings.reducedFlashing)
+    );
+
+    // Natural outdoor hemisphere sky/ground bounce
+    this.hemiLight.intensity = skyState.hemiIntensity + lightning * 1.45;
+    this.hemiLight.color.setHex(lightning > 0.25 ? 0xdbeeff : skyState.hemiSkyHex);
+    this.hemiLight.groundColor.setHex(skyState.hemiGroundHex);
+
+    // Key Sun / Moon directional light driven by true astronomical Madras 1987 NOAA vector
+    this.sunLight.intensity = skyState.sunIntensity + lightning * 2.2;
+    this.sunLight.color.setHex(lightning > 0.25 ? 0xeef6ff : skyState.sunLightHex);
+
+    const focusX =
+      state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
+        ? lerp(state.cam.prevX, state.cam.x, alpha)
+        : lerp(state.player.prevX, state.player.x, alpha);
+    const focusZ =
+      state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
+        ? lerp(state.cam.prevY, state.cam.y, alpha)
+        : lerp(state.player.prevY, state.player.y, alpha);
+
+    const lunar = computeLunarPosition(skyState.solar);
+    const useMoon = skyState.solar.daylight < 0.14;
+    const keyDist = 520;
+    const kx = useMoon ? lunar.dirX : skyState.solar.dirX;
+    const ky = Math.max(0.24, useMoon ? lunar.dirY : skyState.solar.dirY);
+    const kz = useMoon ? lunar.dirZ : skyState.solar.dirZ;
+
+    this.sunLight.position.set(focusX + kx * keyDist, ky * keyDist, focusZ + kz * keyDist);
+    this.sunLight.target.position.set(focusX, 0, focusZ);
+    this.sunLight.target.updateMatrixWorld();
+
+    // Cool coastal ocean rim backlight opposite the sun/moon
+    this.rimLight.position.set(focusX - kx * 340, 190, focusZ - kz * 340);
+    this.rimLight.target.position.set(focusX, 0, focusZ);
+    this.rimLight.target.updateMatrixWorld();
+    this.rimLight.intensity = 0.24 + (1 - skyState.solar.daylight) * 0.28;
+  }
+
+  private updateViceCamera(
+    state: RenderWorldState,
+    alpha: number,
+    dt: number,
+    px: number,
+    py: number,
+    playerVehAngle: number,
+    playerVehSpeedRatio: number,
+    playerVehElev: number,
+    playerVehVx: number,
+    playerVehVy: number
+  ): void {
+    const shakeAmt = state.settings.screenShake === false ? 0 : state.cam.shake;
+    const shakeX = shakeAmt > 0 ? Math.sin(state.worldTime * 97.3) * shakeAmt * 0.45 : 0;
+    const shakeY = shakeAmt > 0 ? Math.cos(state.worldTime * 83.7) * shakeAmt * 0.35 : 0;
+
+    if (state.mode === 'TITLE_DEMO') {
+      const fly = evaluateTitleFlyoverPose(state.worldTime);
+      _v1.set(fly.eyeX, fly.eyeY, fly.eyeZ);
+      _v2.set(fly.targetX, fly.targetY, fly.targetZ);
+      this.camera.position.lerp(_v1, this.cameraInitialized ? 1 - Math.exp(-3.2 * dt) : 1);
+      this.currentTarget.lerp(_v2, this.cameraInitialized ? 1 - Math.exp(-4.2 * dt) : 1);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, fly.fov, 4.5, dt);
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.currentTarget);
+      this.cameraInitialized = true;
+      this.prevMode = state.mode;
+      return;
+    }
+
+    if (state.mode === 'CUTSCENE') {
+      const cx = lerp(state.cam.prevX, state.cam.x, alpha);
+      const cz = lerp(state.cam.prevY, state.cam.y, alpha);
+      const sweep = Math.sin(state.worldTime * 0.3) * 0.55;
+      _v1.set(cx + Math.cos(sweep + 1.1) * 155, 58, cz + Math.sin(sweep + 1.1) * 155);
+      _v2.set(cx, 22, cz);
+      this.camera.position.lerp(_v1, this.cameraInitialized ? 1 - Math.exp(-4.0 * dt) : 1);
+      this.currentTarget.lerp(_v2, this.cameraInitialized ? 1 - Math.exp(-5.0 * dt) : 1);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 52, 5, dt);
+      this.camera.updateProjectionMatrix();
+      this.camera.lookAt(this.currentTarget);
+      this.cameraInitialized = true;
+      this.prevMode = state.mode;
+      return;
+    }
+
+    // Active PLAYING mode — GTA Vice City Third-Person Behind-the-Back / Chase Camera
+    const inVehicle = state.player.vehicleId !== null;
+    const preset: ViceCameraPreset = state.settings.cameraPreset ?? 'chase_close';
+    const jumpedFar = Math.hypot(this.currentTarget.x - px, this.currentTarget.z - py) > 650;
+    const snappedThisFrame =
+      !this.cameraInitialized ||
+      (this.prevMode !== null && this.prevMode !== 'PLAYING' && this.prevMode !== 'PAUSED') ||
+      jumpedFar;
+    this.prevMode = state.mode;
+
+    if (snappedThisFrame) {
+      this.cameraInitialized = false;
+      this.userOrbitOffset = 0;
+      this.userPitchOffset = 0;
+    }
+
+    if (this.userOrbitHoldTimer > 0) {
+      this.userOrbitHoldTimer = Math.max(0, this.userOrbitHoldTimer - dt);
+    }
+
+    if (inVehicle) {
+      const speed = Math.hypot(playerVehVx, playerVehVy);
+      const forwardDot = playerVehVx * Math.cos(playerVehAngle) + playerVehVy * Math.sin(playerVehAngle);
+      let desiredCarYaw = playerVehAngle;
+      if (speed > 45 && forwardDot > 20) {
+        const velAngle = Math.atan2(playerVehVy, playerVehVx);
+        desiredCarYaw = lerpAngle(playerVehAngle, velAngle, 0.35);
+      }
+
+      if (this.userOrbitHoldTimer <= 0 && speed > 22) {
+        this.userOrbitOffset = dampAngle(this.userOrbitOffset, 0, 4.2, dt);
+        this.userPitchOffset = THREE.MathUtils.damp(this.userPitchOffset, 0, 4.2, dt);
+      }
+
+      const targetYaw = normalizeAngle(desiredCarYaw + this.userOrbitOffset);
+      this.cameraYaw = this.cameraInitialized
+        ? dampAngle(this.cameraYaw, targetYaw, 7.6, dt)
+        : targetYaw;
+    } else {
+      const baseFootYaw = normalizeAngle(this.cameraYaw + this.userOrbitOffset);
+      if (Math.abs(this.userOrbitOffset) > 1e-4) {
+        this.cameraYaw = baseFootYaw;
+        this.userOrbitOffset = 0;
+      } else if (!this.cameraInitialized) {
+        this.cameraYaw = lerpAngle(state.player.prevAngle, state.player.angle, alpha);
+      }
+    }
+
+    const pose = computeChaseCameraPose({
+      anchorX: px,
+      anchorY: py,
+      anchorElevation: inVehicle ? playerVehElev : 0,
+      yaw: this.cameraYaw,
+      inVehicle,
+      speedRatio: inVehicle ? playerVehSpeedRatio : 0,
+      preset,
+      pitchOffset: this.userPitchOffset,
+    });
+
+    const safeEye = resolveCameraBuildingCollision(
+      px,
+      py,
+      pose.eyeX,
+      pose.eyeY,
+      pose.eyeZ,
+      BUILDINGS as readonly BuildingRect[]
+    );
+
+    const reducedMotion = state.settings.screenShake === false;
+    const footSpdRatio = inVehicle
+      ? playerVehSpeedRatio
+      : Math.min(1, Math.hypot(state.player.vx, state.player.vy) / 210);
+    const jitter = computeOrganicCameraJitter(state.worldTime, inVehicle, footSpdRatio, reducedMotion);
+    const targetFov = computeDynamicFov(
+      pose.fov,
+      inVehicle,
+      footSpdRatio,
+      (state.player.shootAnimTimer ?? 0) > 0,
+      reducedMotion
+    );
+
+    _v1.set(safeEye.eyeX + shakeX + jitter.x, safeEye.eyeY + shakeY + jitter.y, safeEye.eyeZ);
+    _v2.set(pose.targetX + shakeX * 0.4, pose.targetY + shakeY * 0.4, pose.targetZ);
+
+    const posLambda = inVehicle ? 9.5 : 10.5;
+    const lookLambda = inVehicle ? 13.0 : 14.0;
+    if (!this.cameraInitialized) {
+      this.currentEye.copy(_v1);
+      this.currentTarget.copy(_v2);
+      this.camera.fov = targetFov;
+      this.cameraInitialized = true;
+    } else {
+      this.currentEye.lerp(_v1, 1 - Math.exp(-posLambda * dt));
+      this.currentTarget.lerp(_v2, 1 - Math.exp(-lookLambda * dt));
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6, dt);
+    }
+
+    this.camera.position.copy(this.currentEye);
+    this.camera.updateProjectionMatrix();
+    this.camera.lookAt(this.currentTarget);
+  }
+
+  private updateRain3D(state: RenderWorldState, dt: number): void {
+    const density = state.environment.rainDensity;
+    this.rainLines.visible = density > 0.02;
+    if (!this.rainLines.visible) return;
+
+    this.rainMat.opacity = state.environment.weather === 'heavy_monsoon' ? 0.34 : 0.2;
+    const cx = this.camera.position.x;
+    const cy = this.camera.position.y;
+    const cz = this.camera.position.z;
+    const fall = (state.environment.weather === 'heavy_monsoon' ? 520 : 360) * dt;
+    const windX = state.environment.rainWindX * 0.04;
+    const activeCount = Math.floor(
+      MAX_RAIN_STREAKS * Math.min(1, density) * this.activeQuality.rainScale
+    );
+
+    for (let i = 0; i < MAX_RAIN_STREAKS; i++) {
+      const idx = i * 6;
+      if (i >= activeCount) {
+        this.rainPositions[idx + 1] = -999;
+        this.rainPositions[idx + 4] = -999;
+        continue;
+      }
+      let rx = this.rainPositions[idx];
+      let ry = this.rainPositions[idx + 1] - fall;
+      let rz = this.rainPositions[idx + 2];
+
+      if (ry < 0 || Math.abs(rx - cx) > 330 || Math.abs(rz - cz) > 330) {
+        rx = cx + ((((i * 197 + Math.floor(state.worldTime * 31)) % 1000) / 1000) - 0.5) * 600;
+        ry = Math.max(120, cy + 160) + ((i * 53) % 120);
+        rz = cz + ((((i * 353 + Math.floor(state.worldTime * 23)) % 1000) / 1000) - 0.5) * 600;
+      }
+
+      this.rainPositions[idx] = rx;
+      this.rainPositions[idx + 1] = ry;
+      this.rainPositions[idx + 2] = rz;
+      this.rainPositions[idx + 3] = rx + windX;
+      this.rainPositions[idx + 4] = ry - 20;
+      this.rainPositions[idx + 5] = rz + windX * 0.3;
+    }
+
+    (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    try {
+      this.vehicleSuspension.clear();
+      this.charAnim.clear();
+      this.composer?.dispose();
+      this.skyAtmosphere.dispose();
+      this.materials.dispose();
+      this.models.dispose();
+      this.envRT.dispose();
+      for (const g of this.disposableGeos) g.dispose();
+      for (const m of this.disposableMats) m.dispose();
+      this.renderer.dispose();
+    } catch {
+      // ignore teardown issues if WebGL context already lost
+    }
+  }
+}
+
+```
+
+### 64. `src/game/render/vehicleRig.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 424 · Size: 11,831 bytes
+
+```ts
+import type { VehicleKind } from '../types';
+import type { VehicleRig } from './threeModels';
+
+/**
+ * Per-vehicle spring-damper suspension & chassis kinematics for 1987 Madras vehicles.
+ *
+ * Uses second-order damped harmonic oscillators (pitch, roll, heave) tuned per vehicle class:
+ * - Bajaj RE Auto-Rickshaw: lively 3-wheel cornering lean & bouncy short wheelbase
+ * - Bajaj Chetak Scooter: bikes lean *into* turns like real two-wheelers
+ * - Hindustan Ambassador / Taxi: plush 1980s leaf-spring pitch & gentle wallow
+ * - Contessa Sports Coupe: tight low-slung dampers with crisp braking dive
+ * - Armoured Van / Tata 1210 Lorry: heavy body roll & low-frequency diesel idle vibration
+ * - Coastal Speedboat: planing bow rise & Bay of Bengal wave swell
+ *
+ * Strictly zero per-frame allocations (mutates pre-allocated state slots on VehicleRig or pool Map).
+ */
+
+export interface SuspensionProfile {
+  pitchStiffness: number;
+  pitchDamping: number;
+  rollStiffness: number;
+  rollDamping: number;
+  heaveStiffness: number;
+  heaveDamping: number;
+  maxPitchRad: number;
+  maxRollRad: number;
+  /** Positive leans outward (cars/trucks); negative leans inward into corner (scooter/bike). */
+  rollSign: number;
+  pitchAccelScale: number;
+  rollYawScale: number;
+  idleRumbleAmp: number;
+  idleRumbleHz: number;
+  roadBumpAmp: number;
+}
+
+export const SUSPENSION_PROFILES: Record<VehicleKind, SuspensionProfile> = {
+  rusty_sedan: {
+    pitchStiffness: 54,
+    pitchDamping: 8.5,
+    rollStiffness: 46,
+    rollDamping: 7.8,
+    heaveStiffness: 72,
+    heaveDamping: 10.5,
+    maxPitchRad: 0.095,
+    maxRollRad: 0.13,
+    rollSign: 1,
+    pitchAccelScale: 0.00024,
+    rollYawScale: 0.056,
+    idleRumbleAmp: 0.22,
+    idleRumbleHz: 26,
+    roadBumpAmp: 0.55,
+  },
+  taxi: {
+    pitchStiffness: 58,
+    pitchDamping: 9.0,
+    rollStiffness: 50,
+    rollDamping: 8.2,
+    heaveStiffness: 76,
+    heaveDamping: 11.0,
+    maxPitchRad: 0.09,
+    maxRollRad: 0.125,
+    rollSign: 1,
+    pitchAccelScale: 0.00022,
+    rollYawScale: 0.054,
+    idleRumbleAmp: 0.18,
+    idleRumbleHz: 28,
+    roadBumpAmp: 0.5,
+  },
+  sports_coupe: {
+    pitchStiffness: 96,
+    pitchDamping: 14.0,
+    rollStiffness: 92,
+    rollDamping: 13.5,
+    heaveStiffness: 115,
+    heaveDamping: 15.0,
+    maxPitchRad: 0.068,
+    maxRollRad: 0.085,
+    rollSign: 1,
+    pitchAccelScale: 0.00016,
+    rollYawScale: 0.038,
+    idleRumbleAmp: 0.12,
+    idleRumbleHz: 34,
+    roadBumpAmp: 0.34,
+  },
+  police_cruiser: {
+    pitchStiffness: 78,
+    pitchDamping: 11.8,
+    rollStiffness: 74,
+    rollDamping: 11.2,
+    heaveStiffness: 95,
+    heaveDamping: 13.2,
+    maxPitchRad: 0.082,
+    maxRollRad: 0.105,
+    rollSign: 1,
+    pitchAccelScale: 0.0002,
+    rollYawScale: 0.046,
+    idleRumbleAmp: 0.16,
+    idleRumbleHz: 30,
+    roadBumpAmp: 0.42,
+  },
+  auto_rickshaw: {
+    pitchStiffness: 42,
+    pitchDamping: 6.4,
+    rollStiffness: 36,
+    rollDamping: 5.8,
+    heaveStiffness: 60,
+    heaveDamping: 8.2,
+    maxPitchRad: 0.115,
+    maxRollRad: 0.17,
+    rollSign: 1,
+    pitchAccelScale: 0.0003,
+    rollYawScale: 0.075,
+    idleRumbleAmp: 0.32,
+    idleRumbleHz: 38,
+    roadBumpAmp: 0.72,
+  },
+  scooter: {
+    pitchStiffness: 70,
+    pitchDamping: 10.5,
+    rollStiffness: 64,
+    rollDamping: 9.2,
+    heaveStiffness: 88,
+    heaveDamping: 12.0,
+    maxPitchRad: 0.09,
+    maxRollRad: 0.34,
+    // Two-wheelers lean INTO the corner!
+    rollSign: -1,
+    pitchAccelScale: 0.00022,
+    rollYawScale: 0.16,
+    idleRumbleAmp: 0.25,
+    idleRumbleHz: 42,
+    roadBumpAmp: 0.48,
+  },
+  armoured_van: {
+    pitchStiffness: 48,
+    pitchDamping: 8.8,
+    rollStiffness: 40,
+    rollDamping: 7.4,
+    heaveStiffness: 65,
+    heaveDamping: 10.0,
+    maxPitchRad: 0.095,
+    maxRollRad: 0.14,
+    rollSign: 1,
+    pitchAccelScale: 0.00025,
+    rollYawScale: 0.064,
+    idleRumbleAmp: 0.28,
+    idleRumbleHz: 20,
+    roadBumpAmp: 0.45,
+  },
+  gold_truck: {
+    pitchStiffness: 40,
+    pitchDamping: 7.6,
+    rollStiffness: 34,
+    rollDamping: 6.6,
+    heaveStiffness: 56,
+    heaveDamping: 9.0,
+    maxPitchRad: 0.105,
+    maxRollRad: 0.155,
+    rollSign: 1,
+    pitchAccelScale: 0.00028,
+    rollYawScale: 0.072,
+    idleRumbleAmp: 0.34,
+    idleRumbleHz: 18,
+    roadBumpAmp: 0.5,
+  },
+  speedboat: {
+    pitchStiffness: 32,
+    pitchDamping: 5.2,
+    rollStiffness: 28,
+    rollDamping: 4.8,
+    heaveStiffness: 36,
+    heaveDamping: 5.5,
+    maxPitchRad: 0.19,
+    maxRollRad: 0.22,
+    rollSign: -0.8,
+    pitchAccelScale: 0.00022,
+    rollYawScale: 0.085,
+    idleRumbleAmp: 0.16,
+    idleRumbleHz: 22,
+    roadBumpAmp: 0.9,
+  },
+};
+
+export interface VehicleSuspensionState {
+  pitch: number;
+  pitchVel: number;
+  roll: number;
+  rollVel: number;
+  heave: number;
+  heaveVel: number;
+  steerAngle: number;
+  prevSpeed: number;
+  prevAngle: number;
+  damageWarp: number;
+}
+
+export function createVehicleSuspensionState(initialAngle = 0): VehicleSuspensionState {
+  return {
+    pitch: 0,
+    pitchVel: 0,
+    roll: 0,
+    rollVel: 0,
+    heave: 0,
+    heaveVel: 0,
+    steerAngle: 0,
+    prevSpeed: 0,
+    prevAngle: initialAngle,
+    damageWarp: 0,
+  };
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function normalizeAngleRad(a: number): number {
+  let r = a;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r < -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
+export interface VehicleKinematicsInput {
+  kind: VehicleKind;
+  signedSpeed: number;
+  angle: number;
+  hpRatio: number;
+  isBoat: boolean;
+  inAir: boolean;
+  worldTime: number;
+  vehicleId: number;
+  dt: number;
+}
+
+export interface VehicleKinematicsResult {
+  pitch: number;
+  roll: number;
+  heaveOffset: number;
+  steerAngle: number;
+  isBraking: boolean;
+  isReversing: boolean;
+  accel: number;
+}
+
+/**
+ * Pure second-order spring-damper suspension step (mutates `state` in-place for zero GC).
+ */
+export function stepVehicleSuspension(
+  state: VehicleSuspensionState,
+  input: VehicleKinematicsInput,
+  out: VehicleKinematicsResult
+): VehicleKinematicsResult {
+  const dt = clamp(input.dt, 0.004, 0.05);
+  const profile = SUSPENSION_PROFILES[input.kind] ?? SUSPENSION_PROFILES.rusty_sedan;
+  const absSpd = Math.abs(input.signedSpeed);
+
+  const accel = (input.signedSpeed - state.prevSpeed) / dt;
+  const yawRate = normalizeAngleRad(input.angle - state.prevAngle) / dt;
+  state.prevSpeed = input.signedSpeed;
+  state.prevAngle = input.angle;
+
+  // Target equilibrium pitch & roll
+  let targetPitch: number;
+  if (input.isBoat) {
+    // Bow rises as hull planes over water + gentle swell oscillation
+    const planing = clamp((absSpd / 280) * 0.14, 0, profile.maxPitchRad);
+    const swell = Math.sin(input.worldTime * 2.4 + input.vehicleId * 1.7) * 0.028;
+    targetPitch = planing + swell;
+  } else if (input.inAir) {
+    targetPitch = 0.08;
+  } else {
+    targetPitch = clamp(accel * profile.pitchAccelScale, -profile.maxPitchRad, profile.maxPitchRad);
+  }
+
+  const speedFactor = clamp(absSpd / 165, 0, 1.15);
+  const targetRoll = clamp(
+    -yawRate * speedFactor * profile.rollYawScale * profile.rollSign,
+    -profile.maxRollRad,
+    profile.maxRollRad
+  );
+
+  // Subtle Madras tarmac road micro-bumps + engine idle rumble (deterministic sine harmonic)
+  const bumpPhase = input.worldTime * (6.5 + absSpd * 0.055) + input.vehicleId * 2.13;
+  const roadBump = input.inAir
+    ? 0
+    : Math.sin(bumpPhase) * Math.cos(bumpPhase * 0.61) * profile.roadBumpAmp * clamp(absSpd / 180, 0, 1);
+  const idleRumble =
+    Math.sin(input.worldTime * profile.idleRumbleHz + input.vehicleId) *
+    profile.idleRumbleAmp *
+    (1 - clamp(absSpd / 120, 0, 0.7));
+  const targetHeave = roadBump + idleRumble + Math.abs(state.pitch) * 2.4;
+
+  // Semi-implicit Euler integration for crisp, unconditional spring stability
+  const pitchAcc = (targetPitch - state.pitch) * profile.pitchStiffness - state.pitchVel * profile.pitchDamping;
+  state.pitchVel += pitchAcc * dt;
+  state.pitch = clamp(state.pitch + state.pitchVel * dt, -profile.maxPitchRad * 1.35, profile.maxPitchRad * 1.35);
+
+  const rollAcc = (targetRoll - state.roll) * profile.rollStiffness - state.rollVel * profile.rollDamping;
+  state.rollVel += rollAcc * dt;
+  state.roll = clamp(state.roll + state.rollVel * dt, -profile.maxRollRad * 1.35, profile.maxRollRad * 1.35);
+
+  const heaveAcc = (targetHeave - state.heave) * profile.heaveStiffness - state.heaveVel * profile.heaveDamping;
+  state.heaveVel += heaveAcc * dt;
+  state.heave = clamp(state.heave + state.heaveVel * dt, -2.5, 4.5);
+
+  // Smooth front-wheel steering angle
+  const targetSteer = clamp(-yawRate * 0.26, -0.45, 0.45);
+  state.steerAngle += (targetSteer - state.steerAngle) * (1 - Math.exp(-13 * dt));
+
+  // Subtle damaged chassis droop when HP < 40%
+  const targetDamageWarp = input.hpRatio < 0.4 ? (0.4 - input.hpRatio) * 0.08 : 0;
+  state.damageWarp += (targetDamageWarp - state.damageWarp) * (1 - Math.exp(-6 * dt));
+
+  const isReversing = input.signedSpeed < -10;
+  const isBraking = (accel < -110 && absSpd > 22) || isReversing;
+
+  out.pitch = state.pitch;
+  out.roll = state.roll + state.damageWarp;
+  out.heaveOffset = state.heave;
+  out.steerAngle = state.steerAngle;
+  out.isBraking = isBraking;
+  out.isReversing = isReversing;
+  out.accel = accel;
+  return out;
+}
+
+/**
+ * Pooled suspension controller managing all active 3D VehicleRigs with zero per-frame allocations.
+ */
+export class VehicleSuspensionController {
+  private readonly states = new Map<number, VehicleSuspensionState>();
+  private readonly scratchResult: VehicleKinematicsResult = {
+    pitch: 0,
+    roll: 0,
+    heaveOffset: 0,
+    steerAngle: 0,
+    isBraking: false,
+    isReversing: false,
+    accel: 0,
+  };
+
+  public applyToRig(
+    vehicleId: number,
+    rig: VehicleRig,
+    signedSpeed: number,
+    vAngle: number,
+    hpRatio: number,
+    isBoat: boolean,
+    inAir: boolean,
+    worldTime: number,
+    nightLightStrength: number,
+    dt: number
+  ): VehicleKinematicsResult {
+    let st = this.states.get(vehicleId);
+    if (!st) {
+      st = createVehicleSuspensionState(vAngle);
+      this.states.set(vehicleId, st);
+    }
+
+    const res = stepVehicleSuspension(
+      st,
+      {
+        kind: rig.kind,
+        signedSpeed,
+        angle: vAngle,
+        hpRatio,
+        isBoat,
+        inAir,
+        worldTime,
+        vehicleId,
+        dt,
+      },
+      this.scratchResult
+    );
+
+    // Keep legacy fields mirrored for external callers
+    rig.prevSpeed = st.prevSpeed;
+    rig.prevAngle = st.prevAngle;
+    rig.suspPitch = res.pitch;
+    rig.suspRoll = res.roll;
+    rig.steerAngle = res.steerAngle;
+
+    // Apply physical spring suspension to chassis bodyPivot (wheels stay planted on road!)
+    rig.bodyPivot.rotation.set(res.roll, 0, res.pitch);
+    rig.bodyPivot.position.y = res.heaveOffset;
+
+    // Spin wheels & turn front wheels
+    const wheelSpin = (signedSpeed * dt) / 5.8;
+    for (let i = 0; i < rig.wheels.length; i++) {
+      rig.wheels[i].rotation.z -= wheelSpin;
+    }
+    for (let i = 0; i < rig.frontWheelPivots.length; i++) {
+      rig.frontWheelPivots[i].rotation.y = res.steerAngle;
+    }
+
+    // Dynamic brake/reverse lamp flare
+    if (res.isReversing) {
+      rig.brakeLightMat.color.setHex(0xffe6cc);
+      rig.brakeLightMat.emissive.setHex(0xffc999);
+      rig.brakeLightMat.emissiveIntensity = 2.6;
+    } else {
+      rig.brakeLightMat.color.setHex(0x520b12);
+      rig.brakeLightMat.emissive.setHex(0xff1e33);
+      rig.brakeLightMat.emissiveIntensity = res.isBraking
+        ? 3.3
+        : 0.42 + nightLightStrength * 0.9;
+    }
+
+    return res;
+  }
+
+  public prune(activeIds: Set<number>): void {
+    for (const id of this.states.keys()) {
+      if (!activeIds.has(id)) {
+        this.states.delete(id);
+      }
+    }
+  }
+
+  public clear(): void {
+    this.states.clear();
+  }
+}
+
+```
+
+### 65. `src/game/render/viceCamera.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 278 · Size: 7,884 bytes
+
+```ts
+/**
+ * viceCamera.ts — Pure deterministic math for GTA Vice City-style third-person chase camera,
+ * camera-relative movement, and building occlusion pull-in.
+ *
+ * World coordinate convention (2D sim -> 3D Three.js):
+ *   x3 = x2 (East)
+ *   z3 = y2 (South)
+ *   y3 = elevation (Up)
+ *   Forward direction for 2D angle `a`: (cos(a), 0, sin(a))
+ */
+
+import { normalizeAngle } from '../simTypes';
+import type { BuildingRect } from '../types';
+
+export type ViceCameraPreset = 'chase_close' | 'chase_far' | 'cinematic_low' | 'tactical_high';
+
+export const VICE_CAMERA_PRESETS: readonly ViceCameraPreset[] = [
+  'chase_close',
+  'chase_far',
+  'cinematic_low',
+  'tactical_high',
+];
+
+export const VICE_CAMERA_PRESET_LABELS: Record<ViceCameraPreset, string> = {
+  chase_close: 'Vice Chase',
+  chase_far: 'Wide Chase',
+  cinematic_low: 'Street Low',
+  tactical_high: 'High Cam',
+};
+
+export interface PresetSpec {
+  footDistance: number;
+  footHeight: number;
+  footLookAhead: number;
+  footLookHeight: number;
+  footShoulderOffset: number;
+  carDistance: number;
+  carHeight: number;
+  carLookAhead: number;
+  carLookHeight: number;
+  fov: number;
+}
+
+export const PRESET_SPECS: Record<ViceCameraPreset, PresetSpec> = {
+  // True GTA Vice City / GTA IV street-level behind-the-back & low bumper car chase
+  chase_close: {
+    footDistance: 62,
+    footHeight: 28,
+    footLookAhead: 96,
+    footLookHeight: 20,
+    footShoulderOffset: 8,
+    carDistance: 108,
+    carHeight: 36,
+    carLookAhead: 122,
+    carLookHeight: 19,
+    fov: 62,
+  },
+  // Classic GTA Wide Chase — slightly further back for high-speed avenue visibility
+  chase_far: {
+    footDistance: 94,
+    footHeight: 38,
+    footLookAhead: 108,
+    footLookHeight: 20,
+    footShoulderOffset: 7,
+    carDistance: 148,
+    carHeight: 48,
+    carLookAhead: 138,
+    carLookHeight: 20,
+    fov: 65,
+  },
+  // Low Cinematic Street / Bumper Cam — dramatic sky & towering 1987 Madras skyline
+  cinematic_low: {
+    footDistance: 48,
+    footHeight: 23,
+    footLookAhead: 112,
+    footLookHeight: 19,
+    footShoulderOffset: 10,
+    carDistance: 84,
+    carHeight: 25,
+    carLookAhead: 140,
+    carLookHeight: 17,
+    fov: 68,
+  },
+  // Classic High Overhead Tactical View
+  tactical_high: {
+    footDistance: 215,
+    footHeight: 225,
+    footLookAhead: 42,
+    footLookHeight: 12,
+    footShoulderOffset: 0,
+    carDistance: 275,
+    carHeight: 280,
+    carLookAhead: 65,
+    carLookHeight: 12,
+    fov: 52,
+  },
+};
+
+export function cycleViceCameraPreset(current: ViceCameraPreset): ViceCameraPreset {
+  const idx = VICE_CAMERA_PRESETS.indexOf(current);
+  return VICE_CAMERA_PRESETS[(idx + 1) % VICE_CAMERA_PRESETS.length];
+}
+
+/**
+ * Converts screen-space WASD input (`ix` right+, `iy` down+) into world 2D movement
+ * relative to the third-person camera yaw (where `cameraYaw` is the direction the camera
+ * looks forward in 2D world radians: 0 = East, +PI/2 = South).
+ *
+ * Pressing W (`iy = -1`) always moves forward into the screen along `cameraYaw`.
+ * Pressing D (`ix = +1`) strafes right (`cameraYaw + PI/2`).
+ */
+export function cameraRelativeMove(
+  ix: number,
+  iy: number,
+  cameraYaw: number
+): { x: number; y: number } {
+  const forward = -iy; // W is iy = -1 -> forward = +1
+  const right = ix;    // D is ix = +1 -> right = +1
+  const cos = Math.cos(cameraYaw);
+  const sin = Math.sin(cameraYaw);
+  // Forward vector in 2D world: (cos, sin)
+  // Right vector in 2D world (90 deg clockwise when +Y is South): (-sin, cos)
+  const wx = cos * forward - sin * right;
+  const wy = sin * forward + cos * right;
+  const mag = Math.hypot(wx, wy);
+  if (mag > 1) {
+    return { x: wx / mag, y: wy / mag };
+  }
+  return { x: wx, y: wy };
+}
+
+/**
+ * Computes desired 3D camera eye position and look-at target for Vice City third-person view.
+ */
+export interface ChaseCameraPose {
+  eyeX: number;
+  eyeY: number;
+  eyeZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  fov: number;
+}
+
+export function computeChaseCameraPose(params: {
+  anchorX: number;
+  anchorY: number;
+  anchorElevation?: number;
+  yaw: number;
+  inVehicle: boolean;
+  speedRatio: number; // 0..1
+  preset: ViceCameraPreset;
+  pitchOffset?: number; // radians, optional user vertical offset
+}): ChaseCameraPose {
+  const spec = PRESET_SPECS[params.preset] ?? PRESET_SPECS.chase_close;
+  const speed = Math.max(0, Math.min(1, params.speedRatio));
+  const elev = params.anchorElevation ?? 0;
+
+  const baseDist = params.inVehicle
+    ? spec.carDistance + speed * 32
+    : spec.footDistance;
+  const baseHeight = params.inVehicle
+    ? spec.carHeight + speed * 10
+    : spec.footHeight;
+  const lookAhead = params.inVehicle
+    ? spec.carLookAhead + speed * 36
+    : spec.footLookAhead;
+  const lookHeight = params.inVehicle ? spec.carLookHeight : spec.footLookHeight;
+  const shoulder = params.inVehicle ? 0 : spec.footShoulderOffset;
+
+  const pitchAdd = Math.max(-0.22, Math.min(0.45, params.pitchOffset ?? 0));
+  const cos = Math.cos(params.yaw);
+  const sin = Math.sin(params.yaw);
+  // Right vector in (x, z) plane = (-sin, cos)
+  const rightX = -sin;
+  const rightZ = cos;
+
+  const eyeX = params.anchorX - cos * baseDist + rightX * shoulder;
+  const eyeZ = params.anchorY - sin * baseDist + rightZ * shoulder;
+  const eyeY = Math.max(18, elev + baseHeight + baseDist * Math.sin(pitchAdd));
+
+  const targetX = params.anchorX + cos * lookAhead + rightX * (shoulder * 0.45);
+  const targetZ = params.anchorY + sin * lookAhead + rightZ * (shoulder * 0.45);
+  const targetY = elev + lookHeight;
+
+  const fov = spec.fov + (params.inVehicle ? speed * 7 : 0);
+
+  return { eyeX, eyeY, eyeZ, targetX, targetY, targetZ, fov };
+}
+
+/**
+ * Pulls the chase camera slightly inward / upward if the straight line from the anchor
+ * to the camera eye passes inside a tall building footprint.
+ */
+export function resolveCameraBuildingCollision(
+  anchorX: number,
+  anchorY: number,
+  eyeX: number,
+  eyeY: number,
+  eyeZ: number,
+  buildings: readonly BuildingRect[]
+): { eyeX: number; eyeY: number; eyeZ: number } {
+  let minT = 1;
+  const dx = eyeX - anchorX;
+  const dz = eyeZ - anchorY;
+  const pad = 10;
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    const bTop = 76 + b.heightOffset * 4.2;
+    if (eyeY > bTop + 16) continue;
+
+    // Slab intersection in 2D XZ plane for segment t in [0.15, 1]
+    const minX = b.x - pad;
+    const maxX = b.x + b.w + pad;
+    const minZ = b.y - pad;
+    const maxZ = b.y + b.h + pad;
+
+    let t0 = 0.15;
+    let t1 = minT;
+
+    if (Math.abs(dx) < 1e-6) {
+      if (anchorX < minX || anchorX > maxX) continue;
+    } else {
+      const inv = 1 / dx;
+      let tx1 = (minX - anchorX) * inv;
+      let tx2 = (maxX - anchorX) * inv;
+      if (tx1 > tx2) {
+        const tmp = tx1;
+        tx1 = tx2;
+        tx2 = tmp;
+      }
+      t0 = Math.max(t0, tx1);
+      t1 = Math.min(t1, tx2);
+      if (t0 > t1) continue;
+    }
+
+    if (Math.abs(dz) < 1e-6) {
+      if (anchorY < minZ || anchorY > maxZ) continue;
+    } else {
+      const inv = 1 / dz;
+      let tz1 = (minZ - anchorY) * inv;
+      let tz2 = (maxZ - anchorY) * inv;
+      if (tz1 > tz2) {
+        const tmp = tz1;
+        tz1 = tz2;
+        tz2 = tmp;
+      }
+      t0 = Math.max(t0, tz1);
+      t1 = Math.min(t1, tz2);
+      if (t0 > t1) continue;
+    }
+
+    if (t0 < minT) {
+      minT = Math.max(0.32, t0 - 0.04);
+    }
+  }
+
+  if (minT >= 0.999) {
+    return { eyeX, eyeY, eyeZ };
+  }
+
+  const lift = (1 - minT) * 28;
+  return {
+    eyeX: anchorX + dx * minT,
+    eyeY: eyeY + lift,
+    eyeZ: anchorY + dz * minT,
+  };
+}
+
+/**
+ * Exponentially damps an angle in radians along the shortest arc.
+ */
+export function dampAngle(current: number, target: number, lambda: number, dt: number): number {
+  const diff = normalizeAngle(target - current);
+  return normalizeAngle(current + diff * (1 - Math.exp(-lambda * dt)));
+}
+
+```
+
+### 66. `src/game/render/waterMonsoon.ts`
+> Category: 3D / 2D Rendering & Camera · Lines: 156 · Size: 5,820 bytes
+
+```ts
+import * as THREE from 'three';
+import type { WeatherKind } from '../systems/environment';
+import type { SolarPosition } from './solarPosition';
+import type { ThreeMaterialLibrary } from './threeMaterials';
+
+/**
+ * Gerstner Wave Bay of Bengal Ocean & Monsoon Wet-Surface PBR System (Phase 3.6 & 3.7)
+ *
+ * - Provides deterministic 3-octave Gerstner wave height evaluation (for boat buoyancy & tests).
+ * - Dynamically modulates road/sidewalk PBR roughness & wet-asphalt reflection sheen based on
+ *   monsoon weather (clear -> drizzle -> heavy_monsoon) without any per-frame allocations.
+ * - Computes deterministic monsoon storm lightning flashes (strictly disabled under reducedFlashing).
+ * - Shifts Bay of Bengal ocean tint smoothly between dawn rose-teal, midday turquoise-blue,
+ *   monsoon slate-green, and nocturnal indigo.
+ */
+
+export interface GerstnerWaveSample {
+  height: number;
+  slopeX: number;
+  slopeZ: number;
+}
+
+const GERSTNER_COMPONENTS = [
+  { dirX: -0.86, dirZ: 0.51, freq: 0.015, amp: 1.15, speed: 1.48 },
+  { dirX: -0.42, dirZ: -0.91, freq: 0.021, amp: 0.85, speed: 1.18 },
+  { dirX: 0.65, dirZ: 0.76, freq: 0.032, amp: 0.45, speed: 1.92 },
+] as const;
+
+/**
+ * Evaluates a 3-component Gerstner ocean wave height and surface slope at world (x, z, time).
+ * Matches the Bay of Bengal wave frequencies used in ThreeMaterials ocean shader.
+ */
+export function evaluateGerstnerWave(x: number, z: number, timeSec: number): GerstnerWaveSample {
+  let height = 0;
+  let slopeX = 0;
+  let slopeZ = 0;
+
+  for (let i = 0; i < GERSTNER_COMPONENTS.length; i++) {
+    const c = GERSTNER_COMPONENTS[i];
+    const phase = (x * c.dirX + z * c.dirZ) * c.freq + timeSec * c.speed;
+    height += Math.sin(phase) * c.amp;
+    const dPhase = Math.cos(phase) * c.amp * c.freq;
+    slopeX += dPhase * c.dirX;
+    slopeZ += dPhase * c.dirZ;
+  }
+
+  return { height, slopeX, slopeZ };
+}
+
+export interface WetSurfaceParams {
+  /** 0 = dry sun-baked Madras tarmac, 1 = torrential monsoon sheet water */
+  wetness: number;
+  roadRoughness: number;
+  roadEnvIntensity: number;
+  sidewalkRoughness: number;
+  oceanRoughness: number;
+  oceanColorHex: number;
+}
+
+/**
+ * Pure computation of physically plausible wet-surface PBR parameters for Madras roads,
+ * sidewalks, and Bay of Bengal ocean tint.
+ */
+export function computeWetSurfaceParams(
+  weather: WeatherKind,
+  solar: SolarPosition
+): WetSurfaceParams {
+  const wetness = weather === 'heavy_monsoon' ? 1.0 : weather === 'drizzle' ? 0.62 : 0.14;
+
+  // Wet asphalt drops roughness sharply and boosts environment reflections
+  const roadRoughness = 0.76 - wetness * 0.48; // 0.69 dry -> 0.28 heavy monsoon mirror sheen
+  const roadEnvIntensity = 0.65 + wetness * 1.45;
+  const sidewalkRoughness = 0.86 - wetness * 0.34;
+  const oceanRoughness = weather === 'heavy_monsoon' ? 0.24 : weather === 'drizzle' ? 0.16 : 0.10;
+
+  // Bay of Bengal water colour responds to solar elevation & monsoon cloud overcast
+  let oceanColorHex: number;
+  if (solar.daylight < 0.15) {
+    oceanColorHex = 0x051a2b; // deep moonlit indigo bay
+  } else if (solar.altitudeDeg < 14) {
+    oceanColorHex = weather === 'heavy_monsoon' ? 0x162b38 : 0x173e52; // warm twilight coastal teal
+  } else if (weather === 'heavy_monsoon') {
+    oceanColorHex = 0x12323d; // stormy Bay of Bengal slate-green
+  } else {
+    oceanColorHex = 0x0b4c63; // vibrant tropical Bay of Bengal turquoise-blue
+  }
+
+  return {
+    wetness,
+    roadRoughness,
+    roadEnvIntensity,
+    sidewalkRoughness,
+    oceanRoughness,
+    oceanColorHex,
+  };
+}
+
+/**
+ * Deterministic monsoon lightning bolt envelope (0..1) using non-random harmonic bursts.
+ * Always returns 0 outside `heavy_monsoon` or when `reducedFlashing` is enabled.
+ */
+export function evaluateMonsoonLightning(
+  weather: WeatherKind,
+  worldTime: number,
+  reducedFlashing: boolean
+): number {
+  if (weather !== 'heavy_monsoon' || reducedFlashing) return 0;
+
+  // Periodic storm cell flash every ~11.5 seconds with realistic double-flicker strike profile
+  const period = 11.5;
+  const localT = worldTime % period;
+  if (localT < 0.14) {
+    // Primary bolt
+    return Math.sin((localT / 0.14) * Math.PI);
+  }
+  if (localT > 0.22 && localT < 0.34) {
+    // Secondary return stroke
+    return Math.sin(((localT - 0.22) / 0.12) * Math.PI) * 0.72;
+  }
+  return 0;
+}
+
+const _oceanTargetColor = new THREE.Color();
+
+/**
+ * Applies smooth monsoon wet-surface PBR roughness & ocean tint transitions to ThreeMaterialLibrary.
+ */
+export function applyMonsoonSurfaceMaterials(
+  materials: ThreeMaterialLibrary,
+  weather: WeatherKind,
+  solar: SolarPosition,
+  dt: number
+): WetSurfaceParams {
+  const target = computeWetSurfaceParams(weather, solar);
+  const k = 1 - Math.exp(-2.4 * Math.min(0.05, Math.max(0.004, dt)));
+
+  materials.roadMatH.roughness += (target.roadRoughness - materials.roadMatH.roughness) * k;
+  materials.roadMatV.roughness += (target.roadRoughness - materials.roadMatV.roughness) * k;
+  materials.roadMatH.envMapIntensity +=
+    (target.roadEnvIntensity - materials.roadMatH.envMapIntensity) * k;
+  materials.roadMatV.envMapIntensity +=
+    (target.roadEnvIntensity - materials.roadMatV.envMapIntensity) * k;
+
+  const gMats = materials.groundMats;
+  gMats.old_town.roughness += (target.sidewalkRoughness - gMats.old_town.roughness) * k;
+  gMats.harbour_row.roughness += (target.sidewalkRoughness - gMats.harbour_row.roughness) * k;
+  gMats.film_street.roughness += (target.sidewalkRoughness - gMats.film_street.roughness) * k;
+  gMats.marina_hills.roughness += (target.sidewalkRoughness - gMats.marina_hills.roughness) * k;
+
+  materials.oceanMat.roughness += (target.oceanRoughness - materials.oceanMat.roughness) * k;
+  _oceanTargetColor.setHex(target.oceanColorHex);
+  materials.oceanMat.color.lerp(_oceanTargetColor, k);
+
+  return target;
+}
+
+```
+
+### 67. `src/game/rng.ts`
+> Category: Core Engine & State · Lines: 64 · Size: 1,671 bytes
 
 ```ts
 /**
@@ -19022,21 +29777,26 @@ export class SeededRng {
     return items[Math.floor(this.next() * items.length)];
   }
 }
+
 ```
 
-### `src/game/save.ts` (609 lines)
+### 68. `src/game/save.ts`
+> Category: Core Engine & State · Lines: 640 · Size: 19,789 bytes
 
 ```ts
 import { DEFAULT_KEY_BINDINGS, sanitizeKeyBindings } from './accessibility';
 import {
+  CameraViewMode,
   ColorblindMode,
   GameSettings,
   KaiOutfitId,
+  QualityPreset,
   SaveSlotId,
   SaveSlotMetadata,
   SaveState,
   TouchControlsMode,
   VehicleKind,
+  ViceCameraPreset,
   WeaponId,
 } from './types';
 
@@ -19108,6 +29868,9 @@ export const DEFAULT_SETTINGS: GameSettings = {
   muted: false,
   radioEnabled: true,
   sandboxUnlockAll: false,
+  cameraMode: 'third_person',
+  cameraPreset: 'chase_close',
+  qualityPreset: 'auto',
   rendererPreference: 'webgl',
   locale: 'en',
   subtitlesEnabled: true,
@@ -19118,6 +29881,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sfxVolume: 0.9,
   radioVolume: 0.8,
   screenShake: true,
+  depth25d: true,
   colorblindMode: 'none',
   reducedFlashing: false,
   touchControls: 'auto',
@@ -19565,9 +30329,32 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
     const parsed = JSON.parse(raw) as Partial<GameSettings>;
     const cbModes: readonly ColorblindMode[] = ['none', 'deuteranopia', 'protanopia', 'tritanopia'];
     const touchModes: readonly TouchControlsMode[] = ['auto', 'on', 'off'];
+    const camModes: readonly CameraViewMode[] = ['third_person', 'top_down'];
+    const camPresets: readonly ViceCameraPreset[] = [
+      'chase_close',
+      'chase_far',
+      'cinematic_low',
+      'tactical_high',
+    ];
+    const qualityPresets: readonly QualityPreset[] = ['auto', 'low', 'medium', 'high', 'ultra'];
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      cameraMode:
+        typeof parsed.cameraMode === 'string' &&
+        camModes.includes(parsed.cameraMode as CameraViewMode)
+          ? (parsed.cameraMode as CameraViewMode)
+          : DEFAULT_SETTINGS.cameraMode,
+      cameraPreset:
+        typeof parsed.cameraPreset === 'string' &&
+        camPresets.includes(parsed.cameraPreset as ViceCameraPreset)
+          ? (parsed.cameraPreset as ViceCameraPreset)
+          : DEFAULT_SETTINGS.cameraPreset,
+      qualityPreset:
+        typeof parsed.qualityPreset === 'string' &&
+        qualityPresets.includes(parsed.qualityPreset as QualityPreset)
+          ? (parsed.qualityPreset as QualityPreset)
+          : DEFAULT_SETTINGS.qualityPreset,
       rainIntensity:
         parsed.rainIntensity === 'light' ||
         parsed.rainIntensity === 'monsoon' ||
@@ -19603,6 +30390,7 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
       radioVolume: clampUnit(parsed.radioVolume, DEFAULT_SETTINGS.radioVolume ?? 0.8),
       screenShake:
         typeof parsed.screenShake === 'boolean' ? parsed.screenShake : DEFAULT_SETTINGS.screenShake,
+      depth25d: typeof parsed.depth25d === 'boolean' ? parsed.depth25d : DEFAULT_SETTINGS.depth25d,
       colorblindMode:
         typeof parsed.colorblindMode === 'string' &&
         cbModes.includes(parsed.colorblindMode as ColorblindMode)
@@ -19635,9 +30423,85 @@ export function persistSettings(
   }
 }
 
+
 ```
 
-### `src/game/simTypes.ts` (288 lines)
+### 69. `src/game/scale.ts`
+> Category: Core Engine & State · Lines: 68 · Size: 3,176 bytes
+
+```ts
+/**
+ * Marina Nights — Real-World Scale Contract (Madras 1987)
+ *
+ * Bridges the legacy Marina Coast world coordinate space (where a standard
+ * 4.3 m Ambassador sedan spans 58 world units => 13.5 world units = 1 metre)
+ * with exact real-world metric measurements for:
+ *  - HUD telemetry (km/h speed, distance in metres, altitude)
+ *  - Astronomical solar & atmospheric fog scale
+ *  - Period-authentic 1987 Madras vehicle & architectural proportions
+ *  - Future 1:1 metre GLB asset scaling via ModelRegistry
+ */
+
+/** Native world units per 1 real-world metre in the active Marina Coast map. */
+export const WORLD_UNITS_PER_METER = 13.5;
+
+/** Metres per 1 world unit. */
+export const METERS_PER_WORLD_UNIT = 1 / WORLD_UNITS_PER_METER;
+
+/** Standard 1987 Madras architectural floor height in metres and world units. */
+export const STOREY_HEIGHT_M = 3.2;
+export const STOREY_HEIGHT_WU = STOREY_HEIGHT_M * WORLD_UNITS_PER_METER; // 43.2 wu
+
+/** Tallest building in Madras in 1987: LIC Building on Mount Road (54 m roof). */
+export const MADRAS_1987_MAX_SKYLINE_M = 54;
+
+/** Real-world 1987 Madras vehicle dimensions (metres) for model proportion audits. */
+export const MADRAS_1987_VEHICLE_DIMENSIONS_M = {
+  rusty_sedan: { label: 'Hindustan Ambassador Mark 4', lengthM: 4.32, widthM: 1.68, heightM: 1.60 },
+  taxi: { label: 'Madras Black-Yellow Ambassador Taxi', lengthM: 4.32, widthM: 1.68, heightM: 1.64 },
+  sports_coupe: { label: 'Contessa GT Fastback', lengthM: 4.55, widthM: 1.72, heightM: 1.38 },
+  police_cruiser: { label: 'Madras Police Patrol', lengthM: 4.38, widthM: 1.70, heightM: 1.72 },
+  armoured_van: { label: 'Treasury Armoured Van', lengthM: 5.45, widthM: 2.15, heightM: 2.45 },
+  gold_truck: { label: 'Tata 1210 Gold Lorry', lengthM: 6.40, widthM: 2.35, heightM: 2.85 },
+  auto_rickshaw: { label: 'Bajaj RE Auto-Rickshaw', lengthM: 2.63, widthM: 1.30, heightM: 1.71 },
+  scooter: { label: 'Bajaj Chetak Scooter', lengthM: 1.78, widthM: 0.72, heightM: 1.12 },
+  speedboat: { label: 'Bay Smuggler Launch', lengthM: 6.80, widthM: 2.30, heightM: 1.45 },
+} as const;
+
+/** Convert real-world metres to active Marina Coast world units. */
+export function metersToWorld(meters: number): number {
+  return meters * WORLD_UNITS_PER_METER;
+}
+
+/** Convert active Marina Coast world units to real-world metres. */
+export function worldToMeters(worldUnits: number): number {
+  return worldUnits * METERS_PER_WORLD_UNIT;
+}
+
+/** Convert world-units/second velocity to real-world km/h. */
+export function worldSpeedToKmh(worldUnitsPerSec: number): number {
+  const metersPerSec = Math.abs(worldUnitsPerSec) * METERS_PER_WORLD_UNIT;
+  return Math.round(metersPerSec * 3.6);
+}
+
+/** Convert world-units/second velocity to metres/second. */
+export function worldSpeedToMps(worldUnitsPerSec: number): number {
+  return Math.abs(worldUnitsPerSec) * METERS_PER_WORLD_UNIT;
+}
+
+/** Format a world distance as a clean metric string (e.g. "145 m" or "1.2 km"). */
+export function formatMetricDistance(worldUnits: number): string {
+  const m = Math.max(0, worldToMeters(worldUnits));
+  if (m >= 1000) {
+    return `${(m / 1000).toFixed(2)} km`;
+  }
+  return `${Math.round(m)} m`;
+}
+
+```
+
+### 70. `src/game/simTypes.ts`
+> Category: Core Engine & State · Lines: 288 · Size: 6,280 bytes
 
 ```ts
 import { CharacterSpriteVariant } from './assets/palette';
@@ -19927,9 +30791,11 @@ export function lerp(a: number, b: number, t: number): number {
 export function lerpAngle(a: number, b: number, t: number): number {
   return a + normalizeAngle(b - a) * t;
 }
+
 ```
 
-### `src/game/spatialGrid.ts` (125 lines)
+### 71. `src/game/spatialGrid.ts`
+> Category: Core Engine & State · Lines: 125 · Size: 3,389 bytes
 
 ```ts
 export interface AabbItem {
@@ -20056,9 +30922,11 @@ export class SpatialHashGrid<T extends AabbItem> {
     return Math.floor(coord / this.cellSize);
   }
 }
+
 ```
 
-### `src/game/systems/ai.ts` (683 lines)
+### 72. `src/game/systems/ai.ts`
+> Category: Simulation Systems · Lines: 683 · Size: 21,329 bytes
 
 ```ts
 import { SeededRng } from '../rng';
@@ -20743,9 +31611,11 @@ export class AiSystem {
     return best;
   }
 }
+
 ```
 
-### `src/game/systems/combat.ts` (458 lines)
+### 73. `src/game/systems/combat.ts`
+> Category: Simulation Systems · Lines: 458 · Size: 13,583 bytes
 
 ```ts
 import { SeededRng } from '../rng';
@@ -21205,9 +32075,11 @@ export class CombatSystem {
     }
   }
 }
+
 ```
 
-### `src/game/systems/cutsceneDirector.ts` (217 lines)
+### 74. `src/game/systems/cutsceneDirector.ts`
+> Category: Simulation Systems · Lines: 217 · Size: 6,219 bytes
 
 ```ts
 import { CameraState, NpcEntity } from '../simTypes';
@@ -21426,9 +32298,11 @@ export class CutsceneDirector {
     this.active = false;
   }
 }
+
 ```
 
-### `src/game/systems/environment.ts` (166 lines)
+### 75. `src/game/systems/environment.ts`
+> Category: Simulation Systems · Lines: 166 · Size: 5,589 bytes
 
 ```ts
 import { SeededRng } from '../rng';
@@ -21596,9 +32470,11 @@ export class EnvironmentSystem {
     };
   }
 }
+
 ```
 
-### `src/game/systems/input.ts` (485 lines)
+### 76. `src/game/systems/input.ts`
+> Category: Simulation Systems · Lines: 584 · Size: 18,604 bytes
 
 ```ts
 import { DEFAULT_KEY_BINDINGS, normalizeKeyName, sanitizeKeyBindings } from '../accessibility';
@@ -21616,6 +32492,8 @@ export interface InputCallbacks {
   onCycleWeapon: (dir: 1 | -1) => void;
   onSelectWeapon: (weapon: WeaponId) => void;
   onDodgeRoll?: () => void;
+  onCycleCamera?: () => void;
+  onCameraOrbit?: (deltaYaw: number, deltaPitch: number) => void;
 }
 
 export interface DriveInput {
@@ -21663,9 +32541,18 @@ export class InputManager {
   private readonly boundBlur: () => void;
   private readonly boundMouseMove: (e: MouseEvent) => void;
   private readonly boundMouseDown: (e: MouseEvent) => void;
-  private readonly boundMouseUp: () => void;
+  private readonly boundMouseUp: (e: MouseEvent) => void;
   private readonly boundWheel: (e: WheelEvent) => void;
   private readonly boundContextMenu: (e: MouseEvent) => void;
+  private rmbDown = false;
+  private rmbStartX = 0;
+  private rmbStartY = 0;
+  private rmbLastX = 0;
+  private rmbLastY = 0;
+  private rmbDragged = false;
+  private rmbDownTime = 0;
+  private lastCanvasMouseX: number | null = null;
+  private lastCanvasMouseY: number | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -21688,7 +32575,7 @@ export class InputManager {
     window.addEventListener('keydown', this.boundKeyDown);
     window.addEventListener('keyup', this.boundKeyUp);
     window.addEventListener('blur', this.boundBlur);
-    canvas.addEventListener('mousemove', this.boundMouseMove);
+    window.addEventListener('mousemove', this.boundMouseMove);
     canvas.addEventListener('mousedown', this.boundMouseDown);
     window.addEventListener('mouseup', this.boundMouseUp);
     canvas.addEventListener('wheel', this.boundWheel, { passive: true });
@@ -21709,7 +32596,18 @@ export class InputManager {
     this.virtualStickX = 0;
     this.virtualStickY = 0;
     this.mouseDown = false;
+    this.rmbDown = false;
+    this.rmbDragged = false;
+    this.lastCanvasMouseX = null;
+    this.lastCanvasMouseY = null;
     this.gamepadFire = false;
+    try {
+      if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
+        document.exitPointerLock?.();
+      }
+    } catch {
+      // ignore if pointer lock not supported in iframe
+    }
     this.gamepadSprint = false;
     this.gamepadHandbrake = false;
   }
@@ -21952,13 +32850,17 @@ export class InputManager {
       this.callbacks.onUnlockAudio();
       this.callbacks.onHorn();
     }
+    if (edge(11)) {
+      this.callbacks.onUnlockAudio();
+      this.callbacks.onCycleCamera?.();
+    }
   }
 
   public dispose(): void {
     window.removeEventListener('keydown', this.boundKeyDown);
     window.removeEventListener('keyup', this.boundKeyUp);
     window.removeEventListener('blur', this.boundBlur);
-    this.canvas.removeEventListener('mousemove', this.boundMouseMove);
+    window.removeEventListener('mousemove', this.boundMouseMove);
     this.canvas.removeEventListener('mousedown', this.boundMouseDown);
     window.removeEventListener('mouseup', this.boundMouseUp);
     this.canvas.removeEventListener('wheel', this.boundWheel);
@@ -22033,6 +32935,10 @@ export class InputManager {
       this.callbacks.onDodgeRoll?.();
       return;
     }
+    if (key === 'v' && !e.repeat) {
+      this.callbacks.onCycleCamera?.();
+      return;
+    }
     if (key === '1') this.callbacks.onSelectWeapon('fists');
     if (key === '2') this.callbacks.onSelectWeapon('pipe');
     if (key === '3') this.callbacks.onSelectWeapon('pistol');
@@ -22051,11 +32957,62 @@ export class InputManager {
     this.heldKeys.delete(normalizeKeyName(e.key));
   }
 
+  public isPointerLocked(): boolean {
+    return typeof document !== 'undefined' && document.pointerLockElement === this.canvas;
+  }
+
   private handleMouseMove(e: MouseEvent): void {
     const rect = this.canvas.getBoundingClientRect();
     this.mouseScreenX = e.clientX - rect.left;
     this.mouseScreenY = e.clientY - rect.top;
     this.lastAimSource = 'mouse';
+
+    if (this.callbacks.getMode() !== 'PLAYING') {
+      this.lastCanvasMouseX = null;
+      this.lastCanvasMouseY = null;
+      return;
+    }
+
+    // 1. Full GTA PC Pointer-Lock 360° mouse look
+    if (this.isPointerLocked()) {
+      const mx = Math.max(-90, Math.min(90, e.movementX || 0));
+      const my = Math.max(-90, Math.min(90, e.movementY || 0));
+      if (mx !== 0 || my !== 0) {
+        this.callbacks.onCameraOrbit?.(mx * 0.0036, my * 0.0024);
+      }
+      return;
+    }
+
+    // 2. Right-Mouse-Button drag orbit
+    if (this.rmbDown) {
+      const dx = e.clientX - this.rmbLastX;
+      const dy = e.clientY - this.rmbLastY;
+      this.rmbLastX = e.clientX;
+      this.rmbLastY = e.clientY;
+      if (!this.rmbDragged && Math.hypot(e.clientX - this.rmbStartX, e.clientY - this.rmbStartY) >= 6) {
+        this.rmbDragged = true;
+      }
+      if (this.rmbDragged) {
+        this.callbacks.onCameraOrbit?.(dx * 0.0058, dy * 0.0036);
+      }
+      return;
+    }
+
+    // 3. Smooth unlocked free mouse-look when cursor moves directly over the 3D canvas
+    if (e.target === this.canvas) {
+      if (this.lastCanvasMouseX !== null && this.lastCanvasMouseY !== null) {
+        const dx = Math.max(-48, Math.min(48, e.clientX - this.lastCanvasMouseX));
+        const dy = Math.max(-48, Math.min(48, e.clientY - this.lastCanvasMouseY));
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          this.callbacks.onCameraOrbit?.(dx * 0.0034, dy * 0.0018);
+        }
+      }
+      this.lastCanvasMouseX = e.clientX;
+      this.lastCanvasMouseY = e.clientY;
+    } else {
+      this.lastCanvasMouseX = null;
+      this.lastCanvasMouseY = null;
+    }
   }
 
   private handleMouseDown(e: MouseEvent): void {
@@ -22063,7 +33020,13 @@ export class InputManager {
     this.callbacks.onUnlockAudio();
     this.lastAimSource = 'mouse';
     if (e.button === 2) {
-      this.callbacks.onDodgeRoll?.();
+      this.rmbDown = true;
+      this.rmbStartX = e.clientX;
+      this.rmbStartY = e.clientY;
+      this.rmbLastX = e.clientX;
+      this.rmbLastY = e.clientY;
+      this.rmbDragged = false;
+      this.rmbDownTime = performance.now();
       return;
     }
     if (e.button !== 0) return;
@@ -22076,8 +33039,20 @@ export class InputManager {
     }
   }
 
-  private handleMouseUp(): void {
-    this.mouseDown = false;
+  private handleMouseUp(e: MouseEvent): void {
+    if (e.button === 2 && this.rmbDown) {
+      const wasDragged = this.rmbDragged;
+      const elapsed = performance.now() - this.rmbDownTime;
+      this.rmbDown = false;
+      this.rmbDragged = false;
+      if (!wasDragged && elapsed < 280 && this.callbacks.getMode() === 'PLAYING') {
+        this.callbacks.onDodgeRoll?.();
+      }
+      return;
+    }
+    if (e.button === 0) {
+      this.mouseDown = false;
+    }
   }
 
   private handleWheel(e: WheelEvent): void {
@@ -22085,9 +33060,11 @@ export class InputManager {
     this.callbacks.onCycleWeapon(e.deltaY > 0 ? 1 : -1);
   }
 }
+
 ```
 
-### `src/game/systems/missionRunner.ts` (633 lines)
+### 77. `src/game/systems/missionRunner.ts`
+> Category: Simulation Systems · Lines: 633 · Size: 21,820 bytes
 
 ```ts
 import { MAIN_MISSIONS } from '../missions';
@@ -22722,9 +33699,11 @@ export class MissionRunner {
     };
   }
 }
+
 ```
 
-### `src/game/systems/navGrid.ts` (433 lines)
+### 78. `src/game/systems/navGrid.ts`
+> Category: Simulation Systems · Lines: 433 · Size: 13,603 bytes
 
 ```ts
 import { SpatialHashGrid } from '../spatialGrid';
@@ -23159,9 +34138,11 @@ export class NavGrid {
     return newSize;
   }
 }
+
 ```
 
-### `src/game/systems/spawner.ts` (829 lines)
+### 79. `src/game/systems/spawner.ts`
+> Category: Simulation Systems · Lines: 829 · Size: 24,110 bytes
 
 ```ts
 import { EntityPool } from '../pool';
@@ -23992,9 +34973,11 @@ export class SpawnerSystem {
     npcs.push(ent);
   }
 }
+
 ```
 
-### `src/game/systems/trafficGraph.ts` (342 lines)
+### 80. `src/game/systems/trafficGraph.ts`
+> Category: Simulation Systems · Lines: 342 · Size: 11,307 bytes
 
 ```ts
 import { RoadSegment } from '../mapLoader';
@@ -24338,9 +35321,11 @@ export class TrafficGraph {
     return { x: cx, y: cy, roadAngle, crossAngle };
   }
 }
+
 ```
 
-### `src/game/systems/vehiclePhysics.ts` (563 lines)
+### 81. `src/game/systems/vehiclePhysics.ts`
+> Category: Simulation Systems · Lines: 563 · Size: 18,259 bytes
 
 ```ts
 import { SeededRng } from '../rng';
@@ -24905,9 +35890,11 @@ export class VehiclePhysicsSystem {
     v.hitFlash = 0.12;
   }
 }
+
 ```
 
-### `src/game/systems/wantedSystem.ts` (177 lines)
+### 82. `src/game/systems/wantedSystem.ts`
+> Category: Simulation Systems · Lines: 177 · Size: 5,441 bytes
 
 ```ts
 import { SeededRng } from '../rng';
@@ -25086,9 +36073,11 @@ export class WantedSystem {
     }
   }
 }
+
 ```
 
-### `src/game/types.ts` (416 lines)
+### 83. `src/game/types.ts`
+> Category: Core Engine & State · Lines: 430 · Size: 10,419 bytes
 
 ```ts
 export type GameScreen =
@@ -25394,6 +36383,9 @@ export type KeyBindings = Record<ControlAction, string>;
 export type ColorblindMode = 'none' | 'deuteranopia' | 'protanopia' | 'tritanopia';
 export type TouchControlsMode = 'auto' | 'on' | 'off';
 export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'autosave';
+export type CameraViewMode = 'third_person' | 'top_down';
+export type ViceCameraPreset = 'chase_close' | 'chase_far' | 'cinematic_low' | 'tactical_high';
+export type QualityPreset = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 
 export interface SaveSlotMetadata {
   slotId: SaveSlotId;
@@ -25414,6 +36406,12 @@ export interface GameSettings {
   muted: boolean;
   radioEnabled: boolean;
   sandboxUnlockAll: boolean;
+  /** Primary camera perspective: 3D Vice City behind-the-back chase camera or classic top-down. */
+  cameraMode?: CameraViewMode;
+  /** Active 3D chase camera distance/angle preset (cycled with V). */
+  cameraPreset?: ViceCameraPreset;
+  /** Graphics quality preset controlling shadows, pixel ratio, bloom, and dynamic light budget. */
+  qualityPreset?: QualityPreset;
   rendererPreference?: 'webgl' | 'canvas2d';
   locale?: LocaleId;
   subtitlesEnabled?: boolean;
@@ -25424,6 +36422,8 @@ export interface GameSettings {
   sfxVolume?: number; // 0..1
   radioVolume?: number; // 0..1
   screenShake?: boolean;
+  /** Near-3D depth: perspective rooftops, wall faces, cast shadows, lifted sprites (default on). */
+  depth25d?: boolean;
   colorblindMode?: ColorblindMode;
   reducedFlashing?: boolean;
   touchControls?: TouchControlsMode;
@@ -25498,7 +36498,10 @@ export interface HudSnapshot {
   completionPct?: number;
   clockLabel?: string;
   weatherLabel?: string;
-  rendererKind?: 'webgl' | 'canvas2d';
+  rendererKind?: 'webgl' | 'canvas2d' | 'webgl3d';
+  cameraMode?: CameraViewMode;
+  cameraPreset?: ViceCameraPreset;
+  cameraYaw?: number;
   subtitleText?: string | null;
   subtitleSpeaker?: string | null;
   musicIntensity?: MusicIntensity;
@@ -25506,9 +36509,11 @@ export interface HudSnapshot {
   autosavePulse?: number;
   activeSlotId?: SaveSlotId;
 }
+
 ```
 
-### `src/game/worldData.ts` (313 lines)
+### 84. `src/game/worldData.ts`
+> Category: Core Engine & State · Lines: 313 · Size: 7,167 bytes
 
 ```ts
 import rawMarinaMap from './data/marinaMap.json';
@@ -25823,25 +36828,27 @@ export const RADIO_STATIONS: RadioStation[] = [
     accent: '#8aa4b5',
   },
 ];
+
 ```
 
-### `src/index.css` (89 lines)
+### 85. `src/index.css`
+> Category: App Shell & Styles · Lines: 93 · Size: 1,985 bytes
 
 ```css
 @import "tailwindcss";
 
 @layer base {
   :root {
-    --mn-bg: #060d14;
-    --mn-surface: #0c1824;
-    --mn-surface-elev: #122233;
-    --mn-border: rgba(0, 229, 255, 0.16);
-    --mn-pink: #ff2e88;
-    --mn-cyan: #00e5ff;
-    --mn-amber: #ff9e3d;
-    --mn-gold: #ffd166;
-    --mn-text: #eef6f8;
-    --mn-muted: #8aa4b5;
+    --mn-bg: #060a10;
+    --mn-surface: #0b111a;
+    --mn-surface-elev: #121c29;
+    --mn-border: rgba(255, 255, 255, 0.1);
+    --mn-pink: #ff2e7a;
+    --mn-cyan: #22d3ee;
+    --mn-amber: #f59e0b;
+    --mn-gold: #fbbf24;
+    --mn-text: #f2f6fa;
+    --mn-muted: #94a3b8;
   }
 
   html,
@@ -25854,12 +36861,16 @@ export const RADIO_STATIONS: RadioStation[] = [
     overflow: hidden;
     background-color: var(--mn-bg);
     color: var(--mn-text);
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Outfit', system-ui, -apple-system, sans-serif;
   }
 }
 
-.font-pixel {
-  font-family: 'Silkscreen', monospace;
+/* Modern AAA condensed display face (seamlessly modernizes all legacy .font-pixel headers) */
+.font-pixel,
+.font-display {
+  font-family: 'Barlow Condensed', 'Outfit', sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.05em;
 }
 
 .font-mono-num {
@@ -25916,9 +36927,11 @@ export const RADIO_STATIONS: RadioStation[] = [
 .mn-scroll::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 46, 136, 0.55);
 }
+
 ```
 
-### `src/main.tsx` (11 lines)
+### 86. `src/main.tsx`
+> Category: App Shell & Styles · Lines: 11 · Size: 268 bytes
 
 ```tsx
 import { createRoot } from 'react-dom/client';
@@ -25931,5 +36944,353 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </ErrorBoundary>
 );
+
 ```
 
+### 87. `docs/LIGHTING.md`
+> Category: Technical Documentation · Lines: 36 · Size: 2,991 bytes
+
+```markdown
+# Marina Nights (1987 Madras) — Physically Based Lighting, Sky & Monsoon Architecture
+
+## 1. Astronomical Solar & Lunar Rig (`/src/game/render/solarPosition.ts`)
+
+- **Geographic Coordinates**: Madras (Chennai), India — `13.0827° N, 80.2707° E`, IST (`UTC +5:30`), default `Day 288` (15 October 1987, Northeast Monsoon).
+- **World Orientation**: `+X = East` (Bay of Bengal sunrise), `-X = West` (inland sunset), `+Z = South` (Marina sea), `-Z = North` (George Town), `+Y = Up`.
+- **Natural Kelvin Colour Temperature**:
+  - Civil twilight / sunrise / sunset (`0°..8°`): `2100 K – 3400 K` warm amber-gold
+  - Midday tropical sun (`> 35°`): `5600 K – 5900 K` crisp daylight
+  - Monsoon overcast (`drizzle` / `heavy_monsoon`): `7000 K` diffused cool sky
+  - Night (`< -4°`): `8500 K` cool lunar silver-blue
+
+## 2. Physical Sky, Cloud Deck & Dynamic PMREM IBL (`/src/game/render/skyAtmosphere.ts`)
+
+- Powered by Three.js's Preetham/Hosek-Wilkie `Sky` shader driven by the live NOAA sun vector, with weather-modulated turbidity, Rayleigh, and Mie scattering.
+- Layered drifting Northeast Monsoon cloud canopy + deterministic 520-star night sky + moon disc.
+- Regenerates the PMREM image-based lighting (IBL) reflection environment periodically (~every 12–15 in-game minutes) on GPU presets (`Medium+`), keeping clearcoat Ambassador paint and wet roads reflecting the actual sky without per-frame stalls.
+
+## 3. AgX Tone Mapping, Monsoon Wetness & Bay of Bengal Ocean (`/src/game/render/waterMonsoon.ts`)
+
+- **Tone Mapping**: `THREE.AgXToneMapping` with smooth eye-adaptation exposure damping preserves vibrant 1987 neon signage, sodium streetlights, and headlight beams without clipping highlights or crushing shadows.
+- **Wet-Surface PBR**: During `drizzle` and `heavy_monsoon`, road roughness smoothly drops (`0.69 → 0.28`) while `envMapIntensity` rises so wet asphalt reflects neon signs, sodium lamps, and car headlights.
+- **Monsoon Lightning**: Deterministic double-stroke lightning flashes illuminate the hemisphere and key directional light during `heavy_monsoon` storms, strictly disabled when `reducedFlashing` is enabled.
+- **Bay of Bengal Ocean**: Subdivided Gerstner-wave coastal ocean with shoreline foam whitecaps and depth/time-of-day colour shifts, synchronized with speedboat buoyancy via `evaluateGerstnerWave()`.
+
+## 4. Quality Presets & Software WebGL Safety (`/src/game/render/qualityPresets.ts`)
+
+| Preset | Pixel Ratio Cap | Shadow Map | Bloom | Max Dynamic Lights | Dynamic Sky IBL |
+| --- | --- | --- | --- | --- | --- |
+| `low` | `1.0×` | Off | Off | `4` | Off |
+| `medium` | `1.5×` | `2048×2048` | On (`0.85×`) | `6` | On |
+| `high` | `2.0×` | `2048×2048` | On (`1.0×`) | `8` | On |
+| `ultra` | `2.0×` | `4096×4096` | On (`1.12×`) | `10` | On |
+
+Press **`F3`** in-game to inspect live FPS, frame time, draw calls, triangle count, estimated VRAM, active lights, solar altitude/azimuth, Kelvin colour temperature, and metric world coordinates.
+
+```
+
+### 88. `docs/SCALE_CONTRACT.md`
+> Category: Technical Documentation · Lines: 60 · Size: 4,623 bytes
+
+```markdown
+# Marina Nights (1987 Madras) — Real-World Scale & Realism Contract
+
+## 1. Unified Scale Contract
+
+Marina Nights operates on a deterministic 2D/3D simulation coordinate space (`4200 × 3000` world units) mapped directly to real-world metric dimensions via `/src/game/scale.ts`:
+
+| Quantity | Formula / Constant | Metric Value |
+| --- | --- | --- |
+| World Units per Metre | `WORLD_UNITS_PER_METER = 13.5` | `1.0 m = 13.5 world units` |
+| Metres per World Unit | `METERS_PER_WORLD_UNIT = 1 / 13.5` | `1 unit ≈ 0.0741 m` |
+| Playable City Footprint | `4200 × 3000` units | `311.1 m × 222.2 m` vertical slice |
+| Standard Floor Height | `STOREY_HEIGHT_M = 3.2 m` | `43.2 world units` per storey |
+| Character Height (Kai / NPCs) | `1.74 m` (doorway clearance `2.10 m`) | `~23.5 world units` |
+| 1987 Madras Max Skyline Cap | `MADRAS_1987_MAX_SKYLINE_M = 54.0 m` | 1959 LIC Building (Mount Road, 14 storeys) |
+| Speed Conversion | `worldSpeedToKmh(v)` | `(v / 13.5) × 3.6` km/h |
+
+### Period-Authentic 1987 Madras Vehicle Dimensions (Metres)
+
+| Vehicle Class | 1987 Madras Prototype | Length | Width | Height | Wheelbase |
+| --- | --- | --- | --- | --- | --- |
+| `sedan` / `rusty_sedan` / `taxi` | Hindustan Ambassador Mark 4 | `4.32 m` | `1.68 m` | `1.60 m` | `2.46 m` |
+| `compact` | Premier Padmini 1100 | `3.93 m` | `1.46 m` | `1.47 m` | `2.34 m` |
+| `police` | TN Police Ambassador / Jeep | `4.36 m` | `1.70 m` | `1.66 m` | `2.46 m` |
+| `auto` | Bajaj RE 3-Wheeler Auto | `2.63 m` | `1.30 m` | `1.71 m` | `2.00 m` |
+| `van` / `truck` | Tata 407 / Matador Van | `4.85 m` | `1.92 m` | `2.28 m` | `2.75 m` |
+| `sports` / `boss_car` | Standard 2000 / Imported Coupe | `4.46 m` | `1.74 m` | `1.34 m` | `2.58 m` |
+| `boat` | Coastal Harbour Launch | `6.10 m` | `2.20 m` | `1.45 m` | — |
+
+---
+
+## 2. 1987 Madras Architectural Typologies
+
+Each of the 67 city blocks in `/src/game/worldData.ts` is deterministically classified by `classifyMadrasBuilding()` in `/src/game/render/cityBuilder.ts`:
+
+1. **Indo-Saracenic Heritage (`indo_saracenic`)**: Red-brick and lime-plaster civic landmarks (Central Jail, Port Office, Police HQ) featuring ribbed `LatheGeometry` onion domes, brass finials, and 4 corner *chatri* pavilions.
+2. **1959 LIC-Style Skyline Anchor (`lic_tower`)**: The single tallest Modernist tower in 1987 Madras (`<= 54 m`), with vertical *brise-soleil* concrete fins, cantilevered roof canopy, and red aviation beacon.
+3. **Dravidian Temple Gopuram (`temple_gopuram`)**: Mylapore-style 6-tier stepped stone gateway tower topped with a barrel-vaulted *sala* crest and 5 gilded *kalasams*.
+4. **Tamil Cinema Halls (`cinema_hall`)**: Art-Deco stepped parapets with giant hand-painted 1987 cinema hoarding billboards mounted on steel trusses.
+5. **Harbour Warehouses & Portal Cranes (`warehouse`)**: Pitched corrugated-iron godown roofs paired with 3 steel dockyard portal cranes along Harbour Row.
+6. **Madras Shophouses & Apartments (`shophouse`, `apartment`)**: Projecting concrete *chajja* monsoon sunshades, wrought-iron balcony railings, rooftop Doordarshan Yagi TV antennas, sagging catenary electric wires, and wooden *kattumaram* catamarans along Marina Beach.
+
+---
+
+## 3. Astronomical Sky, Lighting & Tone Mapping
+
+- **Location & Epoch**: Madras (`13.0827° N, 80.2707° E`, IST `UTC+5:30`), default `Day 288` (15 October 1987, Northeast Monsoon).
+- **Solver**: NOAA / Jean Meeus declination & equation-of-time solar calculator (`/src/game/render/solarPosition.ts`) driving Three.js physical `Sky` (`SkyAtmosphere`) and periodic PMREM IBL reflection probes.
+- **Coordinate Orientation**: `+X = East` (Bay of Bengal sunrise), `-X = West` (inland sunset), `+Z = South`, `-Z = North`, `+Y = Up`.
+- **Colour Pipeline**: `THREE.AgXToneMapping` with smooth daylight/night eye adaptation (`0.84..1.18`), natural Kelvin colour temperatures (`2100 K` twilight to `7200 K` monsoon overcast), and 24-hour dynamic fog.
+
+---
+
+## 4. Quality Presets & Performance Guardrails
+
+Controlled in Pause → Settings → `3D Graphics Quality` (`AUTO / LOW / MEDIUM / HIGH / ULTRA`) and inspectable live via `F3`:
+
+- **Auto**: Selects `High` (`>= 8` cores), `Medium` (`>= 4` cores), or `Low` (`< 4` cores).
+- **Software WebGL Safety**: SwiftShader / llvmpipe automatically locks shadows, MSAA, bloom, and dynamic sky IBL off while preserving full gameplay and architectural geometry.
+- **GLB Asset Pipeline**: Optional external glTF 2.0 `.glb` models in `/public/models/` (generated by `/tools/blender/build_assets.py`) load through `ModelRegistry` with guaranteed synchronous procedural fallback and zero 404 errors offline.
+
+```
+
+### 89. `docs/UI.md`
+> Category: Technical Documentation · Lines: 24 · Size: 2,483 bytes
+
+```markdown
+# Marina Nights (1987 Madras) — HUD, Menus & Accessibility Guide
+
+## 1. GTA-Inspired 1987 Madras HUD Architecture
+
+- **Throttled State Snapshot (`12.5 Hz`)**: Simulation runs on a fixed `60 Hz` accumulator while React HUD snapshots emit at `12.5 Hz`, avoiding per-frame React reconciliations over WebGL.
+- **Rotating Circular Radar (`/src/components/Radar.tsx`)**:
+  - Camera-aligned rotating map showing roads, buildings, coastline, speed-responsive zoom, rotating North (`N`) indicator, edge-clamped waypoint arrow with metric distance (`m` / `km`), and curved GTA-style Health & Armour rim arcs.
+- **Interactive Radial Weapon Wheel (`/src/components/WeaponWheel.tsx`)**:
+  - Toggle with **`Tab`** (or HUD weapon button); smoothly engages `0.25×` GTA-style slow-motion while open (`engine.setWeaponWheelOpen(true)`).
+- **Bilingual District Reveal Banner (`/src/components/DistrictBanner.tsx`)**:
+  - Displays 1987 Madras district transitions with bold English display type and matching Tamil script subtitles (*Harbour Row*, *Old Town*, *Film Street*, *Marina Hills*).
+- **Combat & Vital Feedback (`/src/components/GameHud.tsx`)**:
+  - Animated ticking rupee counter with gain/loss flash, subtle low-health & impact crimson edge vignette (no `backdrop-filter`), and live `F3` 3D telemetry overlay (`/src/components/DebugOverlay.tsx`).
+
+## 2. Accessibility Checklist
+
+- [x] **Zero `backdrop-filter` / `backdrop-blur` over WebGL**: All HUD cards use clean solid/translucent dark `#050c14` surfaces so GPU and software-WebGL frames never stall.
+- [x] **Zero Pulsating Status Dots**: Clean static iconography and typography throughout HUD and menus.
+- [x] **Colour-Blind Safe Blips & Palettes**: Radar blips use distinct geometric shapes (triangles for hostiles, diamonds for mission targets, circles for vehicles/shops) alongside selectable Deuteranopia / Protanopia / Tritanopia palettes.
+- [x] **Reduced Flashing (`settings.reducedFlashing`)**: Disables monsoon storm lightning flashes, police siren strobing, neon flicker, and impact border flashes.
+- [x] **Reduced Motion (`settings.screenShake === false`)**: Locks dynamic speed-FOV boosts and disables organic road/footstep camera jitter and impact shake.
+- [x] **Subtitles & Localization**: Configurable subtitle size (`normal` / `large`), typewriter text speed, and English / Tamil UI translations.
+- [x] **Full Keyboard, Mouse, Gamepad & Touch Support**: Remappable controls plus automatic touch overlay on touch devices.
+
+```
+
+### 90. `tools/blender/build_assets.py`
+> Category: 3D Asset Pipeline (Blender) · Lines: 204 · Size: 8,084 bytes
+
+```python
+#!/usr/bin/env python3
+"""
+Marina Nights (1987 Madras) — Blender 4.x Procedural glTF 2.0 (.glb) Asset Exporter
+
+Exports 1:1 metric, Y-up, ground-pivoted (+Z forward) GLB meshes into /public/models/
+with bevelled hard edges, weighted normals, and PBR ORM material slots matching
+src/game/render/modelRegistry.ts and docs/SCALE_CONTRACT.md.
+
+Usage (headless Blender 4.0+):
+    blender --background --python tools/blender/build_assets.py
+
+All exported assets are optional overrides: Marina Nights ships with deterministic
+built-in Three.js procedural rigs so the game works 100% offline even without GLBs.
+"""
+
+import math
+import os
+import sys
+
+try:
+    import bpy
+    import bmesh
+except ImportError:
+    print("Run this script inside Blender: blender --background --python tools/blender/build_assets.py")
+    sys.exit(0)
+
+
+OUTPUT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "public", "models"))
+
+
+def reset_scene():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+
+
+def make_pbr_material(name: str, base_color, roughness: float = 0.5, metallic: float = 0.0, coat: float = 0.0):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (*base_color, 1.0)
+        bsdf.inputs["Roughness"].default_value = roughness
+        bsdf.inputs["Metallic"].default_value = metallic
+        if "Coat Weight" in bsdf.inputs:
+            bsdf.inputs["Coat Weight"].default_value = coat
+    return mat
+
+
+def add_bevel_and_weighted_normals(obj, width: float = 0.025, segments: int = 2):
+    bpy.context.view_layer.objects.active = obj
+    bevel = obj.modifiers.new(name="Bevel", type="BEVEL")
+    bevel.width = width
+    bevel.segments = segments
+    bevel.limit_method = "ANGLE"
+    bevel.angle_limit = math.radians(32.0)
+
+    obj.data.polygons.foreach_set("use_smooth", [True] * len(obj.data.polygons))
+    wn = obj.modifiers.new(name="WeightedNormal", type="WEIGHTED_NORMAL")
+    wn.keep_sharp = True
+
+
+def export_glb(filename: str):
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    filepath = os.path.join(OUTPUT_DIR, filename)
+    bpy.ops.export_scene.gltf(
+        filepath=filepath,
+        export_format="GLB",
+        export_yup=True,
+        export_apply=True,
+        export_normals=True,
+        export_materials="EXPORT",
+        export_draco_mesh_compression_enable=False,
+    )
+    print(f"[Marina Nights] Exported {filepath}")
+
+
+def build_hindustan_ambassador_1987():
+    """Hindustan Ambassador Mark 4 (4.32m L x 1.68m W x 1.60m H), grounded at Z=0."""
+    reset_scene()
+
+    body_mat = make_pbr_material("Ambassador_Paint", (0.14, 0.24, 0.34), roughness=0.22, metallic=0.18, coat=0.85)
+    chrome_mat = make_pbr_material("Ambassador_Chrome", (0.86, 0.88, 0.90), roughness=0.14, metallic=0.95)
+    glass_mat = make_pbr_material("Ambassador_Glass", (0.05, 0.09, 0.13), roughness=0.06, metallic=0.1, coat=0.9)
+    rubber_mat = make_pbr_material("Tyre_Rubber", (0.06, 0.06, 0.07), roughness=0.86, metallic=0.02)
+
+    # Lower body shell (Blender Y=length, X=width, Z=up -> glTF converts Z-up to Y-up)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, 0.0, 0.62))
+    hull = bpy.context.active_object
+    hull.name = "Ambassador_Hull"
+    hull.scale = (1.66, 4.24, 0.66)
+    bpy.ops.object.transform_apply(scale=True)
+    hull.data.materials.append(body_mat)
+    add_bevel_and_weighted_normals(hull, width=0.08, segments=3)
+
+    # Rounded cabin greenhouse
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.18, 1.24))
+    cabin = bpy.context.active_object
+    cabin.name = "Ambassador_Cabin"
+    cabin.scale = (1.42, 2.05, 0.62)
+    bpy.ops.object.transform_apply(scale=True)
+    cabin.data.materials.append(body_mat)
+    add_bevel_and_weighted_normals(cabin, width=0.12, segments=3)
+
+    # Recessed windshield / side glass block
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.18, 1.23))
+    glass = bpy.context.active_object
+    glass.name = "Ambassador_Glass"
+    glass.scale = (1.45, 1.92, 0.44)
+    bpy.ops.object.transform_apply(scale=True)
+    glass.data.materials.append(glass_mat)
+
+    # Front & rear chrome bumpers
+    for idx, y_pos in enumerate((2.16, -2.16)):
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, y_pos, 0.40))
+        bumper = bpy.context.active_object
+        bumper.name = f"Ambassador_Bumper_{idx}"
+        bumper.scale = (1.68, 0.14, 0.14)
+        bpy.ops.object.transform_apply(scale=True)
+        bumper.data.materials.append(chrome_mat)
+        add_bevel_and_weighted_normals(bumper, width=0.025, segments=2)
+
+    # 4 Wheels (radius 0.32m, wheelbase 2.46m)
+    for w_idx, (wx, wy) in enumerate(((-0.80, 1.23), (0.80, 1.23), (-0.80, -1.23), (0.80, -1.23))):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=20, radius=0.32, depth=0.20, location=(wx, wy, 0.32), rotation=(0.0, math.pi / 2.0, 0.0)
+        )
+        wheel = bpy.context.active_object
+        wheel.name = f"Wheel_{w_idx}"
+        wheel.data.materials.append(rubber_mat)
+
+    export_glb("vehicle_ambassador_1987.glb")
+
+
+def build_bajaj_auto_1987():
+    """Bajaj RE 3-Wheeler Auto-Rickshaw (2.63m L x 1.30m W x 1.71m H), grounded at Z=0."""
+    reset_scene()
+
+    yellow_mat = make_pbr_material("Auto_Yellow", (0.92, 0.72, 0.10), roughness=0.32, metallic=0.12, coat=0.55)
+    canopy_mat = make_pbr_material("Auto_Canopy", (0.09, 0.10, 0.11), roughness=0.82, metallic=0.02)
+    rubber_mat = make_pbr_material("Auto_Tyre", (0.06, 0.06, 0.07), roughness=0.86, metallic=0.02)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.08, 0.56))
+    tub = bpy.context.active_object
+    tub.name = "Auto_Tub"
+    tub.scale = (1.28, 2.38, 0.62)
+    bpy.ops.object.transform_apply(scale=True)
+    tub.data.materials.append(yellow_mat)
+    add_bevel_and_weighted_normals(tub, width=0.07, segments=2)
+
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0.0, -0.18, 1.32))
+    canopy = bpy.context.active_object
+    canopy.name = "Auto_Canopy"
+    canopy.scale = (1.24, 2.10, 0.76)
+    bpy.ops.object.transform_apply(scale=True)
+    canopy.data.materials.append(canopy_mat)
+    add_bevel_and_weighted_normals(canopy, width=0.10, segments=2)
+
+    for w_idx, (wx, wy) in enumerate(((0.0, 1.00), (-0.58, -0.96), (0.58, -0.96))):
+        bpy.ops.mesh.primitive_cylinder_add(
+            vertices=16, radius=0.22, depth=0.14, location=(wx, wy, 0.22), rotation=(0.0, math.pi / 2.0, 0.0)
+        )
+        wheel = bpy.context.active_object
+        wheel.name = f"Auto_Wheel_{w_idx}"
+        wheel.data.materials.append(rubber_mat)
+
+    export_glb("vehicle_bajaj_auto_1987.glb")
+
+
+def build_indo_saracenic_dome():
+    """Modular Indo-Saracenic ribbed heritage dome crown (radius 3.0m) for Madras civic roofs."""
+    reset_scene()
+
+    lime_mat = make_pbr_material("Madras_Chunam_Plaster", (0.85, 0.79, 0.69), roughness=0.72, metallic=0.02)
+    brass_mat = make_pbr_material("Dome_Finial_Brass", (0.79, 0.61, 0.27), roughness=0.30, metallic=0.86)
+
+    bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=3.0, depth=1.4, location=(0.0, 0.0, 0.7))
+    drum = bpy.context.active_object
+    drum.name = "Dome_Drum"
+    drum.data.materials.append(lime_mat)
+
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=16, radius=2.85, location=(0.0, 0.0, 2.2))
+    dome = bpy.context.active_object
+    dome.name = "Dome_Cupola"
+    dome.scale = (1.0, 1.0, 1.12)
+    bpy.ops.object.transform_apply(scale=True)
+    dome.data.materials.append(lime_mat)
+
+    bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.28, radius2=0.03, depth=1.6, location=(0.0, 0.0, 5.8))
+    finial = bpy.context.active_object
+    finial.name = "Dome_Finial"
+    finial.data.materials.append(brass_mat)
+
+    export_glb("landmark_indo_saracenic_dome.glb")
+
+
+def main():
+    build_hindustan_ambassador_1987()
+    build_bajaj_auto_1987()
+    build_indo_saracenic_dome()
+    print("[Marina Nights] All 1987 Madras GLB assets exported successfully.")
+
+
+if __name__ == "__main__":
+    main()
+
+```

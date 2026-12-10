@@ -72,6 +72,8 @@ export class InputManager {
   private rmbLastY = 0;
   private rmbDragged = false;
   private rmbDownTime = 0;
+  private lastCanvasMouseX: number | null = null;
+  private lastCanvasMouseY: number | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -117,7 +119,16 @@ export class InputManager {
     this.mouseDown = false;
     this.rmbDown = false;
     this.rmbDragged = false;
+    this.lastCanvasMouseX = null;
+    this.lastCanvasMouseY = null;
     this.gamepadFire = false;
+    try {
+      if (typeof document !== 'undefined' && document.pointerLockElement === this.canvas) {
+        document.exitPointerLock?.();
+      }
+    } catch {
+      // ignore if pointer lock not supported in iframe
+    }
     this.gamepadSprint = false;
     this.gamepadHandbrake = false;
   }
@@ -467,13 +478,34 @@ export class InputManager {
     this.heldKeys.delete(normalizeKeyName(e.key));
   }
 
+  public isPointerLocked(): boolean {
+    return typeof document !== 'undefined' && document.pointerLockElement === this.canvas;
+  }
+
   private handleMouseMove(e: MouseEvent): void {
     const rect = this.canvas.getBoundingClientRect();
     this.mouseScreenX = e.clientX - rect.left;
     this.mouseScreenY = e.clientY - rect.top;
     this.lastAimSource = 'mouse';
 
-    if (this.rmbDown && this.callbacks.getMode() === 'PLAYING') {
+    if (this.callbacks.getMode() !== 'PLAYING') {
+      this.lastCanvasMouseX = null;
+      this.lastCanvasMouseY = null;
+      return;
+    }
+
+    // 1. Full GTA PC Pointer-Lock 360° mouse look
+    if (this.isPointerLocked()) {
+      const mx = Math.max(-90, Math.min(90, e.movementX || 0));
+      const my = Math.max(-90, Math.min(90, e.movementY || 0));
+      if (mx !== 0 || my !== 0) {
+        this.callbacks.onCameraOrbit?.(mx * 0.0036, my * 0.0024);
+      }
+      return;
+    }
+
+    // 2. Right-Mouse-Button drag orbit
+    if (this.rmbDown) {
       const dx = e.clientX - this.rmbLastX;
       const dy = e.clientY - this.rmbLastY;
       this.rmbLastX = e.clientX;
@@ -482,8 +514,25 @@ export class InputManager {
         this.rmbDragged = true;
       }
       if (this.rmbDragged) {
-        this.callbacks.onCameraOrbit?.(dx * 0.0062, -dy * 0.0042);
+        this.callbacks.onCameraOrbit?.(dx * 0.0058, dy * 0.0036);
       }
+      return;
+    }
+
+    // 3. Smooth unlocked free mouse-look when cursor moves directly over the 3D canvas
+    if (e.target === this.canvas) {
+      if (this.lastCanvasMouseX !== null && this.lastCanvasMouseY !== null) {
+        const dx = Math.max(-48, Math.min(48, e.clientX - this.lastCanvasMouseX));
+        const dy = Math.max(-48, Math.min(48, e.clientY - this.lastCanvasMouseY));
+        if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+          this.callbacks.onCameraOrbit?.(dx * 0.0034, dy * 0.0018);
+        }
+      }
+      this.lastCanvasMouseX = e.clientX;
+      this.lastCanvasMouseY = e.clientY;
+    } else {
+      this.lastCanvasMouseX = null;
+      this.lastCanvasMouseY = null;
     }
   }
 

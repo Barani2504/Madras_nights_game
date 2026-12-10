@@ -989,6 +989,31 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   </div>
                 )}
 
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">3D Graphics Quality</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Scales shadows, HDR bloom, sky IBL &amp; light budget · Press <span className="text-[#ffd166] font-mono-num">F3</span> for live stats
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['auto', 'low', 'medium', 'high', 'ultra'] as const).map((tier) => (
+                      <button
+                        key={tier}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, qualityPreset: tier })}
+                        className={`px-2.5 py-1 text-xs uppercase cursor-pointer ${
+                          (settings.qualityPreset ?? 'auto') === tier
+                            ? 'bg-[#00e5ff] text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {tier}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
                 <div className="flex items-center justify-between py-2 border-b border-[#00e5ff]/10">
                   <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">CRT Broadcast Shader</div>

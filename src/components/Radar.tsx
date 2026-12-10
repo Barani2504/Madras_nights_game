@@ -1,0 +1,274 @@
+import React from 'react';
+import type { AccessiblePalette } from '../game/accessibility';
+import { formatMetricDistance } from '../game/scale';
+import type { HudSnapshot } from '../game/types';
+import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../game/worldData';
+
+interface RadarProps {
+  hud: HudSnapshot;
+  palette: AccessiblePalette;
+}
+
+/**
+ * GTA Vice City / GTA V-inspired Rotating Circular Radar
+ * - Rotates cleanly with the 3D chase camera yaw so "Up" is always forward!
+ * - Zooms out smoothly at higher vehicle speeds so upcoming corners stay readable.
+ * - Renders actual roads, buildings, coastline, colourblind-safe shaped blips,
+ *   edge-clamped off-screen waypoint arrow, rotating North ('N') compass pip,
+ *   and curved Health + Armour rim arcs right around the radar bezel.
+ */
+export const Radar: React.FC<RadarProps> = ({ hud, palette }) => {
+  const is3d = hud.rendererKind === 'webgl3d';
+  // Dynamic speed zoom: tight on foot, wider when driving fast
+  const speedFactor = hud.inVehicle ? Math.min(1, hud.vehicleSpeedKmh / 110) : 0;
+  const scale = 0.088 - speedFactor * 0.026;
+  const cx = 80;
+  const cy = 80;
+
+  // In 3D mode, rotate the map so the camera's forward look vector points straight UP (-90 deg)
+  const camYaw = is3d ? (hud.cameraYaw ?? hud.playerAngle) : -Math.PI / 2;
+  const mapRotateDeg = is3d ? -((camYaw * 180) / Math.PI) - 90 : 0;
+  const mapRotateRad = (mapRotateDeg * Math.PI) / 180;
+  const cosR = Math.cos(mapRotateRad);
+  const sinR = Math.sin(mapRotateRad);
+
+  // Project a world delta into rotated radar SVG coordinates
+  const projectDelta = (wx: number, wy: number) => {
+    const dx = (wx - hud.playerX) * scale;
+    const dy = (wy - hud.playerY) * scale;
+    return {
+      x: dx * cosR - dy * sinR,
+      y: dx * sinR + dy * cosR,
+    };
+  };
+
+  // Edge-clamped mission or custom waypoint
+  let wpPin: { x: number; y: number; distWu: number; clamped: boolean; angleDeg: number } | null = null;
+  if (hud.waypointX !== null && hud.waypointY !== null) {
+    const d = projectDelta(hud.waypointX, hud.waypointY);
+    const distPx = Math.hypot(d.x, d.y);
+    const distWu = Math.hypot(hud.waypointX - hud.playerX, hud.waypointY - hud.playerY);
+    const maxR = 64;
+    const angleDeg = (Math.atan2(d.y, d.x) * 180) / Math.PI;
+    if (distPx > maxR) {
+      wpPin = {
+        x: cx + (d.x / distPx) * maxR,
+        y: cy + (d.y / distPx) * maxR,
+        distWu,
+        clamped: true,
+        angleDeg,
+      };
+    } else {
+      wpPin = { x: cx + d.x, y: cy + d.y, distWu, clamped: false, angleDeg };
+    }
+  }
+
+  // Rotating North compass indicator on radar rim
+  const northRad = -Math.PI / 2 + mapRotateRad;
+  const northX = cx + Math.cos(northRad) * 69;
+  const northY = cy + Math.sin(northRad) * 69;
+
+  // Curved GTA V-style Health (left half) & Armour (right half) rim arcs
+  const hpPct = Math.max(0, Math.min(1, hud.health / Math.max(1, hud.maxHealth)));
+  const armPct = Math.max(0, Math.min(1, hud.armour / Math.max(1, hud.maxArmour)));
+  const arcRadius = 77;
+  const halfCircumference = Math.PI * arcRadius * 0.44;
+
+  // Player arrow heading relative to rotated radar
+  const playerArrowDeg = ((hud.playerAngle * 180) / Math.PI) + mapRotateDeg;
+
+  return (
+    <div className="flex flex-col items-center gap-1.5 shrink-0">
+      <div className="relative w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden border-2 border-[#00e5ff]/55 bg-[#06131f] shadow-[0_8px_28px_rgba(0,0,0,0.65)]">
+        <svg viewBox="0 0 160 160" className="w-full h-full">
+          <defs>
+            <clipPath id="radar-inner-clip">
+              <circle cx="80" cy="80" r="72" />
+            </clipPath>
+          </defs>
+
+          {/* Clipped Rotating City Map Layer */}
+          <g clipPath="url(#radar-inner-clip)">
+            <rect width="160" height="160" fill="#071926" />
+
+            <g transform={`translate(${cx}, ${cy}) rotate(${mapRotateDeg}) translate(${-cx}, ${-cy})`}>
+              {/* Land mass */}
+              <rect
+                x={cx + (180 - hud.playerX) * scale}
+                y={cy + (250 - hud.playerY) * scale}
+                width={(BAY_EAST_X - 180) * scale}
+                height={(SEA_START_Y - 250) * scale}
+                fill="#112230"
+              />
+              {/* Building footprints */}
+              {BUILDINGS.map((b) => (
+                <rect
+                  key={b.id}
+                  x={cx + (b.x - hud.playerX) * scale}
+                  y={cy + (b.y - hud.playerY) * scale}
+                  width={Math.max(1.5, b.w * scale)}
+                  height={Math.max(1.5, b.h * scale)}
+                  fill="#192e40"
+                />
+              ))}
+              {/* Arterial Roads */}
+              {ROADS.map((r, i) => (
+                <rect
+                  key={i}
+                  x={cx + (r.x - hud.playerX) * scale}
+                  y={cy + (r.y - hud.playerY) * scale}
+                  width={Math.max(2.2, r.w * scale)}
+                  height={Math.max(2.2, r.h * scale)}
+                  fill="#314e63"
+                />
+              ))}
+            </g>
+
+            {/* Colourblind-safe Shaped Blips (Circles / Triangles / Diamonds) */}
+            {hud.minimapBlips.map((b, idx) => {
+              const p = projectDelta(b.x, b.y);
+              if (Math.hypot(p.x, p.y) > 68) return null;
+              const bx = cx + p.x;
+              const by = cy + p.y;
+              if (b.kind === 'police') {
+                return (
+                  <polygon
+                    key={idx}
+                    points={`${bx},${by - 4} ${bx + 3.6},${by + 3} ${bx - 3.6},${by + 3}`}
+                    fill={palette.police}
+                    stroke="#06131f"
+                    strokeWidth="0.8"
+                  />
+                );
+              }
+              if (b.kind === 'enemy') {
+                return (
+                  <rect
+                    key={idx}
+                    x={bx - 2.6}
+                    y={by - 2.6}
+                    width="5.2"
+                    height="5.2"
+                    transform={`rotate(45 ${bx} ${by})`}
+                    fill={palette.enemy}
+                    stroke="#06131f"
+                    strokeWidth="0.8"
+                  />
+                );
+              }
+              const fill = b.kind === 'ally' ? palette.ally : palette.target;
+              return (
+                <circle
+                  key={idx}
+                  cx={bx}
+                  cy={by}
+                  r={b.kind === 'reel' ? 2.2 : 3.2}
+                  fill={fill}
+                  stroke="#06131f"
+                  strokeWidth="0.7"
+                />
+              );
+            })}
+
+            {/* Mission / Waypoint Pin with Off-Screen Arrow */}
+            {wpPin && (
+              <g>
+                {wpPin.clamped ? (
+                  <g transform={`translate(${wpPin.x}, ${wpPin.y}) rotate(${wpPin.angleDeg})`}>
+                    <polygon
+                      points="5.5,0 -4,-4 -2,0 -4,4"
+                      fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+                      stroke="#06131f"
+                      strokeWidth="0.9"
+                    />
+                  </g>
+                ) : (
+                  <>
+                    <circle
+                      cx={wpPin.x}
+                      cy={wpPin.y}
+                      r="6.2"
+                      fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+                      fillOpacity="0.28"
+                    />
+                    <circle
+                      cx={wpPin.x}
+                      cy={wpPin.y}
+                      r="3.6"
+                      fill={hud.activeMissionTitle ? palette.waypointMission : palette.waypointCustom}
+                    />
+                  </>
+                )}
+              </g>
+            )}
+
+            {/* Player Arrow */}
+            <g transform={`translate(${cx}, ${cy}) rotate(${playerArrowDeg})`}>
+              <polygon points="7.5,0 -5,-4.6 -2.8,0 -5,4.6" fill="#ffffff" stroke="#06131f" strokeWidth="1.1" />
+            </g>
+          </g>
+
+          {/* Curved Rim Arcs: Health (bottom-left) & Armour (bottom-right) */}
+          <circle
+            cx="80"
+            cy="80"
+            r={arcRadius}
+            fill="none"
+            stroke="#0b1b29"
+            strokeWidth="4.2"
+          />
+          {/* Health Arc */}
+          <circle
+            cx="80"
+            cy="80"
+            r={arcRadius}
+            fill="none"
+            stroke={hud.health < 30 ? palette.healthLow : palette.health}
+            strokeWidth="3.8"
+            strokeDasharray={`${halfCircumference * hpPct} ${arcRadius * 2 * Math.PI}`}
+            transform="rotate(96 80 80)"
+            strokeLinecap="butt"
+          />
+          {/* Armour Arc */}
+          <circle
+            cx="80"
+            cy="80"
+            r={arcRadius}
+            fill="none"
+            stroke={palette.armour}
+            strokeWidth="3.8"
+            strokeDasharray={`${halfCircumference * armPct} ${arcRadius * 2 * Math.PI}`}
+            transform="rotate(84 80 80) scale(-1 1) translate(-160 0)"
+            strokeLinecap="butt"
+          />
+
+          {/* Rotating North Compass Marker */}
+          <g transform={`translate(${northX}, ${northY})`}>
+            <circle r="6.5" fill="#06131f" stroke="#ffd166" strokeWidth="1" />
+            <text
+              y="2.7"
+              textAnchor="middle"
+              fill="#ffd166"
+              fontSize="8"
+              fontWeight="bold"
+              fontFamily="JetBrains Mono, monospace"
+            >
+              N
+            </text>
+          </g>
+        </svg>
+      </div>
+
+      {/* Unboxed clean district & waypoint distance readout */}
+      <div className="bg-[#07111a]/90 border border-[#00e5ff]/25 px-3 py-0.5 flex items-center gap-2 text-[11px] font-mono-num">
+        <span className="font-pixel text-[#00e5ff] tracking-wide">{hud.districtLabel}</span>
+        {wpPin && (
+          <>
+            <span className="text-[#4a6678]" aria-hidden="true">·</span>
+            <span className="text-[#ffd166] tabular-nums">{formatMetricDistance(wpPin.distWu)}</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+};

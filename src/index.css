@@ -2,16 +2,16 @@
 
 @layer base {
   :root {
-    --mn-bg: #060d14;
-    --mn-surface: #0c1824;
-    --mn-surface-elev: #122233;
-    --mn-border: rgba(0, 229, 255, 0.16);
-    --mn-pink: #ff2e88;
-    --mn-cyan: #00e5ff;
-    --mn-amber: #ff9e3d;
-    --mn-gold: #ffd166;
-    --mn-text: #eef6f8;
-    --mn-muted: #8aa4b5;
+    --mn-bg: #060a10;
+    --mn-surface: #0b111a;
+    --mn-surface-elev: #121c29;
+    --mn-border: rgba(255, 255, 255, 0.1);
+    --mn-pink: #ff2e7a;
+    --mn-cyan: #22d3ee;
+    --mn-amber: #f59e0b;
+    --mn-gold: #fbbf24;
+    --mn-text: #f2f6fa;
+    --mn-muted: #94a3b8;
   }
 
   html,
@@ -24,12 +24,16 @@
     overflow: hidden;
     background-color: var(--mn-bg);
     color: var(--mn-text);
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-family: 'Outfit', system-ui, -apple-system, sans-serif;
   }
 }
 
-.font-pixel {
-  font-family: 'Silkscreen', monospace;
+/* Modern AAA condensed display face (seamlessly modernizes all legacy .font-pixel headers) */
+.font-pixel,
+.font-display {
+  font-family: 'Barlow Condensed', 'Outfit', sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.05em;
 }
 
 .font-mono-num {

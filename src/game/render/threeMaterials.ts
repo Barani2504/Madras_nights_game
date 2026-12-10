@@ -1,26 +1,78 @@
 import * as THREE from 'three';
 import type { DistrictId } from '../types';
 
-export interface FacadeMaterialPair {
-  map: THREE.CanvasTexture;
-  emissiveMap: THREE.CanvasTexture;
-}
-
 export interface ThreeMaterialLibrary {
-  roadMatH: THREE.MeshStandardMaterial;
-  roadMatV: THREE.MeshStandardMaterial;
+  roadMatH: THREE.MeshPhysicalMaterial;
+  roadMatV: THREE.MeshPhysicalMaterial;
+  crosswalkMat: THREE.MeshStandardMaterial;
   curbMat: THREE.MeshStandardMaterial;
   seawallMat: THREE.MeshStandardMaterial;
-  oceanMat: THREE.MeshStandardMaterial;
+  sandMat: THREE.MeshStandardMaterial;
+  oceanMat: THREE.MeshPhysicalMaterial;
+  podiumMat: THREE.MeshStandardMaterial;
+  concreteDetailMat: THREE.MeshStandardMaterial;
   groundMats: Record<DistrictId, THREE.MeshStandardMaterial>;
   roofMats: Record<DistrictId, THREE.MeshStandardMaterial>;
   facadeMats: Record<DistrictId, THREE.MeshStandardMaterial>;
   skyTexture: THREE.CanvasTexture;
   contactShadowTex: THREE.CanvasTexture;
   glowSpriteTex: THREE.CanvasTexture;
+  smokeTex: THREE.CanvasTexture;
+  rippleTex: THREE.CanvasTexture;
+  lampPoolTex: THREE.CanvasTexture;
   createNeonSignTexture: (text: string, subText: string | undefined, color: string) => THREE.CanvasTexture;
-  updateEnvironmentMaterials: (wetness: number, nightStrength: number, worldTime: number, clockHours: number) => void;
+  updateEnvironmentMaterials: (
+    wetness: number,
+    nightStrength: number,
+    worldTime: number,
+    clockHours: number
+  ) => void;
   dispose: () => void;
+}
+
+// Deterministic tileable 2D value noise (zero Math.random)
+function hash2(ix: number, iy: number, seed: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  n = (n ^ (n >>> 13)) >>> 0;
+  n = Math.imul(n, 1274126177) >>> 0;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function tileNoise(u: number, v: number, period: number, seed: number): number {
+  const x = u * period;
+  const y = v * period;
+  const x0 = Math.floor(x);
+  const y0 = Math.floor(y);
+  const fx = x - x0;
+  const fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const ix0 = ((x0 % period) + period) % period;
+  const iy0 = ((y0 % period) + period) % period;
+  const ix1 = (ix0 + 1) % period;
+  const iy1 = (iy0 + 1) % period;
+
+  const n00 = hash2(ix0, iy0, seed);
+  const n10 = hash2(ix1, iy0, seed);
+  const n01 = hash2(ix0, iy1, seed);
+  const n11 = hash2(ix1, iy1, seed);
+  const nx0 = n00 + (n10 - n00) * sx;
+  const nx1 = n01 + (n11 - n01) * sx;
+  return nx0 + (nx1 - nx0) * sy;
+}
+
+function tileFbm(u: number, v: number, basePeriod: number, octaves: number, seed: number): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let p = basePeriod;
+  for (let o = 0; o < octaves; o++) {
+    sum += tileNoise(u, v, p, seed + o * 31) * amp;
+    norm += amp;
+    amp *= 0.5;
+    p *= 2;
+  }
+  return sum / norm;
 }
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -32,7 +84,7 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   return [c, ctx];
 }
 
-function finalizeTexture(
+function finalizeCanvasTexture(
   canvas: HTMLCanvasElement,
   anisotropy: number,
   repeat = true,
@@ -51,240 +103,618 @@ function finalizeTexture(
   return tex;
 }
 
-function createRoadTexture(horizontal: boolean, anisotropy: number): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  // Dark monsoon asphalt base
-  ctx.fillStyle = '#151d26';
-  ctx.fillRect(0, 0, 256, 256);
+/**
+ * Converts a scalar heightfield (0..1) into a seamless linear-space tangent Normal Map DataTexture.
+ */
+function buildNormalTexture(
+  height: Float32Array,
+  size: number,
+  strength: number,
+  anisotropy: number
+): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  const sample = (x: number, y: number): number => {
+    const sx = ((x % size) + size) % size;
+    const sy = ((y % size) + size) % size;
+    return height[sy * size + sx];
+  };
 
-  // Subtle asphalt grain (deterministic pattern)
-  for (let i = 0; i < 650; i++) {
-    const x = (i * 73) % 256;
-    const y = (i * 139 + Math.floor(i / 4) * 19) % 256;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.14)';
-    ctx.fillRect(x, y, 2, 2);
-  }
-
-  // Wet tire tracks & shoulder edge lines
-  if (horizontal) {
-    ctx.fillStyle = 'rgba(0, 229, 255, 0.04)';
-    ctx.fillRect(0, 48, 256, 46);
-    ctx.fillRect(0, 162, 256, 46);
-
-    ctx.fillStyle = 'rgba(235, 245, 255, 0.42)';
-    ctx.fillRect(0, 12, 256, 4);
-    ctx.fillRect(0, 240, 256, 4);
-
-    // Warm 1987 dashed center divider
-    ctx.fillStyle = '#f2b84b';
-    for (let x = 14; x < 256; x += 64) {
-      ctx.fillRect(x, 124, 34, 8);
-    }
-  } else {
-    ctx.fillStyle = 'rgba(0, 229, 255, 0.04)';
-    ctx.fillRect(48, 0, 46, 256);
-    ctx.fillRect(162, 0, 46, 256);
-
-    ctx.fillStyle = 'rgba(235, 245, 255, 0.42)';
-    ctx.fillRect(12, 0, 4, 256);
-    ctx.fillRect(240, 0, 4, 256);
-
-    ctx.fillStyle = '#f2b84b';
-    for (let y = 14; y < 256; y += 64) {
-      ctx.fillRect(124, y, 8, 34);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const hL = sample(x - 1, y);
+      const hR = sample(x + 1, y);
+      const hD = sample(x, y - 1);
+      const hU = sample(x, y + 1);
+      const dx = (hL - hR) * strength;
+      const dy = (hD - hU) * strength;
+      const dz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, dz);
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.round((dx * invLen * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((dy * invLen * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
     }
   }
 
-  return finalizeTexture(c, anisotropy, true, true);
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = Math.max(1, anisotropy);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-function createGroundTexture(district: DistrictId, anisotropy: number): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  const palettes: Record<DistrictId, { base: string; tile: string; accent: string }> = {
-    harbour_row: { base: '#1a2733', tile: '#223342', accent: '#2f4558' },
-    old_town: { base: '#2a2224', tile: '#362b2d', accent: '#49373a' },
-    film_street: { base: '#1f1d32', tile: '#2b2744', accent: '#3e3562' },
-    marina_hills: { base: '#1d2d2e', tile: '#253c3d', accent: '#355454' },
-  };
-  const pal = palettes[district];
-  ctx.fillStyle = pal.base;
-  ctx.fillRect(0, 0, 256, 256);
-
-  const step = 32;
-  for (let y = 0; y < 256; y += step) {
-    for (let x = 0; x < 256; x += step) {
-      ctx.fillStyle = ((x / step + y / step) % 2 === 0) ? pal.tile : pal.base;
-      ctx.fillRect(x + 1, y + 1, step - 2, step - 2);
-      ctx.strokeStyle = pal.accent;
-      ctx.globalAlpha = 0.28;
-      ctx.strokeRect(x + 1.5, y + 1.5, step - 3, step - 3);
-      ctx.globalAlpha = 1;
-    }
-  }
-  return finalizeTexture(c, anisotropy, true, true);
+interface RoadPbrSet {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
 }
 
-function createFacadeTextures(district: DistrictId, anisotropy: number): FacadeMaterialPair {
-  const [c, ctx] = makeCanvas(256, 256);
-  const [ec, ectx] = makeCanvas(256, 256);
+function createRealisticRoadTextures(horizontal: boolean, anisotropy: number): RoadPbrSet {
+  const size = 512;
+  const [c, ctx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  const rimg = rctx.createImageData(size, size);
 
-  const wallColors: Record<DistrictId, { wall: string; band: string; warm: string; cool: string }> = {
-    harbour_row: { wall: '#2c3d4d', band: '#20303e', warm: '#ffbe66', cool: '#66e6ff' },
-    old_town: { wall: '#4d3a36', band: '#3a2b29', warm: '#ffd166', cool: '#ff9e3d' },
-    film_street: { wall: '#312c4e', band: '#231f3b', warm: '#ff5ea8', cool: '#00e5ff' },
-    marina_hills: { wall: '#3a4f52', band: '#2c3d40', warm: '#ffe299', cool: '#8bf0ff' },
-  };
-  const pal = wallColors[district];
+  const nSize = 256;
+  const heightField = new Float32Array(nSize * nSize);
 
-  // Albedo base
-  ctx.fillStyle = pal.wall;
-  ctx.fillRect(0, 0, 256, 256);
-  // Emissive base (black = unlit)
-  ectx.fillStyle = '#000000';
-  ectx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Coordinate across the road width (0..1) and along the road length
+      const across = horizontal ? v : u;
+      const along = horizontal ? u : v;
 
-  // Horizontal floor ledges & plaster wear
-  const rows = 4;
-  const cols = 4;
-  const rowH = 256 / rows;
-  const colW = 256 / cols;
+      const grain = tileFbm(u, v, 32, 3, 17);
+      const macro = tileFbm(u, v, 6, 3, 41);
+      const puddleField = tileFbm(u, v, 4, 3, 93);
 
-  for (let r = 0; r < rows; r++) {
-    const y0 = r * rowH;
-    ctx.fillStyle = pal.band;
-    ctx.fillRect(0, y0, 256, 7);
-    ctx.fillStyle = 'rgba(255,255,255,0.08)';
-    ctx.fillRect(0, y0 + 7, 256, 2);
+      // Tire wear corridors at ~0.28 and ~0.72 across road width
+      const wearL = Math.exp(-Math.pow((across - 0.28) / 0.11, 2));
+      const wearR = Math.exp(-Math.pow((across - 0.72) / 0.11, 2));
+      const tireWear = Math.max(wearL, wearR);
 
-    for (let col = 0; col < cols; col++) {
-      const x0 = col * colW;
-      const wx = x0 + 12;
-      const wy = y0 + 16;
-      const ww = colW - 24;
-      const wh = rowH - 26;
+      // Rainwater puddles pool near shoulders & subtle low dips
+      const shoulderBias = across < 0.16 || across > 0.84 ? 0.1 : 0;
+      const puddleMask = Math.max(0, Math.min(1, (puddleField + shoulderBias - 0.56) * 5.2));
 
-      // Window frame recess
-      ctx.fillStyle = '#0e1722';
-      ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
+      // Realistic dark wet charcoal asphalt tone
+      let lum = 26 + grain * 18 + (macro - 0.5) * 10 - tireWear * 6 - puddleMask * 9;
+      // Hairline tar crack
+      const crackNoise = Math.abs(tileNoise(along, across, 10, 77) - 0.5);
+      if (crackNoise < 0.009) {
+        lum -= 10;
+      }
 
-      const h = ((r * 31 + col * 17 + district.length * 13) * 2654435761) >>> 0;
-      const lit = (h % 100) < 62;
-      const isWarm = ((h >> 8) % 100) < 64;
+      const rCol = Math.max(10, Math.min(255, Math.round(lum * 0.94)));
+      const gCol = Math.max(12, Math.min(255, Math.round(lum * 1.0)));
+      const bCol = Math.max(15, Math.min(255, Math.round(lum * 1.1)));
 
-      if (lit) {
-        const winCol = isWarm ? pal.warm : pal.cool;
-        ctx.fillStyle = winCol;
-        ctx.fillRect(wx, wy, ww, wh);
-        // Subtle blind slats
-        ctx.fillStyle = 'rgba(10, 18, 28, 0.24)';
-        ctx.fillRect(wx, wy + wh * 0.45, ww, 3);
-        ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
+      const idx = (y * size + x) * 4;
+      img.data[idx] = rCol;
+      img.data[idx + 1] = gCol;
+      img.data[idx + 2] = bCol;
+      img.data[idx + 3] = 255;
 
-        ectx.fillStyle = winCol;
-        ectx.fillRect(wx, wy, ww, wh);
-        ectx.fillStyle = 'rgba(0,0,0,0.3)';
-        ectx.fillRect(wx, wy + wh * 0.45, ww, 3);
-        ectx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
-      } else {
-        // Dark reflective glass
-        ctx.fillStyle = '#182c3f';
-        ctx.fillRect(wx, wy, ww, wh);
-        ctx.fillStyle = 'rgba(130, 195, 230, 0.16)';
-        ctx.fillRect(wx + 2, wy + 2, ww * 0.4, wh * 0.45);
+      // Roughness: puddles = 0.06 mirror gloss, tire wear = 0.44, aggregate asphalt = 0.78
+      const baseRough = 0.78 - tireWear * 0.26 + (grain - 0.5) * 0.14;
+      const rough = baseRough * (1 - puddleMask) + 0.06 * puddleMask;
+      const rByte = Math.max(12, Math.min(245, Math.round(rough * 255)));
+      rimg.data[idx] = rByte;
+      rimg.data[idx + 1] = rByte;
+      rimg.data[idx + 2] = rByte;
+      rimg.data[idx + 3] = 255;
+
+      // Downsample height for normal map (flatten inside puddles so puddles act as smooth water mirrors)
+      if ((x & 1) === 0 && (y & 1) === 0) {
+        const hIdx = (y >> 1) * nSize + (x >> 1);
+        heightField[hIdx] = grain * (1 - puddleMask * 0.92);
       }
     }
   }
 
+  ctx.putImageData(img, 0, 0);
+  rctx.putImageData(rimg, 0, 0);
+
+  // Realistic faded thermoplastic road markings (weathered slightly by monsoon traffic)
+  const paintLine = (x: number, y: number, w: number, h: number, color: string) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+    // Painted lines are slightly smoother than bare stone aggregate
+    rctx.fillStyle = '#888888';
+    rctx.fillRect(x, y, w, h);
+  };
+
+  if (horizontal) {
+    // Crisp weathered white shoulder lines
+    paintLine(0, 22, size, 7, 'rgba(218, 226, 232, 0.72)');
+    paintLine(0, size - 29, size, 7, 'rgba(218, 226, 232, 0.72)');
+    // Double coastal amber center divider (broken dash)
+    for (let x = 20; x < size; x += 128) {
+      paintLine(x, size * 0.5 - 10, 68, 6, 'rgba(232, 174, 72, 0.85)');
+      paintLine(x, size * 0.5 + 4, 68, 6, 'rgba(232, 174, 72, 0.85)');
+    }
+    // Subtle dark oil drip staining along lane centers
+    ctx.fillStyle = 'rgba(6, 9, 14, 0.16)';
+    ctx.fillRect(0, size * 0.25, size, 28);
+    ctx.fillRect(0, size * 0.75 - 28, size, 28);
+  } else {
+    paintLine(22, 0, 7, size, 'rgba(218, 226, 232, 0.72)');
+    paintLine(size - 29, 0, 7, size, 'rgba(218, 226, 232, 0.72)');
+    for (let y = 20; y < size; y += 128) {
+      paintLine(size * 0.5 - 10, y, 6, 68, 'rgba(232, 174, 72, 0.85)');
+      paintLine(size * 0.5 + 4, y, 6, 68, 'rgba(232, 174, 72, 0.85)');
+    }
+    ctx.fillStyle = 'rgba(6, 9, 14, 0.16)';
+    ctx.fillRect(size * 0.25, 0, 28, size);
+    ctx.fillRect(size * 0.75 - 28, 0, 28, size);
+  }
+
   return {
-    map: finalizeTexture(c, anisotropy, true, true),
-    emissiveMap: finalizeTexture(ec, anisotropy, true, true),
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(heightField, nSize, 2.8, anisotropy),
   };
 }
 
-function createOceanTexture(anisotropy: number): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#072233';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let y = 0; y < 256; y += 16) {
-    for (let x = 0; x < 256; x += 32) {
-      const shift = (y / 16) % 2 === 0 ? 0 : 16;
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.14)';
-      ctx.fillRect((x + shift) % 256, y + 4, 18, 3);
-      ctx.fillStyle = 'rgba(255, 46, 136, 0.06)';
-      ctx.fillRect((x + shift + 8) % 256, y + 10, 12, 2);
-    }
-  }
-  return finalizeTexture(c, anisotropy, true, true);
+interface GroundPbrSet {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
 }
 
-function createRadialTexture(innerColor: string, outerColor: string): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(128, 128);
-  const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+function createGroundPbr(district: DistrictId, anisotropy: number): GroundPbrSet {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const height = new Float32Array(size * size);
+
+  const palettes: Record<DistrictId, { base: [number, number, number]; alt: [number, number, number] }> = {
+    harbour_row: { base: [44, 52, 60], alt: [38, 46, 54] },
+    old_town: { base: [68, 56, 50], alt: [58, 48, 43] },
+    film_street: { base: [52, 50, 62], alt: [44, 43, 54] },
+    marina_hills: { base: [62, 68, 64], alt: [54, 60, 56] },
+  };
+  const pal = palettes[district];
+
+  const img = ctx.createImageData(size, size);
+  const rimg = rctx.createImageData(size, size);
+  const tilePx = 32;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const tx = Math.floor(x / tilePx);
+      const ty = Math.floor(y / tilePx);
+      const lx = x % tilePx;
+      const ly = y % tilePx;
+      const isSeam = lx <= 1 || ly <= 1;
+
+      const noise = tileFbm(u, v, 16, 3, 21 + district.length * 7);
+      const damp = tileFbm(u, v, 4, 2, 53);
+      const col = (tx + ty) % 2 === 0 ? pal.base : pal.alt;
+      const shade = isSeam ? 0.62 : 0.88 + noise * 0.24 - (damp > 0.6 ? 0.14 : 0);
+
+      const idx = (y * size + x) * 4;
+      img.data[idx] = Math.min(255, Math.round(col[0] * shade));
+      img.data[idx + 1] = Math.min(255, Math.round(col[1] * shade));
+      img.data[idx + 2] = Math.min(255, Math.round(col[2] * shade));
+      img.data[idx + 3] = 255;
+
+      const rough = isSeam ? 0.95 : damp > 0.62 ? 0.22 : 0.76 + (noise - 0.5) * 0.14;
+      const rb = Math.round(Math.max(0.08, Math.min(0.98, rough)) * 255);
+      rimg.data[idx] = rb;
+      rimg.data[idx + 1] = rb;
+      rimg.data[idx + 2] = rb;
+      rimg.data[idx + 3] = 255;
+
+      height[y * size + x] = isSeam ? 0.1 : 0.65 + noise * 0.35;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  rctx.putImageData(rimg, 0, 0);
+
+  return {
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(height, size, 3.2, anisotropy),
+  };
+}
+
+interface FacadePbrSet {
+  map: THREE.CanvasTexture;
+  emissiveMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  normalMap: THREE.DataTexture;
+}
+
+function createRealisticFacadePbr(district: DistrictId, anisotropy: number): FacadePbrSet {
+  const size = 512;
+  const [c, ctx] = makeCanvas(size, size);
+  const [ec, ectx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const nSize = 256;
+  const height = new Float32Array(nSize * nSize);
+
+  const palettes: Record<
+    DistrictId,
+    {
+      wall: [number, number, number];
+      ledge: string;
+      frame: string;
+      warm: string[];
+      cool: string[];
+    }
+  > = {
+    harbour_row: {
+      wall: [72, 82, 90],
+      ledge: '#333d45',
+      frame: '#1a232b',
+      warm: ['#ffcf86', '#f2a65a', '#ffe3a8'],
+      cool: ['#8ee4f5', '#a9d6e5'],
+    },
+    old_town: {
+      wall: [132, 98, 84],
+      ledge: '#5e453b',
+      frame: '#2d211d',
+      warm: ['#ffd27d', '#ffaf5f', '#ffe8ad'],
+      cool: ['#e0c097', '#9fd3c7'],
+    },
+    film_street: {
+      wall: [84, 82, 102],
+      ledge: '#3e3b52',
+      frame: '#1d1c2b',
+      warm: ['#ffd199', '#ff9ebc', '#ffe4b5'],
+      cool: ['#70e4ff', '#b5d6ff'],
+    },
+    marina_hills: {
+      wall: [152, 156, 150],
+      ledge: '#757d7b',
+      frame: '#2a373b',
+      warm: ['#ffe0a3', '#ffd085', '#fff0c7'],
+      cool: ['#b0e8f0', '#c7e3ed'],
+    },
+  };
+  const pal = palettes[district];
+
+  // Plaster / weathered concrete base with vertical monsoon rain streaks
+  const baseImg = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const plaster = tileFbm(u, v, 14, 3, 11 + district.length);
+      const streak = tileNoise(u, v * 0.25, 24, 67);
+      const grime = (v * 0.16) + (streak - 0.5) * 0.12;
+      const mult = 0.86 + plaster * 0.22 - grime;
+      const idx = (y * size + x) * 4;
+      baseImg.data[idx] = Math.max(16, Math.min(240, Math.round(pal.wall[0] * mult)));
+      baseImg.data[idx + 1] = Math.max(16, Math.min(240, Math.round(pal.wall[1] * mult)));
+      baseImg.data[idx + 2] = Math.max(16, Math.min(240, Math.round(pal.wall[2] * mult)));
+      baseImg.data[idx + 3] = 255;
+
+      if ((x & 1) === 0 && (y & 1) === 0) {
+        height[(y >> 1) * nSize + (x >> 1)] = 0.68 + plaster * 0.16;
+      }
+    }
+  }
+  ctx.putImageData(baseImg, 0, 0);
+
+  // Emissive default black, roughness default matte concrete/plaster (~0.84)
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#d6d6d6';
+  rctx.fillRect(0, 0, size, size);
+
+  const rows = 4;
+  const cols = 4;
+  const rowH = size / rows;
+  const colW = size / cols;
+
+  const setHeightRect = (rx: number, ry: number, rw: number, rh: number, val: number) => {
+    const x0 = Math.max(0, Math.floor(rx * 0.5));
+    const y0 = Math.max(0, Math.floor(ry * 0.5));
+    const x1 = Math.min(nSize, Math.ceil((rx + rw) * 0.5));
+    const y1 = Math.min(nSize, Math.ceil((ry + rh) * 0.5));
+    for (let py = y0; py < y1; py++) {
+      for (let px = x0; px < x1; px++) {
+        height[py * nSize + px] = val;
+      }
+    }
+  };
+
+  for (let r = 0; r < rows; r++) {
+    const y0 = r * rowH;
+    // Projecting concrete floor slab cornice + drop shadow under ledge
+    ctx.fillStyle = pal.ledge;
+    ctx.fillRect(0, y0, size, 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillRect(0, y0, size, 3);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(0, y0 + 12, size, 7);
+    setHeightRect(0, y0, size, 12, 0.98);
+
+    for (let col = 0; col < cols; col++) {
+      const x0 = col * colW;
+      const wx = x0 + 22;
+      const wy = y0 + 28;
+      const ww = colW - 44;
+      const wh = rowH - 48;
+
+      // Exterior window concrete sill + lintel
+      ctx.fillStyle = pal.ledge;
+      ctx.fillRect(wx - 6, wy + wh + 2, ww + 12, 8);
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      ctx.fillRect(wx - 4, wy + wh + 10, ww + 8, 6);
+      setHeightRect(wx - 6, wy + wh + 2, ww + 12, 8, 0.96);
+
+      // Deep recessed window surround
+      ctx.fillStyle = pal.frame;
+      ctx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+      setHeightRect(wx, wy, ww, wh, 0.14);
+
+      // Glossy glass roughness
+      rctx.fillStyle = '#181818';
+      rctx.fillRect(wx, wy, ww, wh);
+
+      const h = ((r * 37 + col * 19 + district.length * 29) * 2654435761) >>> 0;
+      const lit = (h % 100) < 56;
+      const isWarm = ((h >> 8) % 100) < 70;
+
+      if (lit) {
+        const list = isWarm ? pal.warm : pal.cool;
+        const winCol = list[(h >> 12) % list.length];
+        // Interior room vertical light gradient (ceiling lamp brighter at top)
+        const g = ctx.createLinearGradient(wx, wy, wx, wy + wh);
+        g.addColorStop(0, winCol);
+        g.addColorStop(0.7, winCol);
+        g.addColorStop(1, '#3b2c20');
+        ctx.fillStyle = g;
+        ctx.fillRect(wx, wy, ww, wh);
+
+        ectx.fillStyle = g;
+        ectx.fillRect(wx, wy, ww, wh);
+
+        // Curtains / Venetian blinds silhouette
+        const blindRatio = ((h >> 16) % 4) * 0.12;
+        if (blindRatio > 0) {
+          ctx.fillStyle = 'rgba(12, 16, 22, 0.55)';
+          ctx.fillRect(wx, wy, ww, wh * blindRatio);
+          ectx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+          ectx.fillRect(wx, wy, ww, wh * blindRatio);
+        }
+      } else {
+        // Reflective dark interior glass catching coastal sky tint
+        const g = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+        g.addColorStop(0, '#203242');
+        g.addColorStop(0.45, '#13202b');
+        g.addColorStop(1, '#0b121a');
+        ctx.fillStyle = g;
+        ctx.fillRect(wx, wy, ww, wh);
+        // Subtle specular reflection diagonal
+        ctx.fillStyle = 'rgba(170, 210, 235, 0.12)';
+        ctx.beginPath();
+        ctx.moveTo(wx + 4, wy + 4);
+        ctx.lineTo(wx + ww * 0.58, wy + 4);
+        ctx.lineTo(wx + 4, wy + wh * 0.55);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Window cross mullions
+      ctx.fillStyle = pal.frame;
+      ctx.fillRect(wx + ww * 0.5 - 2, wy, 4, wh);
+      ctx.fillRect(wx, wy + wh * 0.52, ww, 4);
+      ectx.fillStyle = '#000000';
+      ectx.fillRect(wx + ww * 0.5 - 2, wy, 4, wh);
+      ectx.fillRect(wx, wy + wh * 0.52, ww, 4);
+      setHeightRect(wx + ww * 0.5 - 2, wy, 4, wh, 0.42);
+      setHeightRect(wx, wy + wh * 0.52, ww, 4, 0.42);
+    }
+  }
+
+  return {
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    emissiveMap: finalizeCanvasTexture(ec, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(height, nSize, 3.6, anisotropy),
+  };
+}
+
+function createOceanNormalMap(anisotropy: number): THREE.DataTexture {
+  const size = 256;
+  const height = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      // Overlapping ocean capillary wave swells
+      const swell1 = Math.sin((u * 4 + v * 2) * Math.PI * 2) * 0.25;
+      const swell2 = Math.sin((u * -3 + v * 5) * Math.PI * 2) * 0.2;
+      const chop = tileFbm(u, v, 8, 4, 307) * 0.55;
+      height[y * size + x] = 0.5 + swell1 + swell2 + (chop - 0.5);
+    }
+  }
+  return buildNormalTexture(height, size, 2.4, anisotropy);
+}
+
+function createCrosswalkTexture(anisotropy: number): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.fillStyle = 'rgba(226, 232, 238, 0.72)';
+  for (let y = 18; y < 240; y += 44) {
+    ctx.fillRect(28, y, 200, 24);
+  }
+  return finalizeCanvasTexture(c, anisotropy, false, true);
+}
+
+function createRadialTexture(
+  innerColor: string,
+  midColor: string,
+  outerColor: string,
+  size = 128
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(size, size);
+  const half = size * 0.5;
+  const grad = ctx.createRadialGradient(half, half, size * 0.04, half, half, half - 2);
   grad.addColorStop(0, innerColor);
-  grad.addColorStop(0.55, innerColor.replace(/[\d.]+\)$/, '0.45)'));
+  grad.addColorStop(0.5, midColor);
   grad.addColorStop(1, outerColor);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   return tex;
 }
 
-function paintViceSky(canvas: HTMLCanvasElement, clockHours: number): void {
+function createRippleRingTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(128, 128);
+  ctx.clearRect(0, 0, 128, 128);
+  ctx.strokeStyle = 'rgba(200, 235, 255, 0.75)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(200, 235, 255, 0.35)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(64, 64, 30, 0, Math.PI * 2);
+  ctx.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function paintRealisticSky(canvas: HTMLCanvasElement, clockHours: number, wetness: number): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
+  const w = canvas.width;
+  const hPx = canvas.height;
   const h = ((clockHours % 24) + 24) % 24;
 
-  // Classic 1987 Vice City coastal palette shifts across the 24-hour cycle
-  let top = '#070b1a';
-  let mid = '#191638';
-  let horizon = '#5a214a';
-  let lower = '#0b1828';
+  // Physically grounded atmospheric scattering gradients for tropical Bay of Bengal coast
+  let zenith = '#040812';
+  let upper = '#0c1629';
+  let horizon = '#222b44';
+  let haze = '#121c2c';
+  let cloudLit = 'rgba(130, 118, 150, 0.24)';
+  let cloudDark = 'rgba(12, 18, 30, 0.52)';
+  let sunColor = '#fff0d4';
+  let sunGlow = 'rgba(255, 195, 120, 0.45)';
+  let sunAlt = 0.24; // vertical normalized height (0.5 = horizon, 0.0 = zenith)
+  let isNight = false;
 
-  if (h >= 5.2 && h < 8.0) {
-    // Tropical sunrise (pink-amber horizon)
-    top = '#18244a';
-    mid = '#5c3163';
-    horizon = '#ff7b54';
-    lower = '#26243d';
-  } else if (h >= 8.0 && h < 16.5) {
-    // Monsoon coastal afternoon
-    top = '#1a4c7a';
-    mid = '#3b7fa6';
-    horizon = '#8bc4d4';
-    lower = '#18374a';
-  } else if (h >= 16.5 && h < 19.8) {
-    // Iconic Vice City sunset (hot magenta -> tangerine -> purple)
-    top = '#1a1442';
-    mid = '#6f2461';
-    horizon = '#ff5e7e';
-    lower = '#2a183b';
+  if (h >= 5.2 && h < 7.8) {
+    // Golden coastal dawn
+    zenith = '#162747';
+    upper = '#4a4a6e';
+    horizon = '#f08b5c';
+    haze = '#4a3742';
+    cloudLit = 'rgba(255, 168, 115, 0.42)';
+    cloudDark = 'rgba(46, 38, 62, 0.48)';
+    sunColor = '#ffe4ad';
+    sunGlow = 'rgba(255, 148, 86, 0.58)';
+    sunAlt = 0.46 - ((h - 5.2) / 2.6) * 0.14;
+  } else if (h >= 7.8 && h < 16.5) {
+    // Humid tropical monsoon day
+    const overcast = Math.max(0, Math.min(1, wetness));
+    zenith = overcast > 0.6 ? '#2a4157' : '#1b5891';
+    upper = overcast > 0.6 ? '#536c82' : '#4a8ec2';
+    horizon = overcast > 0.6 ? '#8ea5b5' : '#b7d7e6';
+    haze = '#556e7f';
+    cloudLit = 'rgba(235, 244, 250, 0.52)';
+    cloudDark = 'rgba(72, 92, 112, 0.45)';
+    sunColor = '#fff9e6';
+    sunGlow = 'rgba(255, 245, 210, 0.4)';
+    sunAlt = 0.22 + Math.abs((h - 12.2) / 5) * 0.14;
+  } else if (h >= 16.5 && h < 19.6) {
+    // Cinematic tropical sunset (burnt amber, rose-violet, deep slate)
+    zenith = '#131b38';
+    upper = '#4d3257';
+    horizon = '#e86f58';
+    haze = '#3d2538';
+    cloudLit = 'rgba(255, 134, 96, 0.48)';
+    cloudDark = 'rgba(35, 26, 48, 0.55)';
+    sunColor = '#ffd08a';
+    sunGlow = 'rgba(255, 102, 74, 0.62)';
+    sunAlt = 0.34 + ((h - 16.5) / 3.1) * 0.15;
   } else {
-    // Neon Monsoon 1987 Night (deep indigo -> electric plum horizon glow)
-    top = '#050914';
-    mid = '#101830';
-    horizon = '#2b1b42';
-    lower = '#071220';
+    // Realistic humid coastal night with faint city sodium skyglow on horizon
+    isNight = true;
+    zenith = '#03060e';
+    upper = '#091224';
+    horizon = '#1d273d';
+    haze = '#0b1422';
+    cloudLit = 'rgba(78, 92, 125, 0.22)';
+    cloudDark = 'rgba(6, 10, 18, 0.65)';
+    sunColor = '#dcecff';
+    sunGlow = 'rgba(155, 198, 255, 0.28)';
+    sunAlt = 0.28;
   }
 
-  const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
-  grad.addColorStop(0.0, top);
-  grad.addColorStop(0.42, mid);
-  grad.addColorStop(0.56, horizon);
-  grad.addColorStop(0.66, lower);
-  grad.addColorStop(1.0, '#040a12');
+  const grad = ctx.createLinearGradient(0, 0, 0, hPx);
+  grad.addColorStop(0.0, zenith);
+  grad.addColorStop(0.36, upper);
+  grad.addColorStop(0.51, horizon);
+  grad.addColorStop(0.60, haze);
+  grad.addColorStop(1.0, '#040912');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillRect(0, 0, w, hPx);
 
-  // Subtle horizon neon coastal glow band + stars at night
-  if (h < 6.0 || h >= 19.5) {
-    ctx.fillStyle = 'rgba(220, 240, 255, 0.55)';
-    for (let i = 0; i < 90; i++) {
-      const sx = (i * 97 + 13) % canvas.width;
-      const sy = (i * 53 + 7) % Math.floor(canvas.height * 0.42);
-      ctx.fillRect(sx, sy, 2, 2);
+  // Subtle realistic stars at night
+  if (isNight) {
+    for (let i = 0; i < 220; i++) {
+      const sx = (i * 197 + 41) % w;
+      const sy = (i * 89 + 17) % Math.floor(hPx * 0.44);
+      const bright = 0.25 + ((i * 37) % 10) * 0.065;
+      ctx.fillStyle = `rgba(225, 240, 255, ${bright.toFixed(2)})`;
+      const sz = i % 7 === 0 ? 2 : 1.2;
+      ctx.fillRect(sx, sy, sz, sz);
     }
+  }
+
+  // Sun / Moon disc & Mie atmospheric scattering glow
+  const sunX = w * (isNight ? 0.28 : 0.72);
+  const sunY = hPx * sunAlt;
+  const glowR = isNight ? 95 : 175;
+  const halo = ctx.createRadialGradient(sunX, sunY, 4, sunX, sunY, glowR);
+  halo.addColorStop(0, sunColor);
+  halo.addColorStop(0.16, sunGlow);
+  halo.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(sunX - glowR, sunY - glowR, glowR * 2, glowR * 2);
+
+  ctx.fillStyle = sunColor;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, isNight ? 11 : 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Layered realistic coastal monsoon cloud deck
+  for (let i = 0; i < 42; i++) {
+    const cx = ((i * 173 + 50) % (w + 160)) - 80;
+    const cy = hPx * (0.14 + ((i * 47) % 34) * 0.01);
+    const cw = 90 + ((i * 59) % 160);
+    const ch = 16 + ((i * 23) % 24);
+    ctx.fillStyle = cloudDark;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, cw, ch, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Lit underside edge from horizon / sunset / city glow
+    ctx.fillStyle = cloudLit;
+    ctx.beginPath();
+    ctx.ellipse(cx + 6, cy + ch * 0.35, cw * 0.84, ch * 0.45, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 }
 
@@ -301,110 +731,247 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     return m;
   };
 
-  const roadTexH = trackTex(createRoadTexture(true, maxAnisotropy));
-  const roadTexV = trackTex(createRoadTexture(false, maxAnisotropy));
-  const oceanTex = trackTex(createOceanTexture(maxAnisotropy));
-  oceanTex.repeat.set(90, 90);
+  // 1. Wet Monsoon Roads (Albedo + Roughness/Puddle Map + Normal Map + Clearcoat)
+  const roadH = createRealisticRoadTextures(true, maxAnisotropy);
+  const roadV = createRealisticRoadTextures(false, maxAnisotropy);
+  trackTex(roadH.map);
+  trackTex(roadH.roughnessMap);
+  trackTex(roadH.normalMap);
+  trackTex(roadV.map);
+  trackTex(roadV.roughnessMap);
+  trackTex(roadV.normalMap);
 
   const roadMatH = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: roadTexH,
-      roughness: 0.28,
-      metalness: 0.12,
+    new THREE.MeshPhysicalMaterial({
+      map: roadH.map,
+      roughnessMap: roadH.roughnessMap,
+      normalMap: roadH.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.72,
+      metalness: 0.08,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.25,
+      clearcoatRoughnessMap: roadH.roughnessMap,
+      envMapIntensity: 1.35,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
+
   const roadMatV = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: roadTexV,
-      roughness: 0.28,
-      metalness: 0.12,
+    new THREE.MeshPhysicalMaterial({
+      map: roadV.map,
+      roughnessMap: roadV.roughnessMap,
+      normalMap: roadV.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.72,
+      metalness: 0.08,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.25,
+      clearcoatRoughnessMap: roadV.roughnessMap,
+      envMapIntensity: 1.35,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
+
+  const crosswalkTex = trackTex(createCrosswalkTexture(maxAnisotropy));
+  const crosswalkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: crosswalkTex,
+      transparent: true,
+      opacity: 0.86,
+      roughness: 0.6,
+      metalness: 0.05,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    })
+  );
+
   const curbMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x33495c,
-      roughness: 0.78,
-      metalness: 0.08,
+      color: 0x5c6670,
+      roughness: 0.86,
+      metalness: 0.04,
     })
   );
   const seawallMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x3e5668,
-      roughness: 0.82,
-      metalness: 0.06,
+      color: 0x525d66,
+      roughness: 0.88,
+      metalness: 0.05,
     })
   );
-  const oceanMat = trackMat(
+  const sandMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: oceanTex,
-      color: 0x0b3a52,
-      roughness: 0.16,
-      metalness: 0.55,
-      emissive: 0x041a2b,
-      emissiveIntensity: 0.35,
+      color: 0x8f7d63,
+      roughness: 0.92,
+      metalness: 0.02,
+    })
+  );
+  const podiumMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x262e36,
+      roughness: 0.72,
+      metalness: 0.14,
+    })
+  );
+  const concreteDetailMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x67727c,
+      roughness: 0.82,
+      metalness: 0.08,
     })
   );
 
+  // 2. Realistic Coastal Ocean (MeshPhysicalMaterial + animated capillary normal map + wave shader)
+  const oceanNormal = trackTex(createOceanNormalMap(maxAnisotropy));
+  oceanNormal.repeat.set(95, 95);
+  const oceanTimeUniform = { value: 0 };
+
+  const oceanMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x072638,
+      normalMap: oceanNormal,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.12,
+      metalness: 0.18,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      reflectivity: 0.92,
+      envMapIntensity: 1.65,
+    })
+  );
+  oceanMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uOceanTime = oceanTimeUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uOceanTime;
+         varying vec3 vOceanWorldPos;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         vec4 wpOcean = modelMatrix * vec4(transformed, 1.0);
+         float wave = sin(wpOcean.x * 0.014 + uOceanTime * 1.45) * 1.15
+                    + cos(wpOcean.z * 0.018 - uOceanTime * 1.1) * 0.95
+                    + sin((wpOcean.x + wpOcean.z) * 0.009 + uOceanTime * 0.85) * 0.7;
+         transformed.y += wave;
+         vOceanWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         uniform float uOceanTime;
+         varying vec3 vOceanWorldPos;`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `// Subtle realistic shoreline surf foam along Bay East (x ~ 4160) & Marina South (z ~ 3320)
+         float distEast = max(0.0, vOceanWorldPos.x - 4148.0);
+         float distSouth = max(0.0, vOceanWorldPos.z - 3310.0);
+         float inLandX = step(vOceanWorldPos.x, 4210.0);
+         float inLandZ = step(vOceanWorldPos.z, 3380.0);
+         float coastDist = min(
+           mix(999.0, distSouth, inLandX),
+           mix(999.0, distEast, inLandZ)
+         );
+         float surfWave = sin(coastDist * 0.24 - uOceanTime * 2.6 + sin(vOceanWorldPos.x * 0.03) * 2.0);
+         float foam = smoothstep(55.0, 0.0, coastDist) * smoothstep(0.15, 0.85, surfWave) * 0.42;
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.74, 0.86, 0.90), foam);
+         #include <dithering_fragment>`
+      );
+  };
+
+  // 3. District Sidewalks, Rooftops, and Multi-Map Architectural Facades
   const districts: DistrictId[] = ['harbour_row', 'old_town', 'film_street', 'marina_hills'];
   const groundMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
   const roofMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
   const facadeMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
 
   const roofHex: Record<DistrictId, number> = {
-    harbour_row: 0x243442,
-    old_town: 0x3d2e2b,
-    film_street: 0x2a2444,
-    marina_hills: 0x2b3f42,
+    harbour_row: 0x38414a,
+    old_town: 0x544540,
+    film_street: 0x3b3a4a,
+    marina_hills: 0x4b5452,
   };
 
   for (const d of districts) {
-    const gTex = trackTex(createGroundTexture(d, maxAnisotropy));
-    gTex.repeat.set(22, 22);
+    const gSet = createGroundPbr(d, maxAnisotropy);
+    trackTex(gSet.map);
+    trackTex(gSet.roughnessMap);
+    trackTex(gSet.normalMap);
+    gSet.map.repeat.set(28, 28);
+    gSet.roughnessMap.repeat.set(28, 28);
+    gSet.normalMap.repeat.set(28, 28);
+
     groundMats[d] = trackMat(
       new THREE.MeshStandardMaterial({
-        map: gTex,
-        roughness: 0.62,
-        metalness: 0.08,
+        map: gSet.map,
+        roughnessMap: gSet.roughnessMap,
+        normalMap: gSet.normalMap,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughness: 0.82,
+        metalness: 0.05,
       })
     );
 
     roofMats[d] = trackMat(
       new THREE.MeshStandardMaterial({
         color: roofHex[d],
-        roughness: 0.85,
-        metalness: 0.06,
+        normalMap: gSet.normalMap,
+        normalScale: new THREE.Vector2(0.4, 0.4),
+        roughness: 0.88,
+        metalness: 0.05,
       })
     );
 
-    const fac = createFacadeTextures(d, maxAnisotropy);
+    const fac = createRealisticFacadePbr(d, maxAnisotropy);
     trackTex(fac.map);
     trackTex(fac.emissiveMap);
+    trackTex(fac.roughnessMap);
+    trackTex(fac.normalMap);
     facadeMats[d] = trackMat(
       new THREE.MeshStandardMaterial({
         map: fac.map,
         emissive: 0xffffff,
         emissiveMap: fac.emissiveMap,
-        emissiveIntensity: 1.0,
-        roughness: 0.68,
-        metalness: 0.15,
+        emissiveIntensity: 0.9,
+        roughnessMap: fac.roughnessMap,
+        normalMap: fac.normalMap,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        roughness: 0.85,
+        metalness: 0.14,
       })
     );
   }
 
-  const [skyCanvas] = makeCanvas(512, 256);
-  paintViceSky(skyCanvas, 22);
+  const [skyCanvas] = makeCanvas(1024, 512);
+  paintRealisticSky(skyCanvas, 22, 0.65);
   const skyTexture = trackTex(new THREE.CanvasTexture(skyCanvas));
   skyTexture.colorSpace = THREE.SRGBColorSpace;
   skyTexture.needsUpdate = true;
 
-  const contactShadowTex = trackTex(createRadialTexture('rgba(2, 6, 12, 0.72)', 'rgba(2, 6, 12, 0)'));
-  const glowSpriteTex = trackTex(createRadialTexture('rgba(255, 255, 255, 0.95)', 'rgba(255, 255, 255, 0)'));
+  const contactShadowTex = trackTex(
+    createRadialTexture('rgba(2, 4, 8, 0.82)', 'rgba(2, 4, 8, 0.42)', 'rgba(2, 4, 8, 0)')
+  );
+  const glowSpriteTex = trackTex(
+    createRadialTexture('rgba(255, 255, 255, 0.95)', 'rgba(255, 240, 210, 0.35)', 'rgba(255, 240, 210, 0)')
+  );
+  const smokeTex = trackTex(
+    createRadialTexture('rgba(200, 206, 214, 0.75)', 'rgba(130, 138, 148, 0.38)', 'rgba(90, 96, 104, 0)')
+  );
+  const lampPoolTex = trackTex(
+    createRadialTexture('rgba(255, 215, 145, 0.62)', 'rgba(255, 178, 92, 0.22)', 'rgba(255, 150, 60, 0)')
+  );
+  const rippleTex = trackTex(createRippleRingTexture());
 
   const createNeonSignTexture = (
     text: string,
@@ -412,30 +979,50 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     color: string
   ): THREE.CanvasTexture => {
     const [c, ctx] = makeCanvas(512, 128);
-    ctx.fillStyle = '#060d18';
+    // Dark weathered metal lightbox cabinet
+    ctx.fillStyle = '#090e14';
     ctx.fillRect(0, 0, 512, 128);
 
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 8;
-    ctx.strokeRect(8, 8, 496, 112);
-
-    ctx.fillStyle = color;
-    ctx.font = '700 38px "Silkscreen", monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 256, subText ? 48 : 64, 468);
-
-    if (subText) {
-      ctx.fillStyle = '#eef6f8';
-      ctx.font = '600 24px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(subText, 256, 94, 468);
+    // Subtle horizontal louver grille lines
+    ctx.fillStyle = 'rgba(255,255,255,0.03)';
+    for (let y = 10; y < 120; y += 8) {
+      ctx.fillRect(8, y, 496, 2);
     }
 
-    const tex = trackTex(finalizeTexture(c, maxAnisotropy, false, true));
-    return tex;
+    // Outer glowing neon glass tube border with realistic core bloom
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, 492, 108);
+
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(10, 10, 492, 108);
+
+    // Main title lettering with luminous hot center
+    ctx.font = '700 36px "Silkscreen", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = color;
+    ctx.fillText(text, 256, subText ? 48 : 64, 460);
+
+    ctx.shadowBlur = 4;
+    ctx.fillStyle = 'rgba(255, 252, 245, 0.78)';
+    ctx.fillText(text, 256, subText ? 48 : 64, 460);
+
+    if (subText) {
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = '#e8f1f5';
+      ctx.font = '600 22px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(subText, 256, 94, 460);
+    }
+    ctx.shadowBlur = 0;
+
+    return trackTex(finalizeCanvasTexture(c, maxAnisotropy, false, true));
   };
 
-  let lastSkyBucket = -1;
+  let lastSkyKey = '';
 
   const updateEnvironmentMaterials = (
     wetness: number,
@@ -443,28 +1030,34 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     worldTime: number,
     clockHours: number
   ): void => {
-    // Wet monsoon roads turn glossy and reflective
-    const roadRough = 0.62 - Math.max(0, Math.min(1, wetness)) * 0.44;
+    const wet = Math.max(0, Math.min(1, wetness));
+    // Wet monsoon roads turn mirror-slick inside puddles while preserving coarse aggregate sheen
+    const roadRough = 0.86 - wet * 0.42;
     roadMatH.roughness = roadRough;
     roadMatV.roughness = roadRough;
-    roadMatH.metalness = 0.08 + wetness * 0.28;
-    roadMatV.metalness = 0.08 + wetness * 0.28;
+    roadMatH.clearcoat = 0.15 + wet * 0.85;
+    roadMatV.clearcoat = 0.15 + wet * 0.85;
+    roadMatH.envMapIntensity = 0.85 + wet * 0.95;
+    roadMatV.envMapIntensity = 0.85 + wet * 0.95;
 
-    // Gentle ocean wave scroll
-    oceanTex.offset.x = (worldTime * 0.015) % 1;
-    oceanTex.offset.y = Math.sin(worldTime * 0.35) * 0.02;
+    // Animated coastal ocean waves & normal drift
+    oceanTimeUniform.value = worldTime;
+    oceanNormal.offset.x = (worldTime * 0.018) % 1;
+    oceanNormal.offset.y = (worldTime * 0.011 + Math.sin(worldTime * 0.3) * 0.015) % 1;
 
-    // Window emissive glow ramps up dramatically at sunset & night
-    const winGlow = 0.18 + Math.max(0, Math.min(1, nightStrength)) * 1.15;
+    // Window emissive glow ramps up naturally at dusk & night
+    const winGlow = 0.12 + Math.max(0, Math.min(1, nightStrength)) * 1.18;
     for (const d of districts) {
       facadeMats[d].emissiveIntensity = winGlow;
     }
 
-    // Repaint sky dome gradient only when time-of-day bucket changes
-    const bucket = Math.floor((((clockHours % 24) + 24) % 24) * 2);
-    if (bucket !== lastSkyBucket) {
-      lastSkyBucket = bucket;
-      paintViceSky(skyCanvas, clockHours);
+    // Repaint atmospheric sky when time-of-day or wetness bucket changes
+    const hourBucket = Math.floor((((clockHours % 24) + 24) % 24) * 3);
+    const wetBucket = wet > 0.55 ? 1 : 0;
+    const key = `${hourBucket}_${wetBucket}`;
+    if (key !== lastSkyKey) {
+      lastSkyKey = key;
+      paintRealisticSky(skyCanvas, clockHours, wet);
       skyTexture.needsUpdate = true;
     }
   };
@@ -477,15 +1070,22 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
   return {
     roadMatH,
     roadMatV,
+    crosswalkMat,
     curbMat,
     seawallMat,
+    sandMat,
     oceanMat,
+    podiumMat,
+    concreteDetailMat,
     groundMats,
     roofMats,
     facadeMats,
     skyTexture,
     contactShadowTex,
     glowSpriteTex,
+    smokeTex,
+    rippleTex,
+    lampPoolTex,
     createNeonSignTexture,
     updateEnvironmentMaterials,
     dispose,

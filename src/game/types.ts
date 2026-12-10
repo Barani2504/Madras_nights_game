@@ -303,6 +303,7 @@ export type TouchControlsMode = 'auto' | 'on' | 'off';
 export type SaveSlotId = 'slot_1' | 'slot_2' | 'slot_3' | 'autosave';
 export type CameraViewMode = 'third_person' | 'top_down';
 export type ViceCameraPreset = 'chase_close' | 'chase_far' | 'cinematic_low' | 'tactical_high';
+export type QualityPreset = 'auto' | 'low' | 'medium' | 'high' | 'ultra';
 
 export interface SaveSlotMetadata {
   slotId: SaveSlotId;
@@ -327,6 +328,8 @@ export interface GameSettings {
   cameraMode?: CameraViewMode;
   /** Active 3D chase camera distance/angle preset (cycled with V). */
   cameraPreset?: ViceCameraPreset;
+  /** Graphics quality preset controlling shadows, pixel ratio, bloom, and dynamic light budget. */
+  qualityPreset?: QualityPreset;
   rendererPreference?: 'webgl' | 'canvas2d';
   locale?: LocaleId;
   subtitlesEnabled?: boolean;
@@ -416,6 +419,7 @@ export interface HudSnapshot {
   rendererKind?: 'webgl' | 'canvas2d' | 'webgl3d';
   cameraMode?: CameraViewMode;
   cameraPreset?: ViceCameraPreset;
+  cameraYaw?: number;
   subtitleText?: string | null;
   subtitleSpeaker?: string | null;
   musicIntensity?: MusicIntensity;

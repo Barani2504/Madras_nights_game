@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CutsceneOverlay } from './components/CutsceneOverlay';
+import { DebugOverlay } from './components/DebugOverlay';
 import { GameHud } from './components/GameHud';
 import { LoadingScreen } from './components/LoadingScreen';
 import { PauseModal, PauseTab } from './components/PauseModal';
@@ -17,6 +18,7 @@ import { MarinaEngine } from './game/engine';
 import { MAIN_MISSIONS } from './game/missions';
 import { Canvas2DRenderer } from './game/render/canvas2dRenderer';
 import { PixiRenderer } from './game/render/pixiRenderer';
+import type { RenderDebugStats } from './game/render/qualityPresets';
 import { Renderer } from './game/render/renderer';
 import { ThreeRenderer } from './game/render/threeRenderer';
 import {
@@ -129,6 +131,8 @@ export default function App() {
     percent: 4,
   });
   const [assetsReady, setAssetsReady] = useState(false);
+  const [debugOpen, setDebugOpen] = useState(false);
+  const [debugStats, setDebugStats] = useState<RenderDebugStats | null>(null);
 
   const cameraMode = settings.cameraMode ?? 'third_person';
   const rendererPref = settings.rendererPreference ?? 'webgl';
@@ -627,6 +631,10 @@ export default function App() {
     engineRef.current?.selectWeapon(w);
   }, []);
 
+  const handleWeaponWheelToggle = useCallback((open: boolean) => {
+    engineRef.current?.setWeaponWheelOpen(open);
+  }, []);
+
   const handleTouchStick = useCallback((x: number, y: number) => {
     engineRef.current?.setVirtualStick(x, y);
   }, []);
@@ -638,6 +646,32 @@ export default function App() {
   const handleTouchTap = useCallback((action: ControlAction) => {
     engineRef.current?.triggerVirtualAction(action);
   }, []);
+
+  // F3 toggle for live 3D graphics & astronomical solar telemetry overlay
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'F3') {
+        e.preventDefault();
+        setDebugOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Poll GPU & solar telemetry at 4 Hz only when the F3 overlay is open
+  useEffect(() => {
+    if (!debugOpen) {
+      setDebugStats(null);
+      return;
+    }
+    const sample = () => {
+      setDebugStats(engineRef.current?.getDebugStats() ?? null);
+    };
+    sample();
+    const timer = window.setInterval(sample, 250);
+    return () => window.clearInterval(timer);
+  }, [debugOpen]);
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#060d14]">
@@ -699,6 +733,7 @@ export default function App() {
             onCycleCamera={() => engineRef.current?.cycleCameraPreset()}
             onToggleMute={handleToggleMute}
             onSelectWeapon={handleSelectWeapon}
+            onWeaponWheelToggle={handleWeaponWheelToggle}
           />
           <TouchControls
             mode={settings.touchControls ?? 'auto'}
@@ -709,6 +744,9 @@ export default function App() {
           />
         </>
       )}
+
+      {/* Optional F3 3D Graphics & Astronomical Telemetry Overlay (off by default) */}
+      <DebugOverlay visible={debugOpen} stats={debugStats} />
 
       {/* Live Cutscenes (Camera Pans, Scripted NPCs, Shake, Transitions & Skippable) */}
       {screen === 'CUTSCENE' && activeCutscene && (

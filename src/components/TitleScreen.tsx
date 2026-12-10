@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Compass, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { t } from '../game/i18n';
 import { LocaleId, SaveSlotId, SaveSlotMetadata } from '../game/types';
 
@@ -68,144 +68,123 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const activeMeta = saveSlots.find((s) => s.slotId === activeSlotId && !s.isEmpty);
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14 bg-gradient-to-r from-[#040a11]/90 via-[#040a11]/55 to-transparent">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14 bg-gradient-to-r from-[#05080f]/92 via-[#05080f]/48 to-transparent">
       {/* Top quiet utility row */}
       <div className="flex items-center justify-between">
-        <div className="text-xs tracking-[0.22em] text-[#8aa4b5] font-mono-num">
-          {t(locale, 'title.eyebrow')}
+        <div className="flex items-center gap-3 text-xs tracking-[0.24em] text-slate-300/80 uppercase font-medium">
+          <span>{t(locale, 'title.eyebrow')}</span>
+          <span aria-hidden="true" className="text-slate-500">·</span>
+          <span className="text-amber-300/90">Madras 1987</span>
         </div>
         <button
           type="button"
           onClick={onToggleMute}
-          className="flex items-center gap-2 px-3 py-2 text-xs font-medium text-[#cfe4ee] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="flex items-center gap-2 px-3.5 py-2 rounded-md bg-[#0b111b]/80 hover:bg-[#141f30] border border-white/10 text-xs font-medium text-slate-200 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           aria-label={muted ? 'Unmute audio' : 'Mute audio'}
         >
           {muted ? (
-            <VolumeX className="w-4 h-4 text-[#ff2e88]" />
+            <VolumeX className="w-4 h-4 text-rose-400" />
           ) : (
-            <Volume2 className="w-4 h-4 text-[#00e5ff]" />
+            <Volume2 className="w-4 h-4 text-cyan-300" />
           )}
           <span>{muted ? t(locale, 'title.soundOff') : t(locale, 'title.soundOn')}</span>
         </button>
       </div>
 
-      {/* Main Focal Title Lockup over calm left negative space */}
-      <div className="max-w-xl my-auto">
-        {/* Bespoke inline SVG Neon-Monsoon Title Lockup */}
-        <svg
-          viewBox="0 0 540 165"
-          className="w-full max-w-[500px] h-auto mb-5"
-          role="img"
-          aria-label="Marina Nights"
-        >
-          <defs>
-            <linearGradient id="mn-title-grad" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#00e5ff" />
-              <stop offset="55%" stopColor="#eef6f8" />
-              <stop offset="100%" stopColor="#ff2e88" />
-            </linearGradient>
-            <linearGradient id="mn-horizon" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0%" stopColor="#ff2e88" />
-              <stop offset="50%" stopColor="#ff9e3d" />
-              <stop offset="100%" stopColor="#00e5ff" />
-            </linearGradient>
-          </defs>
-          <rect x="2" y="8" width="142" height="3" fill="url(#mn-horizon)" />
-          <text
-            x="0"
-            y="78"
-            fill="url(#mn-title-grad)"
-            fontFamily="Silkscreen, monospace"
-            fontWeight="700"
-            fontSize="66"
-            letterSpacing="2"
-          >
-            MARINA
-          </text>
-          <text
-            x="4"
-            y="138"
-            fill="#ff2e88"
-            fontFamily="Silkscreen, monospace"
-            fontWeight="700"
-            fontSize="54"
-            letterSpacing="6"
-          >
-            NIGHTS
-          </text>
-          <line x1="4" y1="154" x2="355" y2="154" stroke="#00e5ff" strokeWidth="2.5" strokeOpacity="0.85" />
-          <line x1="368" y1="154" x2="430" y2="154" stroke="#ff9e3d" strokeWidth="2.5" />
-        </svg>
+      {/* Modern AAA Editorial Title Lockup over left negative space (75% live 3D city visible) */}
+      <div className="max-w-lg my-auto">
+        <div className="w-16 h-1 bg-gradient-to-r from-[#ff2e7a] via-[#f59e0b] to-[#22d3ee] mb-6" />
 
-        <p className="text-[15px] leading-relaxed text-[#b9d0dc] max-w-md mb-6">
+        <h1 className="font-display uppercase leading-[0.88] tracking-[0.02em] select-none mb-5">
+          <span className="block text-6xl sm:text-7xl md:text-[88px] font-extrabold text-white drop-shadow-[0_6px_28px_rgba(0,0,0,0.65)]">
+            MARINA
+          </span>
+          <span className="block text-5xl sm:text-6xl md:text-[74px] font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-[#ff2e7a] via-[#fb7185] to-[#fbbf24]">
+            NIGHTS
+          </span>
+        </h1>
+
+        <p className="text-[15px] leading-relaxed text-slate-300 max-w-md mb-6 font-normal">
           {t(locale, 'title.blurb')}
         </p>
 
         {activeMeta && (
-          <div className="mb-5 text-xs font-mono-num text-[#8aa4b5]">
-            ACTIVE: <span className="text-[#00e5ff]">{activeMeta.label.toUpperCase()}</span> ·{' '}
-            {activeMeta.completedMissions}/25 Story · ₹{activeMeta.cash.toLocaleString('en-IN')} ·{' '}
-            {activeMeta.completionPct}% Complete
+          <div className="mb-6 flex flex-wrap items-center gap-2 text-xs font-mono-num text-slate-400">
+            <span className="text-white font-medium">{activeMeta.label}</span>
+            <span aria-hidden="true">·</span>
+            <span>{activeMeta.completedMissions}/25 Missions</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-400">₹{activeMeta.cash.toLocaleString('en-IN')}</span>
+            <span aria-hidden="true">·</span>
+            <span>{activeMeta.completionPct}%</span>
           </div>
         )}
 
-        {/* Primary CTA + clean secondary links */}
-        <div className="flex flex-wrap items-center gap-3.5">
+        {/* Primary CTA + sleek secondary actions */}
+        <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={hasSave ? onContinue : () => onNewGame()}
-            className="px-7 py-3.5 bg-[#ff2e88] hover:bg-[#ff4796] active:scale-[0.98] text-white font-pixel text-sm tracking-wider transition-all cursor-pointer shadow-[0_0_24px_rgba(255,46,136,0.45)] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 px-7 py-3.5 rounded-md bg-white hover:bg-slate-100 active:scale-[0.98] text-[#060a10] font-display text-lg uppercase tracking-[0.08em] transition-all cursor-pointer shadow-[0_8px_32px_rgba(0,0,0,0.45)] whitespace-nowrap shrink-0"
           >
-            {hasSave ? t(locale, 'title.continueStory') : t(locale, 'title.startGame')}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowSlots(true)}
-            className="flex items-center gap-2 px-5 py-3.5 bg-[#0c1824] hover:bg-[#14273a] border border-[#00e5ff]/35 text-[#eef6f8] font-pixel text-xs tracking-wider transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <HardDrive className="w-3.5 h-3.5 text-[#00e5ff]" />
-            <span>SAVE SLOTS</span>
+            <Play className="w-4 h-4 fill-current" />
+            <span>{hasSave ? t(locale, 'title.continueStory') : t(locale, 'title.startGame')}</span>
           </button>
 
           <button
             type="button"
             onClick={onFreeRoam}
-            className="px-4 py-3 text-sm font-semibold text-[#00e5ff] hover:text-white underline-offset-4 hover:underline transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 px-5 py-3.5 rounded-md bg-[#0c131f]/88 hover:bg-[#162235] border border-white/15 text-white font-display text-base uppercase tracking-[0.08em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            {t(locale, 'title.freeRoam')}
+            <Compass className="w-4 h-4 text-cyan-300" />
+            <span>{t(locale, 'title.freeRoam')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowSlots(true)}
+            className="flex items-center gap-2 px-4 py-3.5 rounded-md bg-transparent hover:bg-white/8 text-slate-300 hover:text-white text-sm font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <HardDrive className="w-4 h-4 text-slate-400" />
+            <span>Save Slots</span>
           </button>
         </div>
       </div>
 
-      {/* Single flat control-hint line */}
-      <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-[#9cb5c4] font-mono-num">
-        <div>{t(locale, 'title.controls')}</div>
-        <div className="text-[#ffd166]">{t(locale, 'title.pressEnter')}</div>
+      {/* Bottom control hints */}
+      <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400 pt-4 border-t border-white/10">
+        <div className="font-mono-num">
+          WASD Move · Mouse / Q·E Look · F Enter Car · V Camera · Tab Weapon Wheel · F3 Telemetry
+        </div>
+        <div className="font-medium text-amber-300/95 tracking-wide">
+          {t(locale, 'title.pressEnter')}
+        </div>
       </div>
 
-      {/* Save Slot Picker Modal */}
+      {/* Modern Save Slot Picker Modal */}
       {showSlots && (
         <div
-          className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#030810]/85"
+          className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#03060c]/88"
           onClick={() => setShowSlots(false)}
         >
           <div
-            className="w-full max-w-xl bg-[#0a1520] border border-[#00e5ff]/35 p-6 space-y-4 shadow-[0_0_48px_rgba(0,0,0,0.85)]"
+            className="w-full max-w-xl rounded-xl bg-[#0b111b] border border-white/12 p-6 space-y-5 shadow-[0_24px_64px_rgba(0,0,0,0.85)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#00e5ff]/20 pb-3">
+            <div className="flex items-center justify-between border-b border-white/10 pb-4">
               <div>
-                <div className="font-pixel text-sm text-[#eef6f8]">SELECT SAVE SLOT</div>
-                <div className="text-xs font-mono-num text-[#8aa4b5]">
-                  3 Manual Slots + Automatic Autosave (Schema v3)
-                </div>
+                <h2 className="font-display text-2xl uppercase tracking-wide text-white">
+                  Save Slots
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  3 Manual Slots + Automatic Autosave
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowSlots(false)}
                 aria-label="Close save slots"
-                className="p-1.5 text-[#8aa4b5] hover:text-white cursor-pointer"
+                className="p-2 rounded-md text-slate-400 hover:text-white hover:bg-white/8 cursor-pointer transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -215,30 +194,25 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               {saveSlots.map((slot) => (
                 <div
                   key={slot.slotId}
-                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3 border ${
+                  className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 rounded-lg border transition-colors ${
                     slot.slotId === activeSlotId
-                      ? 'bg-[#102336] border-[#00e5ff]/60'
-                      : 'bg-[#08131f] border-[#00e5ff]/18'
+                      ? 'bg-[#121e30] border-cyan-400/50'
+                      : 'bg-[#080d16] border-white/8 hover:border-white/15'
                   }`}
                 >
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-xs font-pixel text-[#eef6f8]">
-                      <span>{slot.label.toUpperCase()}</span>
+                    <div className="flex items-center gap-2 text-sm font-semibold text-white">
+                      <span>{slot.label}</span>
                       {slot.isAutosave && (
-                        <span className="text-[10px] font-mono-num text-[#ffd166]">AUTO</span>
-                      )}
-                      {!slot.isEmpty && (
-                        <span className="text-[10px] font-mono-num text-[#8aa4b5]">
-                          v{slot.version}
-                        </span>
+                        <span className="text-[11px] font-mono-num text-amber-300">Auto</span>
                       )}
                     </div>
                     {slot.isEmpty ? (
-                      <div className="text-xs font-mono-num text-[#6d8a9c] mt-0.5">
-                        Empty slot — start a fresh campaign here
+                      <div className="text-xs text-slate-500 mt-0.5">
+                        Empty slot — start a fresh campaign
                       </div>
                     ) : (
-                      <div className="text-xs font-mono-num text-[#9cb5c4] mt-0.5">
+                      <div className="text-xs font-mono-num text-slate-400 mt-0.5">
                         {slot.completedMissions}/25 Story · ₹{slot.cash.toLocaleString('en-IN')} ·{' '}
                         {slot.completionPct}% · {formatSavedTime(slot.savedAt)}
                       </div>
@@ -253,10 +227,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           setShowSlots(false);
                           onLoadSlot(slot.slotId);
                         }}
-                        className="flex items-center gap-1.5 px-3 py-1.5 bg-[#00e5ff] hover:bg-[#3df0ff] text-[#04101a] font-pixel text-[11px] cursor-pointer"
+                        className="flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-white hover:bg-slate-100 text-[#060a10] text-xs font-semibold cursor-pointer transition-colors"
                       >
-                        <Play className="w-3 h-3" />
-                        <span>LOAD</span>
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Load</span>
                       </button>
                     )}
                     {!slot.isAutosave && (
@@ -266,9 +240,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                           setShowSlots(false);
                           onNewGame(slot.slotId);
                         }}
-                        className="px-3 py-1.5 bg-[#ff2e88] hover:bg-[#ff4796] text-white font-pixel text-[11px] cursor-pointer"
+                        className="px-3.5 py-2 rounded-md bg-[#ff2e7a] hover:bg-[#ff478b] text-white text-xs font-semibold cursor-pointer transition-colors"
                       >
-                        {slot.isEmpty ? 'START' : 'NEW'}
+                        {slot.isEmpty ? 'Start' : 'New'}
                       </button>
                     )}
                     {!slot.isEmpty && (
@@ -276,7 +250,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                         type="button"
                         onClick={() => onDeleteSlot(slot.slotId)}
                         title="Delete slot"
-                        className="p-1.5 border border-[#ff3b5c]/35 text-[#ff3b5c] hover:bg-[#ff3b5c]/15 cursor-pointer"
+                        className="p-2 rounded-md border border-rose-500/30 text-rose-400 hover:bg-rose-500/15 cursor-pointer transition-colors"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

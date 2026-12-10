@@ -3,6 +3,8 @@ import { MarinaAudio } from './audio';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from './missions';
 import { Canvas2DRenderer } from './render/canvas2dRenderer';
 import { Renderer } from './render/renderer';
+import type { RenderDebugStats } from './render/qualityPresets';
+import { worldSpeedToKmh } from './scale';
 import {
   cameraRelativeMove,
   cycleViceCameraPreset,
@@ -168,6 +170,7 @@ export class MarinaEngine {
 
   private hitstopTimer = 0;
   private slowMoTimer = 0;
+  private weaponWheelOpen = false;
   private worldTime = 0;
   private timeOfDay: TimeOfDay = 'night';
 
@@ -533,6 +536,10 @@ export class MarinaEngine {
           }
         : null,
     };
+  }
+
+  public setWeaponWheelOpen(open: boolean): void {
+    this.weaponWheelOpen = open;
   }
 
   public safehouseSaveAndRest(): void {
@@ -943,7 +950,9 @@ export class MarinaEngine {
     }
 
     let dt = rawDt;
-    if (this.slowMoTimer > 0) {
+    if (this.weaponWheelOpen) {
+      dt = rawDt * 0.25;
+    } else if (this.slowMoTimer > 0) {
       this.slowMoTimer -= rawDt;
       dt = rawDt * 0.38;
     }
@@ -1216,9 +1225,15 @@ export class MarinaEngine {
     const iy = move.y;
     const mag = Math.hypot(ix, iy);
 
-    // Classic Vice City gentle camera follow while running sideways on foot
-    if (is3d && Math.abs(rawMove.x) > 0.15 && !this.input.isActionHeld('fire')) {
-      this.renderer.adjustCameraOrbit?.(rawMove.x * dt * 0.78, 0);
+    // Authentic GTA Vice City camera follow while running sideways + Q/E manual keyboard orbit
+    if (is3d) {
+      const orbitLeft = this.input.isHeld('q') ? -1 : 0;
+      const orbitRight = this.input.isHeld('e') ? 1 : 0;
+      if (orbitLeft !== 0 || orbitRight !== 0) {
+        this.renderer.adjustCameraOrbit?.((orbitLeft + orbitRight) * dt * 2.1, 0);
+      } else if (Math.abs(rawMove.x) > 0.15 && !this.input.isActionHeld('fire')) {
+        this.renderer.adjustCameraOrbit?.(rawMove.x * dt * 1.15, 0);
+      }
     }
 
     if ((this.player.dodgeTimer ?? 0) > 0) {
@@ -1244,9 +1259,20 @@ export class MarinaEngine {
     if (!this.collision.isBlockedForFoot(this.player.x, nextY, 12)) this.player.y = nextY;
 
     const padAim = this.input.getAimVector();
-    if (padAim) {
-      const aimVec = is3d ? cameraRelativeMove(padAim.x, padAim.y, camYaw) : padAim;
-      this.player.angle = Math.atan2(aimVec.y, aimVec.x);
+    if (is3d) {
+      // Authentic GTA Vice City / GTA IV third-person facing:
+      // - When firing or aiming: snap smoothly down the center camera reticle (`camYaw`)
+      // - When walking/running: face the direction of travel (`atan2(iy, ix)`) so Kai never walks backwards!
+      if (padAim) {
+        const aimVec = cameraRelativeMove(padAim.x, padAim.y, camYaw);
+        this.player.angle = Math.atan2(aimVec.y, aimVec.x);
+      } else if (this.input.isActionHeld('fire') || (this.player.shootAnimTimer ?? 0) > 0) {
+        this.player.angle = camYaw;
+      } else if (mag > 0.1) {
+        this.player.angle = Math.atan2(iy, ix);
+      }
+    } else if (padAim) {
+      this.player.angle = Math.atan2(padAim.y, padAim.x);
     } else if (this.input.shouldUseMouseAim()) {
       const projected = this.renderer.screenToWorld?.(
         this.input.mouseScreenX,
@@ -1882,7 +1908,7 @@ export class MarinaEngine {
       districtLabel: getDistrictLabel(this.settings.locale, distId),
       inVehicle: activeVeh !== null,
       vehicleName: activeVeh ? VEHICLE_SPECS[activeVeh.kind].name : '',
-      vehicleSpeedKmh: activeVeh ? Math.round(Math.hypot(activeVeh.vx, activeVeh.vy) * 0.28) : 0,
+      vehicleSpeedKmh: activeVeh ? worldSpeedToKmh(Math.hypot(activeVeh.vx, activeVeh.vy)) : 0,
       vehicleHpPct: activeVeh ? Math.round((activeVeh.hp / activeVeh.maxHp) * 100) : 100,
       nearbyPrompt,
       activeMissionTitle: this.missionRunner.activeMission?.title ?? null,
@@ -1921,11 +1947,16 @@ export class MarinaEngine {
       rendererKind: this.renderer.kind,
       cameraMode: this.settings.cameraMode ?? 'third_person',
       cameraPreset: this.settings.cameraPreset ?? 'chase_close',
+      cameraYaw: this.renderer.getCameraYaw?.() ?? this.player.angle,
       subtitleText: this.subtitleText,
       subtitleSpeaker: this.subtitleSpeaker,
       musicIntensity: this.audio.getMusicIntensity(),
       gamepadConnected: this.input.gamepadConnected,
       autosavePulse: this.autosavePulse,
     });
+  }
+
+  public getDebugStats(): RenderDebugStats | null {
+    return this.renderer.getDebugStats?.() ?? null;
   }
 }

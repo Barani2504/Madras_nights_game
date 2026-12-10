@@ -4,6 +4,7 @@ import {
   ColorblindMode,
   GameSettings,
   KaiOutfitId,
+  QualityPreset,
   SaveSlotId,
   SaveSlotMetadata,
   SaveState,
@@ -83,6 +84,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sandboxUnlockAll: false,
   cameraMode: 'third_person',
   cameraPreset: 'chase_close',
+  qualityPreset: 'auto',
   rendererPreference: 'webgl',
   locale: 'en',
   subtitlesEnabled: true,
@@ -548,6 +550,7 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
       'cinematic_low',
       'tactical_high',
     ];
+    const qualityPresets: readonly QualityPreset[] = ['auto', 'low', 'medium', 'high', 'ultra'];
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
@@ -561,6 +564,11 @@ export function loadSettings(storage: Pick<Storage, 'getItem'> = localStorage): 
         camPresets.includes(parsed.cameraPreset as ViceCameraPreset)
           ? (parsed.cameraPreset as ViceCameraPreset)
           : DEFAULT_SETTINGS.cameraPreset,
+      qualityPreset:
+        typeof parsed.qualityPreset === 'string' &&
+        qualityPresets.includes(parsed.qualityPreset as QualityPreset)
+          ? (parsed.qualityPreset as QualityPreset)
+          : DEFAULT_SETTINGS.qualityPreset,
       rainIntensity:
         parsed.rainIntensity === 'light' ||
         parsed.rainIntensity === 'monsoon' ||

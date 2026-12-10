@@ -1,4 +1,5 @@
 import { RenderWorldState } from '../simTypes';
+import type { RenderDebugStats } from './qualityPresets';
 
 export interface ViewportSize {
   width: number;
@@ -27,4 +28,6 @@ export interface Renderer {
   adjustCameraOrbit?(deltaYaw: number, deltaPitch: number): void;
   /** Projects screen pixel coordinates onto the 2D simulation world plane for mouse aiming. */
   screenToWorld?(screenX: number, screenY: number): { x: number; y: number } | null;
+  /** Returns live GPU / frame / solar telemetry for the optional F3 debug overlay. */
+  getDebugStats?(): RenderDebugStats;
 }
