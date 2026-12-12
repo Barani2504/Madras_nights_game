@@ -29,6 +29,10 @@ export class SpatialHashGrid<T extends AabbItem> {
     return this.allItems.length;
   }
 
+  public getAll(): readonly T[] {
+    return this.allItems;
+  }
+
   public clear(): void {
     this.cells.clear();
     this.allItems.length = 0;

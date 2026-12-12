@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { MADRAS_ASSET_CATALOG, normalizeAssetId } from './assetCatalog';
 
 export type ModelCategory = 'character' | 'vehicle' | 'landmark';
 
@@ -13,6 +14,10 @@ export interface ModelManifestEntry {
   lod2Url?: string;
   lodDistances?: [number, number, number];
   targetTriangles?: { lod0: number; lod1: number; lod2: number };
+  license?: string;
+  author?: string;
+  sourceUrl?: string;
+  sha256?: string | null;
   /** Must be true to attempt network fetch; keeps offline mode 100% free of 404 console spam. */
   available?: boolean;
 }
@@ -74,6 +79,7 @@ const PRESERVED_ATTACHMENT_NAMES = new Set([
   'siren_lightbar',
   'boat_wake',
   'body_pivot',
+  'driver_silhouette',
 ]);
 
 function normalizeGlbMaterials(root: THREE.Object3D): boolean {
@@ -339,11 +345,37 @@ export function applyCharacterGlbVariant(
  * - When a GLB IS loaded, `resolveSync()` replaces procedural meshes completely while
  *   keeping gameplay attachments (contact shadow, headlights, weapon socket, wheels, suspension).
  */
+export interface ModelPipelineStats {
+  totalCatalogCount: number;
+  availableCount: number;
+  loadedCount: number;
+  loadedIds: string[];
+}
+
+export type RigHotSwapTarget = {
+  group: THREE.Group;
+  bodyPivot?: THREE.Group;
+  bodyGroup?: THREE.Group;
+  proceduralRoot?: THREE.Group;
+  wheels?: THREE.Object3D[];
+  frontWheelPivots?: THREE.Group[];
+  brakeLightMat?: THREE.MeshStandardMaterial;
+  headlightMat?: THREE.MeshStandardMaterial;
+  indicatorLeftMat?: THREE.MeshStandardMaterial;
+  indicatorRightMat?: THREE.MeshStandardMaterial;
+  weaponGroup?: THREE.Group;
+  glbMixer?: THREE.AnimationMixer | null;
+  glbClips?: THREE.AnimationClip[];
+  glbRoot?: THREE.Object3D | null;
+  isGlbReplaced?: boolean;
+};
+
 export class ModelRegistry {
   private readonly loader = new GLTFLoader();
   private readonly cache = new Map<string, CachedGlbAsset>();
   private readonly failedIds = new Set<string>();
-  private manifest: ModelManifest = { version: 2, unitsPerMeter: 13.5, assets: {} };
+  private readonly loadListeners = new Set<(assetId: string) => void>();
+  private manifest: ModelManifest = { version: 3, unitsPerMeter: 13.5, assets: {} };
 
   public setManifest(manifest: ModelManifest): void {
     this.manifest = manifest;
@@ -351,6 +383,20 @@ export class ModelRegistry {
 
   public getManifest(): ModelManifest {
     return this.manifest;
+  }
+
+  /** Subscribes to async GLB load completions so live scene rigs can hot-swap without double-rendering. */
+  public onAssetLoaded(listener: (assetId: string) => void): () => void {
+    this.loadListeners.add(listener);
+    return () => {
+      this.loadListeners.delete(listener);
+    };
+  }
+
+  private notifyAssetLoaded(assetId: string): void {
+    for (const listener of this.loadListeners) {
+      listener(assetId);
+    }
   }
 
   /**
@@ -368,10 +414,11 @@ export class ModelRegistry {
       category?: ModelCategory;
     }
   ): void {
+    const canonicalId = normalizeAssetId(assetId);
     const isSkinned = normalizeGlbMaterials(lod0);
     if (options?.lod1) normalizeGlbMaterials(options.lod1);
     if (options?.lod2) normalizeGlbMaterials(options.lod2);
-    this.cache.set(assetId, {
+    this.cache.set(canonicalId, {
       lod0,
       lod1: options?.lod1 ?? null,
       lod2: options?.lod2 ?? null,
@@ -380,7 +427,8 @@ export class ModelRegistry {
       lodDistances: options?.lodDistances ?? [0, 340, 740],
       category: options?.category,
     });
-    this.failedIds.delete(assetId);
+    this.failedIds.delete(canonicalId);
+    this.notifyAssetLoaded(canonicalId);
   }
 
   /**
@@ -414,44 +462,26 @@ export class ModelRegistry {
   }
 
   /**
-   * Synchronously resolves a cached GLB clone if already preloaded, REPLACING the
-   * procedural meshes while preserving gameplay attachments. Never renders both at once.
-   * When the GLB is absent, returns the procedural fallback untouched.
+   * Hot-swaps an already-spawned procedural rig in-place with a cached GLB clone, removing
+   * procedural meshes so both NEVER render simultaneously. Returns true if swapped.
    */
-  public resolveSync<
-    T extends {
-      group: THREE.Group;
-      bodyPivot?: THREE.Group;
-      bodyGroup?: THREE.Group;
-      proceduralRoot?: THREE.Group;
-      wheels?: THREE.Object3D[];
-      frontWheelPivots?: THREE.Group[];
-      brakeLightMat?: THREE.MeshStandardMaterial;
-      headlightMat?: THREE.MeshStandardMaterial;
-      indicatorLeftMat?: THREE.MeshStandardMaterial;
-      indicatorRightMat?: THREE.MeshStandardMaterial;
-      weaponGroup?: THREE.Group;
-      glbMixer?: THREE.AnimationMixer | null;
-      glbClips?: THREE.AnimationClip[];
-      glbRoot?: THREE.Object3D | null;
-      isGlbReplaced?: boolean;
-    },
-  >(
+  public applyCachedAssetToRig<T extends RigHotSwapTarget>(
     assetId: string,
-    proceduralFallback: () => T,
+    rig: T,
     variantOpts?: GlbCharacterVariantOptions
-  ): T {
-    const rig = proceduralFallback();
-    const cached = this.cache.get(assetId);
+  ): boolean {
+    if (rig.isGlbReplaced) return false;
+    const canonicalId = normalizeAssetId(assetId);
+    const cached = this.cache.get(canonicalId);
     if (!cached) {
-      return rig;
+      return false;
     }
 
     // 1. Remove/hide procedural meshes so procedural + GLB NEVER double-render
     hideProceduralMeshesOnRig(rig);
 
     // 2. Clone GLB (SkeletonUtils.clone for skinned characters, THREE.LOD if multi-LOD)
-    const glbInstance = this.instantiateCachedAsset(assetId, cached);
+    const glbInstance = this.instantiateCachedAsset(canonicalId, cached);
     rig.glbRoot = glbInstance;
     rig.isGlbReplaced = true;
 
@@ -494,6 +524,21 @@ export class ModelRegistry {
       rig.group.add(glbInstance);
     }
 
+    return true;
+  }
+
+  /**
+   * Synchronously resolves a cached GLB clone if already preloaded, REPLACING the
+   * procedural meshes while preserving gameplay attachments. Never renders both at once.
+   * When the GLB is absent, returns the procedural fallback untouched.
+   */
+  public resolveSync<T extends RigHotSwapTarget>(
+    assetId: string,
+    proceduralFallback: () => T,
+    variantOpts?: GlbCharacterVariantOptions
+  ): T {
+    const rig = proceduralFallback();
+    this.applyCachedAssetToRig(assetId, rig, variantOpts);
     return rig;
   }
 
@@ -522,24 +567,25 @@ export class ModelRegistry {
    * Skips network fetch if `entry.available === false` so offline runs emit zero 404s.
    */
   public async preloadAsset(assetId: string): Promise<boolean> {
-    if (this.cache.has(assetId)) return true;
-    if (this.failedIds.has(assetId)) return false;
-    const entry = this.manifest.assets[assetId];
+    const canonicalId = normalizeAssetId(assetId);
+    if (this.cache.has(canonicalId)) return true;
+    if (this.failedIds.has(canonicalId)) return false;
+    const entry = this.manifest.assets[canonicalId];
     if (!entry || !entry.url || entry.available === false) {
-      this.failedIds.add(assetId);
+      this.failedIds.add(canonicalId);
       return false;
     }
 
     const lod0 = await this.loadSingleGlb(entry.url, entry.scale);
     if (!lod0) {
-      this.failedIds.add(assetId);
+      this.failedIds.add(canonicalId);
       return false;
     }
 
     const lod1 = entry.lod1Url ? await this.loadSingleGlb(entry.lod1Url, entry.scale) : null;
     const lod2 = entry.lod2Url ? await this.loadSingleGlb(entry.lod2Url, entry.scale) : null;
 
-    this.cache.set(assetId, {
+    this.cache.set(canonicalId, {
       lod0: lod0.scene,
       lod1: lod1?.scene ?? null,
       lod2: lod2?.scene ?? null,
@@ -548,6 +594,7 @@ export class ModelRegistry {
       lodDistances: entry.lodDistances ?? [0, 340, 740],
       category: entry.category,
     });
+    this.notifyAssetLoaded(canonicalId);
     return true;
   }
 
@@ -577,11 +624,24 @@ export class ModelRegistry {
   }
 
   public hasLoaded(assetId: string): boolean {
-    return this.cache.has(assetId);
+    return this.cache.has(normalizeAssetId(assetId));
   }
 
   public getCachedAsset(assetId: string): CachedGlbAsset | undefined {
-    return this.cache.get(assetId);
+    return this.cache.get(normalizeAssetId(assetId));
+  }
+
+  public getPipelineStats(): ModelPipelineStats {
+    let availableCount = 0;
+    for (const entry of Object.values(this.manifest.assets)) {
+      if (entry.available === true) availableCount++;
+    }
+    return {
+      totalCatalogCount: MADRAS_ASSET_CATALOG.length,
+      availableCount,
+      loadedCount: this.cache.size,
+      loadedIds: Array.from(this.cache.keys()),
+    };
   }
 
   public dispose(): void {
@@ -603,5 +663,6 @@ export class ModelRegistry {
     }
     this.cache.clear();
     this.failedIds.clear();
+    this.loadListeners.clear();
   }
 }

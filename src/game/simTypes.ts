@@ -270,6 +270,15 @@ export interface RenderWorldState {
   particles: readonly ParticleEntity[];
   skids: readonly SkidMark[];
   raindrops: readonly RainDrop[];
+  benchmarkPose?: {
+    eyeX: number;
+    eyeY: number;
+    eyeZ: number;
+    targetX: number;
+    targetY: number;
+    targetZ: number;
+    fov: number;
+  } | null;
 }
 
 export function normalizeAngle(a: number): number {

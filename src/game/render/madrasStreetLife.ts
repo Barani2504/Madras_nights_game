@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../worldData';
+import { getGroundHeight } from '../world/terrainHeight';
+import { legacyToWorldX, legacyToWorldY } from '../world/worldCoords';
 
 /**
  * 1987 Madras Street Life & Animated Ambient Props (Phase 2.7 & 4.4)
@@ -89,10 +91,12 @@ export function buildMadrasStreetLife(
   ];
   let teaStalls = 0;
 
-  for (const [tx, tz, rotY] of teaCandidates) {
+  for (const [rawX, rawZ, rotY] of teaCandidates) {
+    const tx = legacyToWorldX(rawX);
+    const tz = legacyToWorldY(rawZ);
     if (!isSpotClearOfRoadsAndBuildings(tx, tz, 10)) continue;
     const stall = new THREE.Group();
-    stall.position.set(tx, 0.9, tz);
+    stall.position.set(tx, getGroundHeight(tx, tz) + 0.9, tz);
     stall.rotation.y = rotY;
 
     const counter = new THREE.Mesh(counterGeo, woodMat);
@@ -143,10 +147,12 @@ export function buildMadrasStreetLife(
   ];
   let busStops = 0;
 
-  for (const [bx, bz, rotY] of busCandidates) {
+  for (const [rawX, rawZ, rotY] of busCandidates) {
+    const bx = legacyToWorldX(rawX);
+    const bz = legacyToWorldY(rawZ);
     if (!isSpotClearOfRoadsAndBuildings(bx, bz, 12)) continue;
     const stop = new THREE.Group();
-    stop.position.set(bx, 0.9, bz);
+    stop.position.set(bx, getGroundHeight(bx, bz) + 0.9, bz);
     stop.rotation.y = rotY;
 
     const back = new THREE.Mesh(busBackGeo, busBlueMat);
@@ -195,13 +201,15 @@ export function buildMadrasStreetLife(
   let cows = 0;
 
   for (let i = 0; i < cowSpots.length; i++) {
-    const [cx, cz, rotY, isBrown] = cowSpots[i];
+    const [rawX, rawZ, rotY, isBrown] = cowSpots[i];
+    const cx = legacyToWorldX(rawX);
+    const cz = legacyToWorldY(rawZ);
     if (cz < SEA_START_Y - 10 && cx < BAY_EAST_X - 10 && !isSpotClearOfRoadsAndBuildings(cx, cz, 8)) {
       continue;
     }
     const cowMat = isBrown ? cowBrownMat : cowCreamMat;
     const cow = new THREE.Group();
-    const groundY = cz >= SEA_START_Y - 4 || cx >= BAY_EAST_X - 4 ? -2.2 : 0.9;
+    const groundY = getGroundHeight(cx, cz) + 0.5;
     cow.position.set(cx, groundY, cz);
     cow.rotation.y = rotY;
 
@@ -279,9 +287,9 @@ export function buildMadrasStreetLife(
     str.rotation.z = 0.25;
     kGroup.add(str);
 
-    const baseX = 720 + i * 580;
-    const baseY = 92 + (i % 3) * 26;
-    const baseZ = SEA_START_Y + 26 + (i % 2) * 18;
+    const baseX = legacyToWorldX(720 + i * 580);
+    const baseZ = SEA_START_Y - 120 + (i % 2) * 38;
+    const baseY = getGroundHeight(baseX, baseZ) + 92 + (i % 3) * 26;
     kGroup.position.set(baseX, baseY, baseZ);
     group.add(kGroup);
     kites.push({ mesh: kGroup, baseX, baseY, baseZ, phase: i * 1.17 });

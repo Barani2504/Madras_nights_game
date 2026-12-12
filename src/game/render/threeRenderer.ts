@@ -7,25 +7,38 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { getAccessiblePalette } from '../accessibility';
 import type { CharacterSpriteVariant } from '../assets/palette';
 import { RenderWorldState, lerp, lerpAngle, normalizeAngle } from '../simTypes';
-import type { BuildingRect, DistrictId } from '../types';
+import type { BuildingRect } from '../types';
 import {
   BAY_EAST_X,
-  BUILDINGS,
-  DISTRICT_SPLIT_X,
-  DISTRICT_SPLIT_Y,
+  BUILDING_GRID,
+  CORE_BUILDINGS,
+  CORE_PALM_TREES,
+  CORE_ROADS,
+  CORE_STREET_LAMPS,
   FILM_REELS,
   LANDMARKS,
   LAUNDRY_LINES,
-  PALM_TREES,
+  MARINA_BEACH_SLICE,
+  PROCEDURAL_BUILDINGS,
+  PROCEDURAL_PALM_TREES,
+  PROCEDURAL_ROADS,
+  PROCEDURAL_STREET_LAMPS,
   ROADS,
   SEA_START_Y,
   SHOPS,
-  STREET_LAMPS,
   STUNT_RAMPS,
   VEHICLE_SPECS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../worldData';
+import {
+  getGroundHeight,
+  getGroundHeightMeters,
+  getGroundPitchRoll,
+  type GroundPitchRoll,
+} from '../world/terrainHeight';
+import { WorldChunkRenderer } from '../world/chunkStreamer';
+import { CORE_CITY_BOUNDS } from '../world/worldCoords';
 import { Renderer, ViewportSize } from './renderer';
 import {
   buildMadrasArchitecturalDetails,
@@ -46,13 +59,22 @@ import {
   createCobraStreetlampGeometries,
   createCurvedPalmGeometries,
   LighthouseRig,
-  MadrasVehicleArchetype,
   resolveCharacterVariation,
   resolveVehicleArchetype,
   ThreeModelFactory,
   VehicleRig,
 } from './threeModels';
 import { ModelRegistry } from './modelRegistry';
+import { resolveCharacterAssetId, resolveVehicleAssetId } from './assetCatalog';
+import {
+  applyProceduralLodToRig,
+  createEntityLodCounters,
+  evaluateEntityLod,
+  recordEntityLod,
+  resetEntityLodCounters,
+  shouldUpdateEntityAnimation,
+} from './entityLod';
+import { TextureBudgetManager } from './textureBudget';
 import {
   CameraCollisionResult,
   ChaseCameraPose,
@@ -76,7 +98,11 @@ import {
   MadrasStreetLifeRig,
   updateMadrasStreetLife,
 } from './madrasStreetLife';
-import { applyVehicleWetPaint, VehicleSuspensionController } from './vehicleRig';
+import {
+  applyVehicleDamageVisuals,
+  applyVehicleWetPaint,
+  VehicleSuspensionController,
+} from './vehicleRig';
 import {
   applyMonsoonSurfaceMaterials,
   computeWetSurfaceParams,
@@ -153,6 +179,7 @@ const _safeEye: CameraCollisionResult = {
   pullbackT: 1,
 };
 const _camJitter: CameraJitterVec2 = { x: 0, y: 0 };
+const _pitchRollScratch: GroundPitchRoll = { pitch: 0, roll: 0 };
 
 const MAX_RAIN_STREAKS = 620;
 const MAX_PARTICLES = 180;
@@ -225,6 +252,8 @@ export class ThreeRenderer implements Renderer {
   private readonly stage5FilmicScratch = createStage5FilmicScratch();
   private readonly windFoliageUniforms = createWindFoliageUniforms();
   private readonly decals: MadrasDecalSystem;
+  private readonly chunkStreamer: WorldChunkRenderer;
+  private readonly textureBudget: TextureBudgetManager;
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
   private readonly disposableMats: THREE.Material[] = [];
@@ -255,8 +284,8 @@ export class ThreeRenderer implements Renderer {
   private lastPlayerX = 0;
   private lastPlayerZ = 0;
   private lastSolar: SolarPosition | null = null;
-  private lastFocusX = 520;
-  private lastFocusZ = 2680;
+  private lastFocusX = CORE_CITY_BOUNDS.minX + 520;
+  private lastFocusZ = CORE_CITY_BOUNDS.minY + 2680;
   private lastSunDirX = 0.4;
   private lastSunDirY = 0.72;
   private lastSunDirZ = 0.55;
@@ -281,6 +310,9 @@ export class ThreeRenderer implements Renderer {
   private readonly charAnim = new CharacterAnimController();
   private readonly playerRig: CharacterRig;
   private playerOutfitCached: CharacterSpriteVariant = 'kai';
+  private readonly entityLodCounters = createEntityLodCounters();
+  private renderFrameIndex = 0;
+  private unsubscribeModelLoad: (() => void) | null = null;
 
   private readonly waypointGroup = new THREE.Group();
   private readonly waypointBeamMat: THREE.MeshBasicMaterial;
@@ -374,6 +406,10 @@ export class ThreeRenderer implements Renderer {
       tireTreadNormalMap: this.materials.tireTreadNormalMap,
       createTnNumberPlateTexture: this.materials.createTnNumberPlateTexture,
     });
+    // Subscribe for live async GLB hot-swap on already-spawned rigs before starting manifest load
+    this.unsubscribeModelLoad = this.modelRegistry.onAssetLoaded((assetId) =>
+      this.handleGlbAssetLoaded(assetId)
+    );
     // Non-blocking manifest load (offline-safe: skips entries with available: false -> zero 404 spam)
     void this.modelRegistry.loadManifestFromUrl('/models/manifest.json');
 
@@ -500,6 +536,65 @@ export class ThreeRenderer implements Renderer {
       this.activeQuality.maxDynamicDecals
     );
     this.scene.add(this.decals.group);
+
+    // Stage 3 Texture Budget & KTX2/Basis Streaming Manager (tracks procedural + optional KTX2 VRAM)
+    this.textureBudget = new TextureBudgetManager(this.activeQuality.textureMemoryBudgetMb);
+    this.textureBudget.registerTexture({
+      id: 'core_sky_dome',
+      texture: this.materials.skyTexture,
+      width: 512,
+      height: 256,
+      pinned: true,
+    });
+    this.textureBudget.registerTexture({
+      id: 'core_cloth_normal',
+      texture: this.materials.clothNormalMap,
+      width: 128,
+      height: 128,
+      pinned: true,
+    });
+    this.textureBudget.registerTexture({
+      id: 'core_car_flake_normal',
+      texture: this.materials.carFlakeNormalMap,
+      width: 128,
+      height: 128,
+      pinned: true,
+    });
+    this.textureBudget.registerTexture({
+      id: 'core_car_wear_roughness',
+      texture: this.materials.carWearRoughnessMap,
+      width: 256,
+      height: 256,
+      pinned: true,
+    });
+    this.textureBudget.registerTexture({
+      id: 'core_terrain_detail_maps',
+      texture: null,
+      width: 128,
+      height: 256,
+      pinned: true,
+    });
+
+    // Stage 1 & Stage 3 World Scale: 256 m Chunk Streamer + Modular Madras Buildings + HLOD Skyline + Vegetation/Props
+    this.chunkStreamer = new WorldChunkRenderer({
+      scene: this.scene,
+      proceduralBuildings: PROCEDURAL_BUILDINGS,
+      proceduralRoads: PROCEDURAL_ROADS,
+      proceduralLamps: PROCEDURAL_STREET_LAMPS,
+      proceduralPalms: PROCEDURAL_PALM_TREES,
+      marinaBeachSlice: MARINA_BEACH_SLICE,
+      windFoliageUniforms: this.windFoliageUniforms,
+      terrainSegments: this.activeQuality.terrainSegmentsPerChunk,
+      loadRadius: this.activeQuality.chunkLoadRadius,
+      hlodRadius: this.activeQuality.chunkHlodRadius,
+      modularBuildingDetailEnabled: this.activeQuality.modularBuildingDetailEnabled,
+      streetPropsDensity: this.activeQuality.streetPropsDensity,
+      terrainDetailNormalsEnabled: this.activeQuality.terrainDetailNormalsEnabled,
+      anisotropy: maxAniso,
+      castShadow: this.activeQuality.shadowsEnabled && !this.isSoftwareGl,
+      onSetupMaterials: (obj) => this.csmRig.setupObjectMaterials(obj),
+    });
+    this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, 0.5);
 
     // Bind CSM uniforms non-destructively to all lit PBR/Lambert materials built so far
     this.csmRig.setupObjectMaterials(this.scene);
@@ -698,6 +793,7 @@ export class ThreeRenderer implements Renderer {
     if (this.viewW <= 0 || this.viewH <= 0) return null;
     _ndc.set((screenX / this.viewW) * 2 - 1, -(screenY / this.viewH) * 2 + 1);
     _raycaster.setFromCamera(_ndc, this.camera);
+    _aimPlane.constant = -(getGroundHeight(this.lastPlayerX, this.lastPlayerZ) + 16);
     const hit = _raycaster.ray.intersectPlane(_aimPlane, _hitPoint);
     if (!hit) return null;
     return { x: _hitPoint.x, y: _hitPoint.z };
@@ -817,7 +913,62 @@ export class ThreeRenderer implements Renderer {
       colorTempK: this.lastSolar?.colorTempK ?? 5800,
       worldXMeters: Math.round(worldToMeters(this.lastPlayerX)),
       worldZMeters: Math.round(worldToMeters(this.lastPlayerZ)),
+      worldStreamInfo: `${this.chunkStreamer.loadedChunkCount}/${this.chunkStreamer.totalChunkCount} ch (${this.chunkStreamer.hlodChunkCount} HLOD) · ${getGroundHeightMeters(this.lastPlayerX, this.lastPlayerZ).toFixed(1)}m`,
+      modelPipelineInfo: (() => {
+        const p = this.modelRegistry.getPipelineStats();
+        const c = this.entityLodCounters;
+        return `${p.loadedCount}/${p.totalCatalogCount} GLB · L0:${c.lod0} L1:${c.lod1} L2:${c.lod2}`;
+      })(),
+      textureBudgetInfo: this.textureBudget.formatTelemetryLabel(),
     };
+  }
+
+  private handleGlbAssetLoaded(assetId: string): void {
+    if (this.disposed) return;
+
+    if (assetId === 'char_kai' && this.playerRig && !this.playerRig.glbRoot) {
+      const kaiVar = resolveCharacterVariation(0, this.playerOutfitCached, false);
+      if (
+        this.modelRegistry.applyCachedAssetToRig('char_kai', this.playerRig, {
+          shirtHex: this.playerRig.baseShirtColor.getHex(),
+          pantsHex: kaiVar.pantsInt,
+          skinHex: kaiVar.skinInt,
+          hairHex: kaiVar.hairInt,
+          heightScale: kaiVar.heightScale,
+        })
+      ) {
+        this.csmRig.setupObjectMaterials(this.playerRig.group);
+      }
+    }
+
+    for (const rig of this.vehicleRigs.values()) {
+      if (rig.glbRoot) continue;
+      if (resolveVehicleAssetId(rig.archetype) === assetId) {
+        if (this.modelRegistry.applyCachedAssetToRig(assetId, rig)) {
+          this.csmRig.setupObjectMaterials(rig.group);
+        }
+      }
+    }
+
+    for (const [id, rig] of this.npcRigs.entries()) {
+      if (rig.glbRoot) continue;
+      const variant = this.npcVariants.get(id) ?? 'civilian_a';
+      if (resolveCharacterAssetId(variant) === assetId) {
+        const charVar = resolveCharacterVariation(id, variant, variant === 'boss_rathnavel');
+        if (
+          this.modelRegistry.applyCachedAssetToRig(assetId, rig, {
+            shirtHex: charVar.shirtInt,
+            pantsHex: charVar.pantsInt,
+            skinHex: charVar.skinInt,
+            hairHex: charVar.hairInt,
+            accentHex: charVar.accentInt,
+            heightScale: charVar.heightScale,
+          })
+        ) {
+          this.csmRig.setupObjectMaterials(rig.group);
+        }
+      }
+    }
   }
 
   private applyQualityPreset(state: RenderWorldState): void {
@@ -912,84 +1063,54 @@ export class ThreeRenderer implements Renderer {
     if (this.madrasCity) {
       this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
     }
+    this.textureBudget.setBudgetMb(this.activeQuality.textureMemoryBudgetMb);
+    this.chunkStreamer.setQuality(
+      this.activeQuality.chunkLoadRadius,
+      this.activeQuality.terrainSegmentsPerChunk,
+      this.activeQuality.shadowsEnabled && !this.isSoftwareGl,
+      this.activeQuality.chunkHlodRadius,
+      this.activeQuality.modularBuildingDetailEnabled,
+      this.activeQuality.streetPropsDensity,
+      this.activeQuality.terrainDetailNormalsEnabled
+    );
   }
 
   private buildStaticCity(): void {
     const cast = !this.isSoftwareGl;
 
-    // 1. Subdivided Realistic Animated Coastal Ocean extending seamlessly to the horizon
-    const oceanGeo = this.trackGeo(new THREE.PlaneGeometry(18000, 18000, 96, 96));
+    // 1. Subdivided Realistic Animated Coastal Ocean extending seamlessly across the 1.54 km coast & horizon
+    const oceanGeo = this.trackGeo(new THREE.PlaneGeometry(36000, 36000, 112, 112));
     oceanGeo.rotateX(-Math.PI / 2);
     const ocean = new THREE.Mesh(oceanGeo, this.materials.oceanMat);
-    ocean.position.set(WORLD_WIDTH * 0.5, -4.2, WORLD_HEIGHT * 0.5);
+    ocean.position.set(WORLD_WIDTH * 0.5, -2.5, WORLD_HEIGHT * 0.5);
     ocean.receiveShadow = true;
     this.scene.add(ocean);
 
-    // Coastal beach sand slope & breakwater foundation under the city
-    const landW = BAY_EAST_X - 80;
-    const landH = SEA_START_Y - 100;
-    const landGeo = this.trackGeo(new THREE.BoxGeometry(landW, 10, landH));
-    const landMesh = new THREE.Mesh(landGeo, this.materials.seawallMat);
-    landMesh.position.set(80 + landW / 2, -5.1, 100 + landH / 2);
-    landMesh.receiveShadow = true;
-    this.scene.add(landMesh);
-
-    // Coastal beach sand shore strip along South Marina & East Bay
-    const southSandGeo = this.trackGeo(new THREE.PlaneGeometry(BAY_EAST_X + 60, 56));
-    southSandGeo.rotateX(-Math.PI / 2);
-    const southSand = new THREE.Mesh(southSandGeo, this.materials.sandMat);
-    southSand.position.set(100 + (BAY_EAST_X - 100) / 2, -2.5, SEA_START_Y + 18);
-    southSand.receiveShadow = true;
-    this.scene.add(southSand);
-
-    const eastSandGeo = this.trackGeo(new THREE.PlaneGeometry(56, SEA_START_Y + 60));
-    eastSandGeo.rotateX(-Math.PI / 2);
-    const eastSand = new THREE.Mesh(eastSandGeo, this.materials.sandMat);
-    eastSand.position.set(BAY_EAST_X + 18, -2.5, 100 + (SEA_START_Y - 100) / 2);
-    eastSand.receiveShadow = true;
-    this.scene.add(eastSand);
-
-    // 2. Four District Normal-Mapped Sidewalk Pavement Zones
-    const addDistrictGround = (district: DistrictId, x: number, y: number, w: number, h: number) => {
-      const geo = this.trackGeo(new THREE.PlaneGeometry(w, h));
-      geo.rotateX(-Math.PI / 2);
-      const mesh = new THREE.Mesh(geo, this.materials.groundMats[district]);
-      mesh.position.set(x + w / 2, 0.05, y + h / 2);
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-    };
-    addDistrictGround('old_town', 120, 140, DISTRICT_SPLIT_X - 120, DISTRICT_SPLIT_Y - 140);
-    addDistrictGround('film_street', DISTRICT_SPLIT_X, 140, BAY_EAST_X - DISTRICT_SPLIT_X, DISTRICT_SPLIT_Y - 140);
-    addDistrictGround('harbour_row', 120, DISTRICT_SPLIT_Y, DISTRICT_SPLIT_X - 120, SEA_START_Y - DISTRICT_SPLIT_Y);
-    addDistrictGround('marina_hills', DISTRICT_SPLIT_X, DISTRICT_SPLIT_Y, BAY_EAST_X - DISTRICT_SPLIT_X, SEA_START_Y - DISTRICT_SPLIT_Y);
-
-    // Concrete seawall promenade ledge + instanced coastal bollards
-    const southWallGeo = this.trackGeo(new THREE.BoxGeometry(BAY_EAST_X - 100, 7.5, 22));
+    // 2. Harbour Row Concrete Seawall Ledge + Instanced Coastal Bollards along migrated core shore
+    const coreMinX = CORE_CITY_BOUNDS.minX;
+    const coreMinY = CORE_CITY_BOUNDS.minY;
+    const harbourSeawallW = Math.max(400, (CORE_CITY_BOUNDS.minX + 2600) - coreMinX);
+    const southWallGeo = this.trackGeo(new THREE.BoxGeometry(harbourSeawallW, 14, 22));
     const southWall = new THREE.Mesh(southWallGeo, this.materials.seawallMat);
-    southWall.position.set(100 + (BAY_EAST_X - 100) / 2, -0.6, SEA_START_Y - 8);
+    const swX = coreMinX + harbourSeawallW * 0.5;
+    southWall.position.set(swX, getGroundHeight(swX, SEA_START_Y - 12) - 4.5, SEA_START_Y - 12);
     southWall.receiveShadow = true;
     this.scene.add(southWall);
 
-    const eastWallGeo = this.trackGeo(new THREE.BoxGeometry(22, 7.5, SEA_START_Y - 100));
-    const eastWall = new THREE.Mesh(eastWallGeo, this.materials.seawallMat);
-    eastWall.position.set(BAY_EAST_X - 8, -0.6, 100 + (SEA_START_Y - 100) / 2);
-    eastWall.receiveShadow = true;
-    this.scene.add(eastWall);
-
-    // Instanced concrete coastal bollards along the Marina promenade
+    // Instanced concrete coastal bollards along the core Marina promenade
     const bollardPts: Array<[number, number]> = [];
-    for (let x = 220; x < BAY_EAST_X - 40; x += 95) {
-      bollardPts.push([x, SEA_START_Y - 12]);
+    for (let x = coreMinX + 220; x < BAY_EAST_X - 40; x += 110) {
+      bollardPts.push([x, SEA_START_Y - 22]);
     }
-    for (let z = 220; z < SEA_START_Y - 40; z += 95) {
-      bollardPts.push([BAY_EAST_X - 12, z]);
+    for (let z = coreMinY + 220; z < SEA_START_Y - 40; z += 110) {
+      bollardPts.push([BAY_EAST_X - 22, z]);
     }
     if (bollardPts.length > 0) {
       const bollGeo = this.trackGeo(new THREE.CylinderGeometry(2.0, 2.4, 9.5, 8));
       bollGeo.translate(0, 4.75, 0);
       const bollInst = new THREE.InstancedMesh(bollGeo, this.materials.concreteDetailMat, bollardPts.length);
       bollardPts.forEach(([bx, bz], idx) => {
-        _dummy.position.set(bx, 2.8, bz);
+        _dummy.position.set(bx, getGroundHeight(bx, bz) + 0.4, bz);
         _dummy.rotation.set(0, 0, 0);
         _dummy.scale.set(1, 1, 1);
         _dummy.updateMatrix();
@@ -1000,19 +1121,39 @@ export class ThreeRenderer implements Renderer {
       this.scene.add(bollInst);
     }
 
-    // 3. Raised Curbs, Wet Puddle-Mapped Monsoon Roads & Zebra Crosswalks at Intersections
-    const hRoads = ROADS.filter((r) => r.orientation === 'h');
-    const vRoads = ROADS.filter((r) => r.orientation === 'v');
+    // 3. Hand-Authored Core Curbs, Wet Puddle-Mapped Monsoon Roads & Zebra Crosswalks (terrain-conformed)
+    const hRoads = CORE_ROADS.filter((r) => r.orientation === 'h');
+    const vRoads = CORE_ROADS.filter((r) => r.orientation === 'v');
 
-    for (const r of ROADS) {
-      const curbGeo = this.trackGeo(new THREE.BoxGeometry(r.w + 18, 1.5, r.h + 18));
+    for (const r of CORE_ROADS) {
+      const rCx = r.x + r.w / 2;
+      const rCz = r.y + r.h / 2;
+      const segX = r.orientation === 'h' ? Math.max(4, Math.ceil(r.w / 160)) : 2;
+      const segZ = r.orientation === 'v' ? Math.max(4, Math.ceil(r.h / 160)) : 2;
+
+      const curbGeo = this.trackGeo(new THREE.PlaneGeometry(r.w + 18, r.h + 18, segX, segZ));
+      curbGeo.rotateX(-Math.PI / 2);
+      const cPos = curbGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < cPos.count; i++) {
+        const wx = rCx + cPos.getX(i);
+        const wz = rCz + cPos.getZ(i);
+        cPos.setY(i, getGroundHeight(wx, wz) + 0.48);
+      }
+      curbGeo.computeVertexNormals();
       const curb = new THREE.Mesh(curbGeo, this.materials.curbMat);
-      curb.position.set(r.x + r.w / 2, 0.2, r.y + r.h / 2);
+      curb.position.set(rCx, 0, rCz);
       curb.receiveShadow = true;
       this.scene.add(curb);
 
-      const roadGeo = this.trackGeo(new THREE.PlaneGeometry(r.w, r.h));
+      const roadGeo = this.trackGeo(new THREE.PlaneGeometry(r.w, r.h, segX, segZ));
       roadGeo.rotateX(-Math.PI / 2);
+      const rPos = roadGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < rPos.count; i++) {
+        const wx = rCx + rPos.getX(i);
+        const wz = rCz + rPos.getZ(i);
+        rPos.setY(i, getGroundHeight(wx, wz) + 0.92);
+      }
+      roadGeo.computeVertexNormals();
       const uv = roadGeo.attributes.uv;
       const repX = r.orientation === 'h' ? Math.max(1, r.w / 160) : 1;
       const repY = r.orientation === 'v' ? Math.max(1, r.h / 160) : 1;
@@ -1023,12 +1164,12 @@ export class ThreeRenderer implements Renderer {
         roadGeo,
         r.orientation === 'h' ? this.materials.roadMatH : this.materials.roadMatV
       );
-      roadMesh.position.set(r.x + r.w / 2, 0.92, r.y + r.h / 2);
+      roadMesh.position.set(rCx, 0, rCz);
       roadMesh.receiveShadow = true;
       this.scene.add(roadMesh);
     }
 
-    // Pedestrian Zebra Crosswalks at H/V road intersections
+    // Pedestrian Zebra Crosswalks at Core H/V road intersections
     const cwGeo = this.trackGeo(new THREE.PlaneGeometry(24, 96));
     cwGeo.rotateX(-Math.PI / 2);
     const cwMatrices: THREE.Matrix4[] = [];
@@ -1037,14 +1178,13 @@ export class ThreeRenderer implements Renderer {
         const ix = vr.x + vr.w / 2;
         const iz = hr.y + hr.h / 2;
         if (ix >= hr.x && ix <= hr.x + hr.w && iz >= vr.y && iz <= vr.y + vr.h) {
-          // East & West crosswalk strips across H road
-          _dummy.position.set(vr.x - 16, 1.0, iz);
+          _dummy.position.set(vr.x - 16, getGroundHeight(vr.x - 16, iz) + 1.05, iz);
           _dummy.rotation.set(0, 0, 0);
           _dummy.scale.set(1, hr.h / 96, 1);
           _dummy.updateMatrix();
           cwMatrices.push(_dummy.matrix.clone());
 
-          _dummy.position.set(vr.x + vr.w + 16, 1.0, iz);
+          _dummy.position.set(vr.x + vr.w + 16, getGroundHeight(vr.x + vr.w + 16, iz) + 1.05, iz);
           _dummy.updateMatrix();
           cwMatrices.push(_dummy.matrix.clone());
         }
@@ -1058,22 +1198,24 @@ export class ThreeRenderer implements Renderer {
       this.scene.add(cwInst);
     }
 
-    // 4. Multi-Layer Realistic 3D Architecture (Podiums, Normal-Mapped Towers, Cornices, Rooftop Penthouses & Neon)
+    // 4. Multi-Layer Realistic 3D Core Architecture (Podiums, Normal-Mapped Towers, Cornices, Rooftop Penthouses & Neon)
     const acPositions: Array<{ x: number; y: number; z: number }> = [];
     const tankPositions: Array<{ x: number; y: number; z: number }> = [];
     const penthousePositions: Array<{ x: number; y: number; z: number; sx: number; sz: number }> = [];
     const awningPositions: Array<{ x: number; y: number; z: number; w: number; rotY: number; color: number }> = [];
 
-    for (const b of BUILDINGS) {
+    for (const b of CORE_BUILDINGS) {
       const h = 82 + b.heightOffset * 4.6;
       const cx = b.x + b.w / 2;
       const cz = b.y + b.h / 2;
+      const groundY = getGroundHeight(cx, cz);
 
-      // Ground-floor dark concrete/stone commercial podium (adds grounded human-scale street detail)
+      // Ground-floor dark concrete/stone commercial podium (embedded 14 wu into slopes so corners never float)
       const podH = 22;
-      const podGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 2.5, podH, b.h + 2.5));
+      const embed = 14;
+      const podGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 2.5, podH + embed, b.h + 2.5));
       const podMesh = new THREE.Mesh(podGeo, this.materials.podiumMat);
-      podMesh.position.set(cx, podH / 2, cz);
+      podMesh.position.set(cx, groundY - embed + (podH + embed) / 2, cz);
       podMesh.castShadow = cast;
       podMesh.receiveShadow = true;
       this.scene.add(podMesh);
@@ -1081,7 +1223,7 @@ export class ThreeRenderer implements Renderer {
       // Projecting first-floor architectural cornice band
       const bandGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 6, 3.4, b.h + 6));
       const bandMesh = new THREE.Mesh(bandGeo, this.materials.concreteDetailMat);
-      bandMesh.position.set(cx, podH + 1.5, cz);
+      bandMesh.position.set(cx, groundY + podH + 1.5, cz);
       this.scene.add(bandMesh);
 
       // Upper main architectural tower with paired Albedo + Normal + Roughness + Emissive maps
@@ -1106,7 +1248,7 @@ export class ThreeRenderer implements Renderer {
       }
 
       const bMesh = new THREE.Mesh(bGeo, [sideMat, sideMat, roofMat, roofMat, sideMat, sideMat]);
-      bMesh.position.set(cx, podH + upperH / 2, cz);
+      bMesh.position.set(cx, groundY + podH + upperH / 2, cz);
       bMesh.castShadow = cast;
       bMesh.receiveShadow = true;
       this.scene.add(bMesh);
@@ -1114,17 +1256,17 @@ export class ThreeRenderer implements Renderer {
       // Rooftop concrete parapet lip
       const paraGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 5, 5.2, b.h + 5));
       const para = new THREE.Mesh(paraGeo, this.materials.concreteDetailMat);
-      para.position.set(cx, h + 1.8, cz);
+      para.position.set(cx, groundY + h + 1.8, cz);
       this.scene.add(para);
 
       // Rooftop mechanicals (stairwell penthouse, chiller AC units, coastal water tanks)
       if (b.w >= 110 && b.h >= 72) {
-        acPositions.push({ x: b.x + 28, y: h + 8.5, z: b.y + 28 });
-        tankPositions.push({ x: b.x + b.w - 30, y: h + 12, z: b.y + 30 });
+        acPositions.push({ x: b.x + 28, y: groundY + h + 8.5, z: b.y + 28 });
+        tankPositions.push({ x: b.x + b.w - 30, y: groundY + h + 12, z: b.y + 30 });
         if (b.w >= 150 && b.h >= 100) {
           penthousePositions.push({
             x: cx,
-            y: h + 11.5,
+            y: groundY + h + 11.5,
             z: cz,
             sx: Math.min(48, b.w * 0.28),
             sz: Math.min(42, b.h * 0.28),
@@ -1137,7 +1279,7 @@ export class ThreeRenderer implements Renderer {
         const awColor = b.isTeaStall ? 0xa63c2e : b.district === 'film_street' ? 0x26486e : 0x285449;
         awningPositions.push({
           x: cx,
-          y: 19.5,
+          y: groundY + 19.5,
           z: b.y + b.h + 5.5,
           w: Math.min(b.w * 0.72, 110),
           rotY: 0,
@@ -1171,7 +1313,7 @@ export class ThreeRenderer implements Renderer {
         const faceMesh = new THREE.Mesh(faceGeo, signMat);
         signGroup.add(boxMesh, faceMesh);
 
-        const sy = Math.min(h - 18, Math.max(38, h * 0.52));
+        const sy = groundY + Math.min(h - 18, Math.max(38, h * 0.52));
         const pad = 4.6;
         if (sign.side === 'top') {
           signGroup.position.set(cx, sy, b.y - pad);
@@ -1260,8 +1402,8 @@ export class ThreeRenderer implements Renderer {
       this.scene.add(awInst);
     }
 
-    // 5. Realistic Curved Coconut Palm Trees (Curved Tube Trunks + 11 Arching Pinnate Fronds + Coconuts)
-    if (PALM_TREES.length > 0) {
+    // 5. Realistic Curved Coconut Palm Trees in Core Districts (Procedural palms streamed per chunk)
+    if (CORE_PALM_TREES.length > 0) {
       const palmGeos = createCurvedPalmGeometries();
       this.trackGeo(palmGeos.trunkGeo);
       this.trackGeo(palmGeos.crownGeo);
@@ -1287,16 +1429,16 @@ export class ThreeRenderer implements Renderer {
       patchWindFoliageMaterial(crownMat, this.windFoliageUniforms, true);
       patchWindFoliageMaterial(cocoMat, this.windFoliageUniforms, false);
 
-      const trunkInst = new THREE.InstancedMesh(palmGeos.trunkGeo, trunkMat, PALM_TREES.length);
-      const crownInst = new THREE.InstancedMesh(palmGeos.crownGeo, crownMat, PALM_TREES.length);
-      const cocoInst = new THREE.InstancedMesh(palmGeos.coconutGeo, cocoMat, PALM_TREES.length);
+      const trunkInst = new THREE.InstancedMesh(palmGeos.trunkGeo, trunkMat, CORE_PALM_TREES.length);
+      const crownInst = new THREE.InstancedMesh(palmGeos.crownGeo, crownMat, CORE_PALM_TREES.length);
+      const cocoInst = new THREE.InstancedMesh(palmGeos.coconutGeo, cocoMat, CORE_PALM_TREES.length);
       trunkInst.castShadow = cast;
       crownInst.castShadow = cast;
 
-      PALM_TREES.forEach((palm, idx) => {
+      CORE_PALM_TREES.forEach((palm, idx) => {
         const s = 0.85 + (palm.r / 24) * 0.32;
         const yaw = (idx * 2.17 + palm.x * 0.01) % (Math.PI * 2);
-        _dummy.position.set(palm.x, 0, palm.y);
+        _dummy.position.set(palm.x, getGroundHeight(palm.x, palm.y), palm.y);
         _dummy.rotation.set(0, yaw, 0);
         _dummy.scale.set(s, s, s);
         _dummy.updateMatrix();
@@ -1316,8 +1458,8 @@ export class ThreeRenderer implements Renderer {
       this.scene.add(trunkInst, crownInst, cocoInst);
     }
 
-    // 6. Realistic Galvanized Cobra-Head Streetlamps + Wet-Road Sodium Light Pools
-    if (STREET_LAMPS.length > 0) {
+    // 6. Realistic Galvanized Cobra-Head Streetlamps in Core Districts (Procedural lamps streamed per chunk)
+    if (CORE_STREET_LAMPS.length > 0) {
       const lampGeos = createCobraStreetlampGeometries();
       this.trackGeo(lampGeos.poleGeo);
       this.trackGeo(lampGeos.armGeo);
@@ -1351,16 +1493,17 @@ export class ThreeRenderer implements Renderer {
         })
       );
 
-      const poleInst = new THREE.InstancedMesh(lampGeos.poleGeo, poleMat, STREET_LAMPS.length);
-      const armInst = new THREE.InstancedMesh(lampGeos.armGeo, poleMat, STREET_LAMPS.length);
-      const housingInst = new THREE.InstancedMesh(lampGeos.housingGeo, housingMat, STREET_LAMPS.length);
-      const lensInst = new THREE.InstancedMesh(lampGeos.lensGeo, this.lampLensMat, STREET_LAMPS.length);
-      const poolInst = new THREE.InstancedMesh(poolGeo, this.lampPoolMat, STREET_LAMPS.length);
+      const poleInst = new THREE.InstancedMesh(lampGeos.poleGeo, poleMat, CORE_STREET_LAMPS.length);
+      const armInst = new THREE.InstancedMesh(lampGeos.armGeo, poleMat, CORE_STREET_LAMPS.length);
+      const housingInst = new THREE.InstancedMesh(lampGeos.housingGeo, housingMat, CORE_STREET_LAMPS.length);
+      const lensInst = new THREE.InstancedMesh(lampGeos.lensGeo, this.lampLensMat, CORE_STREET_LAMPS.length);
+      const poolInst = new THREE.InstancedMesh(poolGeo, this.lampPoolMat, CORE_STREET_LAMPS.length);
 
-      STREET_LAMPS.forEach((lamp, idx) => {
+      CORE_STREET_LAMPS.forEach((lamp, idx) => {
+        const gy = getGroundHeight(lamp.x, lamp.y);
         // Point mast arm cleanly out toward the road
         const yaw = (idx % 2 === 0 ? 0 : Math.PI) + ((idx % 4) >= 2 ? Math.PI / 2 : 0);
-        _dummy.position.set(lamp.x, 0, lamp.y);
+        _dummy.position.set(lamp.x, gy, lamp.y);
         _dummy.rotation.set(0, yaw, 0);
         _dummy.scale.set(1, 1, 1);
         _dummy.updateMatrix();
@@ -1372,7 +1515,7 @@ export class ThreeRenderer implements Renderer {
         // Ground light pool centered under the cantilevered luminaire head
         const poolX = lamp.x + Math.cos(-yaw) * 18;
         const poolZ = lamp.y + Math.sin(-yaw) * 18;
-        _dummy.position.set(poolX, 1.08, poolZ);
+        _dummy.position.set(poolX, getGroundHeight(poolX, poolZ) + 1.08, poolZ);
         _dummy.rotation.set(0, 0, 0);
         _dummy.updateMatrix();
         poolInst.setMatrixAt(idx, _dummy.matrix);
@@ -1416,7 +1559,7 @@ export class ThreeRenderer implements Renderer {
         })
       );
       const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(ramp.x, 0.85, ramp.y);
+      mesh.position.set(ramp.x, getGroundHeight(ramp.x, ramp.y) + 0.85, ramp.y);
       mesh.rotation.y = -ramp.angle;
       mesh.castShadow = cast;
       mesh.receiveShadow = true;
@@ -1436,10 +1579,11 @@ export class ThreeRenderer implements Renderer {
       })
     );
     for (const reel of FILM_REELS) {
+      const baseY = getGroundHeight(reel.x, reel.y) + 18;
       const mesh = new THREE.Mesh(reelGeo, reelMat);
-      mesh.position.set(reel.x, 18, reel.y);
+      mesh.position.set(reel.x, baseY, reel.y);
       this.scene.add(mesh);
-      this.reelMeshes.push({ id: reel.id, mesh, baseY: 18 });
+      this.reelMeshes.push({ id: reel.id, mesh, baseY });
     }
 
     // 9. Shop & Safehouse Ground Markers
@@ -1456,7 +1600,7 @@ export class ThreeRenderer implements Renderer {
         })
       );
       const ring = new THREE.Mesh(shopRingGeo, mat);
-      ring.position.set(shop.x, 1.25, shop.y);
+      ring.position.set(shop.x, getGroundHeight(shop.x, shop.y) + 1.25, shop.y);
       this.scene.add(ring);
       this.shopRings.push({ mesh: ring, x: shop.x, z: shop.y });
     }
@@ -1464,7 +1608,9 @@ export class ThreeRenderer implements Renderer {
     // 10. Hanging Old Town Laundry Lines
     const linePts: number[] = [];
     for (const line of LAUNDRY_LINES) {
-      linePts.push(line.x1, 56, line.y1, line.x2, 56, line.y2);
+      const y1 = getGroundHeight(line.x1, line.y1) + 56;
+      const y2 = getGroundHeight(line.x2, line.y2) + 56;
+      linePts.push(line.x1, y1, line.y1, line.x2, y2, line.y2);
     }
     if (linePts.length > 0) {
       const lGeo = this.trackGeo(new THREE.BufferGeometry());
@@ -1479,7 +1625,8 @@ export class ThreeRenderer implements Renderer {
     const lh = LANDMARKS.lighthouse;
     if (lh) {
       this.lighthouseRig = this.models.createLighthouse();
-      this.lighthouseRig.group.position.set(lh.x, 0, lh.y + 38);
+      const lhZ = lh.y + 38;
+      this.lighthouseRig.group.position.set(lh.x, Math.max(0, getGroundHeight(lh.x, lhZ)), lhZ);
       this.scene.add(this.lighthouseRig.group);
     }
 
@@ -1508,9 +1655,9 @@ export class ThreeRenderer implements Renderer {
 
   private buildStaticInstancedCrowd(castShadow: boolean): void {
     const spots: Array<{ x: number; z: number; yaw: number; seed: number }> = [];
-    // Marina Beach promenade sea-wall strollers & onlookers (facing Bay of Bengal)
+    // Core Marina Beach promenade sea-wall strollers & onlookers (facing Bay of Bengal)
     for (let i = 0; i < 30; i++) {
-      const px = 420 + i * 118 + ((i * 37) % 28);
+      const px = CORE_CITY_BOUNDS.minX + 420 + i * 118 + ((i * 37) % 28);
       if (px > BAY_EAST_X - 110) continue;
       spots.push({
         x: px,
@@ -1521,7 +1668,7 @@ export class ThreeRenderer implements Renderer {
     }
     // East Bay promenade & Old Town bazaar edge clusters
     for (let i = 0; i < 18; i++) {
-      const pz = 420 + i * 145 + ((i * 29) % 24);
+      const pz = CORE_CITY_BOUNDS.minY + 420 + i * 145 + ((i * 29) % 24);
       if (pz > SEA_START_Y - 120) continue;
       spots.push({
         x: BAY_EAST_X - 32 - ((i * 13) % 14),
@@ -1564,7 +1711,7 @@ export class ThreeRenderer implements Renderer {
 
     spots.forEach((sp, idx) => {
       const v = resolveCharacterVariation(sp.seed, idx % 2 === 0 ? 'civilian_a' : 'civilian_b', false);
-      _dummy.position.set(sp.x, 0.9, sp.z);
+      _dummy.position.set(sp.x, getGroundHeight(sp.x, sp.z) + 0.9, sp.z);
       _dummy.rotation.set(0, sp.yaw, 0);
       _dummy.scale.setScalar(v.heightScale);
       _dummy.updateMatrix();
@@ -1801,6 +1948,8 @@ export class ThreeRenderer implements Renderer {
       env.clockHours
     );
     this.updateAtmosphereAndLights(state, t, dt);
+    this.textureBudget.advanceFrame();
+    this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, env.nightLightStrength);
 
     // When 100+ NightCityLightSystem is active it renders wet-road decals for all lamps/neons;
     // keep the static lampPoolMat active on Low / Software-GL where nightCityLights is disabled.
@@ -1817,13 +1966,20 @@ export class ThreeRenderer implements Renderer {
         (0.24 + env.nightLightStrength * 0.2) * this.activeQuality.bloomStrengthScale;
     }
 
-    // 2. Sync Realistic 3D Vehicles with Suspension Pitch/Roll, Steerable Front Wheels & Brake Lights
+    // 2. Sync Realistic 3D Vehicles with Distance LODs, Suspension Pitch/Roll, Damage & RHD Drivers
+    this.renderFrameIndex = (this.renderFrameIndex + 1) | 0;
+    resetEntityLodCounters(this.entityLodCounters);
+
     const activeVehIds = new Set<number>();
     this.nightLights.beginFrame();
     const px = lerp(state.player.prevX, state.player.x, t);
     const py = lerp(state.player.prevY, state.player.y, t);
     this.lastPlayerX = px;
     this.lastPlayerZ = py;
+    const lodRefX = state.mode === 'TITLE_DEMO' ? this.lastFocusX : px;
+    const lodRefZ = state.mode === 'TITLE_DEMO' ? this.lastFocusZ : py;
+    const lodScale = this.activeQuality.entityLodScale;
+    const shadowsAllowed = this.activeQuality.shadowsEnabled && !this.isSoftwareGl;
 
     let playerVehSpeedRatio = 0;
     let playerVehElev = 0;
@@ -1836,33 +1992,6 @@ export class ThreeRenderer implements Renderer {
       : null;
     const effectiveWetness = Math.max(env.wetness, wetParams?.wetness ?? 0);
 
-    const vehAssetKey = (arch: MadrasVehicleArchetype): string => {
-      switch (arch) {
-        case 'ambassador':
-          return 'vehicle_ambassador_1987';
-        case 'padmini':
-          return 'vehicle_padmini_1987';
-        case 'maruti800':
-          return 'vehicle_maruti800_1987';
-        case 'auto_rickshaw':
-          return 'vehicle_bajaj_auto_1987';
-        case 'chetak_scooter':
-          return 'vehicle_chetak_scooter_1987';
-        case 'enfield_bullet':
-          return 'vehicle_enfield_bullet_1987';
-        case 'contessa':
-          return 'vehicle_contessa_1987';
-        case 'police_jeep':
-          return 'vehicle_police_jeep_1987';
-        case 'mtc_bus':
-          return 'vehicle_mtc_bus_1987';
-        case 'tata_lorry':
-          return 'vehicle_tata_lorry_1987';
-        default:
-          return `vehicle_${arch}_1987`;
-      }
-    };
-
     for (const v of state.vehicles) {
       activeVehIds.add(v.id);
       const vx = lerp(v.prevX, v.x, t);
@@ -1871,10 +2000,13 @@ export class ThreeRenderer implements Renderer {
 
       let rig = this.vehicleRigs.get(v.id);
       if (!rig || rig.kind !== v.kind) {
-        if (rig) this.scene.remove(rig.group);
+        if (rig) {
+          this.scene.remove(rig.group);
+          if (rig.glassClonedForDamage) rig.glassMat.dispose();
+        }
         const archetype = resolveVehicleArchetype(v.kind, v.id);
         rig = this.modelRegistry.resolveSync(
-          vehAssetKey(archetype),
+          resolveVehicleAssetId(archetype),
           () => this.models.createVehicle(v.kind, !this.isSoftwareGl, v.id)
         );
         rig.prevAngle = vAngle;
@@ -1883,8 +2015,23 @@ export class ThreeRenderer implements Renderer {
         this.vehicleRigs.set(v.id, rig);
       }
 
+      const isPlayerVeh = v.id === state.player.vehicleId;
+      const dxLod = vx - lodRefX;
+      const dzLod = vy - lodRefZ;
+      const distSq = dxLod * dxLod + dzLod * dzLod;
+      const lod = isPlayerVeh
+        ? 0
+        : evaluateEntityLod(distSq, 'vehicle', lodScale, rig.currentLod);
+      recordEntityLod(this.entityLodCounters, lod);
+      applyProceduralLodToRig(rig, lod, shadowsAllowed);
+      if (lod === 3) {
+        continue;
+      }
+
       // Dynamic wet monsoon clearcoat reflection sheen on car bodies
-      applyVehicleWetPaint(rig, effectiveWetness);
+      if (lod <= 1) {
+        applyVehicleWetPaint(rig, effectiveWetness);
+      }
       if (rig.glbRoot && (rig.glbRoot as THREE.LOD).isLOD) {
         (rig.glbRoot as THREE.LOD).update(this.camera);
       }
@@ -1896,27 +2043,36 @@ export class ThreeRenderer implements Renderer {
       const signedSpd = spd * forwardSign;
       const hpRatio = Math.max(0, Math.min(1, v.hp / Math.max(1, v.maxHp)));
 
-      // Second-order spring-damper vehicle suspension (Ambassador, Auto-Rickshaw, Scooter, Truck, Boat)
-      this.vehicleSuspension.applyToRig(
-        v.id,
-        rig,
-        signedSpd,
-        vAngle,
-        hpRatio,
-        Boolean(spec.isBoat),
-        air > 0.05,
-        state.worldTime,
-        env.nightLightStrength,
-        dt
-      );
+      // Second-order spring-damper vehicle suspension (staggered cadence at LOD1/LOD2 for CPU savings)
+      if (isPlayerVeh || shouldUpdateEntityAnimation(lod, this.renderFrameIndex, v.id)) {
+        const dtScaled = lod === 0 ? dt : lod === 1 ? dt * 2 : dt * 4;
+        this.vehicleSuspension.applyToRig(
+          v.id,
+          rig,
+          signedSpd,
+          vAngle,
+          hpRatio,
+          Boolean(spec.isBoat),
+          air > 0.05,
+          state.worldTime,
+          env.nightLightStrength,
+          dtScaled
+        );
+      }
 
       const waveY = spec.isBoat ? evaluateGerstnerWave(vx, vy, state.worldTime).height * 0.85 : 0;
-      const baseElev = spec.isBoat ? -2.4 + waveY : 0.92;
+      const baseElev = spec.isBoat ? -2.4 + waveY : getGroundHeight(vx, vy) + 0.92;
       const elev = baseElev + air * 52;
 
-      rig.group.visible = true;
       rig.group.position.set(vx, elev, vy);
-      rig.group.rotation.set(0, -vAngle, air > 0.05 ? air * 0.24 : 0);
+      if (!spec.isBoat && this.activeQuality.slopePitchRollEnabled && air <= 0.05) {
+        const slope = getGroundPitchRoll(vx, vy, vAngle, _pitchRollScratch);
+        rig.group.rotation.order = 'YZX';
+        rig.group.rotation.set(slope.roll, -vAngle, slope.pitch);
+      } else {
+        rig.group.rotation.order = 'YZX';
+        rig.group.rotation.set(0, -vAngle, air > 0.05 ? air * 0.24 : 0);
+      }
 
       // Hit flash
       if (v.hitFlash > 0) {
@@ -1927,10 +2083,27 @@ export class ThreeRenderer implements Renderer {
         rig.chassisMat.emissiveIntensity = 0;
       }
 
-      // Headlights at dusk/night
+      // Progressive vehicle damage visuals + dusk/night headlight beams (quality-gated)
       const hlOn = env.nightLightStrength > 0.16;
-      for (const cone of rig.headlightCones) {
-        cone.visible = hlOn;
+      applyVehicleDamageVisuals(
+        rig,
+        hpRatio,
+        state.worldTime,
+        v.id,
+        hlOn,
+        this.activeQuality.vehicleDamageVisualsEnabled
+      );
+
+      // Seated Indian Right-Hand-Drive (RHD) driver silhouette at LOD0 when occupied
+      const occupied = v.driverIsPlayer || v.isTraffic || v.isPolice;
+      const showDriver = this.activeQuality.seatedDriversEnabled && lod === 0 && occupied;
+      rig.driverGroup.visible = showDriver;
+      if (showDriver) {
+        if (v.driverIsPlayer) {
+          rig.driverShirtMat.color.copy(this.playerRig.baseShirtColor);
+        } else {
+          rig.driverShirtMat.color.setHex(rig.defaultDriverShirtHex);
+        }
       }
 
       // Speedboat wake foam
@@ -1952,10 +2125,10 @@ export class ThreeRenderer implements Renderer {
         rig.sirenBlueMat.emissive.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x000000);
         rig.sirenBlueMat.emissiveIntensity = blueOn ? 2.8 : 0;
 
-        if (activeSiren && Math.hypot(vx - px, vy - py) < 760) {
+        if (activeSiren && distSq < 760 * 760) {
           this.nightLights.pushDynamicLight(
             vx,
-            30,
+            elev + 29,
             vy,
             blueOn && !redOn ? cbPalette.sirenSecondaryHex : cbPalette.sirenPrimaryHex,
             reducedFlashing ? 420 : 880,
@@ -1968,7 +2141,7 @@ export class ThreeRenderer implements Renderer {
         }
       }
 
-      if (v.id === state.player.vehicleId) {
+      if (isPlayerVeh) {
         playerVehSpeedRatio = Math.min(1, spd / Math.max(120, spec.maxSpeed));
         playerVehElev = elev;
         playerVehAngle = vAngle;
@@ -1977,10 +2150,12 @@ export class ThreeRenderer implements Renderer {
 
         // Real headlight illumination pool on the wet road ahead of the player's car at night!
         if (hlOn && !spec.isBoat) {
+          const hlX = vx + Math.cos(vAngle) * 76;
+          const hlZ = vy + Math.sin(vAngle) * 76;
           this.nightLights.pushDynamicLight(
-            vx + Math.cos(vAngle) * 76,
-            18,
-            vy + Math.sin(vAngle) * 76,
+            hlX,
+            getGroundHeight(hlX, hlZ) + 18,
+            hlZ,
             0xffecc2,
             680 * env.nightLightStrength,
             250,
@@ -1990,12 +2165,13 @@ export class ThreeRenderer implements Renderer {
             'headlight'
           );
         }
-      } else if (hlOn && !spec.isBoat && spd > 15 && Math.hypot(vx - px, vy - py) < 920) {
-        // Traffic headlights join the hybrid 100+ night city light pool (nearest get real PointLights, rest get decals/glows)
+      } else if (hlOn && !spec.isBoat && spd > 15 && distSq < 920 * 920) {
+        const hlX = vx + Math.cos(vAngle) * 62;
+        const hlZ = vy + Math.sin(vAngle) * 62;
         this.nightLights.pushDynamicLight(
-          vx + Math.cos(vAngle) * 62,
-          15,
-          vy + Math.sin(vAngle) * 62,
+          hlX,
+          getGroundHeight(hlX, hlZ) + 15,
+          hlZ,
           0xffdfa8,
           380 * env.nightLightStrength,
           185,
@@ -2010,12 +2186,13 @@ export class ThreeRenderer implements Renderer {
     for (const [id, rig] of this.vehicleRigs) {
       if (!activeVehIds.has(id)) {
         this.scene.remove(rig.group);
+        if (rig.glassClonedForDamage) rig.glassMat.dispose();
         this.vehicleRigs.delete(id);
       }
     }
     this.vehicleSuspension.prune(activeVehIds);
 
-    // 3. Sync Organic Articulated 3D NPCs + Stealth Cones + Sniper Lasers
+    // 3. Sync Organic Articulated 3D NPCs with Distance LODs + Stealth Cones + Sniper Lasers
     const activeNpcIds = new Set<number>();
     let coneIdx = 0;
     let sniperIdx = 0;
@@ -2042,7 +2219,7 @@ export class ThreeRenderer implements Renderer {
       if (!rig || this.npcVariants.get(npc.id) !== variant) {
         if (rig) this.scene.remove(rig.group);
         const charVar = resolveCharacterVariation(npc.id, variant, npc.role === 'boss');
-        const assetId = variant === 'police' ? 'char_tn_police' : 'char_madras_citizen';
+        const assetId = resolveCharacterAssetId(variant);
         rig = this.modelRegistry.resolveSync(
           assetId,
           () => this.models.createCharacter(variant, npc.role === 'boss', !this.isSoftwareGl, npc.id),
@@ -2061,28 +2238,45 @@ export class ThreeRenderer implements Renderer {
         this.npcVariants.set(npc.id, variant);
       }
 
+      const dxNpc = nx - lodRefX;
+      const dzNpc = ny - lodRefZ;
+      const npcDistSq = dxNpc * dxNpc + dzNpc * dzNpc;
+      const isMissionKeyNpc = Boolean(npc.isVip || npc.isFollowTarget || npc.role === 'boss');
+      const npcLod = isMissionKeyNpc
+        ? 0
+        : evaluateEntityLod(npcDistSq, 'character', lodScale, rig.currentLod);
+      recordEntityLod(this.entityLodCounters, npcLod);
+      applyProceduralLodToRig(rig, npcLod, shadowsAllowed);
+      if (npcLod === 3) {
+        continue;
+      }
+
       if (rig.glbRoot && (rig.glbRoot as THREE.LOD).isLOD) {
         (rig.glbRoot as THREE.LOD).update(this.camera);
       }
 
-      rig.group.position.set(nx, 0.9, ny);
+      const nGround = getGroundHeight(nx, ny);
+      rig.group.position.set(nx, nGround + 0.9, ny);
       rig.group.rotation.y = -nAngle;
 
-      const moveSpd = Math.hypot(npc.vx, npc.vy);
-      this.charAnim.applyToRig(rig, {
-        speed: moveSpd,
-        walkCycle: npc.walkCycle ?? state.worldTime * 8,
-        worldTime: state.worldTime,
-        entityId: npc.id,
-        isDodging: false,
-        meleeSwingTimer: 0,
-        shootAnimTimer: npc.shootAnimTimer ?? 0,
-        hitFlash: npc.hitFlash,
-        isPanicking: npc.pedState === 'flee',
-        isCallingPolice: npc.pedState === 'call_police',
-        hasUmbrella: Boolean(npc.hasUmbrella),
-        dt,
-      });
+      if (isMissionKeyNpc || shouldUpdateEntityAnimation(npcLod, this.renderFrameIndex, npc.id)) {
+        const moveSpd = Math.hypot(npc.vx, npc.vy);
+        const dtScaled = npcLod === 0 ? dt : npcLod === 1 ? dt * 2 : dt * 4;
+        this.charAnim.applyToRig(rig, {
+          speed: moveSpd,
+          walkCycle: npc.walkCycle ?? state.worldTime * 8,
+          worldTime: state.worldTime,
+          entityId: npc.id,
+          isDodging: false,
+          meleeSwingTimer: 0,
+          shootAnimTimer: npc.shootAnimTimer ?? 0,
+          hitFlash: npc.hitFlash,
+          isPanicking: npc.pedState === 'flee',
+          isCallingPolice: npc.pedState === 'call_police',
+          hasUmbrella: Boolean(npc.hasUmbrella),
+          dt: dtScaled,
+        });
+      }
 
       if (npc.hitFlash > 0) {
         rig.shirtMat.emissive.setHex(0xffffff);
@@ -2093,8 +2287,8 @@ export class ThreeRenderer implements Renderer {
       }
 
       this.models.updateCharacterWeaponVisual(rig, npc.weapon);
-      rig.umbrellaGroup.visible = Boolean(npc.hasUmbrella);
-      if (npc.hasUmbrella) {
+      rig.umbrellaGroup.visible = Boolean(npc.hasUmbrella) && npcLod <= 1;
+      if (npc.hasUmbrella && npcLod <= 1) {
         rig.umbrellaCanopyMat.color.setHex(parseHex(npc.umbrellaColor, 0x2c4257));
       }
 
@@ -2126,7 +2320,7 @@ export class ThreeRenderer implements Renderer {
         const range = npc.visionRange ?? 215;
         const alert = npc.alertLevel ?? 0;
         cone.visible = true;
-        cone.position.set(nx, 1.35, ny);
+        cone.position.set(nx, nGround + 1.35, ny);
         cone.rotation.y = -nAngle;
         cone.scale.set(range, 1, range);
         (cone.material as THREE.MeshBasicMaterial).color.setHex(
@@ -2137,7 +2331,7 @@ export class ThreeRenderer implements Renderer {
       if (npc.archetype === 'sniper' && (npc.sniperCharge ?? 0) > 0.05 && sniperIdx < this.sniperBeamPool.length) {
         const beam = this.sniperBeamPool[sniperIdx++];
         beam.visible = true;
-        beam.position.set(nx, 16.5, ny);
+        beam.position.set(nx, nGround + 16.5, ny);
         beam.rotation.y = -nAngle;
       }
     }
@@ -2161,12 +2355,13 @@ export class ThreeRenderer implements Renderer {
       if (outfit !== this.playerOutfitCached) {
         this.playerOutfitCached = outfit;
         const pal = this.models.resolveCharacterPalette(outfit);
+        this.playerRig.baseShirtColor.setHex(pal.shirt);
         this.playerRig.shirtMat.color.setHex(pal.shirt);
         this.playerRig.pantsMat.color.setHex(pal.pants);
       }
 
       this.playerRig.group.visible = true;
-      this.playerRig.group.position.set(px, 0.9, py);
+      this.playerRig.group.position.set(px, getGroundHeight(px, py) + 0.9, py);
       this.playerRig.group.rotation.y = -pAngle;
 
       const pSpd = Math.hypot(p.vx, p.vy);
@@ -2233,7 +2428,11 @@ export class ThreeRenderer implements Renderer {
       const isCustom = !state.hasActiveMission && state.hasCustomWaypoint;
       const col = isCustom ? 0xffd166 : 0x00e5ff;
       this.waypointGroup.visible = true;
-      this.waypointGroup.position.set(state.waypoint.x, 0, state.waypoint.y);
+      this.waypointGroup.position.set(
+        state.waypoint.x,
+        getGroundHeight(state.waypoint.x, state.waypoint.y),
+        state.waypoint.y
+      );
       this.waypointBeamMat.color.setHex(col);
       this.waypointRingMat.color.setHex(col);
       const pulse = 0.88 + Math.sin(state.worldTime * 4.2) * 0.2;
@@ -2250,7 +2449,7 @@ export class ThreeRenderer implements Renderer {
       const bx = lerp(b.prevX, b.x, t);
       const by = lerp(b.prevY, b.y, t);
       mesh.visible = true;
-      mesh.position.set(bx, 15.8, by);
+      mesh.position.set(bx, getGroundHeight(bx, by) + 15.8, by);
       mesh.rotation.y = -Math.atan2(b.vy, b.vx);
       const bm = mesh.material as THREE.MeshStandardMaterial;
       const bHex = parseHex(b.color, 0xffd166);
@@ -2266,13 +2465,14 @@ export class ThreeRenderer implements Renderer {
         const mesh = this.firePool[fIdx++];
         const ratio = Math.max(0, Math.min(1, fz.life / fz.maxLife));
         const flick = 0.9 + Math.sin(state.worldTime * 19 + fz.x) * 0.14;
+        const fzGround = getGroundHeight(fz.x, fz.y);
         mesh.visible = true;
-        mesh.position.set(fz.x, 1, fz.y);
+        mesh.position.set(fz.x, fzGround + 1, fz.y);
         mesh.scale.set(fz.radius * flick, 0.85 + ratio * 0.85, fz.radius * flick);
         (mesh.material as THREE.MeshBasicMaterial).opacity = 0.52 * ratio;
         this.nightLights.pushDynamicLight(
           fz.x,
-          22,
+          fzGround + 22,
           fz.y,
           0xff6b2b,
           950 * ratio,
@@ -2293,7 +2493,7 @@ export class ThreeRenderer implements Renderer {
         if (thIdx >= this.thrownPool.length) break;
         const mesh = this.thrownPool[thIdx++];
         mesh.visible = true;
-        mesh.position.set(pr.x, 10 + pr.z * 0.85, pr.y);
+        mesh.position.set(pr.x, getGroundHeight(pr.x, pr.y) + 10 + pr.z * 0.85, pr.y);
         const tm = mesh.material as THREE.MeshStandardMaterial;
         const thCol = pr.kind === 'molotov' ? 0xff8c2e : 0x268c5c;
         tm.color.setHex(thCol);
@@ -2307,10 +2507,11 @@ export class ThreeRenderer implements Renderer {
     let smIdx = 0;
     for (const part of state.particles) {
       const ratio = Math.max(0, part.life / part.maxLife);
+      const partGround = getGroundHeight(part.x, part.y);
       if (part.kind === 'smoke' && smIdx < this.smokePool.length) {
         const sp = this.smokePool[smIdx++];
         sp.visible = true;
-        sp.position.set(part.x, 6 + (1 - ratio) * 28, part.y);
+        sp.position.set(part.x, partGround + 6 + (1 - ratio) * 28, part.y);
         const sScale = 14 + (1 - ratio) * 28;
         sp.scale.set(sScale, sScale, 1);
         const smMat = sp.material as THREE.SpriteMaterial;
@@ -2319,7 +2520,7 @@ export class ThreeRenderer implements Renderer {
       } else if (pIdx < this.particlePool.length) {
         const mesh = this.particlePool[pIdx++];
         mesh.visible = true;
-        mesh.position.set(part.x, 12 + (1 - ratio) * 11, part.y);
+        mesh.position.set(part.x, partGround + 12 + (1 - ratio) * 11, part.y);
         mesh.scale.setScalar(Math.max(0.32, (part.size / 3.4) * ratio));
         const pm = mesh.material as THREE.MeshBasicMaterial;
         pm.color.setHex(parseHex(part.color, 0xffb35c));
@@ -2344,8 +2545,10 @@ export class ThreeRenderer implements Renderer {
       const dist = Math.hypot(dx, dz);
       if (dist < 1) continue;
       const mesh = this.skidPool[skIdx++];
+      const mx = (s.x1 + s.x2) * 0.5;
+      const mz = (s.y1 + s.y2) * 0.5;
       mesh.visible = true;
-      mesh.position.set((s.x1 + s.x2) * 0.5, 1.05, (s.y1 + s.y2) * 0.5);
+      mesh.position.set(mx, getGroundHeight(mx, mz) + 1.05, mz);
       mesh.rotation.y = -Math.atan2(dz, dx);
       mesh.scale.set(dist + 2, 1, 1);
       (mesh.material as THREE.MeshBasicMaterial).opacity = Math.min(0.6, s.alpha);
@@ -2359,7 +2562,7 @@ export class ThreeRenderer implements Renderer {
       const ratio = Math.max(0, Math.min(1, rip.life / rip.maxLife));
       const mesh = this.ripplePool[ripIdx++];
       mesh.visible = true;
-      mesh.position.set(rip.x, 1.1, rip.y);
+      mesh.position.set(rip.x, getGroundHeight(rip.x, rip.y) + 1.1, rip.y);
       const rScale = 0.4 + (1 - ratio) * 1.45;
       mesh.scale.set(rScale, 1, rScale);
       (mesh.material as THREE.MeshBasicMaterial).opacity = ratio * 0.48;
@@ -2371,7 +2574,7 @@ export class ThreeRenderer implements Renderer {
       if (spIdx >= this.spikePool.length) break;
       const g = this.spikePool[spIdx++];
       g.visible = true;
-      g.position.set(strip.x, 0.9, strip.y);
+      g.position.set(strip.x, getGroundHeight(strip.x, strip.y) + 0.9, strip.y);
       g.rotation.y = -strip.angle;
       g.children[0].scale.set(strip.length, 1, strip.width);
       g.children[1].position.set(-strip.length / 2, 2.5, 0);
@@ -2384,7 +2587,7 @@ export class ThreeRenderer implements Renderer {
       if (dbIdx >= this.bodyPool.length) break;
       const mesh = this.bodyPool[dbIdx++];
       mesh.visible = true;
-      mesh.position.set(body.x, 2.8, body.y);
+      mesh.position.set(body.x, getGroundHeight(body.x, body.y) + 2.8, body.y);
       (mesh.material as THREE.MeshStandardMaterial).opacity = Math.min(1, body.life / 1.5);
     }
     for (let i = dbIdx; i < this.bodyPool.length; i++) this.bodyPool[i].visible = false;
@@ -2394,7 +2597,7 @@ export class ThreeRenderer implements Renderer {
       const ratio = Math.max(0, mf.life / mf.maxLife);
       this.nightLights.pushDynamicLight(
         mf.x,
-        18,
+        getGroundHeight(mf.x, mf.y) + 18,
         mf.y,
         parseHex(mf.color, 0xffd166),
         1350 * ratio,
@@ -2768,6 +2971,21 @@ export class ThreeRenderer implements Renderer {
     const shakeX = shakeAmt > 0 ? Math.sin(state.worldTime * 97.3) * shakeAmt * 0.45 : 0;
     const shakeY = shakeAmt > 0 ? Math.cos(state.worldTime * 83.7) * shakeAmt * 0.35 : 0;
 
+    if (state.benchmarkPose) {
+      const bp = state.benchmarkPose;
+      this.camera.position.set(bp.eyeX, bp.eyeY, bp.eyeZ);
+      this.currentEye.set(bp.eyeX, bp.eyeY, bp.eyeZ);
+      this.currentTarget.set(bp.targetX, bp.targetY, bp.targetZ);
+      if (Math.abs(this.camera.fov - bp.fov) > 0.01) {
+        this.camera.fov = bp.fov;
+        this.camera.updateProjectionMatrix();
+      }
+      this.camera.lookAt(this.currentTarget);
+      this.cameraInitialized = true;
+      this.prevMode = state.mode;
+      return;
+    }
+
     if (state.mode === 'TITLE_DEMO') {
       const fly = evaluateTitleFlyoverPose(state.worldTime);
       _v1.set(fly.eyeX, fly.eyeY, fly.eyeZ);
@@ -2785,9 +3003,10 @@ export class ThreeRenderer implements Renderer {
     if (state.mode === 'CUTSCENE') {
       const cx = lerp(state.cam.prevX, state.cam.x, alpha);
       const cz = lerp(state.cam.prevY, state.cam.y, alpha);
+      const cGround = getGroundHeight(cx, cz);
       const sweep = Math.sin(state.worldTime * 0.3) * 0.55;
-      _v1.set(cx + Math.cos(sweep + 1.1) * 155, 58, cz + Math.sin(sweep + 1.1) * 155);
-      _v2.set(cx, 22, cz);
+      _v1.set(cx + Math.cos(sweep + 1.1) * 155, cGround + 58, cz + Math.sin(sweep + 1.1) * 155);
+      _v2.set(cx, cGround + 22, cz);
       this.camera.position.lerp(_v1, this.cameraInitialized ? 1 - Math.exp(-4.0 * dt) : 1);
       this.currentTarget.lerp(_v2, this.cameraInitialized ? 1 - Math.exp(-5.0 * dt) : 1);
       this.camera.fov = THREE.MathUtils.damp(this.camera.fov, 52, 5, dt);
@@ -2870,7 +3089,7 @@ export class ThreeRenderer implements Renderer {
       }
     }
 
-    const anchorElev = inVehicle ? playerVehElev : 0;
+    const anchorElev = inVehicle ? playerVehElev : getGroundHeight(px, py);
     const pose = computeChaseCameraPose(
       {
         anchorX: px,
@@ -2885,9 +3104,17 @@ export class ThreeRenderer implements Renderer {
       _chasePose
     );
 
+    const eyeGroundY = getGroundHeight(pose.eyeX, pose.eyeZ);
     const minGroundY = Math.max(
       MIN_CAMERA_GROUND_CLEARANCE,
-      anchorElev + MIN_CAMERA_GROUND_CLEARANCE
+      anchorElev + MIN_CAMERA_GROUND_CLEARANCE,
+      eyeGroundY + MIN_CAMERA_GROUND_CLEARANCE
+    );
+    const nearbyBuildings = BUILDING_GRID.queryRect(
+      Math.min(px, pose.eyeX) - 64,
+      Math.min(py, pose.eyeZ) - 64,
+      Math.abs(pose.eyeX - px) + 128,
+      Math.abs(pose.eyeZ - py) + 128
     );
     const safeEye = resolveCameraBuildingCollision(
       px,
@@ -2895,7 +3122,7 @@ export class ThreeRenderer implements Renderer {
       pose.eyeX,
       pose.eyeY,
       pose.eyeZ,
-      BUILDINGS as readonly BuildingRect[],
+      nearbyBuildings as readonly BuildingRect[],
       _safeEye,
       minGroundY
     );
@@ -3008,11 +3235,18 @@ export class ThreeRenderer implements Renderer {
     if (this.disposed) return;
     this.disposed = true;
     try {
+      this.unsubscribeModelLoad?.();
+      this.unsubscribeModelLoad = null;
+      for (const rig of this.vehicleRigs.values()) {
+        if (rig.glassClonedForDamage) rig.glassMat.dispose();
+      }
       this.vehicleSuspension.clear();
       this.charAnim.clear();
       this.csmRig.dispose(this.scene);
       this.nightLights.dispose(this.scene);
       this.decals.dispose();
+      this.chunkStreamer.dispose();
+      this.textureBudget.dispose();
       this.stage2Pass?.dispose();
       this.stage3Pass?.dispose();
       this.stage5Pass?.dispose();

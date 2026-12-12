@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getGroundHeight } from '../world/terrainHeight';
 import {
   DynamicDecalRingBuffer,
   generateStaticRoadDecals,
@@ -247,7 +248,7 @@ export class MadrasDecalSystem {
       mesh.frustumCulled = false;
       for (let i = 0; i < list.length; i++) {
         const d = list[i];
-        _decalDummy.position.set(d.x, 0.98, d.z);
+        _decalDummy.position.set(d.x, getGroundHeight(d.x, d.z) + 0.98, d.z);
         _decalDummy.rotation.set(0, d.rotY, 0);
         _decalDummy.scale.set(d.scaleX, 1, d.scaleZ);
         _decalDummy.updateMatrix();
@@ -357,7 +358,7 @@ export class MadrasDecalSystem {
       }
       const lifeRatio = 1 - age / e.lifetime;
       const sizeScale = e.radius * 2 * (0.85 + 0.15 * Math.min(1, lifeRatio * 3));
-      _decalDummy.position.set(e.x, 1.02, e.z);
+      _decalDummy.position.set(e.x, getGroundHeight(e.x, e.z) + 1.02, e.z);
       _decalDummy.rotation.set(0, e.rotY, 0);
       _decalDummy.scale.set(sizeScale, 1, sizeScale);
       _decalDummy.updateMatrix();

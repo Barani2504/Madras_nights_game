@@ -1,8 +1,8 @@
 {
-  "version": 2,
+  "version": 3,
   "unitsPerMeter": 13.5,
   "orientation": "Y-up, +Z forward, ground-pivoted",
-  "notes": "Drop optional glTF 2.0 (.glb) assets into /public/models/ and set available: true on entries you supply. Missing files automatically fall back to built-in 1987 Madras procedural 3D models with zero 404 requests.",
+  "notes": "Drop optional glTF 2.0 (.glb) assets into /public/models/ (or generate them via `blender --background --python tools/blender/build_assets.py`) and set available: true alongside a 64-char sha256 checksum & license metadata. Missing files automatically fall back to built-in 1987 Madras procedural 3D rigs with zero 404 requests.",
   "assets": {
     "char_kai": {
       "id": "char_kai",
@@ -13,6 +13,10 @@
       "scale": 13.5,
       "lodDistances": [0, 320, 680],
       "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#char_kai",
+      "sha256": null,
       "available": false
     },
     "char_madras_citizen": {
@@ -24,6 +28,10 @@
       "scale": 13.5,
       "lodDistances": [0, 280, 620],
       "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#char_madras_citizen",
+      "sha256": null,
       "available": false
     },
     "char_tn_police": {
@@ -35,6 +43,10 @@
       "scale": 13.5,
       "lodDistances": [0, 300, 650],
       "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#char_tn_police",
+      "sha256": null,
       "available": false
     },
     "vehicle_ambassador": {
@@ -46,6 +58,10 @@
       "scale": 13.5,
       "lodDistances": [0, 380, 820],
       "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_ambassador",
+      "sha256": null,
       "available": false
     },
     "vehicle_padmini": {
@@ -57,6 +73,10 @@
       "scale": 13.5,
       "lodDistances": [0, 380, 820],
       "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_padmini",
+      "sha256": null,
       "available": false
     },
     "vehicle_maruti800": {
@@ -67,7 +87,11 @@
       "lod2Url": "/models/vehicle_maruti800_lod2.glb",
       "scale": 13.5,
       "lodDistances": [0, 380, 820],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "targetTriangles": { "lod0": 11000, "lod1": 4600, "lod2": 1600 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_maruti800",
+      "sha256": null,
       "available": false
     },
     "vehicle_bajaj_auto": {
@@ -79,6 +103,10 @@
       "scale": 13.5,
       "lodDistances": [0, 350, 760],
       "targetTriangles": { "lod0": 10000, "lod1": 4500, "lod2": 1600 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_bajaj_auto",
+      "sha256": null,
       "available": false
     },
     "vehicle_chetak_scooter": {
@@ -90,6 +118,10 @@
       "scale": 13.5,
       "lodDistances": [0, 320, 700],
       "targetTriangles": { "lod0": 9000, "lod1": 4000, "lod2": 1500 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_chetak_scooter",
+      "sha256": null,
       "available": false
     },
     "vehicle_enfield_bullet": {
@@ -101,6 +133,10 @@
       "scale": 13.5,
       "lodDistances": [0, 320, 700],
       "targetTriangles": { "lod0": 9500, "lod1": 4200, "lod2": 1500 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_enfield_bullet",
+      "sha256": null,
       "available": false
     },
     "vehicle_contessa": {
@@ -112,6 +148,10 @@
       "scale": 13.5,
       "lodDistances": [0, 400, 860],
       "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_contessa",
+      "sha256": null,
       "available": false
     },
     "vehicle_police_jeep": {
@@ -123,6 +163,10 @@
       "scale": 13.5,
       "lodDistances": [0, 380, 820],
       "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_police_jeep",
+      "sha256": null,
       "available": false
     },
     "vehicle_mtc_bus": {
@@ -134,6 +178,10 @@
       "scale": 13.5,
       "lodDistances": [0, 460, 980],
       "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_mtc_bus",
+      "sha256": null,
       "available": false
     },
     "vehicle_tata_lorry": {
@@ -145,6 +193,55 @@
       "scale": 13.5,
       "lodDistances": [0, 440, 940],
       "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_tata_lorry",
+      "sha256": null,
+      "available": false
+    },
+    "vehicle_swat_van": {
+      "id": "vehicle_swat_van",
+      "category": "vehicle",
+      "url": "/models/vehicle_swat_van_lod0.glb",
+      "lod1Url": "/models/vehicle_swat_van_lod1.glb",
+      "lod2Url": "/models/vehicle_swat_van_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 420, 900],
+      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_swat_van",
+      "sha256": null,
+      "available": false
+    },
+    "vehicle_speedboat": {
+      "id": "vehicle_speedboat",
+      "category": "vehicle",
+      "url": "/models/vehicle_speedboat_lod0.glb",
+      "lod1Url": "/models/vehicle_speedboat_lod1.glb",
+      "lod2Url": "/models/vehicle_speedboat_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 460, 980],
+      "targetTriangles": { "lod0": 10000, "lod1": 4200, "lod2": 1500 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_speedboat",
+      "sha256": null,
+      "available": false
+    },
+    "landmark_indo_saracenic_dome": {
+      "id": "landmark_indo_saracenic_dome",
+      "category": "landmark",
+      "url": "/models/landmark_indo_saracenic_dome_lod0.glb",
+      "lod1Url": "/models/landmark_indo_saracenic_dome_lod1.glb",
+      "lod2Url": "/models/landmark_indo_saracenic_dome_lod2.glb",
+      "scale": 13.5,
+      "lodDistances": [0, 650, 1400],
+      "targetTriangles": { "lod0": 3600, "lod1": 1600, "lod2": 650 },
+      "license": "CC0-1.0",
+      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
+      "sourceUrl": "local://tools/blender/build_assets.py#landmark_indo_saracenic_dome",
+      "sha256": null,
       "available": false
     }
   }

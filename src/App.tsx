@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BenchmarkOverlay } from './components/BenchmarkOverlay';
 import { CutsceneOverlay } from './components/CutsceneOverlay';
 import { DebugOverlay } from './components/DebugOverlay';
 import { GameHud } from './components/GameHud';
@@ -14,6 +15,7 @@ import { TitleScreen } from './components/TitleScreen';
 import { TouchControls } from './components/TouchControls';
 import type { AssetPreloadProgress } from './game/assets';
 import { MarinaAudio } from './game/audio';
+import { parseBenchmarkConfig } from './game/bench/benchmarkHarness';
 import { MarinaEngine } from './game/engine';
 import { MAIN_MISSIONS } from './game/missions';
 import type { RenderDebugStats } from './game/render/qualityPresets';
@@ -100,6 +102,12 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<MarinaEngine | null>(null);
   const audioRef = useRef<MarinaAudio | null>(null);
+  const benchConfig = useMemo(
+    () =>
+      parseBenchmarkConfig(typeof window !== 'undefined' ? window.location.search : ''),
+    []
+  );
+  const [benchOpen, setBenchOpen] = useState<boolean>(() => benchConfig.enabled);
 
   const [screen, setScreen] = useState<GameScreen>('TITLE');
   const [pauseTab, setPauseTab] = useState<PauseTab>('missions');
@@ -706,7 +714,7 @@ export default function App() {
       )}
 
       {/* Title Screen over Live Looping 3D Night-City Scene */}
-      {assetsReady && !threeError && screen === 'TITLE' && (
+      {assetsReady && !threeError && !benchOpen && screen === 'TITLE' && (
         <TitleScreen
           hasSave={hasSave}
           muted={settings.muted}
@@ -859,6 +867,16 @@ export default function App() {
           totalCash={save.cash}
           onSelectChoice={handleSelectEpilogue}
           onContinueFreeRoam={handleFreeRoam}
+        />
+      )}
+
+      {/* Stage 0 Deterministic Benchmark Mode (?bench=1 only) */}
+      {benchOpen && assetsReady && (
+        <BenchmarkOverlay
+          config={benchConfig}
+          engine={engineRef.current}
+          isSoftwareGl={rendererStatus.isSoftwareGl}
+          onExit={() => setBenchOpen(false)}
         />
       )}
     </div>

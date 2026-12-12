@@ -35,8 +35,20 @@ export class EnvironmentSystem {
   private weatherTimer = 45;
   private wetness = 0.78;
   private missionTimeLock: TimeOfDay | null = null;
+  private benchmarkLocked = false;
 
   constructor(private readonly rng: SeededRng) {}
+
+  public setBenchmarkOverride(clockHours: number, weather: WeatherKind): void {
+    this.benchmarkLocked = true;
+    this.clockHours = ((clockHours % 24) + 24) % 24;
+    this.weather = weather;
+    this.wetness = weather === 'heavy_monsoon' ? 1.0 : weather === 'drizzle' ? 0.72 : 0.28;
+  }
+
+  public clearBenchmarkOverride(): void {
+    this.benchmarkLocked = false;
+  }
 
   public setMissionTimeLock(tod: TimeOfDay | null): void {
     this.missionTimeLock = tod;
@@ -51,6 +63,7 @@ export class EnvironmentSystem {
   }
 
   public syncFromSettings(settings: GameSettings): void {
+    if (this.benchmarkLocked) return;
     if (settings.rainIntensity === 'storm') {
       this.weather = 'heavy_monsoon';
     } else if (settings.rainIntensity === 'light') {
@@ -61,6 +74,9 @@ export class EnvironmentSystem {
   }
 
   public update(dt: number, settings: GameSettings): EnvironmentState {
+    if (this.benchmarkLocked) {
+      return this.getState();
+    }
     // Advance day/night clock gradually when not locked to a story mission beat (1 game hr per 26s)
     if (!this.missionTimeLock) {
       this.clockHours = (this.clockHours + dt / 26) % 24;

@@ -355,6 +355,112 @@ export function applyVehicleWetPaint(rig: VehicleRig, wetness: number): void {
   rig.chassisMat.envMapIntensity = 1.55 + wet * 0.65;
 }
 
+export type VehicleDamageTier = 0 | 1 | 2 | 3;
+
+/**
+ * Pure deterministic vehicle damage visual tier:
+ *  - 0: Intact (> 70% HP)
+ *  - 1: Scuffed / dented (40–70% HP)
+ *  - 2: Heavy damage — cracked windshield & sputtering left headlight (15–40% HP)
+ *  - 3: Critical / charred chassis & dead headlights (<= 15% HP)
+ */
+export function computeVehicleDamageTier(hpRatio: number): VehicleDamageTier {
+  if (hpRatio > 0.7) return 0;
+  if (hpRatio > 0.4) return 1;
+  if (hpRatio > 0.15) return 2;
+  return 3;
+}
+
+/**
+ * Applies progressive damage visuals to chassis clearcoat/paint tint, lazy-cloned cracked glass,
+ * and deterministic headlight sputter. Strictly zero per-frame allocations on intact cars.
+ */
+export function applyVehicleDamageVisuals(
+  rig: VehicleRig,
+  hpRatio: number,
+  worldTime: number,
+  vehicleId: number,
+  headlightsRequested: boolean,
+  enabled: boolean
+): VehicleDamageTier {
+  const tier: VehicleDamageTier = enabled ? computeVehicleDamageTier(hpRatio) : 0;
+
+  if (tier !== rig.damageTier) {
+    rig.damageTier = tier;
+
+    if (tier === 0) {
+      rig.chassisMat.color.copy(rig.baseColor);
+    } else if (tier === 1) {
+      rig.chassisMat.color.copy(rig.baseColor).multiplyScalar(0.86);
+      rig.chassisMat.roughness = Math.min(0.88, rig.chassisMat.roughness + 0.16);
+      rig.chassisMat.clearcoat = Math.max(0.25, rig.chassisMat.clearcoat * 0.65);
+    } else if (tier === 2) {
+      rig.chassisMat.color.copy(rig.baseColor).multiplyScalar(0.68);
+      rig.chassisMat.roughness = Math.min(0.92, rig.chassisMat.roughness + 0.3);
+      rig.chassisMat.clearcoat = Math.max(0.08, rig.chassisMat.clearcoat * 0.3);
+    } else {
+      rig.chassisMat.color.copy(rig.baseColor).multiplyScalar(0.46);
+      rig.chassisMat.roughness = 0.94;
+      rig.chassisMat.clearcoat = 0.0;
+    }
+
+    // Lazily clone shared glass material ONLY when a vehicle enters heavy damage (tier >= 2)
+    if (tier >= 2 && !rig.glassClonedForDamage && rig.glassMeshes.length > 0) {
+      const crackedGlass = rig.glassMat.clone();
+      rig.glassMat = crackedGlass;
+      rig.glassClonedForDamage = true;
+      for (let i = 0; i < rig.glassMeshes.length; i++) {
+        rig.glassMeshes[i].material = crackedGlass;
+      }
+    }
+    if (rig.glassClonedForDamage) {
+      if (tier >= 3) {
+        rig.glassMat.opacity = 0.72;
+        rig.glassMat.roughness = 0.58;
+        rig.glassMat.clearcoat = 0.15;
+      } else if (tier === 2) {
+        rig.glassMat.opacity = 0.56;
+        rig.glassMat.roughness = 0.38;
+        rig.glassMat.clearcoat = 0.4;
+      } else {
+        rig.glassMat.opacity = 0.35;
+        rig.glassMat.roughness = 0.06;
+        rig.glassMat.clearcoat = 1.0;
+      }
+    }
+  } else if (tier > 0) {
+    // Preserve duller roughness/clearcoat after applyVehicleWetPaint runs each frame
+    if (tier === 1) {
+      rig.chassisMat.roughness = Math.min(0.88, rig.chassisMat.roughness + 0.16);
+      rig.chassisMat.clearcoat = Math.max(0.25, rig.chassisMat.clearcoat * 0.65);
+    } else if (tier === 2) {
+      rig.chassisMat.roughness = Math.min(0.92, rig.chassisMat.roughness + 0.3);
+      rig.chassisMat.clearcoat = Math.max(0.08, rig.chassisMat.clearcoat * 0.3);
+    } else {
+      rig.chassisMat.roughness = 0.94;
+      rig.chassisMat.clearcoat = 0.0;
+    }
+  }
+
+  // Headlight beam damage response (deterministic flicker, zero Math.random())
+  for (let i = 0; i < rig.headlightCones.length; i++) {
+    if (!headlightsRequested) {
+      rig.headlightCones[i].visible = false;
+    } else if (tier >= 3) {
+      // Critical damage: occasional sputter on one lamp only
+      const sputter = i === 0 && Math.sin(worldTime * 29 + vehicleId * 3.1) > 0.82;
+      rig.headlightCones[i].visible = sputter;
+    } else if (tier === 2 && i === 0) {
+      // Heavy damage: left headlamp flickers intermittently
+      rig.headlightCones[i].visible = Math.sin(worldTime * 19 + vehicleId * 2.3) > -0.15;
+    } else {
+      rig.headlightCones[i].visible = true;
+    }
+  }
+
+  return tier;
+}
+
 /**
  * Pooled suspension controller managing all active 3D VehicleRigs with zero per-frame allocations.
  */

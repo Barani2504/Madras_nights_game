@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import type { BuildingRect, DistrictId } from '../types';
 import {
   BAY_EAST_X,
-  BUILDINGS,
+  CORE_BUILDINGS,
+  CORE_STREET_LAMPS,
   SEA_START_Y,
-  STREET_LAMPS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../worldData';
+import { getGroundHeight } from '../world/terrainHeight';
+import { CORE_CITY_BOUNDS, legacyToWorldX } from '../world/worldCoords';
 import type { ThreeMaterialLibrary } from './threeMaterials';
 
 export type MadrasBuildingTypology =
@@ -160,7 +162,7 @@ export function buildMadrasArchitecturalDetails(
   let licBuilt = false;
   let gopuramBuilt = false;
 
-  BUILDINGS.forEach((b, idx) => {
+  CORE_BUILDINGS.forEach((b, idx) => {
     let typo = classifyMadrasBuilding(b, idx);
     // Guarantee at most ONE LIC-style skyline anchor tower (tallest building in 1987 Madras)
     if (typo === 'lic_tower') {
@@ -173,9 +175,10 @@ export function buildMadrasArchitecturalDetails(
     }
     typologyCounts[typo]++;
 
-    const h = 82 + b.heightOffset * 4.6;
     const cx = b.x + b.w / 2;
     const cz = b.y + b.h / 2;
+    const groundY = getGroundHeight(cx, cz);
+    const h = groundY + 82 + b.heightOffset * 4.6;
 
     if (typo === 'indo_saracenic') {
       // Indo-Saracenic Heritage Crown: red-and-cream parapet drums, central ribbed dome, 4 corner chatri turrets
@@ -314,9 +317,10 @@ export function buildMadrasArchitecturalDetails(
 
     // Add projecting concrete Chajja sunshades & recessed balconies on apartments & shophouses
     if (typo === 'apartment' || typo === 'shophouse') {
-      const floors = Math.max(1, Math.min(3, Math.floor((h - 28) / 34)));
+      const bHeight = h - groundY;
+      const floors = Math.max(1, Math.min(3, Math.floor((bHeight - 28) / 34)));
       for (let fl = 0; fl < floors; fl++) {
-        const fy = 40 + fl * 32;
+        const fy = groundY + 40 + fl * 32;
         if (fy >= h - 8) break;
         // Front & back chajja sunshade ledges
         _dummy.position.set(cx, fy, b.y + b.h + 2.4);
@@ -352,12 +356,14 @@ export function buildMadrasArchitecturalDetails(
   });
 
   // Ensure the LIC Skyline Anchor & Mylapore Gopuram exist visually even if map labels differ
-  if (!licBuilt && BUILDINGS.length > 0) {
-    const anchor = BUILDINGS.find((b) => b.district === 'film_street') ?? BUILDINGS[0];
-    const h = 82 + anchor.heightOffset * 4.6;
+  if (!licBuilt && CORE_BUILDINGS.length > 0) {
+    const anchor = CORE_BUILDINGS.find((b) => b.district === 'film_street') ?? CORE_BUILDINGS[0];
+    const ax = anchor.x + anchor.w / 2;
+    const az = anchor.y + anchor.h / 2;
+    const h = getGroundHeight(ax, az) + 82 + anchor.heightOffset * 4.6;
     const shaftGeo = trackGeo(new THREE.BoxGeometry(118, 152, 58));
     const shaft = new THREE.Mesh(shaftGeo, licConcreteMat);
-    shaft.position.set(anchor.x + anchor.w / 2, h + 76, anchor.y + anchor.h / 2);
+    shaft.position.set(ax, h + 76, az);
     shaft.castShadow = castShadow;
     scene.add(shaft);
     typologyCounts.lic_tower++;
@@ -450,16 +456,16 @@ export function buildMadrasArchitecturalDetails(
     new THREE.MeshStandardMaterial({ color: 0xb8522e, roughness: 0.58, metalness: 0.55 })
   );
   const craneLocations = [
-    { x: 460, z: SEA_START_Y - 38 },
-    { x: 960, z: SEA_START_Y - 38 },
-    { x: 1480, z: SEA_START_Y - 38 },
+    { x: legacyToWorldX(460), z: SEA_START_Y - 38 },
+    { x: legacyToWorldX(960), z: SEA_START_Y - 38 },
+    { x: legacyToWorldX(1480), z: SEA_START_Y - 38 },
   ];
   const legGeo = trackGeo(new THREE.BoxGeometry(5, 86, 5));
   const boomGeo = trackGeo(new THREE.BoxGeometry(92, 6, 7));
   const cabGeo = trackGeo(new THREE.BoxGeometry(16, 14, 14));
   for (const loc of craneLocations) {
     const cg = new THREE.Group();
-    cg.position.set(loc.x, 0, loc.z);
+    cg.position.set(loc.x, getGroundHeight(loc.x, loc.z), loc.z);
     for (const lx of [-14, 14]) {
       for (const lz of [-10, 10]) {
         const leg = new THREE.Mesh(legGeo, craneMat);
@@ -476,23 +482,23 @@ export function buildMadrasArchitecturalDetails(
     scene.add(cg);
   }
 
-  // Wooden Fishing Catamarans (Kattumaram) resting along Marina Beach sand
+  // Wooden Fishing Catamarans (Kattumaram) resting along core Marina Beach sand
   const woodMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x6e4f34, roughness: 0.88, metalness: 0.03 })
   );
   const boatGeo = trackGeo(new THREE.CylinderGeometry(2.6, 3.2, 34, 7));
   boatGeo.rotateZ(Math.PI / 2);
   const kattumaramSpots: Array<{ x: number; z: number; rotY: number }> = [];
-  for (let x = 320; x < BAY_EAST_X - 240; x += 290) {
-    kattumaramSpots.push({ x, z: SEA_START_Y + 26 + ((x * 13) % 18), rotY: 0.22 - ((x % 7) * 0.07) });
+  for (let x = CORE_CITY_BOUNDS.minX + 320; x < BAY_EAST_X - 240; x += 290) {
+    kattumaramSpots.push({ x, z: SEA_START_Y - 68 + ((x * 13) % 18), rotY: 0.22 - ((x % 7) * 0.07) });
   }
-  for (let z = 440; z < SEA_START_Y - 260; z += 310) {
-    kattumaramSpots.push({ x: BAY_EAST_X + 24 + ((z * 11) % 16), z, rotY: Math.PI / 2 + 0.18 });
+  for (let z = CORE_CITY_BOUNDS.minY + 440; z < SEA_START_Y - 260; z += 310) {
+    kattumaramSpots.push({ x: BAY_EAST_X - 68 + ((z * 11) % 16), z, rotY: Math.PI / 2 + 0.18 });
   }
   if (kattumaramSpots.length > 0) {
     const kInst = new THREE.InstancedMesh(boatGeo, woodMat, kattumaramSpots.length);
     kattumaramSpots.forEach((k, i) => {
-      _dummy.position.set(k.x, -0.6, k.z);
+      _dummy.position.set(k.x, getGroundHeight(k.x, k.z) + 1.4, k.z);
       _dummy.rotation.set(0, k.rotY, 0);
       _dummy.scale.set(1, 0.55, 1.35);
       _dummy.updateMatrix();
@@ -503,17 +509,17 @@ export function buildMadrasArchitecturalDetails(
     scene.add(kInst);
   }
 
-  // Sagging Catenary Overhead Electric Wires between neighboring Streetlamps (1 LineSegments draw call)
-  if (STREET_LAMPS.length > 1) {
+  // Sagging Catenary Overhead Electric Wires between neighboring core Streetlamps (1 LineSegments draw call)
+  if (CORE_STREET_LAMPS.length > 1) {
     const wirePts: number[] = [];
     const maxSpanSq = 460 * 460;
     const segments = 6;
-    for (let i = 0; i < STREET_LAMPS.length; i++) {
-      const a = STREET_LAMPS[i];
+    for (let i = 0; i < CORE_STREET_LAMPS.length; i++) {
+      const a = CORE_STREET_LAMPS[i];
       let bestJ = -1;
       let bestDistSq = maxSpanSq;
-      for (let j = i + 1; j < STREET_LAMPS.length; j++) {
-        const b = STREET_LAMPS[j];
+      for (let j = i + 1; j < CORE_STREET_LAMPS.length; j++) {
+        const b = CORE_STREET_LAMPS[j];
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d2 = dx * dx + dy * dy;
@@ -523,18 +529,19 @@ export function buildMadrasArchitecturalDetails(
         }
       }
       if (bestJ >= 0) {
-        const b = STREET_LAMPS[bestJ];
-        const topY = 44;
+        const b = CORE_STREET_LAMPS[bestJ];
+        const ay = getGroundHeight(a.x, a.y) + 44;
+        const by = getGroundHeight(b.x, b.y) + 44;
         const sag = Math.min(11, Math.sqrt(bestDistSq) * 0.028);
         for (let s = 0; s < segments; s++) {
           const t0 = s / segments;
           const t1 = (s + 1) / segments;
           const x0 = a.x + (b.x - a.x) * t0;
           const z0 = a.y + (b.y - a.y) * t0;
-          const y0 = topY - 4 * sag * t0 * (1 - t0);
+          const y0 = ay + (by - ay) * t0 - 4 * sag * t0 * (1 - t0);
           const x1 = a.x + (b.x - a.x) * t1;
           const z1 = a.y + (b.y - a.y) * t1;
-          const y1 = topY - 4 * sag * t1 * (1 - t1);
+          const y1 = ay + (by - ay) * t1 - 4 * sag * t1 * (1 - t1);
           wirePts.push(x0, y0, z0, x1, y1, z1);
         }
       }
@@ -557,29 +564,29 @@ export function buildMadrasArchitecturalDetails(
   );
   const farBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
   const farBlocks: Array<{ x: number; z: number; w: number; h: number; d: number }> = [];
-  // Western inland skyline (beyond x=0)
-  for (let i = 0; i < 24; i++) {
+  // Western inland skyline (beyond x=0 along the full 1.54 km height)
+  for (let i = 0; i < 36; i++) {
     farBlocks.push({
-      x: -240 - ((i * 97) % 520),
-      z: 180 + i * 140,
-      w: 110 + ((i * 37) % 130),
-      h: 55 + ((i * 43) % 115),
-      d: 100 + ((i * 29) % 120),
+      x: -280 - ((i * 97) % 620),
+      z: 220 + i * 520,
+      w: 140 + ((i * 37) % 160),
+      h: 75 + ((i * 43) % 135),
+      d: 140 + ((i * 29) % 150),
     });
   }
-  // Northern George Town / North Madras horizon (beyond z=0)
-  for (let i = 0; i < 22; i++) {
+  // Northern George Town / North Madras horizon (beyond z=0 along the full 1.54 km width)
+  for (let i = 0; i < 36; i++) {
     farBlocks.push({
-      x: 160 + i * 210,
-      z: -240 - ((i * 83) % 480),
-      w: 120 + ((i * 41) % 130),
-      h: 60 + ((i * 53) % 105),
-      d: 110 + ((i * 31) % 110),
+      x: 220 + i * 510,
+      z: -280 - ((i * 83) % 580),
+      w: 150 + ((i * 41) % 160),
+      h: 80 + ((i * 53) % 125),
+      d: 140 + ((i * 31) % 140),
     });
   }
   const farInst = new THREE.InstancedMesh(farBoxGeo, farMat, farBlocks.length);
   farBlocks.forEach((fb, i) => {
-    _dummy.position.set(fb.x, fb.h / 2 - 2, fb.z);
+    _dummy.position.set(fb.x, fb.h / 2 - 4, fb.z);
     _dummy.rotation.set(0, 0, 0);
     _dummy.scale.set(fb.w, fb.h, fb.d);
     _dummy.updateMatrix();
@@ -590,14 +597,14 @@ export function buildMadrasArchitecturalDetails(
   farHorizonGroup.add(farInst);
   scene.add(farHorizonGroup);
 
-  // Extended inland ground skirt under far horizon so terrain blends smoothly into coastal fog
-  const skirtGeo = trackGeo(new THREE.PlaneGeometry(WORLD_WIDTH + 3200, WORLD_HEIGHT + 3200));
+  // Extended deep skirt below seabed so far horizon never shows empty void
+  const skirtGeo = trackGeo(new THREE.PlaneGeometry(WORLD_WIDTH + 9600, WORLD_HEIGHT + 9600));
   skirtGeo.rotateX(-Math.PI / 2);
   const skirtMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x1a222b, roughness: 0.96, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0x16202a, roughness: 0.96, metalness: 0.02 })
   );
   const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-  skirtMesh.position.set(WORLD_WIDTH * 0.35, -5.5, WORLD_HEIGHT * 0.35);
+  skirtMesh.position.set(WORLD_WIDTH * 0.45, -28, WORLD_HEIGHT * 0.45);
   farHorizonGroup.add(skirtMesh);
 
   // Ambient Circling Madras Coastal Crows (1 InstancedMesh, 28 animated birds over harbour & beach)

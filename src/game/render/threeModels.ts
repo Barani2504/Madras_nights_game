@@ -3,9 +3,10 @@ import type { CharacterSpriteVariant } from '../assets/palette';
 import {
   generateCharacterFaceCanvas,
   type CharacterFaceOptions,
-} from '../assets/proceduralAtlas';
+} from './faceTextures';
 import type { VehicleKind, WeaponId } from '../types';
 import { VEHICLE_SPECS } from '../worldData';
+import type { EntityLodLevel } from './entityLod';
 
 export type MadrasOutfitStyle =
   | 'shirt'
@@ -87,6 +88,19 @@ export interface VehicleRig {
   wakeMesh?: THREE.Mesh;
   glbRoot?: THREE.Object3D | null;
   isGlbReplaced?: boolean;
+  /** Stage 2: Pre-cached glass meshes for lazy per-vehicle cracked-windshield damage cloning. */
+  glassMeshes: THREE.Mesh[];
+  glassClonedForDamage: boolean;
+  damageTier: number;
+  /** Stage 2: Seated RHD driver silhouette toggled on occupied vehicles (hidden when parked/Low tier). */
+  driverGroup: THREE.Group;
+  driverShirtMat: THREE.MeshStandardMaterial;
+  defaultDriverShirtHex: number;
+  /** Stage 2: Pre-cached LOD0 fine detail meshes hidden at LOD1/LOD2 without scene-graph traversal. */
+  lodDetailMeshes: THREE.Object3D[];
+  /** Stage 2: Pre-cached shadow-casting meshes toggled off at LOD2+. */
+  shadowCasters: THREE.Mesh[];
+  currentLod: EntityLodLevel;
   // Kinematic suspension state (zero per-frame allocations)
   prevSpeed: number;
   prevAngle: number;
@@ -133,6 +147,11 @@ export interface CharacterRig {
   glbClips?: THREE.AnimationClip[];
   glbRoot?: THREE.Object3D | null;
   isGlbReplaced?: boolean;
+  /** Stage 2: Pre-cached LOD0 fine detail meshes hidden at LOD1/LOD2. */
+  lodDetailMeshes: THREE.Object3D[];
+  /** Stage 2: Pre-cached shadow-casting meshes toggled off at LOD2+. */
+  shadowCasters: THREE.Mesh[];
+  currentLod: EntityLodLevel;
 }
 
 export interface LighthouseRig {
@@ -710,7 +729,6 @@ export class ThreeModelFactory {
   private readonly glassMat: THREE.MeshPhysicalMaterial;
   private readonly interiorMat: THREE.MeshStandardMaterial;
   private readonly seatFabricMat: THREE.MeshStandardMaterial;
-  private readonly driverSilhouetteMat: THREE.MeshStandardMaterial;
   private readonly headlightMat: THREE.MeshStandardMaterial;
   private readonly headlightBeamMat: THREE.MeshBasicMaterial;
   private readonly licensePlateFallbackMat: THREE.MeshStandardMaterial;
@@ -811,9 +829,6 @@ export class ThreeModelFactory {
     );
     this.seatFabricMat = m(
       new THREE.MeshStandardMaterial({ color: 0x3b2c24, roughness: 0.88, metalness: 0.02 })
-    );
-    this.driverSilhouetteMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x1c222a, roughness: 0.85, metalness: 0.04 })
     );
     // Translucent reflective car glass (opacity: 0.35, clearcoat + env map) so interior & driver show through!
     this.glassMat = m(
@@ -1160,6 +1175,9 @@ export class ThreeModelFactory {
     const wheels: THREE.Object3D[] = [];
     const frontWheelPivots: THREE.Group[] = [];
     const headlightCones: THREE.Mesh[] = [];
+    const glassMeshes: THREE.Mesh[] = [];
+    const lodDetailMeshes: THREE.Object3D[] = [];
+    const shadowCasters: THREE.Mesh[] = [];
     let lightbarRed: THREE.Mesh | undefined;
     let lightbarBlue: THREE.Mesh | undefined;
     let sirenRedMat: THREE.MeshStandardMaterial | undefined;
@@ -1176,9 +1194,11 @@ export class ThreeModelFactory {
       wheel.rotation.x = Math.PI / 2;
       wheel.scale.set(radiusScale, 1, radiusScale);
       wheel.castShadow = castShadow;
+      if (castShadow) shadowCasters.push(wheel);
 
       const rim = new THREE.Mesh(this.rimOuterGeo, this.rimMat);
       const hub = new THREE.Mesh(this.rimHubGeo, this.darkTrimMat);
+      lodDetailMeshes.push(hub);
       wheel.add(rim, hub);
       steerPivot.add(wheel);
       wheels.push(wheel);
@@ -1193,7 +1213,8 @@ export class ThreeModelFactory {
       rotX = 0,
       rotY = 0,
       rotZ = 0,
-      parent: THREE.Object3D = proceduralRoot
+      parent: THREE.Object3D = proceduralRoot,
+      isLodDetail = false
     ): THREE.Mesh => {
       this.geos.push(geo);
       const mesh = new THREE.Mesh(geo, mat);
@@ -1201,8 +1222,15 @@ export class ThreeModelFactory {
       mesh.rotation.set(rotX, rotY, rotZ);
       mesh.castShadow = castShadow && mat !== this.glassMat;
       mesh.receiveShadow = true;
+      if (mesh.castShadow) {
+        shadowCasters.push(mesh);
+      }
       if (mat === this.glassMat) {
         mesh.renderOrder = 2;
+        glassMeshes.push(mesh);
+      }
+      if (isLodDetail) {
+        lodDetailMeshes.push(mesh);
       }
       parent.add(mesh);
       return mesh;
@@ -1217,17 +1245,30 @@ export class ThreeModelFactory {
       pz: number,
       mat: THREE.Material,
       rotZ = 0,
-      parent: THREE.Object3D = proceduralRoot
-    ): THREE.Mesh => addBodyPart(new THREE.BoxGeometry(sx, sy, sz), px, py, pz, mat, 0, 0, rotZ, parent);
+      parent: THREE.Object3D = proceduralRoot,
+      isLodDetail = false
+    ): THREE.Mesh =>
+      addBodyPart(
+        new THREE.BoxGeometry(sx, sy, sz),
+        px,
+        py,
+        pz,
+        mat,
+        0,
+        0,
+        rotZ,
+        parent,
+        isLodDetail
+      );
 
-    // Helper: adds realistic interior tub + seats + RHD steering wheel + subtle driver silhouette
+    // Helper: adds realistic interior tub + seats + RHD steering wheel (LOD0 detail)
     const addCabinInterior = (cx: number, floorY: number, cabinLen: number, cabinWid: number) => {
-      addBox(cabinLen * 0.24, 3.8, cabinWid * 0.86, cx + cabinLen * 0.36, floorY + 2.2, 0, this.interiorMat);
+      addBox(cabinLen * 0.24, 3.8, cabinWid * 0.86, cx + cabinLen * 0.36, floorY + 2.2, 0, this.interiorMat, 0, proceduralRoot, true);
       // Front seats (RHD driver on +Z side in local +X forward coords)
-      addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, -cabinWid * 0.24, this.seatFabricMat);
-      addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, cabinWid * 0.24, this.seatFabricMat);
+      addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, -cabinWid * 0.24, this.seatFabricMat, 0, proceduralRoot, true);
+      addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, cabinWid * 0.24, this.seatFabricMat, 0, proceduralRoot, true);
       // Rear bench
-      addBox(5.0, 5.4, cabinWid * 0.84, cx - cabinLen * 0.34, floorY + 3.0, 0, this.seatFabricMat);
+      addBox(5.0, 5.4, cabinWid * 0.84, cx - cabinLen * 0.34, floorY + 3.0, 0, this.seatFabricMat, 0, proceduralRoot, true);
       // RHD Steering wheel
       addBodyPart(
         new THREE.TorusGeometry(1.9, 0.34, 6, 12),
@@ -1237,16 +1278,9 @@ export class ThreeModelFactory {
         this.darkTrimMat,
         0,
         Math.PI / 2,
-        0
-      );
-      // Subtle driver silhouette (shoulders + head) visible through translucent glass
-      addBox(3.4, 3.6, 5.4, cx + cabinLen * 0.06, floorY + 4.2, cabinWid * 0.24, this.driverSilhouetteMat);
-      addBodyPart(
-        new THREE.SphereGeometry(1.65, 8, 6),
-        cx + cabinLen * 0.06,
-        floorY + 7.2,
-        cabinWid * 0.24,
-        this.driverSilhouetteMat
+        0,
+        proceduralRoot,
+        true
       );
     };
 
@@ -1259,27 +1293,28 @@ export class ThreeModelFactory {
       tailY: number,
       isHatch = false
     ) => {
-      // Sculpted wheel arch fenders
+      // Sculpted wheel arch fenders (LOD0 detail)
       for (const wx of [wheelX, -wheelX]) {
         for (const side of [-1, 1]) {
           const arch = new THREE.Mesh(this.wheelArchGeo, this.darkTrimMat);
           arch.position.set(wx, 5.6, side * (halfW * 0.94));
           proceduralRoot.add(arch);
+          lodDetailMeshes.push(arch);
         }
       }
-      // Door seam lines & chrome door handles
+      // Door seam lines & chrome door handles (LOD0 detail)
       const doorX = isHatch ? halfL * 0.04 : halfL * 0.08;
       const rearDoorX = -halfL * 0.28;
       for (const side of [-1, 1]) {
         const sz = side * (halfW * 0.955);
-        addBox(0.55, 7.6, 0.4, doorX, beltY - 1.2, sz, this.darkTrimMat);
+        addBox(0.55, 7.6, 0.4, doorX, beltY - 1.2, sz, this.darkTrimMat, 0, proceduralRoot, true);
         if (!isHatch) {
-          addBox(0.55, 7.6, 0.4, rearDoorX, beltY - 1.2, sz, this.darkTrimMat);
-          addBox(2.4, 0.7, 0.7, rearDoorX + 2.2, beltY + 0.8, sz + side * 0.2, this.chromeMat);
+          addBox(0.55, 7.6, 0.4, rearDoorX, beltY - 1.2, sz, this.darkTrimMat, 0, proceduralRoot, true);
+          addBox(2.4, 0.7, 0.7, rearDoorX + 2.2, beltY + 0.8, sz + side * 0.2, this.chromeMat, 0, proceduralRoot, true);
         }
-        addBox(2.4, 0.7, 0.7, doorX - 2.6, beltY + 0.8, sz + side * 0.2, this.chromeMat);
+        addBox(2.4, 0.7, 0.7, doorX - 2.6, beltY + 0.8, sz + side * 0.2, this.chromeMat, 0, proceduralRoot, true);
         // Side mirrors
-        addBox(2.0, 1.8, 2.8, halfL * 0.28, beltY + 2.2, side * (halfW * 1.02), this.darkTrimMat);
+        addBox(2.0, 1.8, 2.8, halfL * 0.28, beltY + 2.2, side * (halfW * 1.02), this.darkTrimMat, 0, proceduralRoot, true);
       }
       // Twin headlamps + brake lights + separate left & right amber turn indicators
       addBox(2.0, 2.8, 4.6, halfL * 0.96, headY, halfW * 0.62, this.headlightMat);
@@ -1287,13 +1322,13 @@ export class ThreeModelFactory {
       addBox(2.0, 2.4, 5.0, -halfL * 0.96, tailY, halfW * 0.6, brakeLightMat);
       addBox(2.0, 2.4, 5.0, -halfL * 0.96, tailY, -halfW * 0.6, brakeLightMat);
       // Left (-Z) and Right (+Z) amber indicators front & rear
-      addBox(1.8, 1.7, 2.2, halfL * 0.96, headY - 2.1, -halfW * 0.8, indicatorLeftMat);
-      addBox(1.8, 1.7, 2.2, -halfL * 0.96, tailY, -halfW * 0.84, indicatorLeftMat);
-      addBox(1.8, 1.7, 2.2, halfL * 0.96, headY - 2.1, halfW * 0.8, indicatorRightMat);
-      addBox(1.8, 1.7, 2.2, -halfL * 0.96, tailY, halfW * 0.84, indicatorRightMat);
-      // Front & rear TN 01 license plates
-      addBox(0.8, 2.5, 7.6, halfL * 0.99, headY - 3.6, 0, plateMat);
-      addBox(0.8, 2.5, 7.6, -halfL * 0.99, tailY - 2.6, 0, plateMat);
+      addBox(1.8, 1.7, 2.2, halfL * 0.96, headY - 2.1, -halfW * 0.8, indicatorLeftMat, 0, proceduralRoot, true);
+      addBox(1.8, 1.7, 2.2, -halfL * 0.96, tailY, -halfW * 0.84, indicatorLeftMat, 0, proceduralRoot, true);
+      addBox(1.8, 1.7, 2.2, halfL * 0.96, headY - 2.1, halfW * 0.8, indicatorRightMat, 0, proceduralRoot, true);
+      addBox(1.8, 1.7, 2.2, -halfL * 0.96, tailY, halfW * 0.84, indicatorRightMat, 0, proceduralRoot, true);
+      // Front & rear TN 01 license plates (LOD0 detail)
+      addBox(0.8, 2.5, 7.6, halfL * 0.99, headY - 3.6, 0, plateMat, 0, proceduralRoot, true);
+      addBox(0.8, 2.5, 7.6, -halfL * 0.99, tailY - 2.6, 0, plateMat, 0, proceduralRoot, true);
     };
 
     if (archetype === 'speedboat') {
@@ -1428,8 +1463,6 @@ export class ThreeModelFactory {
       addBox(1.4, 10.6, 1.4, -halfL * 0.82, 19.6, halfW * 0.8, this.chromeMat);
       addBox(1.4, 10.6, 1.4, -halfL * 0.82, 19.6, -halfW * 0.8, this.chromeMat);
       addBox(8.5, 5.0, wid * 0.78, -halfL * 0.46, 13.2, 0, this.seatFabricMat);
-      addBox(3.2, 3.8, 4.8, halfL * 0.14, 16.0, 0, this.driverSilhouetteMat);
-      addBodyPart(new THREE.SphereGeometry(1.5, 8, 6), halfL * 0.14, 19.2, 0, this.driverSilhouetteMat);
       // Center headlamp + indicators + rear lights + spare tire + yellow commercial TN 01 plate
       addBodyPart(new THREE.CylinderGeometry(2.5, 2.5, 2.2, 12), halfL * 0.95, 11.4, 0, this.headlightMat, 0, 0, Math.PI / 2);
       addBox(1.6, 1.8, 2.2, halfL * 0.9, 11.6, -halfW * 0.72, indicatorLeftMat);
@@ -1760,6 +1793,65 @@ export class ThreeModelFactory {
       }
     }
 
+    // Stage 2: Seated Indian RHD Driver Silhouette (uses shared character geometries, zero extra geo allocs)
+    const driverGroup = new THREE.Group();
+    driverGroup.name = 'driver_silhouette';
+    const defaultDriverShirtHex =
+      kind === 'police_cruiser' || archetype === 'swat_van'
+        ? 0xa89262
+        : archetype === 'auto_rickshaw'
+          ? 0x9c885a
+          : MADRAS_SHIRT_COLORS[hashSeed(seed, 89) % MADRAS_SHIRT_COLORS.length] ?? 0xd8d3c6;
+    const driverShirtMat = new THREE.MeshStandardMaterial({
+      color: defaultDriverShirtHex,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    this.mats.push(driverShirtMat);
+
+    const driverSkin =
+      SOUTH_INDIAN_SKIN_TONES[hashSeed(seed, 97) % SOUTH_INDIAN_SKIN_TONES.length] ??
+      SOUTH_INDIAN_SKIN_TONES[0];
+    const driverSkinMat = this.getSkinMat(driverSkin.int);
+    const driverHairMat = this.getHairMat(0x141214);
+
+    const driverTorso = new THREE.Mesh(this.torsoChestGeo, driverShirtMat);
+    driverTorso.scale.set(0.95, 0.9, 0.95);
+    driverTorso.position.set(0, 2.6, 0);
+    const driverHead = new THREE.Mesh(this.headCraniumGeo, driverSkinMat);
+    driverHead.position.set(0.3, 6.4, 0);
+    const driverHair = new THREE.Mesh(this.hairShortGeo, driverHairMat);
+    driverHair.position.set(0.1, 6.95, 0);
+    const driverArmL = new THREE.Mesh(this.upperArmGeo, driverShirtMat);
+    driverArmL.rotation.z = 1.05;
+    driverArmL.position.set(2.1, 3.6, -2.0);
+    const driverArmR = new THREE.Mesh(this.upperArmGeo, driverShirtMat);
+    driverArmR.rotation.z = 1.05;
+    driverArmR.position.set(2.1, 3.6, 2.0);
+    driverGroup.add(driverTorso, driverHead, driverHair, driverArmL, driverArmR);
+
+    // Position per vehicle archetype (Indian RHD = +Z right seat for cars/buses/lorries, center saddle for 2W/3W/boat)
+    if (archetype === 'chetak_scooter' || archetype === 'enfield_bullet') {
+      driverGroup.position.set(-halfL * 0.12, 11.2, 0);
+    } else if (archetype === 'auto_rickshaw') {
+      driverGroup.position.set(halfL * 0.16, 11.4, 0);
+    } else if (archetype === 'speedboat') {
+      driverGroup.position.set(-halfL * 0.16, 12.6, wid * 0.18);
+    } else if (archetype === 'mtc_bus') {
+      driverGroup.position.set(halfL * 0.72, 18.2, halfW * 0.42);
+    } else if (archetype === 'tata_lorry') {
+      driverGroup.position.set(halfL * 0.56, 17.8, halfW * 0.36);
+    } else if (archetype === 'swat_van') {
+      driverGroup.position.set(halfL * 0.38, 16.4, halfW * 0.34);
+    } else if (archetype === 'police_jeep') {
+      driverGroup.position.set(halfL * 0.04, 15.2, halfW * 0.36);
+    } else {
+      // Ambassador, Padmini, Maruti 800, Contessa RHD front-right seat
+      driverGroup.position.set(-halfL * 0.04, 12.4, halfW * 0.34);
+    }
+    bodyPivot.add(driverGroup);
+    lodDetailMeshes.push(driverGroup);
+
     return {
       group,
       bodyPivot,
@@ -1786,6 +1878,15 @@ export class ThreeModelFactory {
       wakeMesh,
       glbRoot: null,
       isGlbReplaced: false,
+      glassMeshes,
+      glassClonedForDamage: false,
+      damageTier: 0,
+      driverGroup,
+      driverShirtMat,
+      defaultDriverShirtHex,
+      lodDetailMeshes,
+      shadowCasters,
+      currentLod: 0,
       prevSpeed: 0,
       prevAngle: 0,
       suspPitch: 0,
@@ -2163,6 +2264,32 @@ export class ThreeModelFactory {
     umbrellaGroup.visible = false;
     bodyGroup.add(umbrellaGroup);
 
+    // Stage 2: Pre-cache LOD0 fine detail meshes & shadow casters once at rig creation (zero per-frame traversal)
+    const charLodDetailMeshes: THREE.Object3D[] = [];
+    const charShadowCasters: THREE.Mesh[] = [];
+    proceduralRoot.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.castShadow) {
+          charShadowCasters.push(mesh);
+        }
+        const geo = mesh.geometry;
+        if (
+          geo === this.noseGeo ||
+          geo === this.earGeo ||
+          geo === this.browRidgeGeo ||
+          geo === this.shadesGeo ||
+          geo === this.beltGeo ||
+          geo === this.collarGeo ||
+          geo === this.handThumbGeo ||
+          geo === this.hairBunGeo ||
+          geo === this.hairBraidGeo
+        ) {
+          charLodDetailMeshes.push(mesh);
+        }
+      }
+    });
+
     return {
       group,
       bodyGroup,
@@ -2201,6 +2328,9 @@ export class ThreeModelFactory {
       glbClips: [],
       glbRoot: null,
       isGlbReplaced: false,
+      lodDetailMeshes: charLodDetailMeshes,
+      shadowCasters: charShadowCasters,
+      currentLod: 0,
     };
   }
 

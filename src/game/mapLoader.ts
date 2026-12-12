@@ -11,6 +11,8 @@ import {
 } from './types';
 import { SpatialHashGrid } from './spatialGrid';
 
+export type RoadHierarchyClass = 'arterial' | 'collector' | 'alley' | 'flyover' | 'bridge';
+
 export interface RoadSegment {
   x: number;
   y: number;
@@ -18,6 +20,9 @@ export interface RoadSegment {
   h: number;
   orientation: 'h' | 'v';
   name: string;
+  roadClass?: RoadHierarchyClass;
+  isProcedural?: boolean;
+  chunkKey?: string;
 }
 
 export interface VehicleSpawnPoint {
@@ -31,6 +36,8 @@ export interface PalmTreeSpot {
   x: number;
   y: number;
   r: number;
+  isProcedural?: boolean;
+  chunkKey?: string;
 }
 
 export interface MarinaMapData {

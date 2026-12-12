@@ -193,6 +193,16 @@ export interface MissionData {
   nextMissionId?: string;
 }
 
+export type MadrasBuildingTypology =
+  | 'shophouse'
+  | 'indo_saracenic'
+  | 'apartment'
+  | 'warehouse'
+  | 'temple_gopuram'
+  | 'cinema_hall'
+  | 'slum_hut'
+  | 'tea_stall';
+
 export interface BuildingRect {
   id: string;
   x: number;
@@ -213,6 +223,12 @@ export interface BuildingRect {
   hasPosters?: boolean;
   isTeaStall?: boolean;
   isLandmark?: boolean;
+  /** True when generated procedurally for the expanded 1.54 km x 1.54 km city chunks. */
+  isProcedural?: boolean;
+  /** 1987 Madras architectural typology for procedural & modular rendering. */
+  typology?: MadrasBuildingTypology;
+  /** 256 m streaming chunk key ("cx,cy"). */
+  chunkKey?: string;
 }
 
 export interface LandmarkMarker {

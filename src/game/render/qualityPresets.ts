@@ -8,8 +8,10 @@
 
 import type { GraphicsEffectToggles, QualityPreset } from '../types';
 
+export type QualityTierId = Exclude<QualityPreset, 'auto'>;
+
 export interface QualityPresetSpec {
-  id: Exclude<QualityPreset, 'auto'>;
+  id: QualityTierId;
   label: string;
   pixelRatioCap: number;
   shadowsEnabled: boolean;
@@ -76,6 +78,28 @@ export interface QualityPresetSpec {
   rainScale: number;
   dynamicSkyIbl: boolean;
   farHorizonEnabled: boolean;
+  /** Stage 1 World Scale: Chebyshev radius of 256 m streamed chunks around camera (1 Low/Med, 2 High, 3 Ultra). */
+  chunkLoadRadius: number;
+  /** Stage 1 World Scale: Subdivisions per side for each 256 m heightfield terrain mesh (10 Low, 16 Med, 24 High, 32 Ultra). */
+  terrainSegmentsPerChunk: number;
+  /** Stage 1 World Scale: Terrain slope-aware vehicle pitch & roll alignment (false Low/SoftGL, true Med/High/Ultra). */
+  slopePitchRollEnabled: boolean;
+  /** Stage 2 Entity Models: Distance multiplier for procedural/GLB entity LOD transitions (0.55 Low/SoftGL, 0.8 Med, 1.0 High, 1.35 Ultra). */
+  entityLodScale: number;
+  /** Stage 2 Entity Models: Progressive damaged paint, cracked glass & sputtering headlights (false Low/SoftGL, true Med/High/Ultra). */
+  vehicleDamageVisualsEnabled: boolean;
+  /** Stage 2 Entity Models: Seated RHD driver silhouettes inside occupied vehicles (false Low/SoftGL, true Med/High/Ultra). */
+  seatedDriversEnabled: boolean;
+  /** Stage 3 Environment Detail: Modular Madras building kit (awnings, windows, balconies, signage, water tanks, wires). */
+  modularBuildingDetailEnabled: boolean;
+  /** Stage 3 Environment Detail: Chebyshev radius for distant 1-2 draw-call HLOD skyline chunks (1 Low/SoftGL, 2 Med, 3 High, 4 Ultra). */
+  chunkHlodRadius: number;
+  /** Stage 3 Environment Detail: Per-chunk vegetation (neem/banyan, shrubs, beach grass) & street prop density scale (0 Low/SoftGL .. 1.0 Ultra). */
+  streetPropsDensity: number;
+  /** Stage 3 Environment Detail: Procedural tangent-space terrain detail normal & roughness maps (false Low/SoftGL, true Med/High/Ultra). */
+  terrainDetailNormalsEnabled: boolean;
+  /** Stage 3 Texture Pipeline: Explicit GPU texture memory budget in MB (32 Low/SoftGL, 64 Med, 128 High, 256 Ultra). */
+  textureMemoryBudgetMb: number;
   drawCallBudget: number;
 }
 
@@ -119,6 +143,17 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     rainScale: 0.45,
     dynamicSkyIbl: false,
     farHorizonEnabled: false,
+    chunkLoadRadius: 1,
+    terrainSegmentsPerChunk: 10,
+    slopePitchRollEnabled: false,
+    entityLodScale: 0.55,
+    vehicleDamageVisualsEnabled: false,
+    seatedDriversEnabled: false,
+    modularBuildingDetailEnabled: false,
+    chunkHlodRadius: 1,
+    streetPropsDensity: 0,
+    terrainDetailNormalsEnabled: false,
+    textureMemoryBudgetMb: 32,
     drawCallBudget: 350,
   },
   medium: {
@@ -160,6 +195,17 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     rainScale: 0.8,
     dynamicSkyIbl: true,
     farHorizonEnabled: true,
+    chunkLoadRadius: 1,
+    terrainSegmentsPerChunk: 16,
+    slopePitchRollEnabled: true,
+    entityLodScale: 0.8,
+    vehicleDamageVisualsEnabled: true,
+    seatedDriversEnabled: true,
+    modularBuildingDetailEnabled: true,
+    chunkHlodRadius: 2,
+    streetPropsDensity: 0.45,
+    terrainDetailNormalsEnabled: true,
+    textureMemoryBudgetMb: 64,
     drawCallBudget: 700,
   },
   high: {
@@ -201,6 +247,17 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     rainScale: 1.0,
     dynamicSkyIbl: true,
     farHorizonEnabled: true,
+    chunkLoadRadius: 2,
+    terrainSegmentsPerChunk: 24,
+    slopePitchRollEnabled: true,
+    entityLodScale: 1.0,
+    vehicleDamageVisualsEnabled: true,
+    seatedDriversEnabled: true,
+    modularBuildingDetailEnabled: true,
+    chunkHlodRadius: 3,
+    streetPropsDensity: 0.85,
+    terrainDetailNormalsEnabled: true,
+    textureMemoryBudgetMb: 128,
     drawCallBudget: 950,
   },
   ultra: {
@@ -242,6 +299,17 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     rainScale: 1.0,
     dynamicSkyIbl: true,
     farHorizonEnabled: true,
+    chunkLoadRadius: 3,
+    terrainSegmentsPerChunk: 32,
+    slopePitchRollEnabled: true,
+    entityLodScale: 1.35,
+    vehicleDamageVisualsEnabled: true,
+    seatedDriversEnabled: true,
+    modularBuildingDetailEnabled: true,
+    chunkHlodRadius: 4,
+    streetPropsDensity: 1.0,
+    terrainDetailNormalsEnabled: true,
+    textureMemoryBudgetMb: 256,
     drawCallBudget: 1250,
   },
 };
@@ -287,6 +355,17 @@ export function resolveQualityPreset(
       colorLutEnabled: false,
       bloomEnabled: false,
       dynamicSkyIbl: false,
+      chunkLoadRadius: 1,
+      terrainSegmentsPerChunk: 10,
+      slopePitchRollEnabled: false,
+      entityLodScale: 0.55,
+      vehicleDamageVisualsEnabled: false,
+      seatedDriversEnabled: false,
+      modularBuildingDetailEnabled: false,
+      chunkHlodRadius: 1,
+      streetPropsDensity: 0,
+      terrainDetailNormalsEnabled: false,
+      textureMemoryBudgetMb: 32,
     };
   }
 
@@ -459,4 +538,10 @@ export interface RenderDebugStats {
   colorTempK: number;
   worldXMeters: number;
   worldZMeters: number;
+  /** Stage 1 World Scale: Streamed chunk count & ground elevation telemetry (e.g. "9/36 chunks · +3.2m"). */
+  worldStreamInfo?: string;
+  /** Stage 2 Entity Models: GLB asset count & active LOD tier breakdown (e.g. "0/16 GLB · LOD0:8 LOD1:14 LOD2:4"). */
+  modelPipelineInfo?: string;
+  /** Stage 3 Texture Budget: Live tracked texture VRAM usage vs quality-tier budget. */
+  textureBudgetInfo?: string;
 }

@@ -77,6 +77,12 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
           </span>
           <span className="text-[#8aa4b5]">Color Temp</span>
           <span className="text-right">{stats.colorTempK} K</span>
+          <span className="text-[#8aa4b5]">World / Chunks</span>
+          <span className="text-right">{stats.worldStreamInfo ?? 'OFF'}</span>
+          <span className="text-[#8aa4b5]">Models / LODs</span>
+          <span className="text-right">{stats.modelPipelineInfo ?? 'OFF'}</span>
+          <span className="text-[#8aa4b5]">Tex Budget</span>
+          <span className="text-right">{stats.textureBudgetInfo ?? 'OFF'}</span>
           <span className="text-[#8aa4b5]">Pos (metres)</span>
           <span className="text-right">
             E {stats.worldXMeters}m · S {stats.worldZMeters}m

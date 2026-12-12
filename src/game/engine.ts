@@ -1,8 +1,9 @@
 import { MarinaAudio } from './audio';
+import type { BenchmarkCameraPose, BenchmarkScenarioSpec } from './bench/benchmarkHarness';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from './missions';
 import { Renderer } from './render/renderer';
 import { ThreeRenderer } from './render/threeRenderer';
-import type { RenderDebugStats } from './render/qualityPresets';
+import type { QualityTierId, RenderDebugStats } from './render/qualityPresets';
 import { worldSpeedToKmh } from './scale';
 import {
   cameraRelativeMove,
@@ -196,6 +197,11 @@ export class MarinaEngine {
   private readonly particles: ParticleEntity[] = [];
   private readonly skids: SkidMark[] = [];
   private raindrops: RainDrop[] = [];
+
+  // Stage 0 Benchmark Harness State (zero per-frame allocations)
+  private benchmarkActive = false;
+  private benchmarkPose: BenchmarkCameraPose | null = null;
+  private lastCpuSimMs = 0;
 
   private readonly boundResize: () => void;
 
@@ -817,6 +823,7 @@ export class MarinaEngine {
     if (this.mode === 'TITLE_DEMO' || this.mode === 'PLAYING' || this.mode === 'CUTSCENE') {
       this.accumulator += frameDt;
       let steps = 0;
+      const simStart = performance.now();
       while (this.accumulator >= FIXED_DT && steps < MAX_SUBSTEPS) {
         this.capturePreviousTransforms();
         if (this.mode === 'TITLE_DEMO') {
@@ -829,6 +836,9 @@ export class MarinaEngine {
         this.accumulator -= FIXED_DT;
         steps++;
       }
+      if (steps > 0) {
+        this.lastCpuSimMs = (performance.now() - simStart) / steps;
+      }
       if (steps >= MAX_SUBSTEPS) {
         this.accumulator = 0;
       }
@@ -837,11 +847,93 @@ export class MarinaEngine {
       this.renderer.render(this.buildRenderState(), alpha);
     } else {
       // PAUSED: render cleanly at exact current state (alpha = 1)
+      this.lastCpuSimMs = 0;
       this.renderer.render(this.buildRenderState(), 1);
     }
 
     this.rafId = requestAnimationFrame(this.loop);
   };
+
+  // =========================================================
+  // STAGE 0 DETERMINISTIC BENCHMARK HARNESS CONTROLS (?bench=1)
+  // =========================================================
+  public getLastCpuSimMs(): number {
+    return this.lastCpuSimMs;
+  }
+
+  public getEntityCounts(): { npcs: number; vehicles: number } {
+    return { npcs: this.npcs.length, vehicles: this.vehicles.length };
+  }
+
+  public setBenchmarkPose(pose: BenchmarkCameraPose | null): void {
+    this.benchmarkPose = pose;
+    if (pose) {
+      this.cam.x = pose.targetX;
+      this.cam.y = pose.targetZ;
+      this.cam.prevX = pose.targetX;
+      this.cam.prevY = pose.targetZ;
+    }
+  }
+
+  public setBenchmarkQualityTier(tier: QualityTierId): void {
+    this.settings = {
+      ...this.settings,
+      qualityPreset: tier,
+      graphicsEffects: {},
+    };
+  }
+
+  public applyBenchmarkScenario(
+    spec: BenchmarkScenarioSpec,
+    seed: number
+  ): { spawnedNpcs: number; spawnedVehicles: number } {
+    this.benchmarkActive = true;
+    this.mode = 'PLAYING';
+    this.missionRunner.clear();
+    this.wanted.reset();
+    this.player.vehicleId = null;
+    this.player.x = spec.focusX;
+    this.player.y = spec.focusY;
+    this.player.prevX = spec.focusX;
+    this.player.prevY = spec.focusY;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.cam.x = spec.focusX;
+    this.cam.y = spec.focusY;
+    this.cam.prevX = spec.focusX;
+    this.cam.prevY = spec.focusY;
+    this.cam.shake = 0;
+    this.environment.setBenchmarkOverride(spec.clockHours, spec.weather);
+    this.envState = this.environment.getState();
+    return this.spawner.populateBenchmarkEntities(
+      this.vehicles,
+      this.npcs,
+      spec.focusX,
+      spec.focusY,
+      spec.targetNpcs,
+      spec.targetVehicles,
+      seed
+    );
+  }
+
+  public clearBenchmarkMode(): void {
+    this.benchmarkActive = false;
+    this.benchmarkPose = null;
+    this.environment.clearBenchmarkOverride();
+    this.envState = this.environment.getState();
+  }
+
+  /**
+   * Executes one deterministic fixed-timestep playing tick (used by headless CPU benchmarks & tests).
+   */
+  public stepDeterministicTick(dt = FIXED_DT): number {
+    const t0 = performance.now();
+    this.capturePreviousTransforms();
+    this.stepPlaying(dt);
+    const elapsed = performance.now() - t0;
+    this.lastCpuSimMs = elapsed;
+    return elapsed;
+  }
 
   private capturePreviousTransforms(): void {
     this.player.prevX = this.player.x;
@@ -1016,7 +1108,9 @@ export class MarinaEngine {
       this.worldTime,
       this.spikeStrips
     );
-    this.spawner.updateAmbientTrafficAndPedestrians(dt, this.cam, this.vehicles, this.npcs);
+    if (!this.benchmarkActive) {
+      this.spawner.updateAmbientTrafficAndPedestrians(dt, this.cam, this.vehicles, this.npcs);
+    }
     this.ai.update(dt, this.worldTime, this.player, this.npcs, {
       onFireNpcBullet: (npc, friendly, offset, opts) =>
         this.combat.fireNpcBullet(npc, friendly, this.bullets, combatHooks, offset, opts),
@@ -1130,20 +1224,11 @@ export class MarinaEngine {
     );
     this.updateRain(rawDt);
 
-    // Smooth camera follow + look-ahead
-    const vp = this.renderer.getViewportSize();
-    const lookAheadX = this.player.vehicleId !== null ? this.player.vx * 0.28 : 0;
-    const lookAheadY = this.player.vehicleId !== null ? this.player.vy * 0.28 : 0;
-    const targetCamX = Math.max(
-      vp.width * 0.35,
-      Math.min(WORLD_WIDTH - vp.width * 0.35, this.player.x + lookAheadX)
-    );
-    const targetCamY = Math.max(
-      vp.height * 0.35,
-      Math.min(WORLD_HEIGHT - vp.height * 0.35, this.player.y + lookAheadY)
-    );
-    this.cam.x += (targetCamX - this.cam.x) * Math.min(1, dt * 7.5);
-    this.cam.y += (targetCamY - this.cam.y) * Math.min(1, dt * 7.5);
+    // Sync simulation world anchor (3D camera framing is owned by ThreeRenderer/viceCamera.ts)
+    if (!this.benchmarkPose) {
+      this.cam.x = this.player.x;
+      this.cam.y = this.player.y;
+    }
     this.cam.shake =
       this.settings.screenShake === false ? 0 : Math.max(0, this.cam.shake - rawDt * 28);
 
@@ -1684,15 +1769,14 @@ export class MarinaEngine {
       if (this.puddleRipples[i].life <= 0) this.puddleRipples.splice(i, 1);
     }
 
-    // Spawn rain puddle ripples across the visible street viewport
+    // Spawn rain puddle ripples within a fixed world radius around the active camera anchor
     if (this.envState.puddleRate > 0) {
       this.puddleSpawnAccum += dt * this.envState.puddleRate;
-      const vp = this.renderer.getViewportSize();
       while (this.puddleSpawnAccum >= 1) {
         this.puddleSpawnAccum -= 1;
         if (this.puddleRipples.length < 48) {
-          const rx = this.cam.x + this.rng.range(-vp.width * 0.55, vp.width * 0.55);
-          const ry = this.cam.y + this.rng.range(-vp.height * 0.55, vp.height * 0.55);
+          const rx = this.cam.x + this.rng.range(-540, 540);
+          const ry = this.cam.y + this.rng.range(-540, 540);
           if (!this.collision.collidesBuilding(rx, ry, 8)) {
             this.puddleRipples.push({ x: rx, y: ry, life: 0.65, maxLife: 0.65 });
           }
@@ -1788,6 +1872,7 @@ export class MarinaEngine {
       particles: this.particles,
       skids: this.skids,
       raindrops: this.raindrops,
+      benchmarkPose: this.benchmarkPose,
     };
   }
 

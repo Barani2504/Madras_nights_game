@@ -1,0 +1,507 @@
+import type { WeatherKind } from '../systems/environment';
+import type { QualityTierId } from '../render/qualityPresets';
+import { getGroundHeight } from '../world/terrainHeight';
+import { legacyToWorldX, legacyToWorldY } from '../world/worldCoords';
+
+/**
+ * benchmarkHarness.ts — Stage 0 Deterministic Benchmark Harness (?bench=1)
+ *
+ * Pure, deterministic, zero-GC benchmark specification, fixed camera path sampler,
+ * pre-allocated frame/sim timing ring buffer, percentile math, regression checker,
+ * and JSON report serializer.
+ *
+ * Zero Math.random() calls. Safe for both browser WebGL2 (?bench=1) and headless Node/Vitest.
+ */
+
+export type BenchmarkCameraPathId = 'foot' | 'car' | 'flyover';
+
+export type BenchmarkScenarioId =
+  | 'foot'
+  | 'car'
+  | 'flyover'
+  | 'npc_50'
+  | 'npc_100'
+  | 'npc_200'
+  | 'veh_20'
+  | 'veh_40'
+  | 'veh_80';
+
+export interface BenchmarkCameraPose {
+  eyeX: number;
+  eyeY: number;
+  eyeZ: number;
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  fov: number;
+}
+
+export interface BenchmarkScenarioSpec {
+  readonly id: BenchmarkScenarioId;
+  readonly label: string;
+  readonly cameraPath: BenchmarkCameraPathId;
+  readonly targetNpcs: number;
+  readonly targetVehicles: number;
+  readonly focusX: number;
+  readonly focusY: number;
+  readonly clockHours: number;
+  readonly weather: WeatherKind;
+}
+
+export interface BenchmarkUrlConfig {
+  enabled: boolean;
+  tiers: QualityTierId[];
+  scenarios: BenchmarkScenarioId[];
+  warmupFrames: number;
+  measureFrames: number;
+  seed: number;
+  autoRun: boolean;
+}
+
+export interface BenchmarkTimingSummary {
+  avgFrameMs: number;
+  p95FrameMs: number;
+  fps: number;
+  avgCpuSimMs: number;
+  p95CpuSimMs: number;
+  sampleCount: number;
+}
+
+export interface BenchmarkRowResult {
+  tier: QualityTierId;
+  scenario: BenchmarkScenarioId;
+  cameraPath: BenchmarkCameraPathId;
+  npcs: number;
+  vehicles: number;
+  avgFrameMs: number;
+  p95FrameMs: number;
+  fps: number;
+  avgCpuSimMs: number;
+  p95CpuSimMs: number;
+  drawCalls: number;
+  triangles: number;
+  textures: number;
+  geometries: number;
+  jsHeapMb: number | null;
+  estVramMb: number;
+  isSoftwareGl: boolean;
+}
+
+export interface BenchmarkReport {
+  schemaVersion: 1;
+  app: 'Marina Nights';
+  stage: string;
+  generatedAtIso: string;
+  seed: number;
+  viewport: { width: number; height: number; dpr: number };
+  isSoftwareGl: boolean;
+  userAgent: string;
+  rows: BenchmarkRowResult[];
+}
+
+interface CameraWaypoint {
+  readonly eyeX: number;
+  readonly eyeY: number;
+  readonly eyeZ: number;
+  readonly targetX: number;
+  readonly targetY: number;
+  readonly targetZ: number;
+  readonly fov: number;
+}
+
+function mkBenchWp(
+  lx: number,
+  eyeAbove: number,
+  lz: number,
+  tx: number,
+  targetAbove: number,
+  tz: number,
+  fov: number
+): CameraWaypoint {
+  const eyeX = legacyToWorldX(lx);
+  const eyeZ = legacyToWorldY(lz);
+  const targetX = legacyToWorldX(tx);
+  const targetZ = legacyToWorldY(tz);
+  return {
+    eyeX,
+    eyeY: Math.max(0, getGroundHeight(eyeX, eyeZ)) + eyeAbove,
+    eyeZ,
+    targetX,
+    targetY: Math.max(0, getGroundHeight(targetX, targetZ)) + targetAbove,
+    targetZ,
+    fov,
+  };
+}
+
+/**
+ * Three deterministic camera paths traversing real 1987 Madras landmarks & avenues:
+ *  - foot:    Street-level walk down Film Street neon strip (Regal Cinema -> Neon Lotus)
+ *  - car:     Fast coastal drive along Harbour Row -> Anna Salai -> Marina Promenade
+ *  - flyover: High-altitude citywide sweep (Marina Beach Promenade -> Bay -> Anna Flyover -> Old Town)
+ */
+const BENCH_CAMERA_PATHS: Record<BenchmarkCameraPathId, readonly CameraWaypoint[]> = {
+  foot: [
+    mkBenchWp(2520, 24, 1080, 2740, 22, 1090, 60),
+    mkBenchWp(2880, 25, 1110, 3120, 26, 1165, 60),
+    mkBenchWp(3180, 24, 1260, 3320, 24, 1480, 62),
+    mkBenchWp(3260, 26, 1580, 3040, 22, 1740, 60),
+  ],
+  car: [
+    mkBenchWp(780, 36, 1860, 1120, 20, 1860, 68),
+    mkBenchWp(1620, 38, 1860, 2050, 22, 1860, 70),
+    mkBenchWp(2560, 38, 1875, 2980, 24, 2060, 70),
+    mkBenchWp(3380, 42, 2320, 3640, 22, 2640, 68),
+  ],
+  flyover: [
+    mkBenchWp(4380, 185, 3320, 2920, 35, 2040, 56),
+    mkBenchWp(3560, 165, 2740, 2380, 40, 1660, 58),
+    mkBenchWp(2480, 195, 2120, 1680, 32, 1280, 58),
+    mkBenchWp(1420, 175, 1540, 2680, 38, 1760, 56),
+  ],
+};
+
+const FOCUS_FILM_X = legacyToWorldX(2960);
+const FOCUS_FILM_Y = legacyToWorldY(1260);
+const FOCUS_DRIVE_X = legacyToWorldX(2180);
+const FOCUS_DRIVE_Y = legacyToWorldY(1920);
+const FOCUS_CITY_X = legacyToWorldX(2680);
+const FOCUS_CITY_Y = legacyToWorldY(1860);
+
+export const BENCHMARK_SCENARIOS: readonly BenchmarkScenarioSpec[] = [
+  {
+    id: 'foot',
+    label: 'Path: Foot (Film Street)',
+    cameraPath: 'foot',
+    targetNpcs: 26,
+    targetVehicles: 18,
+    focusX: FOCUS_FILM_X,
+    focusY: FOCUS_FILM_Y,
+    clockHours: 21.5,
+    weather: 'drizzle',
+  },
+  {
+    id: 'car',
+    label: 'Path: Car (Marina Drive)',
+    cameraPath: 'car',
+    targetNpcs: 26,
+    targetVehicles: 18,
+    focusX: FOCUS_DRIVE_X,
+    focusY: FOCUS_DRIVE_Y,
+    clockHours: 22.0,
+    weather: 'heavy_monsoon',
+  },
+  {
+    id: 'flyover',
+    label: 'Path: Flyover (City Sweep)',
+    cameraPath: 'flyover',
+    targetNpcs: 26,
+    targetVehicles: 18,
+    focusX: FOCUS_CITY_X,
+    focusY: FOCUS_CITY_Y,
+    clockHours: 17.6,
+    weather: 'clear',
+  },
+  {
+    id: 'npc_50',
+    label: 'Stress: 50 NPCs',
+    cameraPath: 'foot',
+    targetNpcs: 50,
+    targetVehicles: 12,
+    focusX: FOCUS_FILM_X,
+    focusY: FOCUS_FILM_Y,
+    clockHours: 21.5,
+    weather: 'drizzle',
+  },
+  {
+    id: 'npc_100',
+    label: 'Stress: 100 NPCs',
+    cameraPath: 'foot',
+    targetNpcs: 100,
+    targetVehicles: 12,
+    focusX: FOCUS_FILM_X,
+    focusY: FOCUS_FILM_Y,
+    clockHours: 21.5,
+    weather: 'drizzle',
+  },
+  {
+    id: 'npc_200',
+    label: 'Stress: 200 NPCs',
+    cameraPath: 'foot',
+    targetNpcs: 200,
+    targetVehicles: 12,
+    focusX: FOCUS_FILM_X,
+    focusY: FOCUS_FILM_Y,
+    clockHours: 21.5,
+    weather: 'drizzle',
+  },
+  {
+    id: 'veh_20',
+    label: 'Stress: 20 Vehicles',
+    cameraPath: 'car',
+    targetNpcs: 20,
+    targetVehicles: 20,
+    focusX: FOCUS_DRIVE_X,
+    focusY: FOCUS_DRIVE_Y,
+    clockHours: 22.0,
+    weather: 'drizzle',
+  },
+  {
+    id: 'veh_40',
+    label: 'Stress: 40 Vehicles',
+    cameraPath: 'car',
+    targetNpcs: 20,
+    targetVehicles: 40,
+    focusX: FOCUS_DRIVE_X,
+    focusY: FOCUS_DRIVE_Y,
+    clockHours: 22.0,
+    weather: 'drizzle',
+  },
+  {
+    id: 'veh_80',
+    label: 'Stress: 80 Vehicles',
+    cameraPath: 'car',
+    targetNpcs: 20,
+    targetVehicles: 80,
+    focusX: FOCUS_DRIVE_X,
+    focusY: FOCUS_DRIVE_Y,
+    clockHours: 22.0,
+    weather: 'drizzle',
+  },
+];
+
+export function getBenchmarkScenario(id: BenchmarkScenarioId): BenchmarkScenarioSpec {
+  for (let i = 0; i < BENCHMARK_SCENARIOS.length; i++) {
+    if (BENCHMARK_SCENARIOS[i].id === id) return BENCHMARK_SCENARIOS[i];
+  }
+  return BENCHMARK_SCENARIOS[0];
+}
+
+export function createBenchmarkCameraPoseScratch(): BenchmarkCameraPose {
+  const first = BENCH_CAMERA_PATHS.foot[0];
+  return {
+    eyeX: first.eyeX,
+    eyeY: first.eyeY,
+    eyeZ: first.eyeZ,
+    targetX: first.targetX,
+    targetY: first.targetY,
+    targetZ: first.targetZ,
+    fov: first.fov,
+  };
+}
+
+/**
+ * Samples a fixed deterministic camera path at normalized progress [0..1] into `out` (zero GC).
+ */
+export function sampleBenchmarkCameraPose(
+  pathId: BenchmarkCameraPathId,
+  progress01: number,
+  out: BenchmarkCameraPose
+): BenchmarkCameraPose {
+  const pts = BENCH_CAMERA_PATHS[pathId];
+  const clamped = progress01 <= 0 ? 0 : progress01 >= 1 ? 1 : progress01;
+  const segCount = pts.length - 1;
+  const scaled = clamped * segCount;
+  const segIdx = Math.min(segCount - 1, Math.floor(scaled));
+  const localT = scaled - segIdx;
+  // Smoothstep easing across each segment for continuous camera velocity
+  const s = localT * localT * (3 - 2 * localT);
+  const a = pts[segIdx];
+  const b = pts[segIdx + 1];
+
+  out.eyeX = a.eyeX + (b.eyeX - a.eyeX) * s;
+  out.eyeY = a.eyeY + (b.eyeY - a.eyeY) * s;
+  out.eyeZ = a.eyeZ + (b.eyeZ - a.eyeZ) * s;
+  out.targetX = a.targetX + (b.targetX - a.targetX) * s;
+  out.targetY = a.targetY + (b.targetY - a.targetY) * s;
+  out.targetZ = a.targetZ + (b.targetZ - a.targetZ) * s;
+  out.fov = a.fov + (b.fov - a.fov) * s;
+  return out;
+}
+
+const VALID_TIERS: readonly QualityTierId[] = ['low', 'medium', 'high', 'ultra'];
+const VALID_SCENARIO_IDS = new Set<string>(BENCHMARK_SCENARIOS.map((s) => s.id));
+
+/**
+ * Parses URL search parameters for deterministic benchmark mode (?bench=1).
+ * Examples:
+ *   ?bench=1
+ *   ?bench=1&tier=high&frames=120&seed=1987
+ *   ?bench=1&tier=low,medium,high&scenarios=foot,car,flyover,npc_200,veh_80
+ */
+export function parseBenchmarkConfig(search: string): BenchmarkUrlConfig {
+  const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+  const rawBench = params.get('bench');
+  const enabled = rawBench === '1' || rawBench === 'true';
+
+  const tierParam = (params.get('tier') ?? 'low,medium,high').toLowerCase().trim();
+  let tiers: QualityTierId[];
+  if (tierParam === 'all') {
+    tiers = ['low', 'medium', 'high', 'ultra'];
+  } else {
+    const parsed = tierParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s): s is QualityTierId => (VALID_TIERS as readonly string[]).includes(s));
+    tiers = parsed.length > 0 ? parsed : ['low', 'medium', 'high'];
+  }
+
+  const scenParam = (params.get('scenarios') ?? 'all').toLowerCase().trim();
+  let scenarios: BenchmarkScenarioId[];
+  if (scenParam === 'paths') {
+    scenarios = ['foot', 'car', 'flyover'];
+  } else if (scenParam === 'stress') {
+    scenarios = ['npc_50', 'npc_100', 'npc_200', 'veh_20', 'veh_40', 'veh_80'];
+  } else if (scenParam === 'all') {
+    scenarios = BENCHMARK_SCENARIOS.map((s) => s.id);
+  } else {
+    const parsed = scenParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s): s is BenchmarkScenarioId => VALID_SCENARIO_IDS.has(s));
+    scenarios = parsed.length > 0 ? parsed : BENCHMARK_SCENARIOS.map((s) => s.id);
+  }
+
+  const parseClampedInt = (raw: string | null, fallback: number, min: number, max: number) => {
+    if (!raw) return fallback;
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  };
+
+  return {
+    enabled,
+    tiers,
+    scenarios,
+    warmupFrames: parseClampedInt(params.get('warmup'), 15, 0, 120),
+    measureFrames: parseClampedInt(params.get('frames'), 75, 10, 600),
+    seed: parseClampedInt(params.get('seed'), 1987, 1, 999999),
+    autoRun: params.get('autorun') !== '0',
+  };
+}
+
+/**
+ * Computes exact percentile `p` in [0..100] from an ascending sorted numeric array/TypedArray.
+ */
+export function computePercentile(
+  sortedAsc: ArrayLike<number>,
+  count: number,
+  percentile: number
+): number {
+  if (count <= 0) return 0;
+  if (count === 1) return sortedAsc[0];
+  const p = Math.max(0, Math.min(100, percentile)) / 100;
+  const idx = p * (count - 1);
+  const lo = Math.floor(idx);
+  const hi = Math.min(count - 1, Math.ceil(idx));
+  const frac = idx - lo;
+  return sortedAsc[lo] + (sortedAsc[hi] - sortedAsc[lo]) * frac;
+}
+
+/**
+ * Summarizes raw frameMs and cpuSimMs sample buffers with zero allocations when `scratchSort` is provided.
+ */
+export function summarizeBenchmarkSamples(
+  frameMsSamples: ArrayLike<number>,
+  cpuSimMsSamples: ArrayLike<number>,
+  count: number,
+  scratchSort?: Float64Array
+): BenchmarkTimingSummary {
+  const n = Math.max(0, Math.min(count, frameMsSamples.length, cpuSimMsSamples.length));
+  if (n === 0) {
+    return { avgFrameMs: 0, p95FrameMs: 0, fps: 0, avgCpuSimMs: 0, p95CpuSimMs: 0, sampleCount: 0 };
+  }
+
+  const buf = scratchSort && scratchSort.length >= n ? scratchSort : new Float64Array(n);
+
+  let frameSum = 0;
+  for (let i = 0; i < n; i++) {
+    const v = frameMsSamples[i];
+    frameSum += v;
+    buf[i] = v;
+  }
+  buf.subarray(0, n).sort();
+  const avgFrameMs = frameSum / n;
+  const p95FrameMs = computePercentile(buf, n, 95);
+
+  let simSum = 0;
+  for (let i = 0; i < n; i++) {
+    const v = cpuSimMsSamples[i];
+    simSum += v;
+    buf[i] = v;
+  }
+  buf.subarray(0, n).sort();
+  const avgCpuSimMs = simSum / n;
+  const p95CpuSimMs = computePercentile(buf, n, 95);
+
+  const round2 = (x: number) => Math.round(x * 100) / 100;
+  return {
+    avgFrameMs: round2(avgFrameMs),
+    p95FrameMs: round2(p95FrameMs),
+    fps: avgFrameMs > 0.001 ? Math.round((1000 / avgFrameMs) * 10) / 10 : 0,
+    avgCpuSimMs: round2(avgCpuSimMs),
+    p95CpuSimMs: round2(p95CpuSimMs),
+    sampleCount: n,
+  };
+}
+
+/**
+ * Pre-allocated timing collector for hot benchmark loops (zero per-frame heap allocations).
+ */
+export class BenchmarkSampleBuffer {
+  public readonly frameMs: Float64Array;
+  public readonly cpuSimMs: Float64Array;
+  private readonly sortScratch: Float64Array;
+  public count = 0;
+
+  constructor(capacity: number) {
+    const cap = Math.max(1, Math.floor(capacity));
+    this.frameMs = new Float64Array(cap);
+    this.cpuSimMs = new Float64Array(cap);
+    this.sortScratch = new Float64Array(cap);
+  }
+
+  public reset(): void {
+    this.count = 0;
+  }
+
+  public push(frameMs: number, cpuSimMs: number): void {
+    if (this.count >= this.frameMs.length) return;
+    this.frameMs[this.count] = Number.isFinite(frameMs) ? Math.max(0, frameMs) : 0;
+    this.cpuSimMs[this.count] = Number.isFinite(cpuSimMs) ? Math.max(0, cpuSimMs) : 0;
+    this.count++;
+  }
+
+  public summarize(): BenchmarkTimingSummary {
+    return summarizeBenchmarkSamples(this.frameMs, this.cpuSimMs, this.count, this.sortScratch);
+  }
+}
+
+/**
+ * Reads Chromium's JS heap usage in MB when exposed, or returns null on browsers without it.
+ */
+export function readJsHeapMb(): number | null {
+  const perf = typeof performance !== 'undefined' ? (performance as Performance & { memory?: { usedJSHeapSize?: number } }) : null;
+  const bytes = perf?.memory?.usedJSHeapSize;
+  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes <= 0) return null;
+  return Math.round((bytes / (1024 * 1024)) * 10) / 10;
+}
+
+/**
+ * Computes percentage change from `beforeMs` to `afterMs` (positive = slower/regression).
+ */
+export function computeRegressionPct(beforeMs: number, afterMs: number): number {
+  if (!Number.isFinite(beforeMs) || beforeMs <= 1e-6) return 0;
+  return Math.round(((afterMs - beforeMs) / beforeMs) * 1000) / 10;
+}
+
+export function isRegressionOverThreshold(
+  beforeMs: number,
+  afterMs: number,
+  thresholdPct = 10
+): boolean {
+  return computeRegressionPct(beforeMs, afterMs) > thresholdPct;
+}
+
+export function serializeBenchmarkReport(report: BenchmarkReport): string {
+  return JSON.stringify(report, null, 2);
+}

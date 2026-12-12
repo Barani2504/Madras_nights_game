@@ -840,4 +840,140 @@ export class SpawnerSystem {
     ent.inCover = false;
     npcs.push(ent);
   }
+
+  /**
+   * Deterministically clears and populates exact counts of NPCs and vehicles around a focus area
+   * for Stage 0 benchmark stress scenarios (50/100/200 NPCs, 20/40/80 vehicles).
+   * Uses an isolated SeededRng so every run is 100% reproducible.
+   */
+  public populateBenchmarkEntities(
+    vehicles: VehicleEntity[],
+    npcs: NpcEntity[],
+    centerX: number,
+    centerY: number,
+    targetNpcs: number,
+    targetVehicles: number,
+    seed: number
+  ): { spawnedNpcs: number; spawnedVehicles: number } {
+    for (let i = 0; i < vehicles.length; i++) this.releaseVehicle(vehicles[i]);
+    vehicles.length = 0;
+    for (let i = 0; i < npcs.length; i++) this.releaseNpc(npcs[i]);
+    npcs.length = 0;
+
+    const benchRng = new SeededRng(seed);
+    const dirAngles = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
+
+    // 1. Spawn exact targetVehicles along the TrafficGraph (or road fallback)
+    let vehSpawned = 0;
+    const edges = this.trafficGraph?.edges ?? [];
+    for (let attempt = 0; attempt < targetVehicles * 8 && vehSpawned < targetVehicles; attempt++) {
+      let vx = centerX;
+      let vy = centerY;
+      let vAngle = 0;
+      let vDir = 0;
+      let edgeId: number | undefined;
+      let laneProg: number | undefined;
+
+      if (edges.length > 0) {
+        const edge = edges[benchRng.int(0, edges.length - 1)];
+        const prog = benchRng.range(0.06, 0.94);
+        vx = edge.startX + (edge.endX - edge.startX) * prog;
+        vy = edge.startY + (edge.endY - edge.startY) * prog;
+        vAngle = Math.atan2(edge.endY - edge.startY, edge.endX - edge.startX);
+        vDir = edge.dir;
+        edgeId = edge.id;
+        laneProg = prog;
+      } else if (ROADS.length > 0) {
+        const road = ROADS[benchRng.int(0, ROADS.length - 1)];
+        vx = road.x + benchRng.range(20, Math.max(24, road.w - 20));
+        vy = road.y + benchRng.range(20, Math.max(24, road.h - 20));
+        vDir = road.orientation === 'h' ? (benchRng.chance(0.5) ? 0 : 2) : (benchRng.chance(0.5) ? 1 : 3);
+        vAngle = dirAngles[vDir];
+      }
+
+      if (vx <= 180 || vx >= BAY_EAST_X - 70 || vy <= 180 || vy >= SEA_START_Y - 50) continue;
+      // Keep light separation while still allowing dense 80-car stress packs
+      let overlaps = false;
+      for (let j = 0; j < vehicles.length; j++) {
+        if (Math.hypot(vehicles[j].x - vx, vehicles[j].y - vy) < 42) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps && attempt < targetVehicles * 5) continue;
+
+      const kind = TRAFFIC_POOL_KINDS[benchRng.int(0, TRAFFIC_POOL_KINDS.length - 1)];
+      const v = this.spawnVehicle(vehicles, kind, vx, vy, vAngle, true);
+      v.laneEdgeId = edgeId;
+      v.laneProgress = laneProg;
+      v.aiLaneDir = vDir;
+      vehSpawned++;
+    }
+
+    // 2. Spawn exact targetNpcs clustered deterministically around the benchmark focus
+    let npcSpawned = 0;
+    for (let attempt = 0; attempt < targetNpcs * 10 && npcSpawned < targetNpcs; attempt++) {
+      const angle = benchRng.range(0, Math.PI * 2);
+      const radius = benchRng.range(70, 920);
+      let px = centerX + Math.cos(angle) * radius;
+      let py = centerY + Math.sin(angle) * radius;
+      px = Math.max(200, Math.min(BAY_EAST_X - 80, px));
+      py = Math.max(200, Math.min(SEA_START_Y - 60, py));
+
+      if (this.navGrid) {
+        const cell = this.navGrid.worldToCell(px, py);
+        const walkable = this.navGrid.findNearestWalkableCell(cell.col, cell.row, attempt % 3 !== 0);
+        if (walkable) {
+          const wp = this.navGrid.cellToWorld(walkable.col, walkable.row);
+          px = wp.x + benchRng.range(-18, 18);
+          py = wp.y + benchRng.range(-18, 18);
+        }
+      }
+      if (this.collision.collidesBuilding(px, py, 14)) continue;
+
+      const initAngle = benchRng.range(0, Math.PI * 2);
+      const umbIdx = benchRng.int(0, UMBRELLA_COLORS.length - 1);
+      const ent = this.npcPool.acquire();
+      ent.id = this.allocateId();
+      ent.x = px;
+      ent.y = py;
+      ent.prevX = px;
+      ent.prevY = py;
+      ent.vx = 0;
+      ent.vy = 0;
+      ent.angle = initAngle;
+      ent.prevAngle = initAngle;
+      ent.hp = 30;
+      ent.maxHp = 30;
+      ent.role = 'civilian';
+      ent.spriteVariant = benchRng.chance(0.5) ? 'civilian_a' : 'civilian_b';
+      ent.name = undefined;
+      ent.shirtColor = SHIRT_COLORS[benchRng.int(0, SHIRT_COLORS.length - 1)];
+      ent.hasUmbrella = benchRng.chance(0.65);
+      ent.umbrellaColor = UMBRELLA_COLORS[umbIdx];
+      ent.umbrellaIndex = umbIdx;
+      ent.weapon = 'fists';
+      ent.fireCooldown = 1;
+      ent.aiTimer = benchRng.range(0.1, 0.7);
+      ent.windupTimer = 0;
+      ent.hitFlash = 0;
+      ent.shootAnimTimer = 0;
+      ent.walkCycle = benchRng.range(0, Math.PI * 2);
+      ent.targetX = px + benchRng.range(-180, 180);
+      ent.targetY = py + benchRng.range(-180, 180);
+      ent.isMissionTarget = false;
+      ent.pedState = 'wander';
+      ent.pedStateTimer = 0;
+      ent.callReported = false;
+      ent.path = undefined;
+      ent.pathIdx = 0;
+      ent.pathCooldown = benchRng.range(0.2, 1.2);
+      ent.tacticalRole = undefined;
+      ent.inCover = false;
+      npcs.push(ent);
+      npcSpawned++;
+    }
+
+    return { spawnedNpcs: npcSpawned, spawnedVehicles: vehSpawned };
+  }
 }

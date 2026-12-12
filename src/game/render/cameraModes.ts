@@ -1,3 +1,6 @@
+import { getGroundHeight } from '../world/terrainHeight';
+import { legacyToWorldX, legacyToWorldY } from '../world/worldCoords';
+
 /**
  * Cinematic Camera Modes, Sunrise Coastal Fly-Over & Speed-FOV Kinematics (Phase 4.3)
  *
@@ -27,15 +30,37 @@ interface FlyoverWaypoint {
   targetZ: number;
 }
 
+function mkFlyover(
+  lx: number,
+  lyAbove: number,
+  lz: number,
+  tx: number,
+  tyAbove: number,
+  tz: number
+): FlyoverWaypoint {
+  const eyeX = legacyToWorldX(lx);
+  const eyeZ = legacyToWorldY(lz);
+  const targetX = legacyToWorldX(tx);
+  const targetZ = legacyToWorldY(tz);
+  return {
+    eyeX,
+    eyeY: Math.max(24, getGroundHeight(eyeX, eyeZ)) + lyAbove,
+    eyeZ,
+    targetX,
+    targetY: Math.max(0, getGroundHeight(targetX, targetZ)) + tyAbove,
+    targetZ,
+  };
+}
+
 const SUNRISE_FLYOVER_WAYPOINTS: readonly FlyoverWaypoint[] = [
-  // 1. Marina Beach promenade sweeping past kattumaram catamarans toward lighthouse
-  { eyeX: 3920, eyeY: 118, eyeZ: 3440, targetX: 3150, targetY: 42, targetZ: 2820 },
+  // 1. Marina Beach promenade sweeping past kattumaram catamarans & coastal statues toward lighthouse
+  mkFlyover(3920, 118, 3440, 3150, 42, 2820),
   // 2. Harbour Row port cranes & Indo-Saracenic Central Jail domes
-  { eyeX: 1180, eyeY: 146, eyeZ: 3120, targetX: 1620, targetY: 54, targetZ: 2240 },
+  mkFlyover(1180, 146, 3120, 1620, 54, 2240),
   // 3. Old Town bazaar & Mount Road LIC skyline anchor
-  { eyeX: 1520, eyeY: 168, eyeZ: 1260, targetX: 2560, targetY: 72, targetZ: 1380 },
+  mkFlyover(1520, 168, 1260, 2560, 72, 1380),
   // 4. Film Street Tamil cinema hoardings & Mylapore gopuram toward Bay of Bengal
-  { eyeX: 3180, eyeY: 134, eyeZ: 1140, targetX: 3720, targetY: 48, targetZ: 2240 },
+  mkFlyover(3180, 134, 1140, 3720, 48, 2240),
 ];
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {

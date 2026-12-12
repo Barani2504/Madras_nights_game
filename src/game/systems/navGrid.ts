@@ -74,74 +74,101 @@ export class NavGrid {
       buildingGrid,
       lighthousePier,
     } = this.cfg;
-    const half = this.cellSize * 0.5;
+    const cs = this.cellSize;
+    const half = cs * 0.5;
     const queryPad = 14;
+    const cols = this.cols;
+    const rows = this.rows;
+    const costs = this.costs;
 
-    for (let r = 0; r < this.rows; r++) {
-      const cy = r * this.cellSize + half;
-      for (let c = 0; c < this.cols; c++) {
-        const cx = c * this.cellSize + half;
-        const idx = r * this.cols + c;
-
-        // World bounds
-        if (cx < 60 || cx > worldWidth - 60 || cy < 60 || cy > worldHeight - 60) {
-          this.costs[idx] = NAV_BLOCKED;
-          continue;
+    // Pass 1: Land & coastal boundary classification
+    for (let r = 0; r < rows; r++) {
+      const cy = r * cs + half;
+      const rowOff = r * cols;
+      if (cy < 60 || cy > worldHeight - 60 || cy > seaStartY - 8) {
+        costs.fill(NAV_BLOCKED, rowOff, rowOff + cols);
+        continue;
+      }
+      for (let c = 0; c < cols; c++) {
+        const cx = c * cs + half;
+        if (cx < 60 || cx > worldWidth - 60 || cx > bayEastX - 8) {
+          costs[rowOff + c] = NAV_BLOCKED;
+        } else {
+          costs[rowOff + c] = NAV_SIDEWALK;
         }
+      }
+    }
 
-        // Lighthouse pier overrides sea check
-        const onPier =
-          lighthousePier != null &&
-          cx >= lighthousePier.x - 4 &&
-          cx <= lighthousePier.x + lighthousePier.w + 4 &&
-          cy >= lighthousePier.y - 4 &&
-          cy <= lighthousePier.y + lighthousePier.h + 4;
-
-        if (!onPier && (cy > seaStartY - 8 || cx > bayEastX - 8)) {
-          this.costs[idx] = NAV_BLOCKED;
-          continue;
-        }
-
-        // Building footprint check via spatial hash grid
-        const nearbyBuildings = buildingGrid.queryRect(
-          cx - queryPad,
-          cy - queryPad,
-          cx + queryPad,
-          cy + queryPad
-        );
-        let hitsBuilding = false;
-        for (const b of nearbyBuildings) {
-          if (
-            cx + queryPad > b.x &&
-            cx - queryPad < b.x + b.w &&
-            cy + queryPad > b.y &&
-            cy - queryPad < b.y + b.h
-          ) {
-            hitsBuilding = true;
-            break;
+    // Pass 2: Lighthouse pier overrides sea check
+    if (lighthousePier != null) {
+      const cMin = Math.max(0, Math.floor((lighthousePier.x - 4 - half) / cs));
+      const cMax = Math.min(cols - 1, Math.ceil((lighthousePier.x + lighthousePier.w + 4 - half) / cs));
+      const rMin = Math.max(0, Math.floor((lighthousePier.y - 4 - half) / cs));
+      const rMax = Math.min(rows - 1, Math.ceil((lighthousePier.y + lighthousePier.h + 4 - half) / cs));
+      for (let r = rMin; r <= rMax; r++) {
+        const cy = r * cs + half;
+        if (cy < 60 || cy > worldHeight - 60) continue;
+        if (cy < lighthousePier.y - 4 || cy > lighthousePier.y + lighthousePier.h + 4) continue;
+        const rowOff = r * cols;
+        for (let c = cMin; c <= cMax; c++) {
+          const cx = c * cs + half;
+          if (cx < 60 || cx > worldWidth - 60) continue;
+          if (cx >= lighthousePier.x - 4 && cx <= lighthousePier.x + lighthousePier.w + 4) {
+            costs[rowOff + c] = NAV_SIDEWALK;
           }
         }
-        if (hitsBuilding) {
-          this.costs[idx] = NAV_BLOCKED;
-          continue;
-        }
+      }
+    }
 
-        // Check whether cell center falls inside an asphalt road carriageway
-        let onRoad = false;
-        for (const rd of roads) {
-          if (rd === lighthousePier) continue;
-          const margin = 12; // keep sidewalk strip around road edge as cost 1
-          if (
-            cx >= rd.x + margin &&
-            cx <= rd.x + rd.w - margin &&
-            cy >= rd.y + margin &&
-            cy <= rd.y + rd.h - margin
-          ) {
-            onRoad = true;
-            break;
+    // Pass 3: Rasterize asphalt road carriageways (cost 4, leaving 12 wu sidewalk margin)
+    const roadMargin = 12;
+    for (let i = 0; i < roads.length; i++) {
+      const rd = roads[i];
+      if (rd === lighthousePier) continue;
+      const x0 = rd.x + roadMargin;
+      const x1 = rd.x + rd.w - roadMargin;
+      const y0 = rd.y + roadMargin;
+      const y1 = rd.y + rd.h - roadMargin;
+      if (x1 < x0 || y1 < y0) continue;
+      const cMin = Math.max(0, Math.floor((x0 - half) / cs));
+      const cMax = Math.min(cols - 1, Math.ceil((x1 - half) / cs));
+      const rMin = Math.max(0, Math.floor((y0 - half) / cs));
+      const rMax = Math.min(rows - 1, Math.ceil((y1 - half) / cs));
+      for (let r = rMin; r <= rMax; r++) {
+        const cy = r * cs + half;
+        if (cy < y0 || cy > y1) continue;
+        const rowOff = r * cols;
+        for (let c = cMin; c <= cMax; c++) {
+          const cx = c * cs + half;
+          if (cx >= x0 && cx <= x1 && costs[rowOff + c] !== NAV_BLOCKED) {
+            costs[rowOff + c] = NAV_ROAD;
           }
         }
-        this.costs[idx] = onRoad ? NAV_ROAD : NAV_SIDEWALK;
+      }
+    }
+
+    // Pass 4: Rasterize static building footprints (cost 0, padded by queryPad)
+    const buildings = buildingGrid.getAll();
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      const bx0 = b.x - queryPad;
+      const bx1 = b.x + b.w + queryPad;
+      const by0 = b.y - queryPad;
+      const by1 = b.y + b.h + queryPad;
+      const cMin = Math.max(0, Math.floor((bx0 - half) / cs));
+      const cMax = Math.min(cols - 1, Math.ceil((bx1 - half) / cs));
+      const rMin = Math.max(0, Math.floor((by0 - half) / cs));
+      const rMax = Math.min(rows - 1, Math.ceil((by1 - half) / cs));
+      for (let r = rMin; r <= rMax; r++) {
+        const cy = r * cs + half;
+        if (!(cy + queryPad > b.y && cy - queryPad < b.y + b.h)) continue;
+        const rowOff = r * cols;
+        for (let c = cMin; c <= cMax; c++) {
+          const cx = c * cs + half;
+          if (cx + queryPad > b.x && cx - queryPad < b.x + b.w) {
+            costs[rowOff + c] = NAV_BLOCKED;
+          }
+        }
       }
     }
   }

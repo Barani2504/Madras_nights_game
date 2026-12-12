@@ -1,5 +1,13 @@
 import rawMarinaMap from './data/marinaMap.json';
-import { loadMarinaMap, RoadSegment, VehicleSpawnPoint } from './mapLoader';
+import {
+  LoadedMarinaMap,
+  loadMarinaMap,
+  PalmTreeSpot,
+  RoadSegment,
+  validateMapJson,
+  VehicleSpawnPoint,
+} from './mapLoader';
+import { SpatialHashGrid } from './spatialGrid';
 import {
   BuildingRect,
   DistrictId,
@@ -15,11 +23,76 @@ import {
   WeaponDef,
   WeaponId,
 } from './types';
+import {
+  generateExpandedMadrasCity,
+  type GeneratedCityBundle,
+  type MarinaBeachVerticalSlice,
+} from './world/cityGenerator';
+import { migrateMarinaMapData } from './world/worldCoords';
 
 export type { RoadSegment, VehicleSpawnPoint };
 
-// Validate and index the external JSON map at module load
-export const MARINA_MAP = loadMarinaMap(rawMarinaMap, 256);
+function buildExpandedMarinaMap(): {
+  map: LoadedMarinaMap;
+  coreRoads: RoadSegment[];
+  coreBuildings: BuildingRect[];
+  coreStreetLamps: StreetLamp[];
+  corePalmTrees: PalmTreeSpot[];
+  generated: GeneratedCityBundle;
+} {
+  const validatedLegacy = validateMapJson(rawMarinaMap);
+  const migratedCore = migrateMarinaMapData(validatedLegacy);
+  const generated = generateExpandedMadrasCity(migratedCore.roads, migratedCore.buildings);
+
+  const allRoads = [...migratedCore.roads, ...generated.roads];
+  const allBuildings = [...migratedCore.buildings, ...generated.buildings];
+  const allStreetLamps = [...migratedCore.streetLamps, ...generated.streetLamps];
+  const allPalmTrees = [...migratedCore.palmTrees, ...generated.palmTrees];
+
+  const landmarksById: Record<string, LandmarkMarker> = {};
+  for (const lm of migratedCore.landmarks) {
+    landmarksById[lm.id] = lm;
+  }
+
+  const buildingGrid = new SpatialHashGrid<BuildingRect>(256);
+  buildingGrid.insertAll(allBuildings);
+
+  const map: LoadedMarinaMap = {
+    ...migratedCore,
+    roads: allRoads,
+    buildings: allBuildings,
+    streetLamps: allStreetLamps,
+    palmTrees: allPalmTrees,
+    landmarksById,
+    buildingGrid,
+  };
+
+  return {
+    map,
+    coreRoads: migratedCore.roads,
+    coreBuildings: migratedCore.buildings,
+    coreStreetLamps: migratedCore.streetLamps,
+    corePalmTrees: migratedCore.palmTrees,
+    generated,
+  };
+}
+
+const EXPANDED_WORLD_BUNDLE = buildExpandedMarinaMap();
+
+// Validate, migrate, expand, and index the external JSON map at module load
+export const MARINA_MAP: LoadedMarinaMap = EXPANDED_WORLD_BUNDLE.map;
+export const CORE_ROADS: RoadSegment[] = EXPANDED_WORLD_BUNDLE.coreRoads;
+export const CORE_BUILDINGS: BuildingRect[] = EXPANDED_WORLD_BUNDLE.coreBuildings;
+export const CORE_STREET_LAMPS: StreetLamp[] = EXPANDED_WORLD_BUNDLE.coreStreetLamps;
+export const CORE_PALM_TREES: PalmTreeSpot[] = EXPANDED_WORLD_BUNDLE.corePalmTrees;
+export const PROCEDURAL_ROADS: RoadSegment[] = EXPANDED_WORLD_BUNDLE.generated.roads;
+export const PROCEDURAL_BUILDINGS: BuildingRect[] = EXPANDED_WORLD_BUNDLE.generated.buildings;
+export const PROCEDURAL_STREET_LAMPS: StreetLamp[] = EXPANDED_WORLD_BUNDLE.generated.streetLamps;
+export const PROCEDURAL_PALM_TREES: PalmTreeSpot[] = EXPANDED_WORLD_BUNDLE.generated.palmTrees;
+export const MARINA_BEACH_SLICE: MarinaBeachVerticalSlice =
+  EXPANDED_WORLD_BUNDLE.generated.marinaBeachSlice;
+export const PROCEDURAL_TYPOLOGY_COUNTS = EXPANDED_WORLD_BUNDLE.generated.typologyCounts;
+export { loadMarinaMap };
 
 export const WORLD_WIDTH = MARINA_MAP.width;
 export const WORLD_HEIGHT = MARINA_MAP.height;
