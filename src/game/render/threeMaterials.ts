@@ -314,10 +314,10 @@ function createGroundPbr(district: DistrictId, anisotropy: number): GroundPbrSet
   const height = new Float32Array(size * size);
 
   const palettes: Record<DistrictId, { base: [number, number, number]; alt: [number, number, number] }> = {
-    harbour_row: { base: [44, 52, 60], alt: [38, 46, 54] },
-    old_town: { base: [68, 56, 50], alt: [58, 48, 43] },
-    film_street: { base: [52, 50, 62], alt: [44, 43, 54] },
-    marina_hills: { base: [62, 68, 64], alt: [54, 60, 56] },
+    harbour_row: { base: [78, 84, 88], alt: [68, 74, 79] },
+    old_town: { base: [112, 92, 78], alt: [98, 80, 68] },
+    film_street: { base: [86, 82, 94], alt: [76, 72, 84] },
+    marina_hills: { base: [104, 108, 96], alt: [92, 96, 86] },
   };
   const pal = palettes[district];
 
@@ -338,7 +338,7 @@ function createGroundPbr(district: DistrictId, anisotropy: number): GroundPbrSet
       const noise = tileFbm(u, v, 16, 3, 21 + district.length * 7);
       const damp = tileFbm(u, v, 4, 2, 53);
       const col = (tx + ty) % 2 === 0 ? pal.base : pal.alt;
-      const shade = isSeam ? 0.62 : 0.88 + noise * 0.24 - (damp > 0.6 ? 0.14 : 0);
+      const shade = isSeam ? 0.56 : 0.86 + noise * 0.26 - (damp > 0.62 ? 0.14 : 0);
 
       const idx = (y * size + x) * 4;
       img.data[idx] = Math.min(255, Math.round(col[0] * shade));
@@ -346,14 +346,86 @@ function createGroundPbr(district: DistrictId, anisotropy: number): GroundPbrSet
       img.data[idx + 2] = Math.min(255, Math.round(col[2] * shade));
       img.data[idx + 3] = 255;
 
-      const rough = isSeam ? 0.95 : damp > 0.62 ? 0.22 : 0.76 + (noise - 0.5) * 0.14;
-      const rb = Math.round(Math.max(0.08, Math.min(0.98, rough)) * 255);
+      const rough = isSeam ? 0.96 : damp > 0.62 ? 0.34 : 0.8 + (noise - 0.5) * 0.14;
+      const rb = Math.round(Math.max(0.14, Math.min(0.98, rough)) * 255);
       rimg.data[idx] = rb;
       rimg.data[idx + 1] = rb;
       rimg.data[idx + 2] = rb;
       rimg.data[idx + 3] = 255;
 
-      height[y * size + x] = isSeam ? 0.1 : 0.65 + noise * 0.35;
+      height[y * size + x] = isSeam ? 0.08 : 0.65 + noise * 0.35;
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  rctx.putImageData(rimg, 0, 0);
+
+  return {
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(height, size, 3.4, anisotropy),
+  };
+}
+
+/**
+ * 1987 Madras municipal flagstone sidewalk + weathered ochre/granite slabs & kerb trim.
+ * Replaces sterile flat-grey sidewalks with crisp paving slab relief and tactile surface grit.
+ */
+function createSidewalkCurbPbr(anisotropy: number): GroundPbrSet {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const height = new Float32Array(size * size);
+  const img = ctx.createImageData(size, size);
+  const rimg = rctx.createImageData(size, size);
+
+  const slabW = 64;
+  const slabH = 64;
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const row = Math.floor(y / slabH);
+    const offset = (row & 1) * (slabW >> 1);
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const sx = (x + offset) % slabW;
+      const sy = y % slabH;
+      const colIdx = Math.floor((x + offset) / slabW);
+      const isJoint = sx <= 2 || sy <= 2;
+      const isBevel = !isJoint && (sx <= 4 || sy <= 4 || sx >= slabW - 2 || sy >= slabH - 2);
+
+      const grain = tileFbm(u, v, 24, 3, 131);
+      const stain = tileFbm(u, v, 6, 2, 197);
+      const slabVar = ((colIdx * 17 + row * 31) % 5) * 4 - 8;
+
+      // Warm weathered Madras concrete stone (never sterile clinical white)
+      let rCol = 114 + slabVar + (grain - 0.5) * 20 - stain * 14;
+      let gCol = 109 + slabVar + (grain - 0.5) * 19 - stain * 14;
+      let bCol = 101 + slabVar + (grain - 0.5) * 18 - stain * 12;
+
+      if (isJoint) {
+        rCol *= 0.48;
+        gCol *= 0.48;
+        bCol *= 0.48;
+      } else if (isBevel) {
+        rCol *= 0.9;
+        gCol *= 0.9;
+        bCol *= 0.9;
+      }
+
+      const idx = (y * size + x) * 4;
+      img.data[idx] = Math.max(24, Math.min(220, Math.round(rCol)));
+      img.data[idx + 1] = Math.max(24, Math.min(220, Math.round(gCol)));
+      img.data[idx + 2] = Math.max(24, Math.min(220, Math.round(bCol)));
+      img.data[idx + 3] = 255;
+
+      const rough = isJoint ? 0.96 : 0.84 + (grain - 0.5) * 0.12 - stain * 0.12;
+      const rb = Math.round(Math.max(0.42, Math.min(0.98, rough)) * 255);
+      rimg.data[idx] = rb;
+      rimg.data[idx + 1] = rb;
+      rimg.data[idx + 2] = rb;
+      rimg.data[idx + 3] = 255;
+
+      height[y * size + x] = isJoint ? 0.08 : isBevel ? 0.55 : 0.78 + grain * 0.22;
     }
   }
 
@@ -364,6 +436,76 @@ function createGroundPbr(district: DistrictId, anisotropy: number): GroundPbrSet
     map: finalizeCanvasTexture(c, anisotropy, true, true),
     roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
     normalMap: buildNormalTexture(height, size, 3.2, anisotropy),
+  };
+}
+
+/**
+ * 1987 Madras ground-floor commercial shopfront podium texture:
+ * Plastered masonry pilasters, corrugated steel rolling shutters, wooden transom beams & weathered plinth.
+ */
+function createShopfrontPodiumPbr(anisotropy: number): GroundPbrSet {
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  const [rc, rctx] = makeCanvas(size, size);
+  const height = new Float32Array(size * size);
+
+  // Base warm plastered masonry wall
+  ctx.fillStyle = '#4a4642';
+  ctx.fillRect(0, 0, size, size);
+  rctx.fillStyle = '#d4d4d4';
+  rctx.fillRect(0, 0, size, size);
+  height.fill(0.75);
+
+  // Lower damp granite street plinth (bottom 22% of facade)
+  ctx.fillStyle = '#2d3136';
+  ctx.fillRect(0, 206, size, 50);
+  // Upper lintel beam & terracotta signage frieze
+  ctx.fillStyle = '#5c4e43';
+  ctx.fillRect(0, 0, size, 34);
+  ctx.fillStyle = '#24292e';
+  ctx.fillRect(0, 34, size, 8);
+
+  // Two commercial shop bays with corrugated steel rolling shutters & framed display doorways
+  const bays = [16, 140];
+  for (let b = 0; b < bays.length; b++) {
+    const bx = bays[b];
+    const bw = 100;
+    const by = 48;
+    const bh = 166;
+    // Recessed dark frame
+    ctx.fillStyle = '#1b2026';
+    ctx.fillRect(bx - 4, by - 4, bw + 8, bh + 4);
+    // Corrugated steel shutter (painted faded teal-grey or dusty blue-slate)
+    ctx.fillStyle = b === 0 ? '#394c54' : '#4a433b';
+    ctx.fillRect(bx, by, bw, bh);
+    rctx.fillStyle = '#929292';
+    rctx.fillRect(bx, by, bw, bh);
+
+    // Horizontal corrugated shutter ribs
+    for (let ry = by + 4; ry < by + bh; ry += 8) {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.fillRect(bx, ry, bw, 3);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillRect(bx, ry + 3, bw, 2);
+      for (let py = ry; py < Math.min(size, ry + 8); py++) {
+        const hv = py - ry < 3 ? 0.28 : 0.62;
+        for (let px = bx; px < Math.min(size, bx + bw); px++) {
+          height[py * size + px] = hv;
+        }
+      }
+    }
+
+    // Small glowing shop transom glass panel above shutter
+    ctx.fillStyle = '#38464f';
+    ctx.fillRect(bx + 6, by + 6, bw - 12, 16);
+    ctx.fillStyle = '#6c7c85';
+    ctx.fillRect(bx + 10, by + 10, bw - 20, 8);
+  }
+
+  return {
+    map: finalizeCanvasTexture(c, anisotropy, true, true),
+    roughnessMap: finalizeCanvasTexture(rc, anisotropy, true, false),
+    normalMap: buildNormalTexture(height, size, 3.0, anisotropy),
   };
 }
 
@@ -962,11 +1104,19 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     })
   );
 
+  const sidewalkPbr = createSidewalkCurbPbr(maxAnisotropy);
+  trackTex(sidewalkPbr.map);
+  trackTex(sidewalkPbr.roughnessMap);
+  trackTex(sidewalkPbr.normalMap);
   const curbMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x5c6670,
-      roughness: 0.86,
-      metalness: 0.04,
+      map: sidewalkPbr.map,
+      roughnessMap: sidewalkPbr.roughnessMap,
+      normalMap: sidewalkPbr.normalMap,
+      normalScale: new THREE.Vector2(0.75, 0.75),
+      roughness: 0.88,
+      metalness: 0.03,
+      envMapIntensity: 0.45,
     })
   );
   const seawallMat = trackMat(
@@ -983,18 +1133,27 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
       metalness: 0.02,
     })
   );
+  const podiumPbr = createShopfrontPodiumPbr(maxAnisotropy);
+  trackTex(podiumPbr.map);
+  trackTex(podiumPbr.roughnessMap);
+  trackTex(podiumPbr.normalMap);
   const podiumMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x262e36,
-      roughness: 0.72,
-      metalness: 0.14,
+      map: podiumPbr.map,
+      roughnessMap: podiumPbr.roughnessMap,
+      normalMap: podiumPbr.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughness: 0.78,
+      metalness: 0.12,
+      envMapIntensity: 0.55,
     })
   );
   const concreteDetailMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x67727c,
-      roughness: 0.82,
-      metalness: 0.08,
+      roughness: 0.84,
+      metalness: 0.06,
+      envMapIntensity: 0.45,
     })
   );
 
@@ -1282,22 +1441,23 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     clockHours: number
   ): void => {
     const wet = Math.max(0, Math.min(1, wetness));
-    // Wet monsoon roads turn mirror-slick inside puddles while preserving coarse aggregate sheen
+    // Wet monsoon roads turn slick inside puddles while staying dark and crisp under daylight sun
     const roadRough = 0.86 - wet * 0.42;
     roadMatH.roughness = roadRough;
     roadMatV.roughness = roadRough;
-    roadMatH.clearcoat = 0.15 + wet * 0.85;
-    roadMatV.clearcoat = 0.15 + wet * 0.85;
-    roadMatH.envMapIntensity = 0.85 + wet * 0.95;
-    roadMatV.envMapIntensity = 0.85 + wet * 0.95;
+    roadMatH.clearcoat = 0.08 + wet * 0.68;
+    roadMatV.clearcoat = 0.08 + wet * 0.68;
+    roadMatH.envMapIntensity = 0.42 + wet * 0.62;
+    roadMatV.envMapIntensity = 0.42 + wet * 0.62;
 
     // Animated coastal ocean waves & normal drift
     oceanTimeUniform.value = worldTime;
     oceanNormal.offset.x = (worldTime * 0.018) % 1;
     oceanNormal.offset.y = (worldTime * 0.011 + Math.sin(worldTime * 0.3) * 0.015) % 1;
 
-    // Window emissive glow ramps up naturally at dusk & night
-    const winGlow = 0.12 + Math.max(0, Math.min(1, nightStrength)) * 1.18;
+    // Window emissive glow stays practically off in daylight and ramps up smoothly at dusk & night
+    const nightNorm = Math.max(0, Math.min(1, (nightStrength - 0.22) / 0.78));
+    const winGlow = 0.02 + nightNorm * nightNorm * 1.18;
     for (const d of districts) {
       facadeMats[d].emissiveIntensity = winGlow;
     }

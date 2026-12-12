@@ -38,6 +38,7 @@ import {
   type GroundPitchRoll,
 } from '../world/terrainHeight';
 import { WorldChunkRenderer } from '../world/chunkStreamer';
+import { Interior3DManager } from '../world/interiors';
 import { CORE_CITY_BOUNDS } from '../world/worldCoords';
 import { Renderer, ViewportSize } from './renderer';
 import {
@@ -50,7 +51,9 @@ import {
   RenderDebugStats,
   resolveQualityPreset,
 } from './qualityPresets';
+import { computeDynamicCloudShadow } from '../systems/weatherAtmosphere';
 import { SkyAtmosphere } from './skyAtmosphere';
+import { Stage4AtmosphereFx } from './stage4AtmosphereFx';
 import { computeLunarPosition, SolarPosition } from './solarPosition';
 import { worldToMeters } from '../scale';
 import { createThreeMaterialLibrary, ThreeMaterialLibrary } from './threeMaterials';
@@ -228,6 +231,7 @@ export class ThreeRenderer implements Renderer {
   private readonly materials: ThreeMaterialLibrary;
   private readonly models: ThreeModelFactory;
   private readonly modelRegistry = new ModelRegistry();
+  private readonly interiors: Interior3DManager;
   private readonly envRT: THREE.WebGLRenderTarget | null = null;
 
   // Hardware GPU Post-Processing (Stage 2 GTAO + Wet SSR + Stage 3 VolFog/GodRays + HDR Bloom + AgX + FXAA + Grade)
@@ -262,8 +266,9 @@ export class ThreeRenderer implements Renderer {
   private viewH = 720;
   private disposed = false;
 
-  // Lighting & Physical Atmosphere (Stage 1: 3-Cascade CSM, 100+ Night City Lights, Irradiance Probes)
+  // Lighting & Physical Atmosphere (Stage 1 + Stage 4 Weather/Clouds/Lightning/Splashes/Mist)
   private readonly skyAtmosphere: SkyAtmosphere;
+  private readonly atmosphereFx: Stage4AtmosphereFx;
   private readonly fog: THREE.FogExp2;
   private readonly csmRig: CsmShadowRig;
   private readonly rimLight: THREE.DirectionalLight;
@@ -281,6 +286,10 @@ export class ThreeRenderer implements Renderer {
   private smoothFrameMs = 16.67;
   private lastActiveLightCount = 0;
   private lastProbeZoneName = 'OFF';
+  private lastWeatherLabel = 'Clear Coast';
+  private lastCloudCover = 0;
+  private lastWetness = 0;
+  private lastWindKmh = 12;
   private lastPlayerX = 0;
   private lastPlayerZ = 0;
   private lastSolar: SolarPosition | null = null;
@@ -416,6 +425,13 @@ export class ThreeRenderer implements Renderer {
     // Physical Atmospheric Scattering Sky + Monsoon Cloud Deck + Night Stars & Moon
     this.skyAtmosphere = new SkyAtmosphere();
     this.scene.add(this.skyAtmosphere.group);
+    this.atmosphereFx = new Stage4AtmosphereFx({
+      rainSplashesEnabled: this.activeQuality.rainSplashesEnabled && !this.isSoftwareGl,
+      maxRainSplashes: this.isSoftwareGl ? 0 : this.activeQuality.maxRainSplashes,
+      coastalMistEnabled: this.activeQuality.coastalMistEnabled && !this.isSoftwareGl,
+      lightningBoltsEnabled: this.activeQuality.lightningBoltsEnabled && !this.isSoftwareGl,
+    });
+    this.scene.add(this.atmosphereFx.group);
 
     // Stage 1 Physically Grounded Outdoor Lighting Rig:
     // Hemisphere Sky/Ground Bounce + Regional Shadow-Fill Ambient + 3-Cascade CSM Sun/Moon + Coastal Rim
@@ -448,8 +464,9 @@ export class ThreeRenderer implements Renderer {
     this.nightLights = new NightCityLightSystem(this.scene);
     this.nightLights.setEnabled(this.activeQuality.nightCityLightsEnabled);
 
-    // Build detailed static 3D coastal city
+    // Build detailed static 3D coastal city & Stage 5 lazy 3D interiors
     this.buildStaticCity();
+    this.interiors = new Interior3DManager(this.scene);
 
     // Dedicated Player Rig (Kai — seamlessly upgrades to GLB if char_kai is preloaded)
     const kaiVar = resolveCharacterVariation(0, 'kai', false);
@@ -920,6 +937,7 @@ export class ThreeRenderer implements Renderer {
         return `${p.loadedCount}/${p.totalCatalogCount} GLB · L0:${c.lod0} L1:${c.lod1} L2:${c.lod2}`;
       })(),
       textureBudgetInfo: this.textureBudget.formatTelemetryLabel(),
+      weatherInfo: `${this.lastWeatherLabel} · ${Math.round(this.lastCloudCover * 100)}% cld · ${Math.round(this.lastWetness * 100)}% wet · ${Math.round(this.lastWindKmh)}km/h`,
     };
   }
 
@@ -1064,6 +1082,12 @@ export class ThreeRenderer implements Renderer {
       this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
     }
     this.textureBudget.setBudgetMb(this.activeQuality.textureMemoryBudgetMb);
+    this.atmosphereFx.setConfig({
+      rainSplashesEnabled: this.activeQuality.rainSplashesEnabled && !this.isSoftwareGl,
+      maxRainSplashes: this.isSoftwareGl ? 0 : this.activeQuality.maxRainSplashes,
+      coastalMistEnabled: this.activeQuality.coastalMistEnabled && !this.isSoftwareGl,
+      lightningBoltsEnabled: this.activeQuality.lightningBoltsEnabled && !this.isSoftwareGl,
+    });
     this.chunkStreamer.setQuality(
       this.activeQuality.chunkLoadRadius,
       this.activeQuality.terrainSegmentsPerChunk,
@@ -1131,7 +1155,7 @@ export class ThreeRenderer implements Renderer {
       const segX = r.orientation === 'h' ? Math.max(4, Math.ceil(r.w / 160)) : 2;
       const segZ = r.orientation === 'v' ? Math.max(4, Math.ceil(r.h / 160)) : 2;
 
-      const curbGeo = this.trackGeo(new THREE.PlaneGeometry(r.w + 18, r.h + 18, segX, segZ));
+      const curbGeo = this.trackGeo(new THREE.PlaneGeometry(r.w + 26, r.h + 26, segX, segZ));
       curbGeo.rotateX(-Math.PI / 2);
       const cPos = curbGeo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < cPos.count; i++) {
@@ -1140,6 +1164,12 @@ export class ThreeRenderer implements Renderer {
         cPos.setY(i, getGroundHeight(wx, wz) + 0.48);
       }
       curbGeo.computeVertexNormals();
+      const cUv = curbGeo.attributes.uv;
+      const cRepX = Math.max(1, (r.w + 26) / 48);
+      const cRepY = Math.max(1, (r.h + 26) / 48);
+      for (let i = 0; i < cUv.count; i++) {
+        cUv.setXY(i, cUv.getX(i) * cRepX, cUv.getY(i) * cRepY);
+      }
       const curb = new THREE.Mesh(curbGeo, this.materials.curbMat);
       curb.position.set(rCx, 0, rCz);
       curb.receiveShadow = true;
@@ -1169,7 +1199,7 @@ export class ThreeRenderer implements Renderer {
       this.scene.add(roadMesh);
     }
 
-    // Pedestrian Zebra Crosswalks at Core H/V road intersections
+    // Pedestrian Zebra Crosswalks on ALL 4 sides of Core H/V road intersections
     const cwGeo = this.trackGeo(new THREE.PlaneGeometry(24, 96));
     cwGeo.rotateX(-Math.PI / 2);
     const cwMatrices: THREE.Matrix4[] = [];
@@ -1178,6 +1208,7 @@ export class ThreeRenderer implements Renderer {
         const ix = vr.x + vr.w / 2;
         const iz = hr.y + hr.h / 2;
         if (ix >= hr.x && ix <= hr.x + hr.w && iz >= vr.y && iz <= vr.y + vr.h) {
+          // West & East crosswalks across horizontal road
           _dummy.position.set(vr.x - 16, getGroundHeight(vr.x - 16, iz) + 1.05, iz);
           _dummy.rotation.set(0, 0, 0);
           _dummy.scale.set(1, hr.h / 96, 1);
@@ -1185,6 +1216,17 @@ export class ThreeRenderer implements Renderer {
           cwMatrices.push(_dummy.matrix.clone());
 
           _dummy.position.set(vr.x + vr.w + 16, getGroundHeight(vr.x + vr.w + 16, iz) + 1.05, iz);
+          _dummy.updateMatrix();
+          cwMatrices.push(_dummy.matrix.clone());
+
+          // North & South crosswalks across vertical road
+          _dummy.position.set(ix, getGroundHeight(ix, hr.y - 16) + 1.05, hr.y - 16);
+          _dummy.rotation.set(0, Math.PI / 2, 0);
+          _dummy.scale.set(1, vr.w / 96, 1);
+          _dummy.updateMatrix();
+          cwMatrices.push(_dummy.matrix.clone());
+
+          _dummy.position.set(ix, getGroundHeight(ix, hr.y + hr.h + 16) + 1.05, hr.y + hr.h + 16);
           _dummy.updateMatrix();
           cwMatrices.push(_dummy.matrix.clone());
         }
@@ -1203,17 +1245,29 @@ export class ThreeRenderer implements Renderer {
     const tankPositions: Array<{ x: number; y: number; z: number }> = [];
     const penthousePositions: Array<{ x: number; y: number; z: number; sx: number; sz: number }> = [];
     const awningPositions: Array<{ x: number; y: number; z: number; w: number; rotY: number; color: number }> = [];
+    const planterPositions: Array<{ x: number; y: number; z: number }> = [];
 
-    for (const b of CORE_BUILDINGS) {
+    for (let bIdx = 0; bIdx < CORE_BUILDINGS.length; bIdx++) {
+      const b = CORE_BUILDINGS[bIdx];
       const h = 82 + b.heightOffset * 4.6;
       const cx = b.x + b.w / 2;
       const cz = b.y + b.h / 2;
       const groundY = getGroundHeight(cx, cz);
 
-      // Ground-floor dark concrete/stone commercial podium (embedded 14 wu into slopes so corners never float)
+      // Ground-floor Madras shopfront commercial podium (tiled shutter UVs, embedded 14 wu into slopes)
       const podH = 22;
       const embed = 14;
       const podGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 2.5, podH + embed, b.h + 2.5));
+      const pUv = podGeo.attributes.uv;
+      const pNorm = podGeo.attributes.normal;
+      for (let i = 0; i < pUv.count; i++) {
+        const nx = Math.abs(pNorm.getX(i));
+        const ny = Math.abs(pNorm.getY(i));
+        if (ny < 0.5) {
+          const spanW = nx > 0.5 ? b.h : b.w;
+          pUv.setXY(i, pUv.getX(i) * Math.max(1, Math.round(spanW / 54)), pUv.getY(i));
+        }
+      }
       const podMesh = new THREE.Mesh(podGeo, this.materials.podiumMat);
       podMesh.position.set(cx, groundY - embed + (podH + embed) / 2, cz);
       podMesh.castShadow = cast;
@@ -1274,9 +1328,15 @@ export class ThreeRenderer implements Renderer {
         }
       }
 
-      // Ground-floor shop awnings for tea stalls & landmark buildings
-      if (b.isTeaStall || b.neonSign) {
-        const awColor = b.isTeaStall ? 0xa63c2e : b.district === 'film_street' ? 0x26486e : 0x285449;
+      // Ground-floor shop awnings & sidewalk planters along Madras streets
+      if (b.isTeaStall || b.neonSign || bIdx % 2 === 0) {
+        const awColor = b.isTeaStall
+          ? 0xa63c2e
+          : b.district === 'film_street'
+            ? 0x26486e
+            : b.district === 'old_town'
+              ? 0x8f5129
+              : 0x285449;
         awningPositions.push({
           x: cx,
           y: groundY + 19.5,
@@ -1285,6 +1345,12 @@ export class ThreeRenderer implements Renderer {
           rotY: 0,
           color: awColor,
         });
+      }
+      if (b.w >= 95 && bIdx % 2 === 1) {
+        planterPositions.push(
+          { x: b.x + 12, y: getGroundHeight(b.x + 12, b.y + b.h + 11), z: b.y + b.h + 11 },
+          { x: b.x + b.w - 12, y: getGroundHeight(b.x + b.w - 12, b.y + b.h + 11), z: b.y + b.h + 11 }
+        );
       }
 
       // Glowing 1987 Dual-Script Neon Sign mounted inside a dark steel lightbox frame
@@ -1400,6 +1466,38 @@ export class ThreeRenderer implements Renderer {
       if (awInst.instanceColor) awInst.instanceColor.needsUpdate = true;
       awInst.computeBoundingSphere();
       this.scene.add(awInst);
+    }
+    if (planterPositions.length > 0 && !this.isSoftwareGl) {
+      const boxGeo = this.trackGeo(new THREE.BoxGeometry(14, 7.5, 10));
+      const boxMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x7a6855, roughness: 0.9, metalness: 0.02 })
+      );
+      const shrubGeo = this.trackGeo(new THREE.IcosahedronGeometry(6.8, 1));
+      const shrubMat = this.trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x2c6139, roughness: 0.86, metalness: 0.02 })
+      );
+      const boxInst = new THREE.InstancedMesh(boxGeo, boxMat, planterPositions.length);
+      const shrubInst = new THREE.InstancedMesh(shrubGeo, shrubMat, planterPositions.length);
+      boxInst.receiveShadow = true;
+      shrubInst.castShadow = cast;
+      planterPositions.forEach((p, idx) => {
+        _dummy.position.set(p.x, p.y + 3.8, p.z);
+        _dummy.rotation.set(0, 0, 0);
+        _dummy.scale.set(1, 1, 1);
+        _dummy.updateMatrix();
+        boxInst.setMatrixAt(idx, _dummy.matrix);
+
+        _dummy.position.set(p.x, p.y + 9.2, p.z);
+        _dummy.rotation.set(0, idx * 1.1, 0);
+        _dummy.scale.set(1.15, 0.82, 0.95);
+        _dummy.updateMatrix();
+        shrubInst.setMatrixAt(idx, _dummy.matrix);
+      });
+      boxInst.instanceMatrix.needsUpdate = true;
+      shrubInst.instanceMatrix.needsUpdate = true;
+      boxInst.computeBoundingSphere();
+      shrubInst.computeBoundingSphere();
+      this.scene.add(boxInst, shrubInst);
     }
 
     // 5. Realistic Curved Coconut Palm Trees in Core Districts (Procedural palms streamed per chunk)
@@ -1959,11 +2057,15 @@ export class ThreeRenderer implements Renderer {
         : env.nightLightStrength * (0.45 + env.wetness * 0.28);
     }
     if (this.lampLensMat) {
-      this.lampLensMat.emissiveIntensity = 0.2 + env.nightLightStrength * 2.4;
+      const lampOn = Math.max(0, (env.nightLightStrength - 0.24) / 0.76);
+      this.lampLensMat.emissiveIntensity = lampOn * 2.2;
     }
     if (this.bloomPass) {
+      const nightGlow = Math.max(0, (env.nightLightStrength - 0.22) / 0.78);
+      // High threshold during daylight prevents sunlit clothing, cars, or wet asphalt from blooming white
+      this.bloomPass.threshold = 1.28 - nightGlow * 0.36;
       this.bloomPass.strength =
-        (0.24 + env.nightLightStrength * 0.2) * this.activeQuality.bloomStrengthScale;
+        (0.08 + nightGlow * 0.30) * this.activeQuality.bloomStrengthScale;
     }
 
     // 2. Sync Realistic 3D Vehicles with Distance LODs, Suspension Pitch/Roll, Damage & RHD Drivers
@@ -2042,6 +2144,10 @@ export class ThreeRenderer implements Renderer {
       const forwardSign = v.vx * Math.cos(vAngle) + v.vy * Math.sin(vAngle) >= -5 ? 1 : -1;
       const signedSpd = spd * forwardSign;
       const hpRatio = Math.max(0, Math.min(1, v.hp / Math.max(1, v.maxHp)));
+
+      // Smooth swinging front door open/close driven by vehicle enter/exit timer
+      const targetDoorOpen = (v.doorOpenTimer ?? 0) > 0 ? Math.min(1, (v.doorOpenTimer ?? 0) * 2.2) : 0;
+      rig.doorOpenAmount = (rig.doorOpenAmount ?? 0) + (targetDoorOpen - (rig.doorOpenAmount ?? 0)) * Math.min(1, dt * 11);
 
       // Second-order spring-damper vehicle suspension (staggered cadence at LOD1/LOD2 for CPU savings)
       if (isPlayerVeh || shouldUpdateEntityAnimation(lod, this.renderFrameIndex, v.id)) {
@@ -2274,6 +2380,8 @@ export class ThreeRenderer implements Renderer {
           isPanicking: npc.pedState === 'flee',
           isCallingPolice: npc.pedState === 'call_police',
           hasUmbrella: Boolean(npc.hasUmbrella),
+          twoHandedWeapon: npc.weapon === 'shotgun' || npc.weapon === 'smg',
+          socialActivity: npc.socialActivity,
           dt: dtScaled,
         });
       }
@@ -2360,8 +2468,10 @@ export class ThreeRenderer implements Renderer {
         this.playerRig.pantsMat.color.setHex(pal.pants);
       }
 
+      this.interiors.sync(state.activeInterior ?? null);
       this.playerRig.group.visible = true;
-      this.playerRig.group.position.set(px, getGroundHeight(px, py) + 0.9, py);
+      const pGroundY = state.activeInterior ? 0.0 : getGroundHeight(px, py);
+      this.playerRig.group.position.set(px, pGroundY + 0.9, py);
       this.playerRig.group.rotation.y = -pAngle;
 
       const pSpd = Math.hypot(p.vx, p.vy);
@@ -2378,6 +2488,7 @@ export class ThreeRenderer implements Renderer {
         isPanicking: false,
         isCallingPolice: false,
         hasUmbrella: false,
+        twoHandedWeapon: p.weapon === 'shotgun' || p.weapon === 'smg',
         dt,
       });
 
@@ -2393,6 +2504,7 @@ export class ThreeRenderer implements Renderer {
       this.playerRig.ringMat.color.setHex(0x00e5ff);
       this.playerRig.ringMat.opacity = 0.85;
     } else {
+      this.interiors.sync(state.activeInterior ?? null);
       this.playerRig.group.visible = false;
     }
 
@@ -2841,6 +2953,15 @@ export class ThreeRenderer implements Renderer {
 
   private updateAtmosphereAndLights(state: RenderWorldState, alpha: number, dt: number): void {
     const env = state.environment;
+    const reducedFlashing = Boolean(state.settings.reducedFlashing);
+
+    // Monsoon storm lightning sky illumination (strictly disabled when reducedFlashing is enabled)
+    const lightning = evaluateMonsoonLightning(
+      env.weather,
+      state.worldTime,
+      reducedFlashing
+    );
+
     const skyState = this.skyAtmosphere.update(
       env.clockHours,
       env.weather,
@@ -2848,18 +2969,24 @@ export class ThreeRenderer implements Renderer {
       this.camera.position,
       this.renderer,
       this.scene,
-      this.activeQuality.dynamicSkyIbl && !this.isSoftwareGl
+      this.activeQuality.dynamicSkyIbl && !this.isSoftwareGl,
+      env.cloudCover,
+      lightning
     );
     this.lastSolar = skyState.solar;
+    this.lastWeatherLabel = env.weatherLabel;
+    this.lastCloudCover = env.cloudCover ?? (env.weather === 'heavy_monsoon' ? 0.96 : env.weather === 'drizzle' ? 0.64 : 0.24);
+    this.lastWetness = env.wetness;
+    this.lastWindKmh = env.windSpeedKmh ?? 12;
 
-    // Horizon fog matched to physical atmospheric scattering sky
+    // Horizon fog matched to physical atmospheric scattering sky & smooth coastal humidity
+    // Keep daytime visibility crisp and vibrant; thicken slightly only during heavy monsoon squalls
     this.fog.color.setHex(skyState.fogColorHex);
+    const humidity = env.fogHumidity ?? (env.weather === 'heavy_monsoon' ? 0.94 : env.weather === 'drizzle' ? 0.62 : 0.28);
+    const dayClarity = skyState.solar.daylight;
     this.fog.density =
-      env.weather === 'heavy_monsoon'
-        ? 0.00078
-        : env.weather === 'drizzle'
-          ? 0.00062
-          : 0.00046;
+      (0.00016 + (1 - dayClarity) * 0.00016) +
+      humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
 
     // Auto-exposure eye adaptation
     this.renderer.toneMappingExposure = THREE.MathUtils.damp(
@@ -2867,13 +2994,6 @@ export class ThreeRenderer implements Renderer {
       skyState.exposure,
       2.5,
       dt
-    );
-
-    // Monsoon storm lightning sky illumination (strictly disabled when reducedFlashing is enabled)
-    const lightning = evaluateMonsoonLightning(
-      env.weather,
-      state.worldTime,
-      Boolean(state.settings.reducedFlashing)
     );
 
     const focusX =
@@ -2887,6 +3007,15 @@ export class ThreeRenderer implements Renderer {
     this.lastFocusX = focusX;
     this.lastFocusZ = focusZ;
 
+    // Stage 4: Rolling cumulus/monsoon cloud-shadow sun modulation (Med/High/Ultra only)
+    const cloudShadow =
+      this.activeQuality.cloudShadowsEnabled && skyState.solar.daylight > 0.14
+        ? computeDynamicCloudShadow(focusX, focusZ, state.worldTime, this.lastCloudCover)
+        : 1.0;
+
+    // Calibrated IBL scale: keeps daytime PBR reflections rich without overpowering direct sunlight
+    const timeEnvBase = 0.28 + (1 - skyState.solar.daylight) * 0.36;
+
     // Stage 1 Regional Irradiance Probes + Hemisphere Bounce & Shadow-Fill Ambient
     this.hemiLight.color.setHex(lightning > 0.25 ? 0xdbeeff : skyState.hemiSkyHex);
     if (this.activeQuality.irradianceProbesEnabled) {
@@ -2899,7 +3028,7 @@ export class ThreeRenderer implements Renderer {
         MADRAS_IRRADIANCE_ZONES,
         this.irradianceScratch
       );
-      const targetHemiInt = (skyState.hemiIntensity + lightning * 1.45) * this.irradianceScratch.skyOcclusion;
+      const targetHemiInt = (skyState.hemiIntensity + lightning * 1.15) * this.irradianceScratch.skyOcclusion;
       this.hemiLight.intensity = THREE.MathUtils.damp(this.hemiLight.intensity, targetHemiInt, 4.5, dt);
       _color.setRGB(
         this.irradianceScratch.groundTint.r,
@@ -2913,24 +3042,25 @@ export class ThreeRenderer implements Renderer {
         this.irradianceScratch.ambientColor.g,
         this.irradianceScratch.ambientColor.b
       );
+      const dayAmbScale = 0.55 + (1 - skyState.solar.daylight) * 0.45;
       this.ambientFillLight.intensity = THREE.MathUtils.damp(
         this.ambientFillLight.intensity,
-        this.irradianceScratch.ambientIntensity,
+        this.irradianceScratch.ambientIntensity * dayAmbScale,
         4.5,
         dt
       );
       this.scene.environmentIntensity = THREE.MathUtils.damp(
         this.scene.environmentIntensity,
-        this.irradianceScratch.envIntensityScale,
+        this.irradianceScratch.envIntensityScale * timeEnvBase,
         4.0,
         dt
       );
       this.lastProbeZoneName = this.irradianceScratch.activeZoneName;
     } else {
-      this.hemiLight.intensity = skyState.hemiIntensity + lightning * 1.45;
+      this.hemiLight.intensity = skyState.hemiIntensity + lightning * 1.15;
       this.hemiLight.groundColor.setHex(skyState.hemiGroundHex);
       this.ambientFillLight.intensity = 0;
-      this.scene.environmentIntensity = 1.0;
+      this.scene.environmentIntensity = timeEnvBase;
       this.lastProbeZoneName = 'OFF';
     }
 
@@ -2945,7 +3075,7 @@ export class ThreeRenderer implements Renderer {
     this.lastSunDirY = ky;
     this.lastSunDirZ = kz;
     this.lastSunColorHex = lightning > 0.25 ? 0xeef6ff : skyState.sunLightHex;
-    this.lastSunIntensity = skyState.sunIntensity + lightning * 2.2;
+    this.lastSunIntensity = skyState.sunIntensity * cloudShadow + lightning * 2.2;
 
     // Cool coastal ocean rim backlight opposite the sun/moon (gives crisp night-time character/car rim highlights!)
     this.rimLight.position.set(focusX - kx * 340, 175, focusZ - kz * 340);
@@ -2953,6 +3083,23 @@ export class ThreeRenderer implements Renderer {
     this.rimLight.target.updateMatrixWorld();
     this.rimLight.color.setHex(useMoon ? 0x7cb8e8 : 0x89b4d9);
     this.rimLight.intensity = 0.26 + (1 - skyState.solar.daylight) * 0.46;
+
+    // Stage 4: 3D Lightning Bolts, Terrain-Conformed Rain Splash Rings & Coastal Sea-Spray Mist
+    this.atmosphereFx.update({
+      focusX,
+      focusZ,
+      cameraX: this.camera.position.x,
+      cameraZ: this.camera.position.z,
+      worldTime: state.worldTime,
+      rainDensity: env.rainDensity,
+      windSpeedKmh: this.lastWindKmh,
+      windAngleRad: env.windAngleRad ?? 2.52,
+      lightningIntensity: lightning,
+      stormCellAzimuthRad: env.stormCellAzimuthRad ?? 0.85,
+      fogColorHex: skyState.fogColorHex,
+      daylight: skyState.solar.daylight,
+      reducedFlashing,
+    });
   }
 
   private updateViceCamera(
@@ -3089,7 +3236,8 @@ export class ThreeRenderer implements Renderer {
       }
     }
 
-    const anchorElev = inVehicle ? playerVehElev : getGroundHeight(px, py);
+    const activeInterior = state.activeInterior;
+    const anchorElev = activeInterior ? 0 : inVehicle ? playerVehElev : getGroundHeight(px, py);
     const pose = computeChaseCameraPose(
       {
         anchorX: px,
@@ -3104,40 +3252,65 @@ export class ThreeRenderer implements Renderer {
       _chasePose
     );
 
-    const eyeGroundY = getGroundHeight(pose.eyeX, pose.eyeZ);
-    const minGroundY = Math.max(
-      MIN_CAMERA_GROUND_CLEARANCE,
-      anchorElev + MIN_CAMERA_GROUND_CLEARANCE,
-      eyeGroundY + MIN_CAMERA_GROUND_CLEARANCE
-    );
-    const nearbyBuildings = BUILDING_GRID.queryRect(
-      Math.min(px, pose.eyeX) - 64,
-      Math.min(py, pose.eyeZ) - 64,
-      Math.abs(pose.eyeX - px) + 128,
-      Math.abs(pose.eyeZ - py) + 128
-    );
-    const safeEye = resolveCameraBuildingCollision(
-      px,
-      py,
-      pose.eyeX,
-      pose.eyeY,
-      pose.eyeZ,
-      nearbyBuildings as readonly BuildingRect[],
-      _safeEye,
-      minGroundY
-    );
+    let dampedEyeX: number;
+    let dampedEyeZ: number;
+    let dampedEyeY: number;
+    let minGroundY: number;
 
-    // Asymmetric collision pull-in damping:
-    // Pull in fast (lambda=28) so camera never clips a facade; release smoothly (lambda=6.5) to prevent corner pop/jitter.
-    const collLambda = safeEye.pullbackT < this.smoothedCollisionT ? 28.0 : 6.5;
-    this.smoothedCollisionT = this.cameraInitialized
-      ? THREE.MathUtils.damp(this.smoothedCollisionT, safeEye.pullbackT, collLambda, dt)
-      : safeEye.pullbackT;
+    if (activeInterior) {
+      // Inside a 3D Madras interior cell: clamp cleanly within the room walls and beneath ceiling
+      minGroundY = MIN_CAMERA_GROUND_CLEARANCE;
+      const maxHalfW = activeInterior.roomWidth * 0.5 - 10;
+      const maxHalfD = activeInterior.roomDepth * 0.5 - 10;
+      const pull = 0.72;
+      const rawX = px + (pose.eyeX - px) * pull;
+      const rawZ = py + (pose.eyeZ - py) * pull;
+      dampedEyeX = Math.max(
+        activeInterior.originX - maxHalfW,
+        Math.min(activeInterior.originX + maxHalfW, rawX)
+      );
+      dampedEyeZ = Math.max(
+        activeInterior.originY - maxHalfD,
+        Math.min(activeInterior.originY + maxHalfD, rawZ)
+      );
+      dampedEyeY = Math.max(minGroundY, Math.min(48, pose.eyeY * 0.82));
+      this.smoothedCollisionT = 1;
+    } else {
+      const eyeGroundY = getGroundHeight(pose.eyeX, pose.eyeZ);
+      minGroundY = Math.max(
+        MIN_CAMERA_GROUND_CLEARANCE,
+        anchorElev + MIN_CAMERA_GROUND_CLEARANCE,
+        eyeGroundY + MIN_CAMERA_GROUND_CLEARANCE
+      );
+      const nearbyBuildings = BUILDING_GRID.queryRect(
+        Math.min(px, pose.eyeX) - 64,
+        Math.min(py, pose.eyeZ) - 64,
+        Math.abs(pose.eyeX - px) + 128,
+        Math.abs(pose.eyeZ - py) + 128
+      );
+      const safeEye = resolveCameraBuildingCollision(
+        px,
+        py,
+        pose.eyeX,
+        pose.eyeY,
+        pose.eyeZ,
+        nearbyBuildings as readonly BuildingRect[],
+        _safeEye,
+        minGroundY
+      );
 
-    const dampedEyeX = px + (pose.eyeX - px) * this.smoothedCollisionT;
-    const dampedEyeZ = py + (pose.eyeZ - py) * this.smoothedCollisionT;
-    const dampedLift = (1 - this.smoothedCollisionT) * 20;
-    const dampedEyeY = Math.max(minGroundY, pose.eyeY + dampedLift);
+      // Asymmetric collision pull-in damping:
+      // Pull in fast (lambda=28) so camera never clips a facade; release smoothly (lambda=6.5) to prevent corner pop/jitter.
+      const collLambda = safeEye.pullbackT < this.smoothedCollisionT ? 28.0 : 6.5;
+      this.smoothedCollisionT = this.cameraInitialized
+        ? THREE.MathUtils.damp(this.smoothedCollisionT, safeEye.pullbackT, collLambda, dt)
+        : safeEye.pullbackT;
+
+      dampedEyeX = px + (pose.eyeX - px) * this.smoothedCollisionT;
+      dampedEyeZ = py + (pose.eyeZ - py) * this.smoothedCollisionT;
+      const dampedLift = (1 - this.smoothedCollisionT) * 20;
+      dampedEyeY = Math.max(minGroundY, pose.eyeY + dampedLift);
+    }
 
     const reducedMotion = state.settings.screenShake === false;
     const footSpdRatio = inVehicle ? playerVehSpeedRatio : Math.min(1, footSpeed / 210);
@@ -3156,7 +3329,9 @@ export class ThreeRenderer implements Renderer {
       reducedMotion
     );
 
-    const finalEyeY = Math.max(minGroundY, dampedEyeY + shakeY + jitter.y);
+    const finalEyeY = activeInterior
+      ? Math.max(minGroundY, Math.min(50, dampedEyeY + shakeY * 0.4))
+      : Math.max(minGroundY, dampedEyeY + shakeY + jitter.y);
     _v1.set(dampedEyeX + shakeX + jitter.x, finalEyeY, dampedEyeZ);
     _v2.set(pose.targetX + shakeX * 0.35, pose.targetY + shakeY * 0.35, pose.targetZ);
 
@@ -3189,16 +3364,20 @@ export class ThreeRenderer implements Renderer {
   }
 
   private updateRain3D(state: RenderWorldState, dt: number): void {
-    const density = state.environment.rainDensity;
+    const density = state.activeInterior ? 0 : state.environment.rainDensity;
     this.rainLines.visible = density > 0.02;
     if (!this.rainLines.visible) return;
 
-    this.rainMat.opacity = state.environment.weather === 'heavy_monsoon' ? 0.34 : 0.2;
+    this.rainMat.opacity = 0.14 + Math.min(1, density) * 0.22;
     const cx = this.camera.position.x;
     const cy = this.camera.position.y;
     const cz = this.camera.position.z;
-    const fall = (state.environment.weather === 'heavy_monsoon' ? 520 : 360) * dt;
-    const windX = state.environment.rainWindX * 0.04;
+    const groundAtCam = getGroundHeight(cx, cz);
+    const fall = (320 + Math.min(1, density) * 240) * dt;
+    const windX = state.environment.rainWindX * 0.042;
+    const windZ = (state.environment.rainWindZ ?? state.environment.rainWindX * 0.3) * 0.042;
+    const driftX = windX * dt * 8.5;
+    const driftZ = windZ * dt * 8.5;
     const activeCount = Math.floor(
       MAX_RAIN_STREAKS * Math.min(1, density) * this.activeQuality.rainScale
     );
@@ -3210,13 +3389,13 @@ export class ThreeRenderer implements Renderer {
         this.rainPositions[idx + 4] = -999;
         continue;
       }
-      let rx = this.rainPositions[idx];
+      let rx = this.rainPositions[idx] + driftX;
       let ry = this.rainPositions[idx + 1] - fall;
-      let rz = this.rainPositions[idx + 2];
+      let rz = this.rainPositions[idx + 2] + driftZ;
 
-      if (ry < 0 || Math.abs(rx - cx) > 330 || Math.abs(rz - cz) > 330) {
+      if (ry < groundAtCam || Math.abs(rx - cx) > 330 || Math.abs(rz - cz) > 330) {
         rx = cx + ((((i * 197 + Math.floor(state.worldTime * 31)) % 1000) / 1000) - 0.5) * 600;
-        ry = Math.max(120, cy + 160) + ((i * 53) % 120);
+        ry = Math.max(groundAtCam + 120, cy + 160) + ((i * 53) % 120);
         rz = cz + ((((i * 353 + Math.floor(state.worldTime * 23)) % 1000) / 1000) - 0.5) * 600;
       }
 
@@ -3225,7 +3404,7 @@ export class ThreeRenderer implements Renderer {
       this.rainPositions[idx + 2] = rz;
       this.rainPositions[idx + 3] = rx + windX;
       this.rainPositions[idx + 4] = ry - 20;
-      this.rainPositions[idx + 5] = rz + windX * 0.3;
+      this.rainPositions[idx + 5] = rz + windZ;
     }
 
     (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
@@ -3246,12 +3425,14 @@ export class ThreeRenderer implements Renderer {
       this.nightLights.dispose(this.scene);
       this.decals.dispose();
       this.chunkStreamer.dispose();
+      this.interiors.dispose();
       this.textureBudget.dispose();
       this.stage2Pass?.dispose();
       this.stage3Pass?.dispose();
       this.stage5Pass?.dispose();
       this.composer?.dispose();
       this.skyAtmosphere.dispose();
+      this.atmosphereFx.dispose();
       this.materials.dispose();
       this.models.dispose();
       this.modelRegistry.dispose();

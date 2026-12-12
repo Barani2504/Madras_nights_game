@@ -100,6 +100,26 @@ export interface QualityPresetSpec {
   terrainDetailNormalsEnabled: boolean;
   /** Stage 3 Texture Pipeline: Explicit GPU texture memory budget in MB (32 Low/SoftGL, 64 Med, 128 High, 256 Ultra). */
   textureMemoryBudgetMb: number;
+  /** Stage 4 Weather & Atmosphere: Rolling cumulus/monsoon cloud-shadow sun modulation (false Low/SoftGL, true Med/High/Ultra). */
+  cloudShadowsEnabled: boolean;
+  /** Stage 4 Weather & Atmosphere: Instanced terrain-conformed ground rain splash rings (false Low/SoftGL, true Med/High/Ultra). */
+  rainSplashesEnabled: boolean;
+  /** Stage 4 Weather & Atmosphere: Active ground rain splash ring budget (0 Low/SoftGL, 48 Med, 96 High, 140 Ultra). */
+  maxRainSplashes: number;
+  /** Stage 4 Weather & Atmosphere: Instanced Marina Beach coastal sea-spray mist plumes (false Low/SoftGL, true Med/High/Ultra). */
+  coastalMistEnabled: boolean;
+  /** Stage 4 Weather & Atmosphere: 3D forked distant monsoon lightning bolts (false Low/SoftGL, true Med/High/Ultra). */
+  lightningBoltsEnabled: boolean;
+  /** Stage 5 World Simulation: Adaptive ambient pedestrian cap (26 Low/SoftGL, 56 Med, 96 High, 120 Ultra). */
+  maxAmbientPedestrians: number;
+  /** Stage 5 World Simulation: Adaptive ambient traffic cap (18 Low/SoftGL, 26 Med, 34 High, 40 Ultra). */
+  maxAmbientTraffic: number;
+  /** Stage 5 World Simulation: 24-hour Madras daily pedestrian schedules & social crowd behaviors (false Low/SoftGL). */
+  socialSchedulesEnabled: boolean;
+  /** Stage 5 World Simulation: Lane overtaking, bus-stop dwells, auto-rickshaw weaving & jam recovery (false Low/SoftGL). */
+  smartTrafficEnabled: boolean;
+  /** Stage 5 World Simulation: Ambulance & Fire Engine emergency responders on crashes/explosions (false Low/SoftGL). */
+  emergencyRespondersEnabled: boolean;
   drawCallBudget: number;
 }
 
@@ -154,6 +174,16 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     streetPropsDensity: 0,
     terrainDetailNormalsEnabled: false,
     textureMemoryBudgetMb: 32,
+    cloudShadowsEnabled: false,
+    rainSplashesEnabled: false,
+    maxRainSplashes: 0,
+    coastalMistEnabled: false,
+    lightningBoltsEnabled: false,
+    maxAmbientPedestrians: 26,
+    maxAmbientTraffic: 18,
+    socialSchedulesEnabled: false,
+    smartTrafficEnabled: false,
+    emergencyRespondersEnabled: false,
     drawCallBudget: 350,
   },
   medium: {
@@ -206,6 +236,16 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     streetPropsDensity: 0.45,
     terrainDetailNormalsEnabled: true,
     textureMemoryBudgetMb: 64,
+    cloudShadowsEnabled: true,
+    rainSplashesEnabled: true,
+    maxRainSplashes: 48,
+    coastalMistEnabled: true,
+    lightningBoltsEnabled: true,
+    maxAmbientPedestrians: 56,
+    maxAmbientTraffic: 26,
+    socialSchedulesEnabled: true,
+    smartTrafficEnabled: true,
+    emergencyRespondersEnabled: true,
     drawCallBudget: 700,
   },
   high: {
@@ -258,6 +298,16 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     streetPropsDensity: 0.85,
     terrainDetailNormalsEnabled: true,
     textureMemoryBudgetMb: 128,
+    cloudShadowsEnabled: true,
+    rainSplashesEnabled: true,
+    maxRainSplashes: 96,
+    coastalMistEnabled: true,
+    lightningBoltsEnabled: true,
+    maxAmbientPedestrians: 96,
+    maxAmbientTraffic: 34,
+    socialSchedulesEnabled: true,
+    smartTrafficEnabled: true,
+    emergencyRespondersEnabled: true,
     drawCallBudget: 950,
   },
   ultra: {
@@ -310,6 +360,16 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     streetPropsDensity: 1.0,
     terrainDetailNormalsEnabled: true,
     textureMemoryBudgetMb: 256,
+    cloudShadowsEnabled: true,
+    rainSplashesEnabled: true,
+    maxRainSplashes: 140,
+    coastalMistEnabled: true,
+    lightningBoltsEnabled: true,
+    maxAmbientPedestrians: 120,
+    maxAmbientTraffic: 40,
+    socialSchedulesEnabled: true,
+    smartTrafficEnabled: true,
+    emergencyRespondersEnabled: true,
     drawCallBudget: 1250,
   },
 };
@@ -366,6 +426,16 @@ export function resolveQualityPreset(
       streetPropsDensity: 0,
       terrainDetailNormalsEnabled: false,
       textureMemoryBudgetMb: 32,
+      cloudShadowsEnabled: false,
+      rainSplashesEnabled: false,
+      maxRainSplashes: 0,
+      coastalMistEnabled: false,
+      lightningBoltsEnabled: false,
+      maxAmbientPedestrians: 26,
+      maxAmbientTraffic: 18,
+      socialSchedulesEnabled: false,
+      smartTrafficEnabled: false,
+      emergencyRespondersEnabled: false,
     };
   }
 
@@ -544,4 +614,6 @@ export interface RenderDebugStats {
   modelPipelineInfo?: string;
   /** Stage 3 Texture Budget: Live tracked texture VRAM usage vs quality-tier budget. */
   textureBudgetInfo?: string;
+  /** Stage 4 Weather & Atmosphere: Live monsoon cloud cover, road wetness & NE wind telemetry. */
+  weatherInfo?: string;
 }

@@ -162,6 +162,16 @@ export class SpawnerSystem {
     v.laneProgress = undefined;
     v.tiresPopped = false;
     v.turboTuned = false;
+    v.doorOpenTimer = 0;
+    v.laneOffset = 0;
+    v.targetLaneOffset = 0;
+    v.overtakeTimer = 0;
+    v.busStopTimer = 0;
+    v.jamTimer = 0;
+    v.responderKind = undefined;
+    v.responderTargetX = undefined;
+    v.responderTargetY = undefined;
+    v.responderDwellTimer = 0;
     this.vehiclePool.release(v);
   }
 
@@ -182,6 +192,11 @@ export class SpawnerSystem {
     n.isFollowTarget = false;
     n.followWaypoints = undefined;
     n.followIdx = 0;
+    n.scheduleHomeX = undefined;
+    n.scheduleHomeY = undefined;
+    n.socialActivity = 'none';
+    n.aiLod = 0;
+    n.isRoadObstacle = false;
     this.npcPool.release(n);
   }
 
@@ -687,49 +702,81 @@ export class SpawnerSystem {
     return strip;
   }
 
+  public spawnEmergencyResponder(
+    vehicles: VehicleEntity[],
+    responderKind: 'ambulance' | 'fire_engine',
+    targetX: number,
+    targetY: number
+  ): VehicleEntity | null {
+    const angle = this.rng.range(0, Math.PI * 2);
+    const spawnDist = 640;
+    const sx = Math.max(200, Math.min(BAY_EAST_X - 90, targetX + Math.cos(angle) * spawnDist));
+    const sy = Math.max(200, Math.min(SEA_START_Y - 60, targetY + Math.sin(angle) * spawnDist));
+    const heading = Math.atan2(targetY - sy, targetX - sx);
+    const vehKind: VehicleKind = responderKind === 'fire_engine' ? 'gold_truck' : 'armoured_van';
+    const v = this.spawnVehicle(vehicles, vehKind, sx, sy, heading, false, false);
+    v.responderKind = responderKind;
+    v.responderTargetX = targetX;
+    v.responderTargetY = targetY;
+    v.responderDwellTimer = 8.5;
+    return v;
+  }
+
   public updateAmbientTrafficAndPedestrians(
     dt: number,
     cam: CameraState,
     vehicles: VehicleEntity[],
-    npcs: NpcEntity[]
+    npcs: NpcEntity[],
+    opts?: {
+      maxTraffic?: number;
+      maxPedestrians?: number;
+      rainIntensity?: number;
+      despawnDist?: number;
+    }
   ): void {
     this.trafficSpawnTimer -= dt;
+    const targetTrafficCap = opts?.maxTraffic ?? MAX_AMBIENT_TRAFFIC;
+    const targetPedCap = opts?.maxPedestrians ?? MAX_AMBIENT_PEDESTRIANS;
+    const pedDespawnDist = opts?.despawnDist ?? 1550;
+    const vehDespawnDist = Math.max(1450, pedDespawnDist);
+    const rainActive = (opts?.rainIntensity ?? 0) > 0.15;
 
-    // Despawn & pool far-away ambient traffic & civilians in-place
+    // Despawn & pool far-away ambient traffic, finished responders, & civilians in-place
     for (let i = vehicles.length - 1; i >= 0; i--) {
       const v = vehicles[i];
-      if (v.isTraffic && Math.hypot(v.x - cam.x, v.y - cam.y) >= 1450) {
+      const dist = Math.hypot(v.x - cam.x, v.y - cam.y);
+      if ((v.isTraffic || (v.responderKind && (v.responderDwellTimer ?? 0) <= 0)) && dist >= vehDespawnDist) {
         vehicles.splice(i, 1);
         this.releaseVehicle(v);
       }
     }
     for (let i = npcs.length - 1; i >= 0; i--) {
       const n = npcs[i];
-      if (n.role === 'civilian' && Math.hypot(n.x - cam.x, n.y - cam.y) >= 1220) {
+      if (n.role === 'civilian' && Math.hypot(n.x - cam.x, n.y - cam.y) >= pedDespawnDist) {
         npcs.splice(i, 1);
         this.releaseNpc(n);
       }
     }
 
     if (this.trafficSpawnTimer > 0) return;
-    this.trafficSpawnTimer = 0.55;
+    this.trafficSpawnTimer = 0.48;
 
-    // Maintain up to MAX_AMBIENT_TRAFFIC vehicles along the lane graph near the camera ring
+    // Maintain adaptive quality-tier traffic count along the lane graph near the camera ring
     let trafficCount = 0;
     for (const v of vehicles) if (v.isTraffic) trafficCount++;
 
-    const carsToSpawn = Math.min(2, MAX_AMBIENT_TRAFFIC - trafficCount);
+    const carsToSpawn = Math.min(3, Math.max(0, targetTrafficCap - trafficCount));
     for (let s = 0; s < carsToSpawn; s++) {
       this.trySpawnTrafficVehicle(cam, vehicles);
     }
 
-    // Maintain up to MAX_AMBIENT_PEDESTRIANS pedestrians on sidewalks near the camera ring
+    // Maintain adaptive quality-tier pedestrians on sidewalks near the camera ring
     let civCount = 0;
     for (const n of npcs) if (n.role === 'civilian') civCount++;
 
-    const pedsToSpawn = Math.min(3, MAX_AMBIENT_PEDESTRIANS - civCount);
+    const pedsToSpawn = Math.min(5, Math.max(0, targetPedCap - civCount));
     for (let s = 0; s < pedsToSpawn; s++) {
-      this.trySpawnPedestrian(cam, npcs);
+      this.trySpawnPedestrian(cam, npcs, rainActive);
     }
   }
 
@@ -779,9 +826,9 @@ export class SpawnerSystem {
     }
   }
 
-  private trySpawnPedestrian(cam: CameraState, npcs: NpcEntity[]): void {
+  private trySpawnPedestrian(cam: CameraState, npcs: NpcEntity[], rainActive = false): void {
     const a = this.rng.range(0, Math.PI * 2);
-    const dist = this.rng.range(430, 820);
+    const dist = this.rng.range(430, 920);
     let px = cam.x + Math.cos(a) * dist;
     let py = cam.y + Math.sin(a) * dist;
 
@@ -817,7 +864,8 @@ export class SpawnerSystem {
     ent.spriteVariant = this.rng.chance(0.5) ? 'civilian_a' : 'civilian_b';
     ent.name = undefined;
     ent.shirtColor = this.rng.pick(SHIRT_COLORS);
-    ent.hasUmbrella = this.rng.chance(0.72);
+    // Only open monsoon umbrellas when rain is actually falling
+    ent.hasUmbrella = rainActive && this.rng.chance(0.68);
     ent.umbrellaColor = UMBRELLA_COLORS[umbIdx];
     ent.umbrellaIndex = umbIdx;
     ent.weapon = 'fists';
@@ -829,6 +877,11 @@ export class SpawnerSystem {
     ent.walkCycle = 0;
     ent.targetX = px + this.rng.range(-180, 180);
     ent.targetY = py + this.rng.range(-180, 180);
+    ent.scheduleHomeX = px;
+    ent.scheduleHomeY = py;
+    ent.socialActivity = 'none';
+    ent.aiLod = 0;
+    ent.isRoadObstacle = false;
     ent.isMissionTarget = false;
     ent.pedState = 'wander';
     ent.pedStateTimer = 0;

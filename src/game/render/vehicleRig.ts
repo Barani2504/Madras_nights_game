@@ -346,13 +346,13 @@ export function stepVehicleSuspension(
  */
 export function applyVehicleWetPaint(rig: VehicleRig, wetness: number): void {
   const wet = clamp(wetness, 0, 1);
-  rig.chassisMat.clearcoat = rig.baseClearcoat + (1.0 - rig.baseClearcoat) * wet * 0.9;
+  rig.chassisMat.clearcoat = rig.baseClearcoat + (1.0 - rig.baseClearcoat) * wet * 0.82;
   rig.chassisMat.clearcoatRoughness = Math.max(
-    0.03,
-    rig.baseClearcoatRoughness * (1 - wet * 0.68)
+    0.04,
+    rig.baseClearcoatRoughness * (1 - wet * 0.62)
   );
-  rig.chassisMat.roughness = Math.max(0.1, rig.baseRoughness * (1 - wet * 0.36));
-  rig.chassisMat.envMapIntensity = 1.55 + wet * 0.65;
+  rig.chassisMat.roughness = Math.max(0.14, rig.baseRoughness * (1 - wet * 0.34));
+  rig.chassisMat.envMapIntensity = 0.78 + wet * 0.42;
 }
 
 export type VehicleDamageTier = 0 | 1 | 2 | 3;
@@ -528,6 +528,31 @@ export class VehicleSuspensionController {
     }
     for (let i = 0; i < rig.frontWheelPivots.length; i++) {
       rig.frontWheelPivots[i].rotation.y = res.steerAngle;
+    }
+
+    // Rotate RHD steering wheel and subtly shift seated driver hands with steer angle
+    if (rig.steeringWheel) {
+      rig.steeringWheel.rotation.x = -res.steerAngle * 2.4;
+    }
+    if (rig.driverArmL && rig.driverArmR) {
+      rig.driverArmL.rotation.z = -1.05 - res.steerAngle * 0.28;
+      rig.driverArmR.rotation.z = -1.05 + res.steerAngle * 0.28;
+      rig.driverArmL.rotation.y = res.steerAngle * 0.18;
+      rig.driverArmR.rotation.y = res.steerAngle * 0.18;
+    }
+
+    // Smooth front door swing open/close (driven by enter/exit impulse)
+    if (rig.leftDoorPivot || rig.rightDoorPivot) {
+      const targetDoor = rig.doorOpenAmount ?? 0;
+      const clampedDoor = clamp(targetDoor, 0, 1);
+      const swingRad = clampedDoor * 0.92;
+      if (rig.rightDoorPivot) {
+        // Indian RHD driver door swings outward on +Z side (right side of +X forward chassis)
+        rig.rightDoorPivot.rotation.y = -swingRad;
+      }
+      if (rig.leftDoorPivot) {
+        rig.leftDoorPivot.rotation.y = swingRad * 0.25;
+      }
     }
 
     // Dynamic brake/reverse lamp flare

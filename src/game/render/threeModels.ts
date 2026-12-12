@@ -101,12 +101,18 @@ export interface VehicleRig {
   /** Stage 2: Pre-cached shadow-casting meshes toggled off at LOD2+. */
   shadowCasters: THREE.Mesh[];
   currentLod: EntityLodLevel;
-  // Kinematic suspension state (zero per-frame allocations)
+  // Kinematic suspension & moving-part state (zero per-frame allocations)
   prevSpeed: number;
   prevAngle: number;
   suspPitch: number;
   suspRoll: number;
   steerAngle: number;
+  leftDoorPivot?: THREE.Group;
+  rightDoorPivot?: THREE.Group;
+  steeringWheel?: THREE.Object3D;
+  driverArmL?: THREE.Object3D;
+  driverArmR?: THREE.Object3D;
+  doorOpenAmount: number;
 }
 
 export interface CharacterRig {
@@ -840,8 +846,8 @@ export class ThreeModelFactory {
         clearcoatRoughness: 0.04,
         transparent: true,
         opacity: 0.35,
-        reflectivity: 0.95,
-        envMapIntensity: 2.0,
+        reflectivity: 0.9,
+        envMapIntensity: 1.05,
         depthWrite: false,
       })
     );
@@ -891,67 +897,68 @@ export class ThreeModelFactory {
       })
     );
 
-    // 7.5-heads anatomical human geometry library (adult = 23.5 wu = 1.74 m)
-    this.thighGeo = g(new THREE.CapsuleGeometry(1.42, 3.2, 5, 10));
-    this.thighGeo.translate(0, -2.5, 0);
-    this.calfGeo = g(new THREE.CapsuleGeometry(1.12, 3.0, 5, 10));
-    this.calfGeo.translate(0, -2.3, 0);
-    this.shoeSoleGeo = g(new THREE.BoxGeometry(3.8, 0.85, 2.05));
-    this.shoeSoleGeo.translate(0.75, -4.45, 0);
-    this.shoeUpperGeo = g(new THREE.SphereGeometry(1.18, 10, 8));
-    this.shoeUpperGeo.scale(1.65, 0.72, 0.88);
-    this.shoeUpperGeo.translate(0.9, -3.9, 0);
+    // True 7.5-heads athletic anatomical human geometry library (adult = 24.4 wu = 1.80 m, sleek 4:1 height-to-shoulder ratio)
+    this.thighGeo = g(new THREE.CapsuleGeometry(0.96, 3.6, 6, 12));
+    this.thighGeo.translate(0, -2.65, 0);
+    this.calfGeo = g(new THREE.CapsuleGeometry(0.74, 3.5, 6, 12));
+    this.calfGeo.translate(0, -2.55, 0);
+    this.shoeSoleGeo = g(new THREE.BoxGeometry(3.15, 0.68, 1.48));
+    this.shoeSoleGeo.translate(0.65, -4.9, 0);
+    this.shoeUpperGeo = g(new THREE.SphereGeometry(0.88, 10, 8));
+    this.shoeUpperGeo.scale(1.68, 0.72, 0.84);
+    this.shoeUpperGeo.translate(0.75, -4.45, 0);
 
-    this.deltoidGeo = g(new THREE.SphereGeometry(1.42, 10, 8));
-    this.upperArmGeo = g(new THREE.CapsuleGeometry(1.08, 2.2, 5, 10));
-    this.upperArmGeo.translate(0, -1.9, 0);
-    this.forearmGeo = g(new THREE.CapsuleGeometry(0.9, 2.2, 5, 10));
-    this.forearmGeo.translate(0, -1.8, 0);
-    this.handPalmGeo = g(new THREE.BoxGeometry(1.25, 1.45, 0.82));
-    this.handPalmGeo.translate(0.15, -3.55, 0);
-    this.handThumbGeo = g(new THREE.BoxGeometry(0.65, 0.82, 0.46));
-    this.handThumbGeo.translate(0.72, -3.25, 0.25);
+    this.deltoidGeo = g(new THREE.SphereGeometry(0.94, 12, 10));
+    this.deltoidGeo.scale(0.95, 1.04, 0.88);
+    this.upperArmGeo = g(new THREE.CapsuleGeometry(0.72, 2.5, 6, 10));
+    this.upperArmGeo.translate(0, -2.0, 0);
+    this.forearmGeo = g(new THREE.CapsuleGeometry(0.58, 2.45, 6, 10));
+    this.forearmGeo.translate(0, -1.9, 0);
+    this.handPalmGeo = g(new THREE.BoxGeometry(0.88, 1.18, 0.56));
+    this.handPalmGeo.translate(0.12, -3.72, 0);
+    this.handThumbGeo = g(new THREE.BoxGeometry(0.45, 0.62, 0.34));
+    this.handThumbGeo.translate(0.52, -3.45, 0.18);
 
-    // Tapered ribcage + narrower athletic waist + sculpted pelvis
-    this.torsoChestGeo = g(new THREE.CylinderGeometry(3.85, 3.1, 4.4, 12));
-    this.torsoChestGeo.scale(0.68, 1.0, 1.12);
-    this.torsoWaistGeo = g(new THREE.CylinderGeometry(3.12, 3.25, 2.6, 12));
-    this.torsoWaistGeo.scale(0.68, 1.0, 1.06);
-    this.pelvisGeo = g(new THREE.CylinderGeometry(3.32, 3.0, 2.2, 12));
-    this.pelvisGeo.scale(0.7, 1.0, 1.06);
-    this.beltGeo = g(new THREE.CylinderGeometry(3.32, 3.32, 0.85, 12));
-    this.beltGeo.scale(0.72, 1.0, 1.08);
-    this.collarGeo = g(new THREE.CylinderGeometry(1.85, 2.7, 1.0, 12));
-    this.neckGeo = g(new THREE.CylinderGeometry(1.08, 1.28, 1.9, 10));
+    // Sleek tapered ribcage + athletic waist + sculpted pelvis (natural ~5.5 wu shoulder span)
+    this.torsoChestGeo = g(new THREE.CylinderGeometry(2.38, 1.88, 4.4, 14));
+    this.torsoChestGeo.scale(0.74, 1.0, 1.14);
+    this.torsoWaistGeo = g(new THREE.CylinderGeometry(1.9, 2.02, 2.5, 14));
+    this.torsoWaistGeo.scale(0.72, 1.0, 1.04);
+    this.pelvisGeo = g(new THREE.CylinderGeometry(2.08, 1.92, 2.1, 14));
+    this.pelvisGeo.scale(0.74, 1.0, 1.05);
+    this.beltGeo = g(new THREE.CylinderGeometry(2.12, 2.14, 0.72, 14));
+    this.beltGeo.scale(0.76, 1.0, 1.07);
+    this.collarGeo = g(new THREE.CylinderGeometry(1.28, 1.85, 0.9, 12));
+    this.neckGeo = g(new THREE.CylinderGeometry(0.78, 0.94, 1.85, 10));
 
     // Sculpted head anatomy: oval cranium + tapered jaw + nose + ears + brow ridge
-    this.headCraniumGeo = g(new THREE.SphereGeometry(1.62, 16, 12));
-    this.headCraniumGeo.scale(1.04, 1.14, 0.9);
-    this.jawGeo = g(new THREE.SphereGeometry(1.24, 12, 10));
-    this.jawGeo.scale(1.02, 0.96, 0.82);
-    this.noseGeo = g(new THREE.ConeGeometry(0.38, 0.9, 6));
+    this.headCraniumGeo = g(new THREE.SphereGeometry(1.48, 16, 12));
+    this.headCraniumGeo.scale(1.02, 1.16, 0.88);
+    this.jawGeo = g(new THREE.SphereGeometry(1.12, 12, 10));
+    this.jawGeo.scale(1.0, 0.96, 0.8);
+    this.noseGeo = g(new THREE.ConeGeometry(0.32, 0.78, 6));
     this.noseGeo.rotateZ(-Math.PI / 2);
-    this.earGeo = g(new THREE.SphereGeometry(0.42, 8, 6));
-    this.earGeo.scale(0.55, 1.15, 0.45);
-    this.browRidgeGeo = g(new THREE.BoxGeometry(0.45, 0.34, 1.8));
+    this.earGeo = g(new THREE.SphereGeometry(0.36, 8, 6));
+    this.earGeo.scale(0.52, 1.15, 0.42);
+    this.browRidgeGeo = g(new THREE.BoxGeometry(0.4, 0.28, 1.56));
 
     // Sculpted 3D hair & headgear library
-    this.hairShortGeo = g(new THREE.SphereGeometry(1.72, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56));
-    this.hairShortGeo.scale(1.04, 1.12, 0.93);
-    this.hairPompadourGeo = g(new THREE.SphereGeometry(1.78, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54));
-    this.hairPompadourGeo.scale(1.12, 1.18, 0.96);
-    this.hairBunGeo = g(new THREE.SphereGeometry(0.95, 10, 8));
-    this.hairBraidGeo = g(new THREE.CapsuleGeometry(0.42, 3.6, 4, 8));
-    this.turbanBaseGeo = g(new THREE.TorusGeometry(1.55, 0.58, 8, 16));
+    this.hairShortGeo = g(new THREE.SphereGeometry(1.56, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.56));
+    this.hairShortGeo.scale(1.03, 1.12, 0.91);
+    this.hairPompadourGeo = g(new THREE.SphereGeometry(1.62, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.54));
+    this.hairPompadourGeo.scale(1.12, 1.18, 0.94);
+    this.hairBunGeo = g(new THREE.SphereGeometry(0.84, 10, 8));
+    this.hairBraidGeo = g(new THREE.CapsuleGeometry(0.36, 3.6, 4, 8));
+    this.turbanBaseGeo = g(new THREE.TorusGeometry(1.42, 0.52, 8, 16));
     this.turbanBaseGeo.rotateX(Math.PI / 2);
-    this.turbanCrownGeo = g(new THREE.SphereGeometry(1.65, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52));
-    this.shadesGeo = g(new THREE.BoxGeometry(0.5, 0.58, 2.35));
+    this.turbanCrownGeo = g(new THREE.SphereGeometry(1.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.52));
+    this.shadesGeo = g(new THREE.BoxGeometry(0.44, 0.5, 2.08));
 
-    // Draped Madras cloth skirts (lungi / veshti & pleated saree)
-    this.lungiSkirtGeo = g(new THREE.CylinderGeometry(3.25, 3.55, 8.6, 14, 1, false));
-    this.lungiSkirtGeo.scale(0.72, 1.0, 1.08);
-    this.sareeSkirtGeo = g(new THREE.CylinderGeometry(3.15, 4.15, 9.4, 16, 1, false));
-    this.sareeSkirtGeo.scale(0.74, 1.0, 1.08);
+    // Draped Madras cloth skirts (lungi / veshti & pleated saree) fitted to athletic proportions
+    this.lungiSkirtGeo = g(new THREE.CylinderGeometry(2.12, 2.38, 9.2, 14, 1, false));
+    this.lungiSkirtGeo.scale(0.75, 1.0, 1.06);
+    this.sareeSkirtGeo = g(new THREE.CylinderGeometry(2.05, 2.82, 10.0, 16, 1, false));
+    this.sareeSkirtGeo.scale(0.76, 1.0, 1.08);
 
     this.umbrellaDomeGeo = g(new THREE.ConeGeometry(13.5, 5.2, 10));
     this.umbrellaPoleGeo = g(new THREE.CylinderGeometry(0.4, 0.4, 13, 6));
@@ -1125,7 +1132,7 @@ export class ThreeModelFactory {
       normalMap: this.carFlakeNormalMap ?? null,
       normalScale: new THREE.Vector2(0.22, 0.22),
       roughnessMap: isWorn ? (this.carWearRoughnessMap ?? null) : null,
-      envMapIntensity: 1.6,
+      envMapIntensity: 0.85,
     });
     this.mats.push(chassisMat);
 
@@ -1183,6 +1190,9 @@ export class ThreeModelFactory {
     let sirenRedMat: THREE.MeshStandardMaterial | undefined;
     let sirenBlueMat: THREE.MeshStandardMaterial | undefined;
     let wakeMesh: THREE.Mesh | undefined;
+    let leftDoorPivot: THREE.Group | undefined;
+    let rightDoorPivot: THREE.Group | undefined;
+    let steeringWheel: THREE.Object3D | undefined;
 
     const addWheel = (wx: number, wz: number, radiusScale = 1, isFront = false): void => {
       const steerPivot = new THREE.Group();
@@ -1194,12 +1204,19 @@ export class ThreeModelFactory {
       wheel.rotation.x = Math.PI / 2;
       wheel.scale.set(radiusScale, 1, radiusScale);
       wheel.castShadow = castShadow;
+      wheel.receiveShadow = true;
       if (castShadow) shadowCasters.push(wheel);
 
       const rim = new THREE.Mesh(this.rimOuterGeo, this.rimMat);
       const hub = new THREE.Mesh(this.rimHubGeo, this.darkTrimMat);
-      lodDetailMeshes.push(hub);
-      wheel.add(rim, hub);
+      // Crossed alloy/steel wheel spokes so tire rotation is visibly crisp at all speeds
+      const spokeGeo = new THREE.BoxGeometry(7.2, 4.55, 0.75);
+      this.geos.push(spokeGeo);
+      const spokeA = new THREE.Mesh(spokeGeo, this.chromeMat);
+      const spokeB = new THREE.Mesh(spokeGeo, this.chromeMat);
+      spokeB.rotation.y = Math.PI / 2;
+      lodDetailMeshes.push(hub, spokeA, spokeB);
+      wheel.add(rim, hub, spokeA, spokeB);
       steerPivot.add(wheel);
       wheels.push(wheel);
     };
@@ -1261,30 +1278,29 @@ export class ThreeModelFactory {
         isLodDetail
       );
 
-    // Helper: adds realistic interior tub + seats + RHD steering wheel (LOD0 detail)
+    // Helper: adds realistic interior tub + seats + rotatable RHD steering wheel (LOD0 detail)
     const addCabinInterior = (cx: number, floorY: number, cabinLen: number, cabinWid: number) => {
       addBox(cabinLen * 0.24, 3.8, cabinWid * 0.86, cx + cabinLen * 0.36, floorY + 2.2, 0, this.interiorMat, 0, proceduralRoot, true);
-      // Front seats (RHD driver on +Z side in local +X forward coords)
+      // Front bucket seats (RHD driver on +Z side in local +X forward coords) + headrests
       addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, -cabinWid * 0.24, this.seatFabricMat, 0, proceduralRoot, true);
       addBox(4.8, 5.8, cabinWid * 0.36, cx + cabinLen * 0.04, floorY + 3.2, cabinWid * 0.24, this.seatFabricMat, 0, proceduralRoot, true);
+      addBox(2.2, 2.2, cabinWid * 0.22, cx - cabinLen * 0.01, floorY + 7.0, -cabinWid * 0.24, this.seatFabricMat, 0, proceduralRoot, true);
+      addBox(2.2, 2.2, cabinWid * 0.22, cx - cabinLen * 0.01, floorY + 7.0, cabinWid * 0.24, this.seatFabricMat, 0, proceduralRoot, true);
       // Rear bench
       addBox(5.0, 5.4, cabinWid * 0.84, cx - cabinLen * 0.34, floorY + 3.0, 0, this.seatFabricMat, 0, proceduralRoot, true);
-      // RHD Steering wheel
-      addBodyPart(
-        new THREE.TorusGeometry(1.9, 0.34, 6, 12),
-        cx + cabinLen * 0.22,
-        floorY + 3.8,
-        cabinWid * 0.24,
-        this.darkTrimMat,
-        0,
-        Math.PI / 2,
-        0,
-        proceduralRoot,
-        true
-      );
+      // Rotatable RHD Steering wheel + spokes mounted on steering column pivot
+      const wheelPivot = new THREE.Group();
+      wheelPivot.position.set(cx + cabinLen * 0.22, floorY + 3.8, cabinWid * 0.24);
+      wheelPivot.rotation.set(0, Math.PI / 2, -0.25);
+      proceduralRoot.add(wheelPivot);
+      addBodyPart(new THREE.TorusGeometry(1.9, 0.32, 6, 14), 0, 0, 0, this.darkTrimMat, 0, 0, 0, wheelPivot, true);
+      addBox(3.4, 0.42, 0.42, 0, 0, 0, this.chromeMat, 0, wheelPivot, true);
+      addBox(0.42, 1.8, 0.42, 0, -0.8, 0, this.chromeMat, 0, wheelPivot, true);
+      steeringWheel = wheelPivot;
+      lodDetailMeshes.push(wheelPivot);
     };
 
-    // Helper: adds wheel arch flares, door seam lines, chrome door handles, side mirrors & TN 01 plates
+    // Helper: adds wheel arch flares, articulated swinging side doors, A/B pillars, wipers, mirrors & TN 01 plates
     const addCarExteriorDetails = (
       wheelX: number,
       wheelZ: number,
@@ -1302,20 +1318,35 @@ export class ThreeModelFactory {
           lodDetailMeshes.push(arch);
         }
       }
-      // Door seam lines & chrome door handles (LOD0 detail)
+      // Articulated front door panels pivoted at front hinge (swing smoothly open on enter/exit!)
       const doorX = isHatch ? halfL * 0.04 : halfL * 0.08;
       const rearDoorX = -halfL * 0.28;
+      const doorLen = isHatch ? len * 0.34 : len * 0.28;
       for (const side of [-1, 1]) {
-        const sz = side * (halfW * 0.955);
-        addBox(0.55, 7.6, 0.4, doorX, beltY - 1.2, sz, this.darkTrimMat, 0, proceduralRoot, true);
+        const sz = side * (halfW * 0.96);
+        const hingePivot = new THREE.Group();
+        hingePivot.name = side < 0 ? 'door_FL' : 'door_FR';
+        hingePivot.position.set(doorX + doorLen * 0.45, beltY - 1.0, sz);
+        proceduralRoot.add(hingePivot);
+        // Sculpted door skin, rub strip, and chrome handle
+        addBox(doorLen, 6.8, 0.72, -doorLen * 0.5, 0, side * 0.12, chassisMat, 0, hingePivot, true);
+        addBox(doorLen * 0.94, 0.85, 0.82, -doorLen * 0.5, -0.8, side * 0.18, this.darkTrimMat, 0, hingePivot, true);
+        addBox(2.4, 0.7, 0.75, -doorLen * 0.82, 1.7, side * 0.32, this.chromeMat, 0, hingePivot, true);
+        // Side mirror mounted on front door corner
+        addBox(2.1, 1.8, 2.9, -2.2, 3.2, side * 1.4, this.darkTrimMat, 0, hingePivot, true);
+        if (side < 0) leftDoorPivot = hingePivot;
+        else rightDoorPivot = hingePivot;
+
+        // Rear door seam & handle on 4-door sedans + crisp B-pillar post
         if (!isHatch) {
           addBox(0.55, 7.6, 0.4, rearDoorX, beltY - 1.2, sz, this.darkTrimMat, 0, proceduralRoot, true);
           addBox(2.4, 0.7, 0.7, rearDoorX + 2.2, beltY + 0.8, sz + side * 0.2, this.chromeMat, 0, proceduralRoot, true);
         }
-        addBox(2.4, 0.7, 0.7, doorX - 2.6, beltY + 0.8, sz + side * 0.2, this.chromeMat, 0, proceduralRoot, true);
-        // Side mirrors
-        addBox(2.0, 1.8, 2.8, halfL * 0.28, beltY + 2.2, side * (halfW * 1.02), this.darkTrimMat, 0, proceduralRoot, true);
+        addBox(1.2, 6.4, 0.9, -halfL * 0.12, beltY + 5.2, side * (halfW * 0.88), this.darkTrimMat, 0, proceduralRoot, true);
       }
+      // Twin windshield wiper blades on cowl
+      addBox(0.55, 0.45, wid * 0.32, halfL * 0.35, beltY + 2.5, -halfW * 0.22, this.darkTrimMat, 0.22, proceduralRoot, true);
+      addBox(0.55, 0.45, wid * 0.32, halfL * 0.35, beltY + 2.5, halfW * 0.24, this.darkTrimMat, 0.22, proceduralRoot, true);
       // Twin headlamps + brake lights + separate left & right amber turn indicators
       addBox(2.0, 2.8, 4.6, halfL * 0.96, headY, halfW * 0.62, this.headlightMat);
       addBox(2.0, 2.8, 4.6, halfL * 0.96, headY, -halfW * 0.62, this.headlightMat);
@@ -1892,6 +1923,12 @@ export class ThreeModelFactory {
       suspPitch: 0,
       suspRoll: 0,
       steerAngle: 0,
+      leftDoorPivot,
+      rightDoorPivot,
+      steeringWheel,
+      driverArmL,
+      driverArmR,
+      doorOpenAmount: 0,
     };
   }
 
@@ -1975,39 +2012,44 @@ export class ThreeModelFactory {
     const finalScale = isBoss ? 1.12 : variation.heightScale;
     bodyGroup.scale.setScalar(finalScale);
 
-    // Pelvis group at hip height y = 10.6 (enables pelvis counter-rotation during walk!)
+    // Pelvis group at athletic hip height y = 11.4 (enables natural pelvis counter-rotation & hip sway!)
     const pelvisGroup = new THREE.Group();
-    pelvisGroup.position.set(0, 10.6, 0);
+    pelvisGroup.position.set(0, 11.4, 0);
     proceduralRoot.add(pelvisGroup);
 
     const pelvisMesh = new THREE.Mesh(this.pelvisGeo, pantsMat);
-    pelvisMesh.position.y = 0.2;
+    pelvisMesh.position.y = 0.25;
     pelvisMesh.castShadow = castShadow;
+    pelvisMesh.receiveShadow = true;
     pelvisGroup.add(pelvisMesh);
 
-    // Articulated two-segment legs (hip -> thigh -> knee -> calf -> sculpted shoe)
+    // Articulated two-segment legs (hip -> thigh -> knee -> calf -> tailored sneaker/loafer)
     const makeLeg = (zOffset: number): { hip: THREE.Group; knee: THREE.Group } => {
       const hip = new THREE.Group();
-      hip.position.set(0, -0.4, zOffset);
+      hip.position.set(0, -0.35, zOffset);
       const thigh = new THREE.Mesh(this.thighGeo, pantsMat);
       thigh.castShadow = castShadow;
+      thigh.receiveShadow = true;
       hip.add(thigh);
 
       const knee = new THREE.Group();
-      knee.position.set(0, -5.0, 0);
+      knee.position.set(0, -5.35, 0);
       const calf = new THREE.Mesh(this.calfGeo, pantsMat);
       calf.castShadow = castShadow;
+      calf.receiveShadow = true;
       const shoeSole = new THREE.Mesh(this.shoeSoleGeo, this.shoeMat);
       const shoeUpper = new THREE.Mesh(this.shoeUpperGeo, this.shoeMat);
       shoeSole.castShadow = castShadow;
+      shoeSole.receiveShadow = true;
       shoeUpper.castShadow = castShadow;
+      shoeUpper.receiveShadow = true;
       knee.add(calf, shoeSole, shoeUpper);
       hip.add(knee);
       return { hip, knee };
     };
 
-    const leftLegParts = makeLeg(-1.85);
-    const rightLegParts = makeLeg(1.85);
+    const leftLegParts = makeLeg(-1.18);
+    const rightLegParts = makeLeg(1.18);
     const leftLeg = leftLegParts.hip;
     const rightLeg = rightLegParts.hip;
     const leftKnee = leftLegParts.knee;
@@ -2017,132 +2059,164 @@ export class ThreeModelFactory {
     // Draped lungi/veshti or pleated saree wrap over lower body
     if (variation.outfitStyle === 'lungi') {
       const lungi = new THREE.Mesh(this.lungiSkirtGeo, pantsMat);
-      lungi.position.set(0, -4.1, 0);
+      lungi.position.set(0, -4.4, 0);
       lungi.castShadow = castShadow;
+      lungi.receiveShadow = true;
       pelvisGroup.add(lungi);
-      const borderGeo = new THREE.CylinderGeometry(3.52, 3.58, 0.9, 14);
-      borderGeo.scale(0.72, 1.0, 1.08);
+      const borderGeo = new THREE.CylinderGeometry(2.36, 2.42, 0.85, 14);
+      borderGeo.scale(0.75, 1.0, 1.06);
       this.geos.push(borderGeo);
       const border = new THREE.Mesh(borderGeo, accentClothMat);
-      border.position.set(0, -7.9, 0);
+      border.position.set(0, -8.55, 0);
+      border.receiveShadow = true;
       pelvisGroup.add(border);
     } else if (variation.outfitStyle === 'saree') {
       const skirt = new THREE.Mesh(this.sareeSkirtGeo, pantsMat);
-      skirt.position.set(0, -4.5, 0);
+      skirt.position.set(0, -4.8, 0);
       skirt.castShadow = castShadow;
+      skirt.receiveShadow = true;
       pelvisGroup.add(skirt);
-      const hemGeo = new THREE.CylinderGeometry(4.06, 4.18, 1.1, 16);
-      hemGeo.scale(0.74, 1.0, 1.08);
+      const hemGeo = new THREE.CylinderGeometry(2.74, 2.86, 1.05, 16);
+      hemGeo.scale(0.76, 1.0, 1.08);
       this.geos.push(hemGeo);
       const hem = new THREE.Mesh(hemGeo, accentClothMat);
-      hem.position.set(0, -8.7, 0);
+      hem.position.set(0, -9.25, 0);
+      hem.receiveShadow = true;
       pelvisGroup.add(hem);
     }
 
-    // Articulated upper torso group (relative to bodyGroup, y = 10.6)
+    // Articulated upper torso group (relative to bodyGroup, y = 11.4)
     const torsoGroup = new THREE.Group();
-    torsoGroup.position.set(0, 10.6, 0);
+    torsoGroup.position.set(0, 11.4, 0);
     proceduralRoot.add(torsoGroup);
 
     const belt = new THREE.Mesh(this.beltGeo, this.leatherMat);
-    belt.position.y = 1.0;
+    belt.position.y = 0.85;
+    belt.receiveShadow = true;
     const waist = new THREE.Mesh(this.torsoWaistGeo, shirtMat);
-    waist.position.y = 2.4;
+    waist.position.y = 2.3;
     waist.castShadow = castShadow;
+    waist.receiveShadow = true;
     const chest = new THREE.Mesh(this.torsoChestGeo, shirtMat);
-    chest.position.y = 5.4;
+    chest.position.y = 5.3;
     chest.castShadow = castShadow;
+    chest.receiveShadow = true;
     const collar = new THREE.Mesh(this.collarGeo, shirtMat);
-    collar.position.y = 7.75;
+    collar.position.y = 7.6;
+    collar.receiveShadow = true;
     torsoGroup.add(belt, waist, chest, collar);
 
     // Shoulder group enables crisp shoulder counter-twist vs pelvis during locomotion!
     const shoulderGroup = new THREE.Group();
-    shoulderGroup.position.set(0, 6.7, 0);
+    shoulderGroup.position.set(0, 6.75, 0);
     torsoGroup.add(shoulderGroup);
 
-    // Outfit-specific layered 1987 Madras garments
-    if (variation.outfitStyle === 'saree') {
-      const palluGeo = new THREE.BoxGeometry(5.6, 1.15, 2.3);
+    // Outfit-specific layered 1987 Madras garments & tailored jacket lapels for Kai
+    if (variant.startsWith('kai')) {
+      // Open-front Madras jacket collar & dark tee undershirt + rear shoulder seam
+      const teeGeo = new THREE.BoxGeometry(0.45, 5.2, 1.55);
+      const lapelGeo = new THREE.BoxGeometry(0.55, 4.6, 0.75);
+      const yokeGeo = new THREE.BoxGeometry(0.32, 0.55, 4.4);
+      this.geos.push(teeGeo, lapelGeo, yokeGeo);
+      const tee = new THREE.Mesh(teeGeo, pantsMat);
+      tee.position.set(1.62, -2.0, 0);
+      const lapelL = new THREE.Mesh(lapelGeo, shirtMat);
+      lapelL.position.set(1.68, -1.7, -1.05);
+      lapelL.rotation.x = 0.08;
+      const lapelR = new THREE.Mesh(lapelGeo, shirtMat);
+      lapelR.position.set(1.68, -1.7, 1.05);
+      lapelR.rotation.x = -0.08;
+      const backYoke = new THREE.Mesh(yokeGeo, pantsMat);
+      backYoke.position.set(-1.62, -0.35, 0);
+      shoulderGroup.add(tee, lapelL, lapelR, backYoke);
+    } else if (variation.outfitStyle === 'saree') {
+      const palluGeo = new THREE.BoxGeometry(4.1, 0.95, 1.85);
       this.geos.push(palluGeo);
       const pallu = new THREE.Mesh(palluGeo, accentClothMat);
-      pallu.position.set(0.35, -1.2, -0.35);
+      pallu.position.set(0.25, -1.25, -0.25);
       pallu.rotation.set(0.52, 0.16, 0.72);
       shoulderGroup.add(pallu);
     } else if (variation.outfitStyle === 'bush_shirt' || variation.outfitStyle === 'khaki_police') {
-      const pocketGeo = new THREE.BoxGeometry(0.5, 1.45, 1.35);
+      const pocketGeo = new THREE.BoxGeometry(0.4, 1.25, 1.1);
       this.geos.push(pocketGeo);
       const pL = new THREE.Mesh(pocketGeo, shirtMat);
-      pL.position.set(2.45, -1.4, -1.55);
+      pL.position.set(1.72, -1.35, -1.05);
       const pR = new THREE.Mesh(pocketGeo, shirtMat);
-      pR.position.set(2.45, -1.4, 1.55);
+      pR.position.set(1.72, -1.35, 1.05);
       shoulderGroup.add(pL, pR);
 
       if (variation.outfitStyle === 'khaki_police') {
         // Sam Browne diagonal leather belt + brass shoulder badges
-        const strapGeo = new THREE.BoxGeometry(5.2, 0.65, 0.9);
+        const strapGeo = new THREE.BoxGeometry(3.8, 0.52, 0.72);
         this.geos.push(strapGeo);
         const strap = new THREE.Mesh(strapGeo, this.leatherMat);
-        strap.position.set(0.25, -2.0, 0);
+        strap.position.set(0.18, -1.9, 0);
         strap.rotation.set(0.55, 0.1, 0.68);
-        const epGeo = new THREE.BoxGeometry(1.4, 0.4, 1.5);
+        const epGeo = new THREE.BoxGeometry(1.1, 0.32, 1.2);
         this.geos.push(epGeo);
         const epL = new THREE.Mesh(epGeo, this.brassMat);
-        epL.position.set(0, 0.9, -3.4);
+        epL.position.set(0, 0.85, -2.3);
         const epR = new THREE.Mesh(epGeo, this.brassMat);
-        epR.position.set(0, 0.9, 3.4);
+        epR.position.set(0, 0.85, 2.3);
         shoulderGroup.add(strap, epL, epR);
       }
     } else if (variant === 'boss_rathnavel') {
-      const tieGeo = new THREE.BoxGeometry(0.55, 4.8, 0.95);
+      const tieGeo = new THREE.BoxGeometry(0.45, 4.4, 0.75);
       this.geos.push(tieGeo);
       const tie = new THREE.Mesh(tieGeo, accentClothMat);
-      tie.position.set(2.55, -2.1, 0);
+      tie.position.set(1.78, -2.0, 0);
       shoulderGroup.add(tie);
     }
 
-    // Articulated two-segment arms (shoulder deltoid -> upper arm -> elbow -> forearm -> sculpted hand + thumb)
+    // Articulated two-segment arms (sleek natural shoulder offset z = +-2.82!)
     const makeArm = (zOffset: number): { shoulder: THREE.Group; elbow: THREE.Group } => {
       const shoulder = new THREE.Group();
-      shoulder.position.set(0.1, 0.0, zOffset);
+      shoulder.position.set(0.08, -0.05, zOffset);
       const deltoid = new THREE.Mesh(this.deltoidGeo, shirtMat);
       deltoid.castShadow = castShadow;
+      deltoid.receiveShadow = true;
       const upper = new THREE.Mesh(this.upperArmGeo, shirtMat);
       upper.castShadow = castShadow;
+      upper.receiveShadow = true;
       shoulder.add(deltoid, upper);
 
       const elbow = new THREE.Group();
-      elbow.position.set(0, -3.7, 0);
+      elbow.position.set(0, -3.85, 0);
       const fore = new THREE.Mesh(this.forearmGeo, skinMat);
       fore.castShadow = castShadow;
+      fore.receiveShadow = true;
       const palm = new THREE.Mesh(this.handPalmGeo, skinMat);
       const thumb = new THREE.Mesh(this.handThumbGeo, skinMat);
       palm.castShadow = castShadow;
+      palm.receiveShadow = true;
       elbow.add(fore, palm, thumb);
       shoulder.add(elbow);
       return { shoulder, elbow };
     };
 
-    const leftArmParts = makeArm(-4.45);
-    const rightArmParts = makeArm(4.45);
+    const leftArmParts = makeArm(-2.82);
+    const rightArmParts = makeArm(2.82);
     const leftArm = leftArmParts.shoulder;
     const rightArm = rightArmParts.shoulder;
     const leftElbow = leftArmParts.elbow;
     const rightElbow = rightArmParts.elbow;
     shoulderGroup.add(leftArm, rightArm);
 
-    // Sculpted anatomical head group (7.5-heads scale -> crown reaches y ~ 23.5 wu)
+    // Sculpted anatomical head group (7.5-heads scale -> crown reaches y ~ 24.4 wu)
     const headGroup = new THREE.Group();
-    headGroup.position.set(0.25, 1.45, 0);
+    headGroup.position.set(0.18, 1.35, 0);
     shoulderGroup.add(headGroup);
 
     const neck = new THREE.Mesh(this.neckGeo, skinMat);
-    neck.position.set(0.05, 0.7, 0);
+    neck.position.set(0.04, 0.72, 0);
+    neck.receiveShadow = true;
     const cranium = new THREE.Mesh(this.headCraniumGeo, faceMat);
-    cranium.position.set(0.05, 2.75, 0);
+    cranium.position.set(0.04, 2.7, 0);
     cranium.castShadow = castShadow;
+    cranium.receiveShadow = true;
     const jaw = new THREE.Mesh(this.jawGeo, skinMat);
-    jaw.position.set(0.28, 1.92, 0);
+    jaw.position.set(0.24, 1.92, 0);
+    jaw.receiveShadow = true;
     const nose = new THREE.Mesh(this.noseGeo, skinMat);
     nose.position.set(1.78, 2.55, 0);
     const brow = new THREE.Mesh(this.browRidgeGeo, skinMat);
@@ -2209,10 +2283,10 @@ export class ThreeModelFactory {
       headGroup.add(shades);
     }
 
-    // Weapon socket mounted at right-hand position (preserved on GLB replace)
+    // Weapon socket mounted at athletic right-hand position (preserved on GLB replace)
     const weaponGroup = new THREE.Group();
     weaponGroup.name = 'weapon_socket';
-    weaponGroup.position.set(3.4, -2.0, 4.3);
+    weaponGroup.position.set(2.8, -1.9, 2.75);
     shoulderGroup.add(weaponGroup);
 
     const makeWeaponMesh = (

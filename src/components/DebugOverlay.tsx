@@ -83,6 +83,8 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
           <span className="text-right">{stats.modelPipelineInfo ?? 'OFF'}</span>
           <span className="text-[#8aa4b5]">Tex Budget</span>
           <span className="text-right">{stats.textureBudgetInfo ?? 'OFF'}</span>
+          <span className="text-[#8aa4b5]">Weather / Wind</span>
+          <span className="text-right truncate">{stats.weatherInfo ?? 'OFF'}</span>
           <span className="text-[#8aa4b5]">Pos (metres)</span>
           <span className="text-right">
             E {stats.worldXMeters}m · S {stats.worldZMeters}m

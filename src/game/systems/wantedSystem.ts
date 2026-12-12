@@ -1,5 +1,16 @@
 import { SeededRng } from '../rng';
 import { NpcEntity, PlayerState, SpikeStripEntity, VehicleEntity } from '../simTypes';
+import type { DistrictId } from '../types';
+import { getDistrictAt } from '../worldData';
+
+export interface PoliceSearchZone {
+  x: number;
+  y: number;
+  radius: number;
+  active: boolean;
+  district: DistrictId;
+  timeSinceVisual: number;
+}
 
 export interface WantedUpdateHooks {
   lockedHeat: boolean;
@@ -9,15 +20,25 @@ export interface WantedUpdateHooks {
   onSpawnPoliceCruiser: (x: number, y: number, angle: number) => void;
   onSpawnPoliceOfficer: (x: number, y: number) => void;
   onDeployRoadblock?: (playerX: number, playerY: number, playerVx: number, playerVy: number) => void;
+  onBackupDispatched?: (district: DistrictId, stars: number) => void;
 }
 
 export class WantedSystem {
   public level = 0; // 0..5
   public heat = 0; // 0..100
   public cooldown = 0;
+  public readonly searchZone: PoliceSearchZone = {
+    x: 0,
+    y: 0,
+    radius: 260,
+    active: false,
+    district: 'harbour_row',
+    timeSinceVisual: 0,
+  };
   private policeSpawnTimer = 0;
   private roadblockTimer = 0;
   private sirenTimer = 0;
+  private backupTimer = 0;
 
   constructor(private readonly rng: SeededRng) {}
 
@@ -28,10 +49,18 @@ export class WantedSystem {
     this.policeSpawnTimer = 0;
     this.roadblockTimer = 0;
     this.sirenTimer = 0;
+    this.backupTimer = 0;
+    this.searchZone.active = false;
+    this.searchZone.timeSinceVisual = 0;
+    this.searchZone.radius = 260;
   }
 
   public getCooldownPct(): number {
     return this.level > 0 ? Math.min(1, Math.max(0, this.cooldown / 18)) : 0;
+  }
+
+  public getSearchZone(): PoliceSearchZone {
+    return this.searchZone;
   }
 
   public setLevel(stars: number, onEscalate?: () => void): void {
@@ -48,6 +77,8 @@ export class WantedSystem {
     if (clamped === 0) {
       this.cooldown = 0;
       this.roadblockTimer = 0;
+      this.searchZone.active = false;
+      this.searchZone.timeSinceVisual = 0;
     }
   }
 
@@ -74,6 +105,8 @@ export class WantedSystem {
     spikeStrips?: SpikeStripEntity[]
   ): void {
     if (this.level <= 0) {
+      this.searchZone.active = false;
+      this.searchZone.timeSinceVisual = 0;
       for (let i = npcs.length - 1; i >= 0; i--) {
         if (npcs[i].role === 'police' && !npcs[i].isMissionTarget) {
           npcs.splice(i, 1);
@@ -109,6 +142,27 @@ export class WantedSystem {
         (n) => n.role === 'police' && Math.hypot(n.x - player.x, n.y - player.y) < 320
       );
 
+    // Stage 5: Last-Known-Position (LKP) ground search zone tracking (no helicopters)
+    const currentDistrict = getDistrictAt(player.x, player.y);
+    if (copClose) {
+      this.searchZone.x = player.x;
+      this.searchZone.y = player.y;
+      this.searchZone.radius = 220 + this.level * 28;
+      this.searchZone.active = false;
+      this.searchZone.district = currentDistrict;
+      this.searchZone.timeSinceVisual = 0;
+    } else {
+      if (this.searchZone.x === 0 && this.searchZone.y === 0) {
+        this.searchZone.x = player.x;
+        this.searchZone.y = player.y;
+        this.searchZone.district = currentDistrict;
+      }
+      this.searchZone.timeSinceVisual += dt;
+      // Enter active ground search sweep after 1.5s without direct visual
+      this.searchZone.active = this.searchZone.timeSinceVisual >= 1.5;
+      this.searchZone.radius = Math.min(460, 220 + this.level * 28 + this.searchZone.timeSinceVisual * 14);
+    }
+
     // Check BUSTED condition (low HP, slow/stopped right next to a police officer)
     const playerSpeed = Math.hypot(player.vx, player.vy);
     const closestCopOfficer = npcs.find(
@@ -119,13 +173,19 @@ export class WantedSystem {
       return;
     }
 
+    // Escaping outside the LKP search zone speeds up heat cooldown slightly
+    const outsideSearch =
+      this.searchZone.active &&
+      Math.hypot(player.x - this.searchZone.x, player.y - this.searchZone.y) > this.searchZone.radius;
+
     if (!copClose && !hooks.lockedHeat) {
-      this.cooldown -= dt;
+      this.cooldown -= dt * (outsideSearch ? 1.25 : 1.0);
       if (this.cooldown <= 0) {
         this.level = Math.max(0, this.level - 1);
         this.heat = this.level * 20;
         this.cooldown = this.level > 0 ? 9 : 0;
         if (this.level === 0) {
+          this.searchZone.active = false;
           hooks.onHeatCleared();
         }
       }
@@ -133,22 +193,28 @@ export class WantedSystem {
       this.cooldown = Math.min(18, this.cooldown + dt * 0.45);
     }
 
+    // District-aware patrol response & backup call cadence
+    const districtAggroMul =
+      currentDistrict === 'marina_hills' || currentDistrict === 'film_street' ? 0.85 : 1.0;
+
     this.policeSpawnTimer -= dt;
     if (this.policeSpawnTimer <= 0) {
-      this.policeSpawnTimer = Math.max(3.2, 7.5 - this.level * 0.9);
+      this.policeSpawnTimer = Math.max(3.0, (7.5 - this.level * 0.9) * districtAggroMul);
+      const anchorX = this.searchZone.active ? this.searchZone.x : player.x;
+      const anchorY = this.searchZone.active ? this.searchZone.y : player.y;
 
       const activePoliceCars = vehicles.filter(
         (v) =>
           v.isPolice &&
           !v.driverIsPlayer &&
           !v.isRoadblock &&
-          Math.hypot(v.x - player.x, v.y - player.y) < 950
+          Math.hypot(v.x - anchorX, v.y - anchorY) < 950
       ).length;
       if (activePoliceCars < Math.min(4, this.level)) {
         const angle = this.rng.range(0, Math.PI * 2);
         hooks.onSpawnPoliceCruiser(
-          player.x + Math.cos(angle) * 580,
-          player.y + Math.sin(angle) * 480,
+          anchorX + Math.cos(angle) * 580,
+          anchorY + Math.sin(angle) * 480,
           angle + Math.PI
         );
       }
@@ -157,9 +223,18 @@ export class WantedSystem {
       if (activeCops < Math.min(6, this.level + 1)) {
         const angle = this.rng.range(0, Math.PI * 2);
         hooks.onSpawnPoliceOfficer(
-          player.x + Math.cos(angle) * 430,
-          player.y + Math.sin(angle) * 380
+          anchorX + Math.cos(angle) * 430,
+          anchorY + Math.sin(angle) * 380
         );
+      }
+    }
+
+    // Periodic radio backup call toast/dispatch when level >= 2 and cops have visual
+    if (this.level >= 2 && copClose && hooks.onBackupDispatched) {
+      this.backupTimer -= dt;
+      if (this.backupTimer <= 0) {
+        this.backupTimer = Math.max(12, 22 - this.level * 2);
+        hooks.onBackupDispatched(currentDistrict, this.level);
       }
     }
 

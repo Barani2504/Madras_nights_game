@@ -10,6 +10,11 @@ import {
 } from '../simTypes';
 import { VEHICLE_SPECS } from '../worldData';
 import { TrafficGraph } from './trafficGraph';
+import {
+  createSmartTrafficScratch,
+  evaluateSmartTrafficBehavior,
+  stepEmergencyResponderVehicle,
+} from './trafficSimulation';
 
 export interface VehiclePhysicsHooks {
   isKeyHeld: (key: string) => boolean;
@@ -43,6 +48,8 @@ export interface VehiclePhysicsHooks {
 }
 
 export class VehiclePhysicsSystem {
+  private readonly smartTrafficScratch = createSmartTrafficScratch();
+
   constructor(
     private readonly rng: SeededRng,
     private readonly collision: WorldCollision,
@@ -58,23 +65,35 @@ export class VehiclePhysicsSystem {
     npcs: NpcEntity[],
     hooks: VehiclePhysicsHooks,
     worldTime = 0,
-    spikeStrips: SpikeStripEntity[] = []
+    spikeStrips: SpikeStripEntity[] = [],
+    simOptions?: {
+      smartTrafficEnabled?: boolean;
+      searchZone?: { x: number; y: number; radius: number; active: boolean } | null;
+    }
   ): void {
+    const smartTraffic = Boolean(simOptions?.smartTrafficEnabled);
+    const searchZone = simOptions?.searchZone ?? null;
+
     for (const v of vehicles) {
       const spec = VEHICLE_SPECS[v.kind];
       v.hitFlash = Math.max(0, v.hitFlash - dt);
       if (v.hornCooldown !== undefined && v.hornCooldown > 0) {
         v.hornCooldown = Math.max(0, v.hornCooldown - dt);
       }
+      if (v.doorOpenTimer !== undefined && v.doorOpenTimer > 0) {
+        v.doorOpenTimer = Math.max(0, v.doorOpenTimer - dt);
+      }
       if (v.isPolice) v.sirenPhase += dt * 11;
       if (v.airTimer > 0) v.airTimer = Math.max(0, v.airTimer - dt);
 
       if (v.driverIsPlayer) {
         this.stepPlayerVehicle(dt, v, spec, hooks);
+      } else if (v.responderKind) {
+        stepEmergencyResponderVehicle(dt, v);
       } else if (v.isPolice && wantedLevel > 0) {
-        this.stepPoliceVehicle(dt, v, spec, player, wantedLevel);
+        this.stepPoliceVehicle(dt, v, spec, player, wantedLevel, searchZone);
       } else if (v.isTraffic) {
-        this.stepTrafficVehicle(dt, v, player, cam, vehicles, npcs, hooks, worldTime);
+        this.stepTrafficVehicle(dt, v, player, cam, vehicles, npcs, hooks, worldTime, smartTraffic);
       } else {
         v.vx *= Math.exp(-4.5 * dt);
         v.vy *= Math.exp(-4.5 * dt);
@@ -373,15 +392,20 @@ export class VehiclePhysicsSystem {
     v: VehicleEntity,
     spec: (typeof VEHICLE_SPECS)[VehicleEntity['kind']],
     player: PlayerState,
-    wantedLevel: number
+    wantedLevel: number,
+    searchZone: { x: number; y: number; radius: number; active: boolean } | null
   ): void {
-    const dx = player.x - v.x;
-    const dy = player.y - v.y;
+    const useSearch = Boolean(searchZone && searchZone.active);
+    const targetX = useSearch && searchZone ? searchZone.x : player.x;
+    const targetY = useSearch && searchZone ? searchZone.y : player.y;
+    const dx = targetX - v.x;
+    const dy = targetY - v.y;
     const dist = Math.hypot(dx, dy);
 
     // Roadblock cruisers hold their barricade until the player breaches within 190px
     if (v.isRoadblock) {
-      if (dist < 190 || v.hp < v.maxHp - 10) {
+      const distPlayer = Math.hypot(player.x - v.x, player.y - v.y);
+      if (distPlayer < 190 || v.hp < v.maxHp - 10) {
         v.isRoadblock = false;
       } else {
         v.vx *= Math.exp(-5 * dt);
@@ -395,7 +419,8 @@ export class VehiclePhysicsSystem {
       const diff = normalizeAngle(desiredAngle - v.angle);
       v.angle += Math.max(-2.9 * dt, Math.min(2.9 * dt, diff));
       const poppedMul = v.tiresPopped ? 0.62 : 1.0;
-      const chaseSpeed = Math.min(spec.maxSpeed * 0.8, 195 + wantedLevel * 28) * poppedMul;
+      const baseChase = useSearch ? 155 + wantedLevel * 18 : 195 + wantedLevel * 28;
+      const chaseSpeed = Math.min(spec.maxSpeed * 0.8, baseChase) * poppedMul;
       v.vx = Math.cos(v.angle) * chaseSpeed;
       v.vy = Math.sin(v.angle) * chaseSpeed;
     } else {
@@ -412,7 +437,8 @@ export class VehiclePhysicsSystem {
     vehicles: readonly VehicleEntity[],
     npcs: readonly NpcEntity[],
     hooks: VehiclePhysicsHooks,
-    worldTime: number
+    worldTime: number,
+    smartTraffic: boolean
   ): void {
     const cruiseSpeed = v.kind === 'scooter' ? 140 : v.kind === 'sports_coupe' ? 158 : 128;
     const edge = this.trafficGraph?.getEdge(v.laneEdgeId);
@@ -463,6 +489,7 @@ export class VehiclePhysicsSystem {
     const fy = Math.sin(v.angle);
     let obstacleAhead = false;
     let blockedByPlayerOrCar = false;
+    let blockingVehicle: VehicleEntity | null = null;
 
     for (const other of vehicles) {
       if (other.id === v.id) continue;
@@ -474,6 +501,7 @@ export class VehiclePhysicsSystem {
         if (lateral < 30) {
           obstacleAhead = true;
           blockedByPlayerOrCar = true;
+          blockingVehicle = other;
           break;
         }
       }
@@ -501,7 +529,33 @@ export class VehiclePhysicsSystem {
       }
     }
 
-    if (mustYieldForSignal || obstacleAhead) {
+    let speedMul = 1.0;
+    let lateralNudge = 0;
+    let smartBypass = false;
+    if (smartTraffic) {
+      const dec = evaluateSmartTrafficBehavior(
+        dt,
+        v,
+        vehicles,
+        obstacleAhead,
+        mustYieldForSignal,
+        blockingVehicle,
+        worldTime,
+        this.rng,
+        this.smartTrafficScratch
+      );
+      speedMul = dec.speedMultiplier;
+      lateralNudge = dec.lateralOffset;
+      smartBypass = dec.isOvertaking && !mustYieldForSignal && blockingVehicle !== null;
+      if (dec.isAtBusStop) {
+        obstacleAhead = true;
+      }
+      if (dec.shouldHonk && Math.hypot(v.x - cam.x, v.y - cam.y) < 580) {
+        hooks.onTrafficHorn?.(v.x, v.y);
+      }
+    }
+
+    if (mustYieldForSignal || (obstacleAhead && !smartBypass)) {
       v.vx *= Math.exp(-7.5 * dt);
       v.vy *= Math.exp(-7.5 * dt);
 
@@ -516,8 +570,11 @@ export class VehiclePhysicsSystem {
         hooks.onTrafficHorn?.(v.x, v.y);
       }
     } else {
-      const targetVx = fx * cruiseSpeed;
-      const targetVy = fy * cruiseSpeed;
+      const rx = -fy;
+      const ry = fx;
+      const latVel = lateralNudge * 1.4;
+      const targetVx = fx * cruiseSpeed * speedMul + rx * latVel;
+      const targetVy = fy * cruiseSpeed * speedMul + ry * latVel;
       v.vx += (targetVx - v.vx) * Math.min(1, dt * 4.5);
       v.vy += (targetVy - v.vy) * Math.min(1, dt * 4.5);
     }

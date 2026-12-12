@@ -796,6 +796,40 @@ export class MarinaAudio {
     this.tone(95, 24, 'sine', 0.45, 0.4, pos);
   }
 
+  /**
+   * Stage 4: Procedural Bay of Bengal monsoon thunder rumble triggered after physical
+   * flash-to-bang delay (d / 343 m/s). Deterministic via AudioManager's SeededRng.
+   */
+  public playThunder(intensity = 0.75): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const clamped = Math.max(0.15, Math.min(1.0, intensity));
+    const now = this.ctx.currentTime;
+    const dur = 1.9 + clamped * 1.1;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const crack = t < 0.08 ? Math.sin((t / 0.08) * Math.PI) * 1.15 : 0;
+      const rumble = Math.exp(-t * 2.2) * (0.65 + 0.35 * Math.sin(t * 28));
+      data[i] = (this.rng.next() * 2 - 1) * (crack + rumble);
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(240 + clamped * 220, now);
+    filter.frequency.exponentialRampToValueAtTime(75, now + dur);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.28 * clamped * this.sfxVolume, now + 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+    src.start(now);
+  }
+
   private tone(
     startFreq: number,
     endFreq: number,

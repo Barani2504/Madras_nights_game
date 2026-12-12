@@ -96,20 +96,29 @@ export function computeStage5FilmicParams(
   const alt = Number.isFinite(solarAltitudeDeg) ? solarAltitudeDeg : 18;
   const focus = Number.isFinite(focusDistance) ? Math.max(24, Math.min(900, focusDistance)) : 140;
 
-  // 1. Temporal Resolve (TAA): relaxes blend slightly during high-speed chases to eliminate ghosting
+  // 1. Temporal Resolve (TAA): conservative blend that relaxes rapidly with speed
   out.taaEnabled = taaEnabled;
-  out.taaBlend = taaEnabled ? (0.14 - spd * 0.05) : 0;
+  out.taaBlend = taaEnabled ? (0.11 - spd * 0.04) : 0;
 
-  // 2. Camera-Velocity & Speed-Coupled Motion Blur (respects reducedMotion accessibility)
+  // 2. Speed-Gated Motion Blur (zero blur while walking/running on foot; engages only at high vehicle speeds)
   const mbActive = motionBlurEnabled && motionBlurSamples > 0 && !reducedMotion;
   out.motionBlurEnabled = mbActive;
   out.motionBlurSamples = mbActive ? Math.max(3, Math.min(9, Math.round(motionBlurSamples))) : 0;
-  out.motionBlurStrength = mbActive ? (mode === 'PLAYING' ? 0.52 + spd * 0.32 : 0.34) : 0;
-  out.radialBlurStrength = mbActive && mode === 'PLAYING' ? Math.max(0, spd - 0.35) * 0.55 : 0;
+  if (!mbActive) {
+    out.motionBlurStrength = 0;
+    out.radialBlurStrength = 0;
+  } else if (mode === 'PLAYING') {
+    const driveBlurT = clamp01((spd - 0.22) / 0.78);
+    out.motionBlurStrength = driveBlurT * 0.52;
+    out.radialBlurStrength = Math.max(0, spd - 0.42) * 0.44;
+  } else {
+    out.motionBlurStrength = 0.14;
+    out.radialBlurStrength = 0;
+  }
 
   // 3. Cinematic Depth-of-Field:
   //    - Cutscenes & Title Flyover: lush cinema lens shallow bokeh
-  //    - Active Gameplay: gentle far-horizon optical softening so Kai, cars & enemies stay razor-sharp
+  //    - Active Gameplay: wide 41m+ tack-sharp playfield so moving on foot/driving never looks soft
   const dofActive = dofEnabled && dofSamples > 0;
   out.dofEnabled = dofActive;
   out.dofSamples = dofActive ? Math.max(4, Math.min(8, Math.round(dofSamples))) : 0;
@@ -118,11 +127,11 @@ export function computeStage5FilmicParams(
     out.dofFocusRange = 95;
     out.dofMaxBlurPx = dofActive ? 4.4 : 0;
   } else if (mode === 'TITLE_DEMO') {
-    out.dofFocusRange = 165;
-    out.dofMaxBlurPx = dofActive ? 3.2 : 0;
+    out.dofFocusRange = 185;
+    out.dofMaxBlurPx = dofActive ? 2.6 : 0;
   } else {
-    out.dofFocusRange = 285 + spd * 70;
-    out.dofMaxBlurPx = dofActive ? 1.85 : 0;
+    out.dofFocusRange = 560 + spd * 110;
+    out.dofMaxBlurPx = dofActive ? 0.95 : 0;
   }
 
   // 4. 1987 Madras 3D Filmic Color Grading LUT & Anamorphic Lens Streaks

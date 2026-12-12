@@ -52,6 +52,26 @@ export interface CameraState {
   demoTime: number;
 }
 
+export type SocialActivity = 'none' | 'chat' | 'queue' | 'tea_sip' | 'vendor' | 'sleep';
+export type EmergencyResponderKind = 'ambulance' | 'fire_engine';
+
+export interface ActiveInteriorState {
+  shopId: string;
+  shopKind: ShopEntrance['kind'];
+  shopName: string;
+  originX: number;
+  originY: number;
+  exitWorldX: number;
+  exitWorldY: number;
+  exitWorldAngle: number;
+  roomWidth: number;
+  roomDepth: number;
+  counterX: number;
+  counterY: number;
+  exitDoorX: number;
+  exitDoorY: number;
+}
+
 export interface VehicleEntity {
   id: number;
   kind: VehicleKind;
@@ -80,6 +100,23 @@ export interface VehicleEntity {
   tiresPopped?: boolean;
   turboTuned?: boolean;
   hitFlash: number;
+  /** Stage 5: Smooth swinging door animation timer (seconds remaining > 0 swings driver door open). */
+  doorOpenTimer?: number;
+  /** Stage 5: Lateral lane offset (wu) used for overtaking slower vehicles & Bajaj auto weaving. */
+  laneOffset?: number;
+  /** Stage 5: Target lateral lane offset during overtake / weave maneuvers. */
+  targetLaneOffset?: number;
+  /** Stage 5: Remaining overtake duration (seconds). */
+  overtakeTimer?: number;
+  /** Stage 5: Dwell timer when an MTC bus / van pauses at a roadside bus stop. */
+  busStopTimer?: number;
+  /** Stage 5: Consecutive seconds spent stuck in a traffic jam (drives honk escalation & alternate lane search). */
+  jamTimer?: number;
+  /** Stage 5: Emergency responder flag (Ambulance / Fire Engine) responding to crashes/fires. */
+  responderKind?: EmergencyResponderKind;
+  responderTargetX?: number;
+  responderTargetY?: number;
+  responderDwellTimer?: number;
 }
 
 export interface NpcEntity {
@@ -133,6 +170,14 @@ export interface NpcEntity {
   isFollowTarget?: boolean;
   followWaypoints?: Array<{ x: number; y: number }>;
   followIdx?: number;
+  /** Stage 5: Daily schedule home anchor & active social activity pose. */
+  scheduleHomeX?: number;
+  scheduleHomeY?: number;
+  socialActivity?: SocialActivity;
+  /** Stage 5: Distance-based AI simulation LOD (0=full, 1=simplified). */
+  aiLod?: 0 | 1;
+  /** Stage 5: Jaywalking / roadside cow hazard marker that traffic yields to momentarily. */
+  isRoadObstacle?: boolean;
 }
 
 export interface SpikeStripEntity {
@@ -270,6 +315,8 @@ export interface RenderWorldState {
   particles: readonly ParticleEntity[];
   skids: readonly SkidMark[];
   raindrops: readonly RainDrop[];
+  activeInterior?: ActiveInteriorState | null;
+  policeSearchZone?: { x: number; y: number; radius: number; active: boolean } | null;
   benchmarkPose?: {
     eyeX: number;
     eyeY: number;

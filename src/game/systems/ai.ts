@@ -3,6 +3,12 @@ import { NpcEntity, PlayerState, WorldCollision, normalizeAngle } from '../simTy
 import { WEAPONS } from '../worldData';
 import { NpcBulletOptions } from './combat';
 import { NavGrid } from './navGrid';
+import {
+  classifySimAiLod,
+  createScheduleGoalScratch,
+  propagateCivilianPanicWave,
+  resolvePedestrianScheduleGoal,
+} from './worldSimulation';
 
 export interface AiHooks {
   onFireNpcBullet: (
@@ -18,10 +24,19 @@ export interface AiHooks {
   onBossThrowMolotov?: (boss: NpcEntity, angle: number) => void;
 }
 
+export interface AiSimOptions {
+  clockHours?: number;
+  rainIntensity?: number;
+  socialSchedulesEnabled?: boolean;
+  searchZone?: { x: number; y: number; radius: number; active: boolean } | null;
+}
+
 const MAX_ASTAR_PER_TICK = 3;
 
 export class AiSystem {
   public lastTickPathQueries = 0;
+  private panicWaveTimer = 0;
+  private readonly scheduleScratch = createScheduleGoalScratch();
 
   constructor(
     private readonly rng: SeededRng,
@@ -83,10 +98,23 @@ export class AiSystem {
     worldTime: number,
     player: PlayerState,
     npcs: NpcEntity[],
-    hooks: AiHooks
+    hooks: AiHooks,
+    simOptions?: AiSimOptions
   ): void {
     let astarBudget = MAX_ASTAR_PER_TICK;
     this.lastTickPathQueries = 0;
+
+    // Throttled civilian panic propagation wave (zero per-frame allocs)
+    this.panicWaveTimer -= dt;
+    if (this.panicWaveTimer <= 0) {
+      this.panicWaveTimer = 0.65;
+      propagateCivilianPanicWave(npcs);
+    }
+
+    const clockHours = simOptions?.clockHours ?? 12;
+    const rainActive = (simOptions?.rainIntensity ?? 0) > 0.15;
+    const schedulesOn = Boolean(simOptions?.socialSchedulesEnabled);
+    const searchZone = simOptions?.searchZone ?? null;
 
     const requestPath = (
       npc: NpcEntity,
@@ -114,6 +142,16 @@ export class AiSystem {
       npc.aiTimer -= dt;
       npc.pathCooldown = Math.max(0, (npc.pathCooldown ?? 0) - dt);
 
+      const dxP = npc.x - player.x;
+      const dyP = npc.y - player.y;
+      const lodTier = classifySimAiLod(dxP * dxP + dyP * dyP);
+      npc.aiLod = lodTier === 0 ? 0 : 1;
+
+      // Put away umbrellas automatically when monsoon rain clears
+      if (npc.role === 'civilian' && npc.hasUmbrella && !rainActive) {
+        npc.hasUmbrella = false;
+      }
+
       if (npc.isFollowTarget) {
         this.stepFollowTarget(dt, npc, player, requestPath);
       } else if (npc.isVip) {
@@ -121,11 +159,11 @@ export class AiSystem {
       } else if (npc.isStealthGuard) {
         this.stepStealthGuard(dt, npc, player, hooks);
       } else if (npc.role === 'civilian') {
-        this.stepCivilian(dt, npc, hooks, requestPath);
+        this.stepCivilian(dt, npc, hooks, requestPath, clockHours, schedulesOn, lodTier === 0);
       } else if (npc.role === 'ally') {
         this.stepAlly(dt, npc, player, npcs, hooks);
       } else {
-        this.stepHostile(dt, worldTime, npc, player, hooks, requestPath);
+        this.stepHostile(dt, worldTime, npc, player, hooks, requestPath, searchZone);
       }
 
       if (!(npc.isVip && player.vehicleId !== null)) {
@@ -278,11 +316,15 @@ export class AiSystem {
       gy: number,
       preferSidewalk: boolean,
       maxExpanded?: number
-    ) => boolean
+    ) => boolean,
+    clockHours: number,
+    schedulesOn: boolean,
+    fullAiLod: boolean
   ): void {
     const state = npc.pedState ?? 'wander';
 
     if (state === 'cower') {
+      npc.socialActivity = 'none';
       npc.vx *= 0.8;
       npc.vy *= 0.8;
       npc.pedStateTimer = (npc.pedStateTimer ?? 0) - dt;
@@ -293,6 +335,7 @@ export class AiSystem {
     }
 
     if (state === 'call_police') {
+      npc.socialActivity = 'none';
       npc.vx *= 0.8;
       npc.vy *= 0.8;
       npc.pedStateTimer = (npc.pedStateTimer ?? 0) - dt;
@@ -310,12 +353,13 @@ export class AiSystem {
     }
 
     if (state === 'flee') {
+      npc.socialActivity = 'none';
       npc.pedStateTimer = (npc.pedStateTimer ?? 0) - dt;
       if (npc.pedStateTimer <= 0) {
         npc.pedState = 'wander';
         npc.path = undefined;
       } else {
-        if ((!npc.path || npc.path.length === 0) && (npc.pathCooldown ?? 0) <= 0) {
+        if (fullAiLod && (!npc.path || npc.path.length === 0) && (npc.pathCooldown ?? 0) <= 0) {
           npc.pathCooldown = 0.9;
           requestPath(npc, npc.targetX, npc.targetY, false, 240);
         }
@@ -324,16 +368,57 @@ export class AiSystem {
       }
     }
 
-    // Standard sidewalk wandering via staggered A*
+    // Stage 5: 24-hour Madras daily schedule & social behaviors (chat, tea_sip, queue, vendor, sleep)
+    if (schedulesOn) {
+      const homeX = npc.scheduleHomeX ?? npc.x;
+      const homeY = npc.scheduleHomeY ?? npc.y;
+      const goal = resolvePedestrianScheduleGoal(
+        npc.id,
+        clockHours,
+        homeX,
+        homeY,
+        this.scheduleScratch
+      );
+      const distToSched = Math.hypot(goal.x - npc.x, goal.y - npc.y);
+
+      if (distToSched < 34 && goal.activity !== 'none') {
+        // Arrived at scheduled civic hub: perform authentic social pose
+        npc.socialActivity = goal.activity;
+        npc.vx *= 0.72;
+        npc.vy *= 0.72;
+        return;
+      }
+
+      npc.socialActivity = 'none';
+      if (npc.aiTimer <= 0) {
+        npc.aiTimer = fullAiLod ? this.rng.range(0.6, 1.1) : this.rng.range(1.4, 2.2);
+        // Clamp travel step to nearby ring so pedestrians stroll naturally rather than sprinting across the map
+        const dxG = goal.x - npc.x;
+        const dyG = goal.y - npc.y;
+        const stepDist = Math.min(distToSched, 320);
+        const invD = distToSched > 1 ? 1 / distToSched : 0;
+        npc.targetX = npc.x + dxG * invD * stepDist;
+        npc.targetY = npc.y + dyG * invD * stepDist;
+        if (fullAiLod && (npc.pathCooldown ?? 0) <= 0) {
+          npc.pathCooldown = this.rng.range(1.6, 3.0);
+          requestPath(npc, npc.targetX, npc.targetY, true, 220);
+        }
+      }
+      this.steerAlongPathOrTarget(npc, npc.targetX, npc.targetY, goal.desiredSpeed);
+      return;
+    }
+
+    // Standard lightweight sidewalk wandering (Low / Software-GL)
+    npc.socialActivity = 'none';
     if (npc.aiTimer <= 0) {
-      npc.aiTimer = this.rng.range(0.45, 0.9);
+      npc.aiTimer = fullAiLod ? this.rng.range(0.45, 0.9) : this.rng.range(1.2, 1.8);
       const distToGoal = Math.hypot(npc.targetX - npc.x, npc.targetY - npc.y);
-      if (distToGoal < 30 || (!npc.path && (npc.pathCooldown ?? 0) <= 0)) {
+      if (distToGoal < 30 || (fullAiLod && !npc.path && (npc.pathCooldown ?? 0) <= 0)) {
         if (distToGoal < 30) {
           npc.targetX = npc.x + this.rng.range(-260, 260);
           npc.targetY = npc.y + this.rng.range(-260, 260);
         }
-        if ((npc.pathCooldown ?? 0) <= 0) {
+        if (fullAiLod && (npc.pathCooldown ?? 0) <= 0) {
           npc.pathCooldown = this.rng.range(1.2, 2.4);
           requestPath(npc, npc.targetX, npc.targetY, true, 260);
         }
@@ -393,7 +478,8 @@ export class AiSystem {
       gy: number,
       preferSidewalk: boolean,
       maxExpanded?: number
-    ) => boolean
+    ) => boolean,
+    searchZone: { x: number; y: number; radius: number; active: boolean } | null
   ): void {
     const dx = player.x - npc.x;
     const dy = player.y - npc.y;
@@ -401,6 +487,19 @@ export class AiSystem {
     const archetype = npc.archetype ?? (npc.role === 'boss' ? 'boss_rathnavel' : 'grunt');
     const engageRange =
       npc.role === 'boss' ? 600 : archetype === 'sniper' ? 580 : 480;
+
+    // Stage 5: Ground police sweep the Last-Known-Position search zone when sightline is lost
+    if (npc.role === 'police' && searchZone && searchZone.active) {
+      const hasPlayerSight = dist < 340 && this.hasLineOfSight(npc.x, npc.y, player.x, player.y);
+      if (!hasPlayerSight) {
+        const sweepAng = worldTime * 0.6 + npc.id * 1.9;
+        const sweepR = Math.min(searchZone.radius * 0.72, 180);
+        const sx = searchZone.x + Math.cos(sweepAng) * sweepR;
+        const sy = searchZone.y + Math.sin(sweepAng) * sweepR;
+        this.steerAlongPathOrTarget(npc, sx, sy, 98);
+        return;
+      }
+    }
 
     if (dist >= engageRange) {
       npc.vx *= 0.85;

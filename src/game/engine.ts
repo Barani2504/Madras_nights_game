@@ -3,7 +3,12 @@ import type { BenchmarkCameraPose, BenchmarkScenarioSpec } from './bench/benchma
 import { MAIN_MISSIONS, SIDE_MISSIONS } from './missions';
 import { Renderer } from './render/renderer';
 import { ThreeRenderer } from './render/threeRenderer';
-import type { QualityTierId, RenderDebugStats } from './render/qualityPresets';
+import {
+  QualityPresetSpec,
+  QualityTierId,
+  RenderDebugStats,
+  resolveQualityPreset,
+} from './render/qualityPresets';
 import { worldSpeedToKmh } from './scale';
 import {
   cameraRelativeMove,
@@ -42,6 +47,20 @@ import { NavGrid } from './systems/navGrid';
 import { SpawnerSystem } from './systems/spawner';
 import { TrafficGraph } from './systems/trafficGraph';
 import { VehiclePhysicsSystem } from './systems/vehiclePhysics';
+import { ActiveInteriorState } from './simTypes';
+import {
+  countEmergencyResponders,
+  resolveAdaptivePopulationCaps,
+  selectEmergencyResponderKind,
+} from './systems/worldSimulation';
+import {
+  createActiveInteriorState,
+  getInteriorSpawnPosition,
+  INTERIOR_CELL_SPECS,
+  isBlockedInsideInterior,
+  isNearInteriorCounter,
+  isNearInteriorExit,
+} from './world/interiors';
 import { WantedSystem } from './systems/wantedSystem';
 import { getDistrictLabel, I18nKey, t } from './i18n';
 import {
@@ -202,6 +221,10 @@ export class MarinaEngine {
   private benchmarkActive = false;
   private benchmarkPose: BenchmarkCameraPose | null = null;
   private lastCpuSimMs = 0;
+
+  // Stage 5 Enterable 3D Interior State & Emergency Dispatch Cooldown
+  private activeInterior: ActiveInteriorState | null = null;
+  private emergencyDispatchCooldown = 0;
 
   private readonly boundResize: () => void;
 
@@ -698,7 +721,72 @@ export class MarinaEngine {
     return null;
   }
 
+  public getActiveInterior(): ActiveInteriorState | null {
+    return this.activeInterior;
+  }
+
+  public enterInterior(shop: ShopEntrance): ActiveInteriorState {
+    const interior = createActiveInteriorState(shop, this.player.x, this.player.y, this.player.angle);
+    this.activeInterior = interior;
+    const spawn = getInteriorSpawnPosition(interior);
+    this.teleportPlayer(spawn.x, spawn.y);
+    this.player.angle = -Math.PI / 2;
+    this.player.prevAngle = -Math.PI / 2;
+    this.snapCamera(spawn.x, spawn.y);
+    this.audio.playPickup();
+    this.showToast(`Entered ${shop.name}`);
+    this.emitHud();
+    return interior;
+  }
+
+  public exitInterior(): boolean {
+    if (!this.activeInterior) return false;
+    const exitX = this.activeInterior.exitWorldX;
+    const exitY = this.activeInterior.exitWorldY;
+    const exitAngle = this.activeInterior.exitWorldAngle;
+    const name = this.activeInterior.shopName;
+    this.activeInterior = null;
+    this.teleportPlayer(exitX, exitY);
+    this.player.angle = exitAngle;
+    this.player.prevAngle = exitAngle;
+    this.snapCamera(exitX, exitY);
+    this.audio.playPickup();
+    this.showToast(`Stepped outside ${name}`);
+    this.emitHud();
+    return true;
+  }
+
+  private getActiveSimQuality(): QualityPresetSpec {
+    const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
+    return resolveQualityPreset(
+      this.settings.qualityPreset ?? 'auto',
+      Boolean(this.renderer.isSoftwareGl),
+      hwCores,
+      this.settings.graphicsEffects
+    );
+  }
+
+  private tryDispatchEmergencyResponder(
+    x: number,
+    y: number,
+    incidentKind: 'crash' | 'explosion' | 'gunfire',
+    simQ: QualityPresetSpec
+  ): void {
+    if (!simQ.emergencyRespondersEnabled || this.benchmarkActive || this.activeInterior) return;
+    if (this.emergencyDispatchCooldown > 0) return;
+    if (countEmergencyResponders(this.vehicles) >= 2) return;
+    const kind = selectEmergencyResponderKind(incidentKind);
+    this.spawner.spawnEmergencyResponder(this.vehicles, kind, x, y);
+    this.emergencyDispatchCooldown = 14;
+    this.showToast(
+      kind === 'fire_engine'
+        ? 'Madras Fire Brigade Dispatched!'
+        : '1987 Madras Ambulance En Route!'
+    );
+  }
+
   public startMission(mission: MissionData): void {
+    this.activeInterior = null;
     this.wanted.reset();
     this.spikeStrips.length = 0;
     this.bullets.length = 0;
@@ -992,6 +1080,9 @@ export class MarinaEngine {
     this.audio.setDistrictAmbience(getDistrictAt(this.cam.x, this.cam.y));
     this.envState = this.environment.update(dt * 0.15, this.settings);
     this.audio.setWeatherAudio(this.envState.rainAudioGain, this.envState.rainAudioFreq);
+    if (this.envState.thunderTriggerIntensity > 0) {
+      this.audio.playThunder(this.envState.thunderTriggerIntensity);
+    }
     this.updateRain(dt);
     this.updateEffects(dt);
   }
@@ -1064,8 +1155,16 @@ export class MarinaEngine {
     this.audio.setDistrictAmbience(getDistrictAt(this.player.x, this.player.y));
     this.audio.setMusicIntensity(this.computeMusicIntensity());
     this.audio.setWeatherAudio(this.envState.rainAudioGain, this.envState.rainAudioFreq);
+    if (this.envState.thunderTriggerIntensity > 0) {
+      this.audio.playThunder(this.envState.thunderTriggerIntensity);
+    }
 
     const combatHooks = this.getCombatHooks();
+    const simQ = this.getActiveSimQuality();
+    if (this.emergencyDispatchCooldown > 0) {
+      this.emergencyDispatchCooldown = Math.max(0, this.emergencyDispatchCooldown - rawDt);
+    }
+    const searchZone = this.wanted.getSearchZone();
 
     this.updatePlayer(dt, combatHooks);
     this.vehiclePhysics.update(
@@ -1097,6 +1196,7 @@ export class MarinaEngine {
         },
         onCrashAlert: (x, y) => {
           this.ai.alertPedestrians(this.npcs, x, y, 270, 'crash');
+          this.tryDispatchEmergencyResponder(x, y, 'crash', simQ);
         },
         onSpikeStripHit: (veh) => {
           if (veh.driverIsPlayer) {
@@ -1106,51 +1206,76 @@ export class MarinaEngine {
         },
       },
       this.worldTime,
-      this.spikeStrips
+      this.spikeStrips,
+      {
+        smartTrafficEnabled: simQ.smartTrafficEnabled,
+        searchZone,
+      }
     );
-    if (!this.benchmarkActive) {
-      this.spawner.updateAmbientTrafficAndPedestrians(dt, this.cam, this.vehicles, this.npcs);
+    if (!this.benchmarkActive && !this.activeInterior) {
+      const pop = resolveAdaptivePopulationCaps(
+        simQ.maxAmbientPedestrians,
+        simQ.maxAmbientTraffic,
+        this.envState.clockHours
+      );
+      this.spawner.updateAmbientTrafficAndPedestrians(dt, this.cam, this.vehicles, this.npcs, {
+        maxTraffic: pop.targetTraffic,
+        maxPedestrians: pop.targetPedestrians,
+        rainIntensity: this.envState.rainDensity,
+      });
     }
-    this.ai.update(dt, this.worldTime, this.player, this.npcs, {
-      onFireNpcBullet: (npc, friendly, offset, opts) =>
-        this.combat.fireNpcBullet(npc, friendly, this.bullets, combatHooks, offset, opts),
-      onMeleeDamagePlayer: (dmg) => this.combat.damagePlayer(this.player, this.cam, dmg, combatHooks),
-      onPedestrianReportedCrime: (rx, ry) => {
-        this.wanted.addHeat(14, () => this.audio.playSirenChirp({ x: rx, y: ry }));
-        this.showToast('Witness Reported Crime to Marina Police!');
-        this.showSubtitle('POLICE DISPATCH', 'All units, civilian caller reports armed disturbance.', 3.8);
+    this.ai.update(
+      dt,
+      this.worldTime,
+      this.player,
+      this.npcs,
+      {
+        onFireNpcBullet: (npc, friendly, offset, opts) =>
+          this.combat.fireNpcBullet(npc, friendly, this.bullets, combatHooks, offset, opts),
+        onMeleeDamagePlayer: (dmg) => this.combat.damagePlayer(this.player, this.cam, dmg, combatHooks),
+        onPedestrianReportedCrime: (rx, ry) => {
+          this.wanted.addHeat(14, () => this.audio.playSirenChirp({ x: rx, y: ry }));
+          this.showToast('Witness Reported Crime to Marina Police!');
+          this.showSubtitle('POLICE DISPATCH', 'All units, civilian caller reports armed disturbance.', 3.8);
+        },
+        onStealthSpotted: (guard) => {
+          this.missionRunner.notifyStealthSpotted(guard, this.npcs, this.getMissionHooks());
+        },
+        onBossPhaseChange: (boss, newPhase) => {
+          this.cam.shake = Math.max(this.cam.shake, 10);
+          this.spawnBurst(boss.x, boss.y, '#ffd166', 20, 170, 'spark');
+          this.audio.playExplosion({ x: boss.x, y: boss.y });
+          this.showToast(`${boss.name ?? 'BOSS'} · PHASE ${newPhase}!`);
+          const line =
+            boss.archetype === 'boss_rathnavel'
+              ? newPhase === 2
+                ? 'Send the dock guards! Burn the pier if you have to!'
+                : 'You think you can bury the Maharaja, Karthik?!'
+              : 'Lock down the crates! Box Devaraj against the water!';
+          this.showSubtitle(boss.name ?? 'BOSS', line, 4.5);
+          if (newPhase === 2) {
+            this.spawner.spawnMissionEnemies(this.npcs, boss.x, boss.y, 2, 'rathnavel_guards');
+          }
+        },
+        onBossThrowMolotov: (boss, angle) => {
+          this.combat.throwProjectile(
+            'molotov',
+            boss.x,
+            boss.y,
+            angle,
+            false,
+            this.thrownProjectiles,
+            310
+          );
+        },
       },
-      onStealthSpotted: (guard) => {
-        this.missionRunner.notifyStealthSpotted(guard, this.npcs, this.getMissionHooks());
-      },
-      onBossPhaseChange: (boss, newPhase) => {
-        this.cam.shake = Math.max(this.cam.shake, 10);
-        this.spawnBurst(boss.x, boss.y, '#ffd166', 20, 170, 'spark');
-        this.audio.playExplosion({ x: boss.x, y: boss.y });
-        this.showToast(`${boss.name ?? 'BOSS'} · PHASE ${newPhase}!`);
-        const line =
-          boss.archetype === 'boss_rathnavel'
-            ? newPhase === 2
-              ? 'Send the dock guards! Burn the pier if you have to!'
-              : 'You think you can bury the Maharaja, Karthik?!'
-            : 'Lock down the crates! Box Devaraj against the water!';
-        this.showSubtitle(boss.name ?? 'BOSS', line, 4.5);
-        if (newPhase === 2) {
-          this.spawner.spawnMissionEnemies(this.npcs, boss.x, boss.y, 2, 'rathnavel_guards');
-        }
-      },
-      onBossThrowMolotov: (boss, angle) => {
-        this.combat.throwProjectile(
-          'molotov',
-          boss.x,
-          boss.y,
-          angle,
-          false,
-          this.thrownProjectiles,
-          310
-        );
-      },
-    });
+      {
+        clockHours: this.envState.clockHours,
+        rainIntensity: this.envState.rainDensity,
+        socialSchedulesEnabled: simQ.socialSchedulesEnabled,
+        searchZone,
+      }
+    );
     this.combat.updateBullets(dt, this.player, this.cam, this.npcs, this.bullets, combatHooks);
     this.combat.updateThrownAndFire(
       dt,
@@ -1191,6 +1316,13 @@ export class MarinaEngine {
         },
         onSpawnPoliceOfficer: (x, y) => {
           this.spawner.spawnPoliceOfficer(this.npcs, x, y, this.player.x, this.player.y);
+        },
+        onBackupDispatched: (district, stars) => {
+          this.showSubtitle(
+            'POLICE DISPATCH',
+            `Code ${stars} backup rolling into ${DISTRICT_LABELS[district]} — establish perimeter!`,
+            3.6
+          );
         },
         onDeployRoadblock: (px, py, pvx, pvy) => {
           const site = this.trafficGraph.findRoadblockSiteAhead(px, py, pvx, pvy, 560);
@@ -1330,8 +1462,13 @@ export class MarinaEngine {
 
     const nextX = this.player.x + this.player.vx * dt;
     const nextY = this.player.y + this.player.vy * dt;
-    if (!this.collision.isBlockedForFoot(nextX, this.player.y, 12)) this.player.x = nextX;
-    if (!this.collision.isBlockedForFoot(this.player.x, nextY, 12)) this.player.y = nextY;
+    if (this.activeInterior) {
+      if (!isBlockedInsideInterior(this.activeInterior, nextX, this.player.y, 12)) this.player.x = nextX;
+      if (!isBlockedInsideInterior(this.activeInterior, this.player.x, nextY, 12)) this.player.y = nextY;
+    } else {
+      if (!this.collision.isBlockedForFoot(nextX, this.player.y, 12)) this.player.x = nextX;
+      if (!this.collision.isBlockedForFoot(this.player.x, nextY, 12)) this.player.y = nextY;
+    }
 
     const padAim = this.input.getAimVector();
     // Authentic GTA Vice City / GTA IV third-person facing:
@@ -1347,6 +1484,7 @@ export class MarinaEngine {
     }
 
     if (
+      !this.activeInterior &&
       this.input.isActionHeld('fire') &&
       this.player.attackCooldown <= 0 &&
       (this.player.dodgeTimer ?? 0) <= 0
@@ -1364,6 +1502,26 @@ export class MarinaEngine {
   }
 
   private handleInteractOrVehicle(): void {
+    // Stage 5: Inside a 3D Interior Cell — interact with Shopkeeper Counter or Exit Door
+    if (this.activeInterior) {
+      if (isNearInteriorExit(this.activeInterior, this.player.x, this.player.y)) {
+        this.exitInterior();
+        return;
+      }
+      if (isNearInteriorCounter(this.activeInterior, this.player.x, this.player.y) && this.callbacks.onOpenShop) {
+        const shop = SHOPS.find((s) => s.id === this.activeInterior?.shopId);
+        if (shop) {
+          this.input.clearHeld();
+          this.mode = 'PAUSED';
+          this.callbacks.onOpenShop(shop);
+          this.emitHud();
+        }
+        return;
+      }
+      // Allow pressing F anywhere inside if standing near doorway edge
+      return;
+    }
+
     const missionHooks = this.getMissionHooks();
     if (this.missionRunner.tryCompleteInteract(this.player, this.save, missionHooks)) {
       this.emitHud();
@@ -1371,18 +1529,26 @@ export class MarinaEngine {
     }
 
     const nearbyShop = this.findNearbyShop();
-    if (nearbyShop && this.callbacks.onOpenShop) {
-      this.input.clearHeld();
-      this.mode = 'PAUSED';
-      this.callbacks.onOpenShop(nearbyShop);
-      this.emitHud();
-      return;
+    if (nearbyShop) {
+      // On foot: walk straight into the real 3D interior room! Driving in a car opens garage service directly.
+      if (this.player.vehicleId === null) {
+        this.enterInterior(nearbyShop);
+        return;
+      }
+      if (this.callbacks.onOpenShop) {
+        this.input.clearHeld();
+        this.mode = 'PAUSED';
+        this.callbacks.onOpenShop(nearbyShop);
+        this.emitHud();
+        return;
+      }
     }
 
     if (this.player.vehicleId !== null) {
       const v = this.vehicles.find((veh) => veh.id === this.player.vehicleId);
       if (v) {
         v.driverIsPlayer = false;
+        v.doorOpenTimer = 0.65;
         const spec = VEHICLE_SPECS[v.kind];
         const exitX = spec.isBoat ? Math.min(v.x, BAY_EAST_X - 45) : v.x + Math.cos(v.angle - Math.PI / 2) * 34;
         const exitY = spec.isBoat ? Math.min(v.y, SEA_START_Y - 38) : v.y + Math.sin(v.angle - Math.PI / 2) * 34;
@@ -1407,6 +1573,7 @@ export class MarinaEngine {
     if (closest) {
       closest.driverIsPlayer = true;
       closest.isTraffic = false;
+      closest.doorOpenTimer = 0.65;
       this.player.vehicleId = closest.id;
       this.audio.playPickup();
       if (closest.isPolice) {
@@ -1556,6 +1723,7 @@ export class MarinaEngine {
       onExplosionAudio: () => {
         this.audio.playExplosion();
         this.ai.alertPedestrians(this.npcs, this.player.x, this.player.y, 560, 'gunfire');
+        this.tryDispatchEmergencyResponder(this.player.x, this.player.y, 'explosion', this.getActiveSimQuality());
       },
       onWastedAudio: () => this.audio.playWastedSting(),
       onHitstop: (d) => {
@@ -1872,12 +2040,16 @@ export class MarinaEngine {
       particles: this.particles,
       skids: this.skids,
       raindrops: this.raindrops,
+      activeInterior: this.activeInterior,
+      policeSearchZone: this.wanted.getSearchZone(),
       benchmarkPose: this.benchmarkPose,
     };
   }
 
   private emitHud(): void {
-    const distId = getDistrictAt(this.player.x, this.player.y);
+    const distId = this.activeInterior
+      ? getDistrictAt(this.activeInterior.exitWorldX, this.activeInterior.exitWorldY)
+      : getDistrictAt(this.player.x, this.player.y);
     const activeVeh =
       this.player.vehicleId !== null
         ? this.vehicles.find((v) => v.id === this.player.vehicleId) ?? null
@@ -1885,7 +2057,17 @@ export class MarinaEngine {
 
     const obj = this.missionRunner.getCurrentObjective();
     let nearbyPrompt: string | null = null;
-    if (obj && (obj.type === 'INTERACT' || obj.type === 'STEALTH')) {
+    if (this.activeInterior) {
+      const spec = INTERIOR_CELL_SPECS[this.activeInterior.shopKind];
+      if (isNearInteriorExit(this.activeInterior, this.player.x, this.player.y)) {
+        nearbyPrompt = `Press F · Step Outside onto ${DISTRICT_LABELS[distId]}`;
+      } else if (isNearInteriorCounter(this.activeInterior, this.player.x, this.player.y)) {
+        nearbyPrompt = `Press F · ${spec.counterActionLabel}`;
+      } else {
+        nearbyPrompt = `Inside ${this.activeInterior.shopName} · Walk to Counter or Green Exit Door`;
+      }
+    }
+    if (!nearbyPrompt && obj && (obj.type === 'INTERACT' || obj.type === 'STEALTH')) {
       const lm = LANDMARKS[obj.targetMarker];
       if (lm && Math.hypot(this.player.x - lm.x, this.player.y - lm.y) < 110) {
         nearbyPrompt = `Press F to interact · ${lm.name}`;

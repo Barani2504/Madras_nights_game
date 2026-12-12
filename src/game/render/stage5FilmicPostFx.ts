@@ -82,38 +82,42 @@ const OPTICS_FRAG = /* glsl */ `
     bool isSky = rawDepth >= 0.99982;
     float linDepth = isSky ? uCameraClips.y : linearizeDepth(rawDepth);
 
-    // 1. Camera-Velocity & Speed-Coupled Motion Blur
-    if (mbOn) {
-      vec2 vel = vec2(0.0);
-      if (uMotionParams.w > 0.5 && !isSky) {
-        vel = computeMotionVelocity(vUv, rawDepth) * uMotionParams.x * 0.42;
-      }
-      // Subtle peripheral radial pull during high-speed chases (keeps center aim crisp)
+    // 1. Speed-Gated Motion Blur with Central Character/Aim Protection
+    if (mbOn && (uMotionParams.x > 0.005 || uMotionParams.y > 0.005)) {
       vec2 fromCenter = vUv - vec2(0.5);
-      float edgeMask = smoothstep(0.18, 0.68, length(fromCenter));
-      vel += fromCenter * (uMotionParams.y * 0.042 * edgeMask);
+      float radialDist = length(fromCenter);
+      // Keep Kai and central gameplay area razor-sharp even during high-speed driving
+      float centerGuard = smoothstep(0.12, 0.40, radialDist);
 
-      // Clamp maximum blur length so UI framing and road readability never smear
+      vec2 vel = vec2(0.0);
+      if (uMotionParams.w > 0.5 && !isSky && uMotionParams.x > 0.005) {
+        vel = computeMotionVelocity(vUv, rawDepth) * (uMotionParams.x * 0.32 * centerGuard);
+      }
+      // Subtle peripheral radial pull during high-speed chases
+      float edgeMask = smoothstep(0.22, 0.70, radialDist);
+      vel += fromCenter * (uMotionParams.y * 0.036 * edgeMask);
+
+      // Clamp maximum blur length so road & UI readability stay crisp
       float velLen = length(vel);
-      float maxLen = 0.024;
+      float maxLen = 0.015;
       if (velLen > maxLen) {
         vel *= maxLen / velLen;
         velLen = maxLen;
       }
 
-      if (velLen > 0.00085) {
+      if (velLen > 0.0032) {
         vec3 accum = col;
         float wSum = 1.0;
         float invN = 1.0 / float(uMbSamples);
         for (int i = 1; i <= 9; i++) {
           if (i >= uMbSamples) break;
-          float t = (float(i) * invN - 0.5) * 1.65;
+          float t = (float(i) * invN - 0.5) * 1.5;
           vec2 suv = clamp(vUv + vel * t, vec2(0.002), vec2(0.998));
           float sDepth = texture2D(tDepth, suv).r;
           float sLin = sDepth >= 0.99982 ? uCameraClips.y : linearizeDepth(sDepth);
-          // Prevent distant sky/background blur from bleeding heavily over sharp foreground subject
+          // Prevent distant sky/background blur from bleeding over sharp foreground subject
           float depthWeight = smoothstep(-55.0, 22.0, sLin - linDepth + 32.0);
-          float w = (1.0 - abs(t) * 0.45) * max(0.25, depthWeight);
+          float w = (1.0 - abs(t) * 0.5) * max(0.25, depthWeight);
           accum += texture2D(tDiffuse, suv).rgb * w;
           wSum += w;
         }
@@ -200,7 +204,7 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
       return;
     }
 
-    // 3x3 color neighborhood AABB clamp (eliminates ghosting on moving cars & peds)
+    // 3x3 neighborhood variance clipping (mu +/- 0.85 * sigma) eliminates moving-object ghosting
     vec3 cTL = texture2D(tCurrent, vUv + vec2(-uTexel.x,  uTexel.y)).rgb;
     vec3 cTC = texture2D(tCurrent, vUv + vec2(     0.0,   uTexel.y)).rgb;
     vec3 cTR = texture2D(tCurrent, vUv + vec2( uTexel.x,  uTexel.y)).rgb;
@@ -210,18 +214,36 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
     vec3 cBC = texture2D(tCurrent, vUv + vec2(     0.0,  -uTexel.y)).rgb;
     vec3 cBR = texture2D(tCurrent, vUv + vec2( uTexel.x, -uTexel.y)).rgb;
 
-    vec3 minC = min(curr, min(min(min(cTL, cTC), min(cTR, cML)), min(min(cMR, cBL), min(cBC, cBR))));
-    vec3 maxC = max(curr, max(max(max(cTL, cTC), max(cTR, cML)), max(max(cMR, cBL), max(cBC, cBR))));
+    vec3 m1 = curr + cTL + cTC + cTR + cML + cMR + cBL + cBC + cBR;
+    vec3 m2 = curr*curr + cTL*cTL + cTC*cTC + cTR*cTR + cML*cML + cMR*cMR + cBL*cBL + cBC*cBC + cBR*cBR;
+    vec3 mu = m1 * (1.0 / 9.0);
+    vec3 sigma = sqrt(max(vec3(0.0), m2 * (1.0 / 9.0) - mu * mu));
+    vec3 minC = mu - sigma * 0.85;
+    vec3 maxC = mu + sigma * 0.85;
+
+    // Depth discontinuity check: reject history along silhouette edges of Kai, NPCs, and vehicles
+    float dL = texture2D(tDepth, vUv + vec2(-uTexel.x, 0.0)).r;
+    float dR = texture2D(tDepth, vUv + vec2( uTexel.x, 0.0)).r;
+    float dU = texture2D(tDepth, vUv + vec2(0.0,  uTexel.y)).r;
+    float dD = texture2D(tDepth, vUv + vec2(0.0, -uTexel.y)).r;
+    float depthEdge = max(max(abs(depth - dL), abs(depth - dR)), max(abs(depth - dU), abs(depth - dD)));
+    float edgeAtten = 1.0 - smoothstep(0.0006, 0.0028, depthEdge);
+
+    // Reject temporal history immediately during camera/character motion so moving frames stay 100% sharp
+    float motionPx = length((vUv - prevUv) / max(vec2(1e-5), uTexel));
+    float motionAtten = 1.0 - smoothstep(0.20, 1.60, motionPx);
+    float histWeight = clamp(1.0 - uTaaParams.x, 0.70, 0.92) * motionAtten * edgeAtten * 0.38;
 
     vec3 hist = texture2D(tHistory, prevUv).rgb;
     vec3 clampedHist = clamp(hist, minC, maxC);
+    vec3 resolved = mix(curr, clampedHist, histWeight);
 
-    // Reduce history weight under rapid motion so fast camera swings stay razor crisp
-    float motionPx = length((vUv - prevUv) / max(vec2(1e-5), uTexel));
-    float motionAtten = 1.0 - smoothstep(2.5, 16.0, motionPx);
-    float histWeight = clamp(1.0 - uTaaParams.x, 0.72, 0.94) * motionAtten;
-    // Blend current into clamped history (when motion is high, falls back smoothly to current frame)
-    vec3 resolved = mix(curr, clampedHist, histWeight * 0.65);
+    // Subtle 5-tap contrast-adaptive sharpening when history is active to cancel bilinear softness
+    if (histWeight > 0.02) {
+      vec3 blurCross = (cTC + cBC + cML + cMR) * 0.25;
+      vec3 sharp = resolved + (resolved - blurCross) * (0.18 * histWeight);
+      resolved = clamp(sharp, minC, maxC);
+    }
 
     gl_FragColor = vec4(resolved, currSample.a);
   }
@@ -522,21 +544,7 @@ export class Stage5FilmicCameraPass extends Pass {
 
     let colorTexForGrade: THREE.Texture = readBuffer.texture;
 
-    // Sub-pass 5a: Motion Blur + Depth-of-Field -> workTarget (depthBuffer: false -> zero feedback loop)
-    if (this.mbOrDofEnabled && sceneDepth) {
-      const optU = this.opticsMat.uniforms;
-      optU.tDiffuse.value = readBuffer.texture;
-      optU.tDepth.value = sceneDepth;
-      optU.uInvViewProj.value.copy(this.invViewProj);
-      optU.uPrevViewProj.value.copy(this.prevViewProj);
-      optU.uMotionParams.value.w = historyValid ? 1.0 : 0.0;
-
-      renderer.setRenderTarget(this.workTarget);
-      this.opticsQuad.render(renderer);
-      colorTexForGrade = this.workTarget.texture;
-    }
-
-    // Sub-pass 5b: Neighborhood-Clamped TAA Resolve -> historyNext (depthBuffer: false -> zero feedback loop)
+    // Sub-pass 5a: Motion-Clean Temporal Resolve BEFORE Optics so motion blur/DoF never pollute TAA history
     if (this.taaEnabled && sceneDepth) {
       const taaU = this.taaMat.uniforms;
       taaU.tCurrent.value = colorTexForGrade;
@@ -554,6 +562,20 @@ export class Stage5FilmicCameraPass extends Pass {
       this.historyPrev = this.historyNext;
       this.historyNext = tmp;
       colorTexForGrade = this.historyPrev.texture;
+    }
+
+    // Sub-pass 5b: Speed-Gated Motion Blur + Depth-of-Field -> workTarget (depthBuffer: false -> zero feedback loop)
+    if (this.mbOrDofEnabled && sceneDepth) {
+      const optU = this.opticsMat.uniforms;
+      optU.tDiffuse.value = colorTexForGrade;
+      optU.tDepth.value = sceneDepth;
+      optU.uInvViewProj.value.copy(this.invViewProj);
+      optU.uPrevViewProj.value.copy(this.prevViewProj);
+      optU.uMotionParams.value.w = historyValid ? 1.0 : 0.0;
+
+      renderer.setRenderTarget(this.workTarget);
+      this.opticsQuad.render(renderer);
+      colorTexForGrade = this.workTarget.texture;
     }
 
     // Sub-pass 5c: 1987 Madras 3D Color Grading LUT + Anamorphic Lens Streaks -> writeBuffer
