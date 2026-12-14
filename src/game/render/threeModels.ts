@@ -7,6 +7,7 @@ import {
 import type { VehicleKind, WeaponId } from '../types';
 import { VEHICLE_SPECS } from '../worldData';
 import type { EntityLodLevel } from './entityLod';
+import { patchCameraDitherFade } from './cameraOcclusion';
 
 export type MadrasOutfitStyle =
   | 'shirt'
@@ -131,6 +132,9 @@ export interface CharacterRig {
   rightArm: THREE.Group;
   leftElbow: THREE.Group;
   rightElbow: THREE.Group;
+  /** Articulated wrist/hand sockets parented to elbows so weapons & props track arm kinematics. */
+  rightHandSocket?: THREE.Group;
+  leftHandSocket?: THREE.Group;
   weaponGroup: THREE.Group;
   weaponMeshes: {
     pipe: THREE.Object3D;
@@ -138,7 +142,18 @@ export interface CharacterRig {
     smg: THREE.Object3D;
     shotgun: THREE.Object3D;
     throwable: THREE.Object3D;
+    grenade?: THREE.Object3D;
   };
+  /** Animated gun sub-parts for blowback slide, SMG bolt, and shotgun pump cycling. */
+  weaponSlideMesh?: THREE.Object3D;
+  weaponSmgBoltMesh?: THREE.Object3D;
+  weaponShotgunPumpMesh?: THREE.Object3D;
+  /** 3D muzzle flash star attached to weaponGroup and repositioned per gun barrel length. */
+  weaponMuzzleFlash?: THREE.Mesh;
+  weaponMuzzleFlashMat?: THREE.MeshBasicMaterial;
+  /** Curved translucent melee swing motion-arc trail attached to rightHandSocket. */
+  meleeTrailMesh?: THREE.Mesh;
+  meleeTrailMat?: THREE.MeshBasicMaterial;
   umbrellaGroup: THREE.Group;
   umbrellaCanopyMat: THREE.MeshStandardMaterial;
   ringMesh: THREE.Mesh;
@@ -743,19 +758,24 @@ export class ThreeModelFactory {
   private readonly contactShadowGeo: THREE.PlaneGeometry;
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
 
-  // Shared 7.5-heads anatomical character geometries (23.5 wu adult = 1.74 m)
-  private readonly thighGeo: THREE.CapsuleGeometry;
-  private readonly calfGeo: THREE.CapsuleGeometry;
+  // Shared 7.5-heads anatomical character geometries (24.4 wu adult = 1.80 m, Blender-contoured lathe limbs)
+  private readonly thighGeo: THREE.BufferGeometry;
+  private readonly calfGeo: THREE.BufferGeometry;
+  private readonly kneeCapGeo: THREE.SphereGeometry;
   private readonly shoeSoleGeo: THREE.BoxGeometry;
   private readonly shoeUpperGeo: THREE.SphereGeometry;
-  private readonly upperArmGeo: THREE.CapsuleGeometry;
-  private readonly forearmGeo: THREE.CapsuleGeometry;
+  private readonly shoeHeelGeo: THREE.BoxGeometry;
+  private readonly upperArmGeo: THREE.BufferGeometry;
+  private readonly sleeveCuffGeo: THREE.CylinderGeometry;
+  private readonly elbowJointGeo: THREE.SphereGeometry;
+  private readonly forearmGeo: THREE.BufferGeometry;
   private readonly deltoidGeo: THREE.SphereGeometry;
   private readonly handPalmGeo: THREE.BoxGeometry;
+  private readonly handFingersGeo: THREE.BoxGeometry;
   private readonly handThumbGeo: THREE.BoxGeometry;
-  private readonly torsoChestGeo: THREE.CylinderGeometry;
-  private readonly torsoWaistGeo: THREE.CylinderGeometry;
-  private readonly pelvisGeo: THREE.CylinderGeometry;
+  private readonly torsoChestGeo: THREE.BufferGeometry;
+  private readonly torsoWaistGeo: THREE.BufferGeometry;
+  private readonly pelvisGeo: THREE.BufferGeometry;
   private readonly beltGeo: THREE.CylinderGeometry;
   private readonly collarGeo: THREE.CylinderGeometry;
   private readonly neckGeo: THREE.CylinderGeometry;
@@ -776,9 +796,15 @@ export class ThreeModelFactory {
   private readonly umbrellaDomeGeo: THREE.ConeGeometry;
   private readonly umbrellaPoleGeo: THREE.CylinderGeometry;
   private readonly ringGeo: THREE.RingGeometry;
+  private readonly muzzleStarGeo: THREE.BufferGeometry;
+  private readonly meleeArcGeo: THREE.RingGeometry;
   private readonly shoeMat: THREE.MeshStandardMaterial;
   private readonly leatherMat: THREE.MeshStandardMaterial;
   private readonly weaponMetalMat: THREE.MeshStandardMaterial;
+  private readonly weaponBluedMat: THREE.MeshStandardMaterial;
+  private readonly weaponGripMat: THREE.MeshStandardMaterial;
+  private readonly grenadeOliveMat: THREE.MeshStandardMaterial;
+  private readonly molotovGlassMat: THREE.MeshPhysicalMaterial;
   private readonly woodStockMat: THREE.MeshStandardMaterial;
   private readonly flameTipMat: THREE.MeshStandardMaterial;
   private readonly jasmineMat: THREE.MeshStandardMaterial;
@@ -885,6 +911,17 @@ export class ThreeModelFactory {
         normalScale: new THREE.Vector2(0.8, 0.8),
       })
     );
+    // Stage 2: Patch shared vehicle surfaces with GPU screen-door dither-clip fade when occluding on-foot player
+    patchCameraDitherFade(this.tireMat);
+    patchCameraDitherFade(this.rimMat);
+    patchCameraDitherFade(this.darkTrimMat);
+    patchCameraDitherFade(this.chromeMat);
+    patchCameraDitherFade(this.exhaustMat);
+    patchCameraDitherFade(this.interiorMat);
+    patchCameraDitherFade(this.seatFabricMat);
+    patchCameraDitherFade(this.glassMat);
+    patchCameraDitherFade(this.teakMat);
+    patchCameraDitherFade(this.canvasCanopyMat);
 
     this.contactShadowGeo = g(new THREE.PlaneGeometry(1, 1));
     this.contactShadowGeo.rotateX(-Math.PI / 2);
@@ -897,39 +934,128 @@ export class ThreeModelFactory {
       })
     );
 
-    // True 7.5-heads athletic anatomical human geometry library (adult = 24.4 wu = 1.80 m, sleek 4:1 height-to-shoulder ratio)
-    this.thighGeo = g(new THREE.CapsuleGeometry(0.96, 3.6, 6, 12));
-    this.thighGeo.translate(0, -2.65, 0);
-    this.calfGeo = g(new THREE.CapsuleGeometry(0.74, 3.5, 6, 12));
-    this.calfGeo.translate(0, -2.55, 0);
-    this.shoeSoleGeo = g(new THREE.BoxGeometry(3.15, 0.68, 1.48));
-    this.shoeSoleGeo.translate(0.65, -4.9, 0);
-    this.shoeUpperGeo = g(new THREE.SphereGeometry(0.88, 10, 8));
-    this.shoeUpperGeo.scale(1.68, 0.72, 0.84);
-    this.shoeUpperGeo.translate(0.75, -4.45, 0);
+    // True 7.5-heads sculpted anatomical human geometry library (adult = 24.4 wu = 1.80 m)
+    // Lathe profiles ordered ascending in Y for clean outward normals & organic muscle taper.
+    const makeLimbLathe = (pts: Array<[number, number]>, segs = 12): THREE.LatheGeometry => {
+      const vecs = pts.map(([r, y]) => new THREE.Vector2(r, y));
+      const geo = g(new THREE.LatheGeometry(vecs, segs));
+      geo.computeVertexNormals();
+      return geo;
+    };
 
-    this.deltoidGeo = g(new THREE.SphereGeometry(0.94, 12, 10));
-    this.deltoidGeo.scale(0.95, 1.04, 0.88);
-    this.upperArmGeo = g(new THREE.CapsuleGeometry(0.72, 2.5, 6, 10));
-    this.upperArmGeo.translate(0, -2.0, 0);
-    this.forearmGeo = g(new THREE.CapsuleGeometry(0.58, 2.45, 6, 10));
-    this.forearmGeo.translate(0, -1.9, 0);
-    this.handPalmGeo = g(new THREE.BoxGeometry(0.88, 1.18, 0.56));
-    this.handPalmGeo.translate(0.12, -3.72, 0);
-    this.handThumbGeo = g(new THREE.BoxGeometry(0.45, 0.62, 0.34));
-    this.handThumbGeo.translate(0.52, -3.45, 0.18);
+    // Muscular sculpted thigh (hip y=0 -> knee y=-5.35, subtle quadriceps fullness & knee taper)
+    this.thighGeo = makeLimbLathe([
+      [0.01, -5.48],
+      [0.72, -5.22],
+      [0.82, -4.35],
+      [0.98, -2.75],
+      [1.10, -1.05],
+      [1.04, -0.15],
+      [0.62, 0.28],
+      [0.01, 0.36],
+    ], 12);
+    this.thighGeo.scale(1.06, 1.0, 0.96);
 
-    // Sleek tapered ribcage + athletic waist + sculpted pelvis (natural ~5.5 wu shoulder span)
-    this.torsoChestGeo = g(new THREE.CylinderGeometry(2.38, 1.88, 4.4, 14));
-    this.torsoChestGeo.scale(0.74, 1.0, 1.14);
-    this.torsoWaistGeo = g(new THREE.CylinderGeometry(1.9, 2.02, 2.5, 14));
-    this.torsoWaistGeo.scale(0.72, 1.0, 1.04);
-    this.pelvisGeo = g(new THREE.CylinderGeometry(2.08, 1.92, 2.1, 14));
-    this.pelvisGeo.scale(0.74, 1.0, 1.05);
-    this.beltGeo = g(new THREE.CylinderGeometry(2.12, 2.14, 0.72, 14));
+    // Sculpted calf with anatomical gastrocnemius swell tapering cleanly into ankle
+    this.calfGeo = makeLimbLathe([
+      [0.01, -4.78],
+      [0.50, -4.55],
+      [0.55, -3.55],
+      [0.84, -1.75],
+      [0.86, -0.95],
+      [0.74, -0.15],
+      [0.42, 0.25],
+      [0.01, 0.32],
+    ], 12);
+    this.calfGeo.scale(1.04, 1.0, 0.94);
+
+    this.kneeCapGeo = g(new THREE.SphereGeometry(0.76, 10, 8));
+    this.kneeCapGeo.scale(0.95, 0.92, 0.88);
+    this.kneeCapGeo.translate(0.18, 0.05, 0);
+
+    this.shoeSoleGeo = g(new THREE.BoxGeometry(3.25, 0.66, 1.52));
+    this.shoeSoleGeo.translate(0.66, -4.91, 0);
+    this.shoeUpperGeo = g(new THREE.SphereGeometry(0.9, 12, 8));
+    this.shoeUpperGeo.scale(1.74, 0.72, 0.85);
+    this.shoeUpperGeo.translate(0.76, -4.46, 0);
+    this.shoeHeelGeo = g(new THREE.BoxGeometry(1.18, 0.92, 1.38));
+    this.shoeHeelGeo.translate(-0.34, -4.42, 0);
+
+    // Sculpted deltoid, tapered bicep/tricep upper arm, rolled sleeve cuff, elbow & tapered forearm
+    this.deltoidGeo = g(new THREE.SphereGeometry(0.98, 12, 10));
+    this.deltoidGeo.scale(0.98, 1.08, 0.90);
+
+    this.upperArmGeo = makeLimbLathe([
+      [0.01, -3.92],
+      [0.58, -3.72],
+      [0.68, -2.85],
+      [0.80, -1.65],
+      [0.86, -0.55],
+      [0.62, 0.16],
+      [0.01, 0.24],
+    ], 12);
+    this.upperArmGeo.scale(1.04, 1.0, 0.96);
+
+    this.sleeveCuffGeo = g(new THREE.CylinderGeometry(0.77, 0.81, 0.56, 12));
+    this.sleeveCuffGeo.translate(0, -2.75, 0);
+
+    this.elbowJointGeo = g(new THREE.SphereGeometry(0.60, 10, 8));
+    this.elbowJointGeo.scale(0.96, 0.92, 0.94);
+
+    this.forearmGeo = makeLimbLathe([
+      [0.01, -3.52],
+      [0.44, -3.38],
+      [0.50, -2.45],
+      [0.66, -1.15],
+      [0.63, -0.25],
+      [0.44, 0.18],
+      [0.01, 0.24],
+    ], 12);
+    this.forearmGeo.scale(1.02, 1.0, 0.92);
+
+    this.handPalmGeo = g(new THREE.BoxGeometry(0.84, 0.92, 0.56));
+    this.handPalmGeo.translate(0.10, -3.68, 0);
+    this.handFingersGeo = g(new THREE.BoxGeometry(0.76, 0.62, 0.52));
+    this.handFingersGeo.rotateZ(0.24);
+    this.handFingersGeo.translate(0.24, -4.18, 0);
+    this.handThumbGeo = g(new THREE.BoxGeometry(0.46, 0.64, 0.34));
+    this.handThumbGeo.rotateZ(-0.28);
+    this.handThumbGeo.translate(0.54, -3.52, 0.18);
+
+    // Sculpted V-tapered athletic chest + organic waist + anatomical pelvis
+    this.torsoChestGeo = makeLimbLathe([
+      [0.01, -2.35],
+      [1.82, -2.18],
+      [2.16, -0.85],
+      [2.46, 0.85],
+      [2.42, 1.82],
+      [1.82, 2.28],
+      [0.01, 2.38],
+    ], 16);
+    this.torsoChestGeo.scale(0.76, 1.0, 1.15);
+
+    this.torsoWaistGeo = makeLimbLathe([
+      [0.01, -1.38],
+      [2.04, -1.22],
+      [1.88, 0.05],
+      [1.92, 1.24],
+      [0.01, 1.38],
+    ], 14);
+    this.torsoWaistGeo.scale(0.74, 1.0, 1.05);
+
+    this.pelvisGeo = makeLimbLathe([
+      [0.01, -1.15],
+      [1.82, -0.96],
+      [2.12, 0.12],
+      [2.06, 1.02],
+      [0.01, 1.15],
+    ], 14);
+    this.pelvisGeo.scale(0.76, 1.0, 1.06);
+
+    this.beltGeo = g(new THREE.CylinderGeometry(2.14, 2.16, 0.72, 14));
     this.beltGeo.scale(0.76, 1.0, 1.07);
-    this.collarGeo = g(new THREE.CylinderGeometry(1.28, 1.85, 0.9, 12));
-    this.neckGeo = g(new THREE.CylinderGeometry(0.78, 0.94, 1.85, 10));
+    this.collarGeo = g(new THREE.CylinderGeometry(1.26, 1.88, 0.92, 12));
+    this.neckGeo = g(new THREE.CylinderGeometry(0.78, 0.96, 1.9, 10));
 
     // Sculpted head anatomy: oval cranium + tapered jaw + nose + ears + brow ridge
     this.headCraniumGeo = g(new THREE.SphereGeometry(1.48, 16, 12));
@@ -965,31 +1091,71 @@ export class ThreeModelFactory {
     this.ringGeo = g(new THREE.RingGeometry(12.2, 14.8, 24));
     this.ringGeo.rotateX(-Math.PI / 2);
 
+    // 3D Star-Cone Muzzle Flash Geometry (crossed flame fins + core cone along +X)
+    const mfCore = new THREE.ConeGeometry(1.45, 5.4, 6);
+    mfCore.rotateZ(-Math.PI / 2);
+    mfCore.translate(2.5, 0, 0);
+    const mfFinA = new THREE.ConeGeometry(2.35, 3.2, 4);
+    mfFinA.scale(1.0, 1.0, 0.22);
+    mfFinA.rotateZ(-Math.PI / 2);
+    mfFinA.translate(1.3, 0, 0);
+    const mfFinB = new THREE.ConeGeometry(2.35, 3.2, 4);
+    mfFinB.scale(0.22, 1.0, 1.0);
+    mfFinB.rotateZ(-Math.PI / 2);
+    mfFinB.translate(1.3, 0, 0);
+    this.muzzleStarGeo = g(mergeSimpleGeometries([mfCore, mfFinA, mfFinB]));
+    mfCore.dispose();
+    mfFinA.dispose();
+    mfFinB.dispose();
+
+    // Curved melee swing-arc trail geometry (subtle motion smear on pipe/fist swings)
+    this.meleeArcGeo = g(new THREE.RingGeometry(4.2, 11.4, 14, 1, -Math.PI * 0.45, Math.PI * 0.9));
+    this.meleeArcGeo.rotateX(-Math.PI * 0.5);
+
     this.shoeMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.65, metalness: 0.12 })
+      new THREE.MeshStandardMaterial({ color: 0x1a1c20, roughness: 0.62, metalness: 0.14 })
     );
     this.leatherMat = m(
       new THREE.MeshStandardMaterial({ color: 0x2b1d15, roughness: 0.54, metalness: 0.1 })
     );
     this.weaponMetalMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x2b343e, roughness: 0.28, metalness: 0.88 })
+      new THREE.MeshStandardMaterial({ color: 0x303942, roughness: 0.28, metalness: 0.88 })
+    );
+    this.weaponBluedMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x1d252e, roughness: 0.22, metalness: 0.92 })
+    );
+    this.weaponGripMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x181b1f, roughness: 0.84, metalness: 0.08 })
+    );
+    this.grenadeOliveMat = m(
+      new THREE.MeshStandardMaterial({ color: 0x3b4a2e, roughness: 0.66, metalness: 0.24 })
+    );
+    this.molotovGlassMat = m(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x38663a,
+        roughness: 0.12,
+        metalness: 0.05,
+        clearcoat: 0.9,
+        transparent: true,
+        opacity: 0.78,
+      })
     );
     this.woodStockMat = m(
-      new THREE.MeshStandardMaterial({ color: 0x5c361e, roughness: 0.62, metalness: 0.05 })
+      new THREE.MeshStandardMaterial({ color: 0x693c20, roughness: 0.56, metalness: 0.06 })
     );
     this.flameTipMat = m(
       new THREE.MeshStandardMaterial({
-        color: 0xff9e3d,
-        emissive: 0xff621a,
-        emissiveIntensity: 2.2,
-        roughness: 0.4,
+        color: 0xffb347,
+        emissive: 0xff5e14,
+        emissiveIntensity: 2.0,
+        roughness: 0.35,
       })
     );
     this.jasmineMat = m(
       new THREE.MeshStandardMaterial({ color: 0xf4f1e4, roughness: 0.78, metalness: 0.02 })
     );
     this.brassMat = m(
-      new THREE.MeshStandardMaterial({ color: 0xd9b154, roughness: 0.26, metalness: 0.86 })
+      new THREE.MeshStandardMaterial({ color: 0xd9b154, roughness: 0.24, metalness: 0.88 })
     );
   }
 
@@ -1134,6 +1300,7 @@ export class ThreeModelFactory {
       roughnessMap: isWorn ? (this.carWearRoughnessMap ?? null) : null,
       envMapIntensity: 0.85,
     });
+    patchCameraDitherFade(chassisMat);
     this.mats.push(chassisMat);
 
     const accentMat = new THREE.MeshPhysicalMaterial({
@@ -1145,6 +1312,7 @@ export class ThreeModelFactory {
       normalMap: this.carFlakeNormalMap ?? null,
       normalScale: new THREE.Vector2(0.18, 0.18),
     });
+    patchCameraDitherFade(accentMat);
     this.mats.push(accentMat);
 
     const brakeLightMat = new THREE.MeshStandardMaterial({
@@ -1195,11 +1363,26 @@ export class ThreeModelFactory {
     let steeringWheel: THREE.Object3D | undefined;
 
     const addWheel = (wx: number, wz: number, radiusScale = 1, isFront = false): void => {
+      const wheelRadius = 5.6 * radiusScale;
+      const wheelSide = wz > 0.5 ? 1 : wz < -0.5 ? -1 : 0;
+
+      // 1. Steer pivot: handles ONLY horizontal Y steering yaw & vertical ground contact offset
       const steerPivot = new THREE.Group();
-      steerPivot.position.set(wx, 5.6 * radiusScale, wz);
+      steerPivot.position.set(wx, wheelRadius, wz);
+      steerPivot.userData.wheelSide = wheelSide;
+      steerPivot.userData.baseY = wheelRadius;
+      steerPivot.userData.wheelRadius = wheelRadius;
       group.add(steerPivot);
       if (isFront) frontWheelPivots.push(steerPivot);
 
+      // 2. Spin pivot: identity X/Y rotation so rotation.z rolls PURELY around the horizontal Z axle!
+      const spinPivot = new THREE.Group();
+      spinPivot.userData.wheelRadius = wheelRadius;
+      spinPivot.userData.isFront = isFront;
+      spinPivot.userData.wheelSide = wheelSide;
+      steerPivot.add(spinPivot);
+
+      // 3. Static tyre & rim cylinder oriented along the horizontal Z axle (rotation.x = PI/2)
       const wheel = new THREE.Mesh(this.wheelGeo, this.tireMat);
       wheel.rotation.x = Math.PI / 2;
       wheel.scale.set(radiusScale, 1, radiusScale);
@@ -1217,8 +1400,8 @@ export class ThreeModelFactory {
       spokeB.rotation.y = Math.PI / 2;
       lodDetailMeshes.push(hub, spokeA, spokeB);
       wheel.add(rim, hub, spokeA, spokeB);
-      steerPivot.add(wheel);
-      wheels.push(wheel);
+      spinPivot.add(wheel);
+      wheels.push(spinPivot);
     };
 
     const addBodyPart = (
@@ -1307,13 +1490,15 @@ export class ThreeModelFactory {
       beltY: number,
       headY: number,
       tailY: number,
-      isHatch = false
+      isHatch = false,
+      archScale = 1.0
     ) => {
-      // Sculpted wheel arch fenders (LOD0 detail)
+      // Sculpted wheel arch fenders scaled cleanly to match actual tyre radius (LOD0 detail)
       for (const wx of [wheelX, -wheelX]) {
         for (const side of [-1, 1]) {
           const arch = new THREE.Mesh(this.wheelArchGeo, this.darkTrimMat);
-          arch.position.set(wx, 5.6, side * (halfW * 0.94));
+          arch.scale.set(archScale, archScale, 1);
+          arch.position.set(wx, 5.6 * archScale, side * Math.max(halfW * 0.94, wheelZ));
           proceduralRoot.add(arch);
           lodDetailMeshes.push(arch);
         }
@@ -1546,7 +1731,7 @@ export class ThreeModelFactory {
         addBox(2.4, 6.8, wid * 0.64, halfL * 0.97, 12.2, 0, this.darkTrimMat);
         addBox(3.4, 3.8, wid * 1.02, halfL * 0.99, 7.4, 0, this.chromeMat);
         addBox(3.2, 3.8, wid * 1.02, -halfL * 0.97, 7.4, 0, this.chromeMat);
-        addCarExteriorDetails(wheelX, wheelZ, 15.8, 11.4, 11.4, true);
+        addCarExteriorDetails(wheelX, wheelZ, 15.8, 11.4, 11.4, true, wheelScale);
       } else if (archetype === 'mtc_bus') {
         // 1987 Madras Pallavan / MTC City Bus: iconic cream-and-vermilion full-body transit bus
         const busGeo = buildExtrudedProfile(
@@ -1584,7 +1769,7 @@ export class ThreeModelFactory {
         addBox(2.4, 5.2, wid * 0.58, halfL * 0.97, 11.0, 0, this.darkTrimMat);
         addBox(3.4, 3.2, wid * 1.02, halfL * 0.99, 7.2, 0, this.chromeMat);
         addBox(3.2, 3.2, wid * 1.02, -halfL * 0.98, 7.2, 0, this.chromeMat);
-        addCarExteriorDetails(wheelX, wheelZ, 16.8, 11.4, 11.6, true);
+        addCarExteriorDetails(wheelX, wheelZ, 16.8, 11.4, 11.6, true, wheelScale);
       } else if (archetype === 'swat_van') {
         const vanGeo = buildExtrudedProfile(
           [
@@ -1603,7 +1788,7 @@ export class ThreeModelFactory {
         addBox(len * 0.88, 2.8, wid * 0.98, 0, 14.5, 0, this.darkTrimMat);
         addBox(4.0, 8.0, wid * 0.7, halfL * 0.98, 11.2, 0, this.darkTrimMat);
         addBodyPart(new THREE.CylinderGeometry(6.2, 6.6, 3.2, 10), -4, 29.2, 0, this.darkTrimMat);
-        addCarExteriorDetails(wheelX, wheelZ, 15.4, 11.4, 11.4, true);
+        addCarExteriorDetails(wheelX, wheelZ, 15.4, 11.4, 11.4, true, wheelScale);
       } else if (archetype === 'police_jeep') {
         // 1987 Tamil Nadu Police Mahindra CJ-3B / MM540 Open-Side Jeep
         const jeepGeo = buildExtrudedProfile(
@@ -1643,7 +1828,7 @@ export class ThreeModelFactory {
         }
         addBox(3.4, 3.4, wid * 0.98, halfL * 0.99, 8.2, 0, this.darkTrimMat);
         addBodyPart(new THREE.CylinderGeometry(5.0, 5.0, 2.8, 14), -halfL * 0.98, 13.8, 0, this.tireMat, 0, 0, Math.PI / 2);
-        addCarExteriorDetails(wheelX, wheelZ, 14.0, 12.2, 11.4, true);
+        addCarExteriorDetails(wheelX, wheelZ, 14.0, 12.2, 11.4, true, wheelScale);
       } else if (archetype === 'contessa') {
         // 1987 Hindustan Contessa Classic: long sculpted hood, sharp beltline, fastback C-pillar, quad headlamps
         const contessaGeo = buildExtrudedProfile(
@@ -1674,7 +1859,7 @@ export class ThreeModelFactory {
         for (const ez of [-halfW * 0.42, halfW * 0.42]) {
           addBodyPart(new THREE.CylinderGeometry(0.9, 0.9, 4.0, 8), -halfL * 0.98, 5.8, ez, this.exhaustMat, 0, 0, Math.PI / 2);
         }
-        addCarExteriorDetails(wheelX, wheelZ, 12.6, 10.2, 11.4, false);
+        addCarExteriorDetails(wheelX, wheelZ, 12.6, 10.2, 11.4, false, wheelScale);
       } else if (archetype === 'maruti800') {
         // 1987 Maruti 800 SS80 / SB308: compact Japanese-Indian 5-door hatchback with sloped tailgate
         const hatchGeo = buildExtrudedProfile(
@@ -1699,7 +1884,7 @@ export class ThreeModelFactory {
         addBox(2.0, 3.8, wid * 0.56, halfL * 0.93, 9.6, 0, this.darkTrimMat);
         addBox(3.4, 3.0, wid * 0.92, halfL * 0.95, 6.6, 0, this.darkTrimMat);
         addBox(3.2, 3.0, wid * 0.92, -halfL * 0.94, 6.6, 0, this.darkTrimMat);
-        addCarExteriorDetails(wheelX, wheelZ, 12.8, 10.2, 10.8, true);
+        addCarExteriorDetails(wheelX, wheelZ, 12.8, 10.2, 10.8, true, wheelScale);
       } else if (archetype === 'padmini') {
         // 1987 Premier Padmini (Fiat 1100D): crisp Italian three-box sedan with horizontal chrome trim
         const padminiGeo = buildExtrudedProfile(
@@ -1728,7 +1913,7 @@ export class ThreeModelFactory {
         addBox(3.4, 2.8, wid * 0.98, halfL * 0.98, 7.0, 0, this.chromeMat);
         addBox(3.2, 2.8, wid * 0.98, -halfL * 0.97, 7.0, 0, this.chromeMat);
         addBodyPart(new THREE.CylinderGeometry(0.85, 0.85, 4.0, 8), -halfL * 0.98, 5.8, -halfW * 0.5, this.exhaustMat, 0, 0, Math.PI / 2);
-        addCarExteriorDetails(wheelX, wheelZ, 13.2, 11.0, 11.4, false);
+        addCarExteriorDetails(wheelX, wheelZ, 13.2, 11.0, 11.4, false, wheelScale);
       } else {
         // 1987 Hindustan Ambassador Mark IV: iconic bulbous rounded bonnet, curved rear haunches, round headlamps & overriders
         const ambGeo = buildExtrudedProfile(
@@ -1763,7 +1948,7 @@ export class ThreeModelFactory {
         addBodyPart(new THREE.TorusGeometry(2.3, 0.48, 6, 12), halfL * 0.98, 11.4, halfW * 0.62, this.chromeMat, 0, Math.PI / 2, 0);
         addBodyPart(new THREE.TorusGeometry(2.3, 0.48, 6, 12), halfL * 0.98, 11.4, -halfW * 0.62, this.chromeMat, 0, Math.PI / 2, 0);
         addBodyPart(new THREE.CylinderGeometry(0.95, 0.95, 4.2, 8), -halfL * 0.98, 6.0, -halfW * 0.52, this.exhaustMat, 0, 0, Math.PI / 2);
-        addCarExteriorDetails(wheelX, wheelZ, 13.6, 11.4, 11.8, false);
+        addCarExteriorDetails(wheelX, wheelZ, 13.6, 11.4, 11.8, false, wheelScale);
       }
 
       // Taxi roof sign (applies to both Ambassador & Padmini taxis!)
@@ -2023,7 +2208,7 @@ export class ThreeModelFactory {
     pelvisMesh.receiveShadow = true;
     pelvisGroup.add(pelvisMesh);
 
-    // Articulated two-segment legs (hip -> thigh -> knee -> calf -> tailored sneaker/loafer)
+    // Articulated two-segment legs (hip -> sculpted thigh -> knee cap -> sculpted calf -> sneaker)
     const makeLeg = (zOffset: number): { hip: THREE.Group; knee: THREE.Group } => {
       const hip = new THREE.Group();
       hip.position.set(0, -0.35, zOffset);
@@ -2034,16 +2219,20 @@ export class ThreeModelFactory {
 
       const knee = new THREE.Group();
       knee.position.set(0, -5.35, 0);
+      const kneeCap = new THREE.Mesh(this.kneeCapGeo, pantsMat);
+      kneeCap.receiveShadow = true;
       const calf = new THREE.Mesh(this.calfGeo, pantsMat);
       calf.castShadow = castShadow;
       calf.receiveShadow = true;
       const shoeSole = new THREE.Mesh(this.shoeSoleGeo, this.shoeMat);
       const shoeUpper = new THREE.Mesh(this.shoeUpperGeo, this.shoeMat);
+      const shoeHeel = new THREE.Mesh(this.shoeHeelGeo, this.leatherMat);
       shoeSole.castShadow = castShadow;
       shoeSole.receiveShadow = true;
       shoeUpper.castShadow = castShadow;
       shoeUpper.receiveShadow = true;
-      knee.add(calf, shoeSole, shoeUpper);
+      shoeHeel.receiveShadow = true;
+      knee.add(kneeCap, calf, shoeSole, shoeUpper, shoeHeel);
       hip.add(knee);
       return { hip, knee };
     };
@@ -2168,8 +2357,11 @@ export class ThreeModelFactory {
       shoulderGroup.add(tie);
     }
 
-    // Articulated two-segment arms (sleek natural shoulder offset z = +-2.82!)
-    const makeArm = (zOffset: number): { shoulder: THREE.Group; elbow: THREE.Group } => {
+    // Articulated two-segment arms with rolled sleeve cuffs, elbow joints, curled fingers & hand sockets
+    const makeArm = (
+      zOffset: number,
+      handName: string
+    ): { shoulder: THREE.Group; elbow: THREE.Group; handSocket: THREE.Group } => {
       const shoulder = new THREE.Group();
       shoulder.position.set(0.08, -0.05, zOffset);
       const deltoid = new THREE.Mesh(this.deltoidGeo, shirtMat);
@@ -2178,28 +2370,44 @@ export class ThreeModelFactory {
       const upper = new THREE.Mesh(this.upperArmGeo, shirtMat);
       upper.castShadow = castShadow;
       upper.receiveShadow = true;
-      shoulder.add(deltoid, upper);
+      const cuff = new THREE.Mesh(this.sleeveCuffGeo, shirtMat);
+      cuff.receiveShadow = true;
+      shoulder.add(deltoid, upper, cuff);
 
       const elbow = new THREE.Group();
       elbow.position.set(0, -3.85, 0);
+      const elbowCap = new THREE.Mesh(this.elbowJointGeo, skinMat);
+      elbowCap.receiveShadow = true;
       const fore = new THREE.Mesh(this.forearmGeo, skinMat);
       fore.castShadow = castShadow;
       fore.receiveShadow = true;
       const palm = new THREE.Mesh(this.handPalmGeo, skinMat);
+      const fingers = new THREE.Mesh(this.handFingersGeo, skinMat);
       const thumb = new THREE.Mesh(this.handThumbGeo, skinMat);
       palm.castShadow = castShadow;
       palm.receiveShadow = true;
-      elbow.add(fore, palm, thumb);
+      fingers.receiveShadow = true;
+      elbow.add(elbowCap, fore, palm, fingers, thumb);
+
+      // Articulated wrist/hand socket aligned so local +X points down the barrel when arm aims forward (+PI/2)
+      const handSocket = new THREE.Group();
+      handSocket.name = handName;
+      handSocket.position.set(0.16, -3.72, 0);
+      handSocket.rotation.z = -Math.PI * 0.5;
+      elbow.add(handSocket);
+
       shoulder.add(elbow);
-      return { shoulder, elbow };
+      return { shoulder, elbow, handSocket };
     };
 
-    const leftArmParts = makeArm(-2.82);
-    const rightArmParts = makeArm(2.82);
+    const leftArmParts = makeArm(-2.82, 'hand_L');
+    const rightArmParts = makeArm(2.82, 'hand_R');
     const leftArm = leftArmParts.shoulder;
     const rightArm = rightArmParts.shoulder;
     const leftElbow = leftArmParts.elbow;
     const rightElbow = rightArmParts.elbow;
+    const leftHandSocket = leftArmParts.handSocket;
+    const rightHandSocket = rightArmParts.handSocket;
     shoulderGroup.add(leftArm, rightArm);
 
     // Sculpted anatomical head group (7.5-heads scale -> crown reaches y ~ 24.4 wu)
@@ -2283,20 +2491,30 @@ export class ThreeModelFactory {
       headGroup.add(shades);
     }
 
-    // Weapon socket mounted at athletic right-hand position (preserved on GLB replace)
+    // Weapon socket parented directly inside rightHandSocket so guns & pipes track every arm/hand motion!
     const weaponGroup = new THREE.Group();
     weaponGroup.name = 'weapon_socket';
-    weaponGroup.position.set(2.8, -1.9, 2.75);
-    shoulderGroup.add(weaponGroup);
+    weaponGroup.position.set(0, 0, 0);
+    rightHandSocket.add(weaponGroup);
 
-    const makeWeaponMesh = (
-      parts: Array<{ geo: THREE.BufferGeometry; mat: THREE.Material; pos: [number, number, number] }>
-    ) => {
+    type WeaponPartSpec = {
+      geo: THREE.BufferGeometry;
+      mat: THREE.Material;
+      pos: [number, number, number];
+      rot?: [number, number, number];
+      name?: string;
+    };
+
+    const makeWeaponMesh = (parts: WeaponPartSpec[]) => {
       const wg = new THREE.Group();
       for (const p of parts) {
         this.geos.push(p.geo);
         const mesh = new THREE.Mesh(p.geo, p.mat);
         mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
+        if (p.rot) mesh.rotation.set(p.rot[0], p.rot[1], p.rot[2]);
+        if (p.name) mesh.name = p.name;
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = true;
         wg.add(mesh);
       }
       wg.visible = false;
@@ -2304,27 +2522,122 @@ export class ThreeModelFactory {
       return wg;
     };
 
+    // 1. Iron Pipe: galvanized shaft + wrapped grip tape + heavy threaded collar flange at tip
     const pipeMesh = makeWeaponMesh([
-      { geo: new THREE.CylinderGeometry(0.55, 0.55, 12.5, 8).rotateZ(Math.PI / 2), mat: this.chromeMat, pos: [4.4, 0, 0] },
+      { geo: new THREE.CylinderGeometry(0.46, 0.48, 13.4, 10).rotateZ(Math.PI / 2), mat: this.chromeMat, pos: [4.6, 0.05, 0] },
+      { geo: new THREE.CylinderGeometry(0.56, 0.56, 3.4, 10).rotateZ(Math.PI / 2), mat: this.weaponGripMat, pos: [0.3, 0.05, 0] },
+      { geo: new THREE.CylinderGeometry(0.72, 0.72, 1.35, 10).rotateZ(Math.PI / 2), mat: this.weaponMetalMat, pos: [10.8, 0.05, 0] },
+      { geo: new THREE.CylinderGeometry(0.58, 0.58, 0.55, 8).rotateZ(Math.PI / 2), mat: this.weaponMetalMat, pos: [-2.0, 0.05, 0] },
     ]);
+
+    // 2. 9mm Service Pistol: lower receiver, angled grip, trigger guard, barrel, sights & ANIMATED top slide!
     const pistolMesh = makeWeaponMesh([
-      { geo: new THREE.BoxGeometry(5.8, 1.4, 1.15), mat: this.weaponMetalMat, pos: [2.4, 0.4, 0] },
-      { geo: new THREE.BoxGeometry(1.6, 2.9, 1.05), mat: this.darkTrimMat, pos: [0.4, -0.9, 0] },
+      // Lower frame
+      { geo: new THREE.BoxGeometry(5.2, 0.72, 1.06), mat: this.weaponMetalMat, pos: [2.1, 0.35, 0] },
+      // Angled ergonomic pistol grip
+      { geo: new THREE.BoxGeometry(1.48, 2.75, 1.0), mat: this.weaponGripMat, pos: [0.05, -0.82, 0], rot: [0, 0, -0.2] },
+      // Trigger guard loop + trigger
+      { geo: new THREE.BoxGeometry(1.6, 0.24, 0.42), mat: this.weaponMetalMat, pos: [1.65, -0.42, 0] },
+      { geo: new THREE.BoxGeometry(0.24, 0.75, 0.42), mat: this.weaponMetalMat, pos: [2.35, -0.1, 0] },
+      // Protruding blued-steel barrel muzzle
+      { geo: new THREE.CylinderGeometry(0.28, 0.28, 1.25, 8).rotateZ(Math.PI / 2), mat: this.weaponBluedMat, pos: [4.95, 0.85, 0] },
+      // Animated blowback top slide (kicks back along -X on every shot)
+      { geo: new THREE.BoxGeometry(5.55, 0.86, 1.12), mat: this.weaponBluedMat, pos: [2.22, 0.92, 0], name: 'pistol_slide' },
+      // Front & rear iron sights
+      { geo: new THREE.BoxGeometry(0.32, 0.34, 0.28), mat: this.chromeMat, pos: [4.7, 1.48, 0] },
+      { geo: new THREE.BoxGeometry(0.32, 0.3, 0.82), mat: this.weaponBluedMat, pos: [-0.28, 1.44, 0] },
     ]);
+    const weaponSlideMesh = pistolMesh.getObjectByName('pistol_slide');
+
+    // 3. Port SMG: machined receiver, perforated barrel shroud, curved mag, folding stock & ANIMATED charging bolt!
     const smgMesh = makeWeaponMesh([
-      { geo: new THREE.BoxGeometry(8.8, 2.0, 1.45), mat: this.weaponMetalMat, pos: [3.2, 0.4, 0] },
-      { geo: new THREE.BoxGeometry(1.3, 4.1, 1.0), mat: this.darkTrimMat, pos: [4.2, -1.8, 0] },
-      { geo: new THREE.BoxGeometry(1.5, 2.8, 1.1), mat: this.darkTrimMat, pos: [0.4, -1.1, 0] },
+      // Main stamped receiver
+      { geo: new THREE.BoxGeometry(6.8, 1.65, 1.38), mat: this.weaponMetalMat, pos: [2.3, 0.52, 0] },
+      // Perforated barrel shroud + muzzle compensator
+      { geo: new THREE.CylinderGeometry(0.56, 0.56, 4.4, 10).rotateZ(Math.PI / 2), mat: this.weaponBluedMat, pos: [7.5, 0.72, 0] },
+      { geo: new THREE.CylinderGeometry(0.42, 0.48, 1.1, 8).rotateZ(Math.PI / 2), mat: this.chromeMat, pos: [10.0, 0.72, 0] },
+      // Animated side charging bolt
+      { geo: new THREE.BoxGeometry(1.15, 0.42, 0.52), mat: this.chromeMat, pos: [3.6, 0.92, 0.78], name: 'smg_bolt' },
+      // Angled 30-round magazine
+      { geo: new THREE.BoxGeometry(1.18, 4.35, 0.86), mat: this.weaponBluedMat, pos: [4.45, -1.75, 0], rot: [0, 0, 0.14] },
+      // Pistol grip
+      { geo: new THREE.BoxGeometry(1.42, 2.75, 1.02), mat: this.weaponGripMat, pos: [0.08, -0.92, 0], rot: [0, 0, -0.22] },
+      // Forehand grip shroud
+      { geo: new THREE.BoxGeometry(2.6, 1.05, 1.24), mat: this.weaponGripMat, pos: [6.5, 0.1, 0] },
+      // Folded wire buttstock rail
+      { geo: new THREE.BoxGeometry(4.4, 0.34, 0.34), mat: this.weaponMetalMat, pos: [-2.4, 0.52, 0.42] },
+      { geo: new THREE.BoxGeometry(0.45, 2.1, 0.95), mat: this.weaponGripMat, pos: [-4.45, -0.25, 0.2] },
+      // Sights
+      { geo: new THREE.BoxGeometry(0.4, 0.5, 0.34), mat: this.weaponBluedMat, pos: [9.2, 1.38, 0] },
     ]);
+    const weaponSmgBoltMesh = smgMesh.getObjectByName('smg_bolt');
+
+    // 4. Harbour Pump Shotgun: blued barrel + magazine tube + receiver + ANIMATED walnut pump forend + full stock!
     const shotgunMesh = makeWeaponMesh([
-      { geo: new THREE.CylinderGeometry(0.58, 0.58, 11.8, 8).rotateZ(Math.PI / 2), mat: this.weaponMetalMat, pos: [5.0, 0.5, 0] },
-      { geo: new THREE.BoxGeometry(4.2, 1.6, 1.5), mat: this.woodStockMat, pos: [4.4, -0.3, 0] },
-      { geo: new THREE.BoxGeometry(4.2, 2.0, 1.4), mat: this.woodStockMat, pos: [-1.2, -0.2, 0] },
+      // Long blued upper barrel
+      { geo: new THREE.CylinderGeometry(0.42, 0.44, 12.6, 10).rotateZ(Math.PI / 2), mat: this.weaponBluedMat, pos: [6.4, 0.96, 0] },
+      // Under-barrel tubular magazine
+      { geo: new THREE.CylinderGeometry(0.38, 0.38, 9.6, 10).rotateZ(Math.PI / 2), mat: this.weaponMetalMat, pos: [5.4, 0.2, 0] },
+      // Steel receiver + brass shell ejection glint
+      { geo: new THREE.BoxGeometry(4.4, 1.72, 1.38), mat: this.weaponMetalMat, pos: [1.55, 0.42, 0] },
+      { geo: new THREE.BoxGeometry(1.15, 0.52, 0.18), mat: this.brassMat, pos: [2.1, 0.72, 0.68] },
+      // Animated ribbed walnut pump forend (cycles back & forth after every blast!)
+      { geo: new THREE.BoxGeometry(4.2, 1.22, 1.48), mat: this.woodStockMat, pos: [6.65, 0.08, 0], name: 'shotgun_pump' },
+      // Carved walnut wrist grip + full shoulder buttstock
+      { geo: new THREE.BoxGeometry(2.2, 1.32, 1.18), mat: this.woodStockMat, pos: [-1.15, -0.32, 0], rot: [0, 0, 0.24] },
+      { geo: new THREE.BoxGeometry(4.4, 2.15, 1.32), mat: this.woodStockMat, pos: [-4.15, -0.78, 0], rot: [0, 0, 0.06] },
+      { geo: new THREE.BoxGeometry(0.45, 2.22, 1.36), mat: this.weaponGripMat, pos: [-6.35, -0.92, 0] },
+      // Brass bead front sight
+      { geo: new THREE.SphereGeometry(0.22, 6, 6), mat: this.brassMat, pos: [12.4, 1.44, 0] },
     ]);
+    const weaponShotgunPumpMesh = shotgunMesh.getObjectByName('shotgun_pump');
+
+    // 5. Monsoon Molotov: tinted glass bottle + amber fuel core + cloth wick + layered flame
     const throwableMesh = makeWeaponMesh([
-      { geo: new THREE.CylinderGeometry(1.0, 1.2, 3.4, 8), mat: this.glassMat, pos: [1.4, 0, 0] },
-      { geo: new THREE.SphereGeometry(0.85, 6, 6), mat: this.flameTipMat, pos: [1.4, 2.2, 0] },
+      { geo: new THREE.CylinderGeometry(0.95, 1.08, 2.9, 10), mat: this.molotovGlassMat, pos: [0.95, 0.4, 0] },
+      { geo: new THREE.CylinderGeometry(0.76, 0.86, 1.8, 8), mat: this.flameTipMat, pos: [0.95, -0.05, 0] },
+      { geo: new THREE.CylinderGeometry(0.42, 0.72, 1.15, 8), mat: this.molotovGlassMat, pos: [0.95, 2.35, 0] },
+      { geo: new THREE.BoxGeometry(0.55, 1.1, 0.45), mat: this.jasmineMat, pos: [0.95, 3.1, 0], rot: [0, 0, 0.25] },
+      { geo: new THREE.ConeGeometry(0.68, 1.55, 7), mat: this.flameTipMat, pos: [1.02, 3.95, 0] },
     ]);
+
+    // 6. Port Frag Grenade: segmented olive cast-iron body + fuse collar + spoon + brass ring
+    const grenadeMesh = makeWeaponMesh([
+      { geo: new THREE.SphereGeometry(1.18, 10, 8), mat: this.grenadeOliveMat, pos: [0.85, 0.25, 0] },
+      { geo: new THREE.CylinderGeometry(0.52, 0.62, 0.72, 8), mat: this.weaponMetalMat, pos: [0.85, 1.48, 0] },
+      { geo: new THREE.BoxGeometry(0.24, 1.85, 0.45), mat: this.weaponMetalMat, pos: [1.65, 0.85, 0], rot: [0, 0, -0.22] },
+      { geo: new THREE.TorusGeometry(0.42, 0.1, 6, 10), mat: this.brassMat, pos: [0.35, 1.62, 0.25] },
+    ]);
+
+    // Dynamic 3D Star-Cone Muzzle Flash attached to weaponGroup (positioned at gun tip when firing)
+    const weaponMuzzleFlashMat = new THREE.MeshBasicMaterial({
+      color: 0xffdf7a,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.mats.push(weaponMuzzleFlashMat);
+    const weaponMuzzleFlash = new THREE.Mesh(this.muzzleStarGeo, weaponMuzzleFlashMat);
+    weaponMuzzleFlash.position.set(5.8, 0.9, 0);
+    weaponMuzzleFlash.visible = false;
+    weaponGroup.add(weaponMuzzleFlash);
+
+    // Curved translucent melee swing motion-arc ribbon attached to rightHandSocket
+    const meleeTrailMat = new THREE.MeshBasicMaterial({
+      color: 0xffe4b8,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    this.mats.push(meleeTrailMat);
+    const meleeTrailMesh = new THREE.Mesh(this.meleeArcGeo, meleeTrailMat);
+    meleeTrailMesh.position.set(2.2, 0, 0);
+    meleeTrailMesh.visible = false;
+    rightHandSocket.add(meleeTrailMesh);
 
     // Optional monsoon umbrella (preserved on GLB replace)
     const umbrellaGroup = new THREE.Group();
@@ -2356,6 +2669,11 @@ export class ThreeModelFactory {
           geo === this.beltGeo ||
           geo === this.collarGeo ||
           geo === this.handThumbGeo ||
+          geo === this.handFingersGeo ||
+          geo === this.sleeveCuffGeo ||
+          geo === this.kneeCapGeo ||
+          geo === this.elbowJointGeo ||
+          geo === this.shoeHeelGeo ||
           geo === this.hairBunGeo ||
           geo === this.hairBraidGeo
         ) {
@@ -2380,6 +2698,8 @@ export class ThreeModelFactory {
       rightArm,
       leftElbow,
       rightElbow,
+      rightHandSocket,
+      leftHandSocket,
       weaponGroup,
       weaponMeshes: {
         pipe: pipeMesh,
@@ -2387,7 +2707,15 @@ export class ThreeModelFactory {
         smg: smgMesh,
         shotgun: shotgunMesh,
         throwable: throwableMesh,
+        grenade: grenadeMesh,
       },
+      weaponSlideMesh,
+      weaponSmgBoltMesh,
+      weaponShotgunPumpMesh,
+      weaponMuzzleFlash,
+      weaponMuzzleFlashMat,
+      meleeTrailMesh,
+      meleeTrailMat,
       umbrellaGroup,
       umbrellaCanopyMat,
       ringMesh,
@@ -2414,7 +2742,21 @@ export class ThreeModelFactory {
     rig.weaponMeshes.pistol.visible = weapon === 'pistol';
     rig.weaponMeshes.smg.visible = weapon === 'smg';
     rig.weaponMeshes.shotgun.visible = weapon === 'shotgun';
-    rig.weaponMeshes.throwable.visible = weapon === 'molotov' || weapon === 'grenade';
+    rig.weaponMeshes.throwable.visible = weapon === 'molotov';
+    if (rig.weaponMeshes.grenade) {
+      rig.weaponMeshes.grenade.visible = weapon === 'grenade';
+    } else if (weapon === 'grenade') {
+      rig.weaponMeshes.throwable.visible = true;
+    }
+    if (rig.weaponMuzzleFlash) {
+      if (weapon === 'shotgun') {
+        rig.weaponMuzzleFlash.position.set(13.0, 0.96, 0);
+      } else if (weapon === 'smg') {
+        rig.weaponMuzzleFlash.position.set(10.8, 0.72, 0);
+      } else {
+        rig.weaponMuzzleFlash.position.set(5.85, 0.85, 0);
+      }
+    }
   }
 
   public resolveCharacterPalette(variant: CharacterSpriteVariant): { shirt: number; pants: number } {

@@ -11,7 +11,18 @@ import { GameSettings, HudSnapshot, WeaponId } from '../game/types';
 import { WEAPONS } from '../game/worldData';
 import { DistrictBanner } from './DistrictBanner';
 import { Radar } from './Radar';
+import { VehicleClusterHud } from './VehicleClusterHud';
 import { WeaponWheel } from './WeaponWheel';
+
+const WEAPON_SHORT_LABELS: Record<WeaponId, string> = {
+  fists: 'Fists',
+  pipe: 'Pipe',
+  pistol: '9mm',
+  smg: 'SMG',
+  shotgun: 'Shotgun',
+  molotov: 'Molotov',
+  grenade: 'Grenade',
+};
 
 interface GameHudProps {
   hud: HudSnapshot;
@@ -132,7 +143,6 @@ export const GameHud: React.FC<GameHudProps> = ({
   }, [hud.objectiveText, textSpeed]);
 
   const weaponInfo = WEAPONS[hud.weapon];
-  const speedPct = Math.min(100, Math.round((hud.vehicleSpeedKmh / 145) * 100));
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-4 md:p-6">
@@ -404,29 +414,103 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
 
-          {/* Wanted Stars */}
+          {/* Wanted Stars (GTA V / Vice City Pursuit vs Searching/Evading feedback) */}
           {hud.wantedLevel > 0 && (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#070b12]/82 border border-rose-500/35">
-              {[1, 2, 3, 4, 5].map((star) => {
-                const active = star <= hud.wantedLevel;
-                return (
-                  <span
-                    key={star}
-                    className={`text-lg leading-none ${
-                      active && !reducedFlashing ? 'animate-siren' : ''
-                    }`}
-                    style={
-                      !active
-                        ? { color: 'rgba(255,255,255,0.16)' }
-                        : reducedFlashing
-                          ? { color: palette.wantedSteady }
-                          : undefined
-                    }
-                  >
-                    ★
+            <div className="flex flex-col items-end gap-1">
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#070b12]/86 border ${
+                  hud.wantedPhase === 'searching' || hud.wantedPhase === 'evading'
+                    ? 'border-cyan-400/45'
+                    : hud.wantedPhase === 'dispatching'
+                      ? 'border-amber-400/55'
+                      : 'border-rose-500/45'
+                }`}
+              >
+                {[1, 2, 3, 4, 5].map((star) => {
+                  const active = star <= hud.wantedLevel;
+                  const isEvading =
+                    hud.wantedPhase === 'searching' || hud.wantedPhase === 'evading';
+                  const isDispatching = hud.wantedPhase === 'dispatching';
+                  return (
+                    <span
+                      key={star}
+                      className={`text-lg leading-none ${
+                        active && !reducedFlashing
+                          ? isEvading
+                            ? 'animate-pulse text-slate-200'
+                            : isDispatching
+                              ? 'text-amber-300'
+                              : 'animate-siren'
+                          : ''
+                      }`}
+                      style={
+                        !active
+                          ? { color: 'rgba(255,255,255,0.16)' }
+                          : reducedFlashing
+                            ? {
+                                color: isEvading
+                                  ? '#cbd5e1'
+                                  : isDispatching
+                                    ? '#fcd34d'
+                                    : palette.wantedSteady,
+                              }
+                            : undefined
+                      }
+                    >
+                      ★
+                    </span>
+                  );
+                })}
+                <span className="ml-1 text-[10px] font-semibold uppercase tracking-wider text-slate-300">
+                  {hud.wantedPhase === 'evading'
+                    ? 'Evading'
+                    : hud.wantedPhase === 'dispatching'
+                      ? 'Dispatching'
+                      : hud.wantedPhase === 'searching'
+                        ? 'Searching'
+                        : hud.wantedLevel === 1
+                          ? 'Arrest'
+                          : hud.wantedLevel === 2
+                            ? 'Pursuit'
+                            : hud.wantedLevel === 3
+                              ? 'Roadblocks'
+                              : hud.wantedLevel === 4
+                                ? 'Armoured'
+                                : 'Lockdown'}
+                </span>
+              </div>
+
+              {(hud.wantedPhase === 'searching' ||
+                hud.wantedPhase === 'evading' ||
+                hud.wantedPhase === 'dispatching') && (
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b12]/80 border border-white/10">
+                  {hud.vehicleHiddenFromPolice && (
+                    <span className="text-[10px] font-medium text-cyan-300">Hidden Car ·</span>
+                  )}
+                  <div className="w-20 h-1 rounded-full bg-white/15 overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-100 ${
+                        hud.wantedPhase === 'dispatching' ? 'bg-amber-300' : 'bg-cyan-300'
+                      }`}
+                      style={{ width: `${Math.round(hud.wantedCooldownPct * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {(hud.arrestProgress ?? 0) > 0.05 && (
+                <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-rose-950/90 border border-rose-400/70">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-rose-200">
+                    Arresting · Move!
                   </span>
-                );
-              })}
+                  <div className="w-16 h-1.5 rounded-full bg-black/50 overflow-hidden">
+                    <div
+                      className="h-full bg-rose-400 transition-all duration-75"
+                      style={{ width: `${Math.round((hud.arrestProgress ?? 0) * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -447,7 +531,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      {idx + 1} · {WEAPONS[wid].name.split(' ')[0]}
+                      {idx + 1} · {WEAPON_SHORT_LABELS[wid] ?? WEAPONS[wid].name}
                     </button>
                   );
                 })}
@@ -508,41 +592,14 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
         </div>
 
-        {/* Bottom-Right: Sleek Modern Digital Speedometer when driving OR Clean Status Readout on foot */}
-        <div className="hidden md:flex flex-col items-end justify-end min-w-[220px] text-right">
+        {/* Bottom-Right: Animated 1987 Car Cockpit Cluster when driving OR Clean Status Readout on foot */}
+        <div className="hidden md:flex flex-col items-end justify-end min-w-[256px] text-right">
           {hud.inVehicle ? (
-            <div className="rounded-xl bg-[#070b12]/84 border border-white/10 px-4 py-3 w-56">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-display text-sm uppercase tracking-wider text-cyan-300 truncate">
-                  {hud.vehicleName}
-                </span>
-                <span className="text-[11px] font-mono-num text-slate-400">
-                  Hull {hud.vehicleHpPct}%
-                </span>
-              </div>
-              <div className="flex items-baseline justify-end gap-1.5 my-1">
-                <span className="font-display text-4xl font-extrabold text-white leading-none tabular-nums">
-                  {hud.vehicleSpeedKmh}
-                </span>
-                <span className="text-[11px] font-mono-num text-slate-400 uppercase">km/h</span>
-              </div>
-              <div className="w-full h-1.5 rounded-full bg-white/12 overflow-hidden">
-                <div
-                  className="h-full transition-all duration-100"
-                  style={{
-                    width: `${speedPct}%`,
-                    background:
-                      speedPct > 80
-                        ? 'linear-gradient(90deg, #22d3ee, #ff2e7a)'
-                        : 'linear-gradient(90deg, #22d3ee, #fbbf24)',
-                  }}
-                />
-              </div>
-              <div className="flex items-center justify-between text-[10px] font-mono-num text-slate-400 mt-1.5">
-                <span>{hud.radioStation.freq}</span>
-                <span>{hud.clockLabel ?? ''} · {hud.weatherLabel ?? ''}</span>
-              </div>
-            </div>
+            <VehicleClusterHud
+              hud={hud}
+              reducedMotion={settings?.screenShake === false}
+              reducedFlashing={reducedFlashing}
+            />
           ) : (
             <div className="space-y-0.5 text-xs font-mono-num text-slate-300 drop-shadow-[0_1px_6px_rgba(0,0,0,0.85)]">
               <div className="font-display text-base uppercase tracking-wide" style={{ color: weaponInfo.color }}>

@@ -120,6 +120,12 @@ export interface QualityPresetSpec {
   smartTrafficEnabled: boolean;
   /** Stage 5 World Simulation: Ambulance & Fire Engine emergency responders on crashes/explosions (false Low/SoftGL). */
   emergencyRespondersEnabled: boolean;
+  /** Stage 2 Camera Readability: GPU screen-door dither-clip fade on occluding vehicles/props (false Low/SoftGL, true Med/High/Ultra). */
+  cameraOcclusionFadeEnabled: boolean;
+  /** Stage 3 Animation: Analytical two-bone leg IK + terrain slope foot planting on LOD0 characters (false Low/SoftGL, true Med/High/Ultra). */
+  footIkEnabled: boolean;
+  /** Stage 3 Animation: Full layered gait state machine, turn lean, strafe footwork & head look-at (false Low/SoftGL, true Med/High/Ultra). */
+  layeredCharAnimEnabled: boolean;
   drawCallBudget: number;
 }
 
@@ -184,6 +190,9 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     socialSchedulesEnabled: false,
     smartTrafficEnabled: false,
     emergencyRespondersEnabled: false,
+    cameraOcclusionFadeEnabled: false,
+    footIkEnabled: false,
+    layeredCharAnimEnabled: false,
     drawCallBudget: 350,
   },
   medium: {
@@ -205,7 +214,7 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     ssrSteps: 10,
     volumetricFogEnabled: true,
     godRaysEnabled: true,
-    volumetricResolutionScale: 0.45,
+    volumetricResolutionScale: 0.5,
     godRaySteps: 12,
     windFoliageEnabled: true,
     interiorParallaxEnabled: true,
@@ -246,6 +255,9 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     socialSchedulesEnabled: true,
     smartTrafficEnabled: true,
     emergencyRespondersEnabled: true,
+    cameraOcclusionFadeEnabled: true,
+    footIkEnabled: true,
+    layeredCharAnimEnabled: true,
     drawCallBudget: 700,
   },
   high: {
@@ -260,14 +272,14 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     nightCityLightsEnabled: true,
     irradianceProbesEnabled: true,
     ssaoEnabled: true,
-    ssaoResolutionScale: 0.67,
+    ssaoResolutionScale: 0.75,
     ssaoSteps: 4,
     ssrEnabled: true,
-    ssrResolutionScale: 0.65,
+    ssrResolutionScale: 0.5,
     ssrSteps: 16,
     volumetricFogEnabled: true,
     godRaysEnabled: true,
-    volumetricResolutionScale: 0.55,
+    volumetricResolutionScale: 0.5,
     godRaySteps: 18,
     windFoliageEnabled: true,
     interiorParallaxEnabled: true,
@@ -308,6 +320,9 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     socialSchedulesEnabled: true,
     smartTrafficEnabled: true,
     emergencyRespondersEnabled: true,
+    cameraOcclusionFadeEnabled: true,
+    footIkEnabled: true,
+    layeredCharAnimEnabled: true,
     drawCallBudget: 950,
   },
   ultra: {
@@ -322,14 +337,14 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     nightCityLightsEnabled: true,
     irradianceProbesEnabled: true,
     ssaoEnabled: true,
-    ssaoResolutionScale: 0.85,
+    ssaoResolutionScale: 1.0,
     ssaoSteps: 5,
     ssrEnabled: true,
-    ssrResolutionScale: 0.85,
+    ssrResolutionScale: 0.75,
     ssrSteps: 24,
     volumetricFogEnabled: true,
     godRaysEnabled: true,
-    volumetricResolutionScale: 0.7,
+    volumetricResolutionScale: 0.75,
     godRaySteps: 24,
     windFoliageEnabled: true,
     interiorParallaxEnabled: true,
@@ -370,6 +385,9 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
     socialSchedulesEnabled: true,
     smartTrafficEnabled: true,
     emergencyRespondersEnabled: true,
+    cameraOcclusionFadeEnabled: true,
+    footIkEnabled: true,
+    layeredCharAnimEnabled: true,
     drawCallBudget: 1250,
   },
 };
@@ -436,6 +454,9 @@ export function resolveQualityPreset(
       socialSchedulesEnabled: false,
       smartTrafficEnabled: false,
       emergencyRespondersEnabled: false,
+      cameraOcclusionFadeEnabled: false,
+      footIkEnabled: false,
+      layeredCharAnimEnabled: false,
     };
   }
 
@@ -500,7 +521,7 @@ export function resolveQualityPreset(
   const volumetricResolutionScale = anyVolumetric
     ? base.volumetricResolutionScale > 0
       ? base.volumetricResolutionScale
-      : 0.45
+      : 0.5
     : 0;
   const godRaySteps = godRaysEnabled ? (base.godRaySteps > 0 ? base.godRaySteps : 12) : 0;
   const windFoliageEnabled =
@@ -616,4 +637,6 @@ export interface RenderDebugStats {
   textureBudgetInfo?: string;
   /** Stage 4 Weather & Atmosphere: Live monsoon cloud cover, road wetness & NE wind telemetry. */
   weatherInfo?: string;
+  /** Stage 1 Histogram Eye Adaptation telemetry (exposure, mean scene lum, clipped %). */
+  exposureInfo?: string;
 }

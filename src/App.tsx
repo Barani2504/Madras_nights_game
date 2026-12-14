@@ -766,13 +766,15 @@ export default function App() {
         </>
       )}
 
-      {/* Optional F3 3D Graphics & Astronomical Telemetry Overlay (off by default) */}
+      {/* Optional F3 3D Graphics, Exposure & Per-Pass Bisect Overlay (off by default) */}
       <DebugOverlay
         visible={debugOpen}
         stats={debugStats}
         rendererKind={rendererStatus.kind}
         cameraPreset={settings.cameraPreset ?? 'chase_close'}
         isSoftwareGl={rendererStatus.isSoftwareGl}
+        settings={settings}
+        onUpdateSettings={handleUpdateSettings}
       />
 
       {/* Live Cutscenes (Camera Pans, Scripted NPCs, Shake, Transitions & Skippable) */}

@@ -15,6 +15,11 @@ import {
   evaluateSmartTrafficBehavior,
   stepEmergencyResponderVehicle,
 } from './trafficSimulation';
+import {
+  computePoliceVehicleSteeringTarget,
+  type CrimeKind,
+  type PoliceSteeringTarget,
+} from './policeRules';
 
 export interface VehiclePhysicsHooks {
   isKeyHeld: (key: string) => boolean;
@@ -42,13 +47,37 @@ export interface VehiclePhysicsHooks {
   ) => void;
   onDamageNpc: (npc: NpcEntity, damage: number, byPlayer: boolean) => void;
   onAddWantedHeat: (amount: number) => void;
+  onReportCrime?: (
+    crime: CrimeKind,
+    x: number,
+    y: number,
+    witnessed: boolean,
+    policeOnScene?: boolean
+  ) => void;
   onTrafficHorn?: (x: number, y: number) => void;
   onCrashAlert?: (x: number, y: number) => void;
   onSpikeStripHit?: (vehicle: VehicleEntity) => void;
 }
 
+/**
+ * Pure speed-sensitive maximum front-wheel steering lock (radians).
+ * Full ~30° lock when maneuvering at low speed; gracefully tightens at high speed
+ * so vehicles stay planted instead of snapping into unrealistic spins.
+ */
+export function computeMaxFrontSteerRad(absSpeed: number, maxSpeed: number): number {
+  const safeMax = Math.max(80, maxSpeed);
+  const speedRatio = Math.max(0, Math.min(1, absSpeed / safeMax));
+  return 0.52 - speedRatio * 0.26; // 0.52 rad (~30°) down to 0.26 rad (~15°)
+}
+
 export class VehiclePhysicsSystem {
   private readonly smartTrafficScratch = createSmartTrafficScratch();
+  private readonly policeSteerScratch: PoliceSteeringTarget = {
+    targetX: 0,
+    targetY: 0,
+    speedMul: 0.72,
+    isIntercept: false,
+  };
 
   constructor(
     private readonly rng: SeededRng,
@@ -69,10 +98,12 @@ export class VehiclePhysicsSystem {
     simOptions?: {
       smartTrafficEnabled?: boolean;
       searchZone?: { x: number; y: number; radius: number; active: boolean } | null;
+      rainIntensity?: number;
     }
   ): void {
     const smartTraffic = Boolean(simOptions?.smartTrafficEnabled);
     const searchZone = simOptions?.searchZone ?? null;
+    const rainIntensity = Math.max(0, Math.min(1, simOptions?.rainIntensity ?? 0));
 
     for (const v of vehicles) {
       const spec = VEHICLE_SPECS[v.kind];
@@ -87,16 +118,23 @@ export class VehiclePhysicsSystem {
       if (v.airTimer > 0) v.airTimer = Math.max(0, v.airTimer - dt);
 
       if (v.driverIsPlayer) {
-        this.stepPlayerVehicle(dt, v, spec, hooks);
+        this.stepPlayerVehicle(dt, v, spec, hooks, rainIntensity);
       } else if (v.responderKind) {
+        v.handbrakeActive = false;
+        v.wheelSlip = 0;
+        v.burnoutSpin = 1;
         stepEmergencyResponderVehicle(dt, v);
       } else if (v.isPolice && wantedLevel > 0) {
-        this.stepPoliceVehicle(dt, v, spec, player, wantedLevel, searchZone);
+        this.stepPoliceVehicle(dt, v, spec, player, wantedLevel, worldTime, searchZone);
       } else if (v.isTraffic) {
         this.stepTrafficVehicle(dt, v, player, cam, vehicles, npcs, hooks, worldTime, smartTraffic);
       } else {
         v.vx *= Math.exp(-4.5 * dt);
         v.vy *= Math.exp(-4.5 * dt);
+        v.steerAngle = (v.steerAngle ?? 0) * Math.exp(-6 * dt);
+        v.handbrakeActive = false;
+        v.wheelSlip = 0;
+        v.burnoutSpin = 1;
       }
 
       // Apply movement & check collisions via spatial hash grid
@@ -168,13 +206,10 @@ export class VehiclePhysicsSystem {
           const npc = npcs[i];
           if (npc.role === 'ally') continue;
           if (Math.hypot(npc.x - v.x, npc.y - v.y) < radius + 14) {
-            const wasCivOrCop = npc.role === 'civilian' || npc.role === 'police';
+            // Note: onDamageNpc already reports assault/kill crimes cleanly via CombatSystem (no double heat!)
             hooks.onDamageNpc(npc, 75, true);
             cam.shake = Math.max(cam.shake, 4.5);
             hooks.onCrashAlert?.(v.x, v.y);
-            if (wasCivOrCop) {
-              hooks.onAddWantedHeat(22);
-            }
           }
         }
       }
@@ -202,7 +237,11 @@ export class VehiclePhysicsSystem {
           if ((a.driverIsPlayer || b.driverIsPlayer) && relSpeed > 130) {
             this.handleCrash(a.driverIsPlayer ? a : b, relSpeed * 0.7, cam, hooks);
             if (a.isPolice || b.isPolice) {
-              hooks.onAddWantedHeat(24);
+              if (hooks.onReportCrime) {
+                hooks.onReportCrime('ram_police_vehicle', player.x, player.y, true, true);
+              } else {
+                hooks.onAddWantedHeat(24);
+              }
             }
           }
           a.vx *= 0.65;
@@ -218,7 +257,8 @@ export class VehiclePhysicsSystem {
     dt: number,
     v: VehicleEntity,
     spec: (typeof VEHICLE_SPECS)[VehicleEntity['kind']],
-    hooks: VehiclePhysicsHooks
+    hooks: VehiclePhysicsHooks,
+    rainIntensity = 0
   ): void {
     const drive = hooks.getDriveInput
       ? hooks.getDriveInput()
@@ -245,45 +285,77 @@ export class VehiclePhysicsSystem {
 
     const turboSpeedMul = v.turboTuned ? 1.15 : 1.0;
     const turboAccelMul = v.turboTuned ? 1.18 : 1.0;
-    const poppedMul = v.tiresPopped ? 0.62 : 1.0;
+    const poppedMul = v.tiresPopped ? 0.6 : 1.0;
     const maxSpd = spec.maxSpeed * turboSpeedMul * poppedMul;
-    const accel = spec.accel * turboAccelMul * (v.tiresPopped ? 0.72 : 1.0);
+    const accel = spec.accel * turboAccelMul * (v.tiresPopped ? 0.7 : 1.0);
 
-    const coastDrag = spec.isBoat ? 1.15 : 2.1;
+    // Proper braking vs reverse gear: pressing S while moving forward applies hydraulic brakes first
+    const coastDrag = spec.isBoat ? 1.15 : v.tiresPopped ? 2.95 : 2.05;
+    let isHardLaunch = false;
     if (throttle > 0.05) {
-      forwardVel += accel * throttle * dt;
+      if (forwardVel < -14) {
+        // Braking from reverse before moving forward
+        forwardVel = Math.min(0, forwardVel + accel * 1.65 * throttle * dt);
+      } else {
+        isHardLaunch = !spec.isBoat && forwardVel < 85 && throttle > 0.75;
+        forwardVel += accel * throttle * dt;
+      }
     } else if (throttle < -0.05) {
-      forwardVel += accel * 0.72 * throttle * dt;
+      if (forwardVel > 14) {
+        // Hydraulic service brake while moving forward
+        forwardVel = Math.max(0, forwardVel + accel * 1.65 * throttle * dt);
+      } else {
+        // Engage reverse gear cleanly
+        forwardVel += accel * 0.76 * throttle * dt;
+      }
     } else {
       forwardVel *= Math.exp(-coastDrag * dt);
     }
 
     if (handbrake) {
-      forwardVel *= Math.exp(-(spec.isBoat ? 2.4 : 3.4) * dt);
+      forwardVel *= Math.exp(-(spec.isBoat ? 2.4 : 3.5) * dt);
     }
 
     forwardVel = Math.max(-maxSpd * 0.42, Math.min(maxSpd, forwardVel));
 
-    const speedFactor = spec.isBoat
-      ? Math.max(0.28, Math.min(1, Math.abs(forwardVel) / 85))
-      : Math.min(1, Math.abs(forwardVel) / 115);
-    const reverseSign = forwardVel >= -10 ? 1 : -1;
-    const turnBoost = handbrake ? 1.32 : v.tiresPopped ? 0.85 : 1.0;
-    v.angle += steer * spec.turnRate * turnBoost * speedFactor * reverseSign * dt;
+    // Speed-sensitive rack-and-pinion front tyre steering (works at 0 speed, forward, AND reverse!)
+    const absFwd = Math.abs(forwardVel);
+    const maxLock = computeMaxFrontSteerRad(absFwd, maxSpd);
+    const targetSteerAngle = steer * maxLock;
+    const steerRate = Math.abs(steer) > 0.05 ? 11.5 : 8.5; // crisp turn-in + natural caster self-centering
+    const curSteer = v.steerAngle ?? 0;
+    v.steerAngle = curSteer + (targetSteerAngle - curSteer) * (1 - Math.exp(-steerRate * dt));
 
-    // Lateral friction (boats glide smoothly on water; cars use arcade drift physics)
-    const grip = spec.isBoat
+    // Yaw rate derives from actual front-wheel steerAngle (normalized to maxLock) & ground contact speed
+    const normalizedSteer = maxLock > 0.01 ? v.steerAngle / maxLock : 0;
+    const speedFactor = spec.isBoat
+      ? Math.max(0.28, Math.min(1, absFwd / 85))
+      : Math.min(1, absFwd / 95);
+    const reverseSign = forwardVel >= -6 ? 1 : -1;
+    const turnBoost = handbrake ? 1.32 : v.tiresPopped ? 0.82 : 1.0;
+    // Slight high-speed steering authority taper prevents twitchy spinouts while preserving responsive drifts
+    const highSpeedStability = spec.isBoat ? 1.0 : 1.0 - Math.min(0.28, (absFwd / Math.max(100, maxSpd)) * 0.28);
+    v.angle +=
+      normalizedSteer * spec.turnRate * turnBoost * speedFactor * highSpeedStability * reverseSign * dt;
+
+    // Lateral tyre grip: dry tarmac vs wet monsoon asphalt vs handbrake drift vs popped rim
+    const wetGripMul = spec.isBoat ? 1.0 : 1.0 - rainIntensity * 0.22;
+    const baseGrip = spec.isBoat
       ? handbrake
         ? spec.driftGrip
         : spec.grip
       : v.tiresPopped
-        ? 1.7
+        ? 1.75
         : handbrake
           ? spec.driftGrip
           : spec.grip;
+    const grip = baseGrip * wetGripMul;
     lateralVel *= Math.exp(-grip * dt);
-    if (!spec.isBoat && v.tiresPopped && Math.abs(forwardVel) > 75) {
-      lateralVel += Math.sin(v.sirenPhase * 2 + v.x * 0.05) * 38 * dt;
+
+    // Independent deterministic popped-tyre rim wobble (works on ALL vehicles, not just police!)
+    if (!spec.isBoat && v.tiresPopped && absFwd > 40) {
+      v.poppedWobblePhase = (v.poppedWobblePhase ?? 0) + dt * (absFwd * 0.14);
+      lateralVel += Math.sin(v.poppedWobblePhase) * 44 * dt;
     }
 
     const nfx = Math.cos(v.angle);
@@ -292,6 +364,14 @@ export class VehiclePhysicsSystem {
     const nry = nfx;
     v.vx = nfx * forwardVel + nrx * lateralVel;
     v.vy = nfy * forwardVel + nry * lateralVel;
+
+    // Update wheel slip & rear-wheel lock/burnout telemetry for 3D tyre visuals
+    v.handbrakeActive = !spec.isBoat && handbrake;
+    const latSlip = Math.min(1, Math.abs(lateralVel) / 115);
+    const brakeSlip = !spec.isBoat && handbrake && absFwd > 60 ? 0.85 : 0;
+    const launchSlip = isHardLaunch && (rainIntensity > 0.15 || v.turboTuned || Math.abs(steer) > 0.4) ? 0.55 : 0;
+    v.wheelSlip = Math.max(latSlip, brakeSlip, launchSlip);
+    v.burnoutSpin = isHardLaunch ? 1.45 + rainIntensity * 0.3 : 1.0;
 
     // Speedboat twin outboard wake foam & spray
     if (spec.isBoat) {
@@ -315,8 +395,8 @@ export class VehiclePhysicsSystem {
       return;
     }
 
-    // Rim sparks when driving on popped tires
-    if (v.tiresPopped && Math.abs(forwardVel) > 70 && v.airTimer <= 0 && this.rng.chance(0.55)) {
+    // Rim sparks when driving on popped tyres
+    if (v.tiresPopped && absFwd > 65 && v.airTimer <= 0 && this.rng.chance(0.55)) {
       const rearX = v.x - nfx * (spec.length * 0.34);
       const rearY = v.y - nfy * (spec.length * 0.34);
       hooks.onSpawnParticle(
@@ -331,58 +411,86 @@ export class VehiclePhysicsSystem {
       );
     }
 
-    // Skid marks & wet monsoon spray when drifting or speeding
-    if ((Math.abs(lateralVel) > 65 || (handbrake && Math.abs(forwardVel) > 120)) && v.airTimer <= 0) {
-      const rearX = v.x - nfx * (spec.length * 0.36);
-      const rearY = v.y - nfy * (spec.length * 0.36);
-      hooks.onAddSkid(
-        rearX - nrx * 9,
-        rearY - nry * 9,
-        rearX - nrx * 9 - v.vx * dt,
-        rearY - nry * 9 - v.vy * dt
-      );
-      hooks.onAddSkid(
-        rearX + nrx * 9,
-        rearY + nry * 9,
-        rearX + nrx * 9 - v.vx * dt,
-        rearY + nry * 9 - v.vy * dt
-      );
+    const isWetRoad = rainIntensity > 0.15;
+    const isSkidding =
+      (Math.abs(lateralVel) > 60 || (handbrake && absFwd > 105) || (isHardLaunch && v.wheelSlip > 0.45)) &&
+      v.airTimer <= 0;
+
+    // Skid marks & rubber smoke (dry) or water spray (wet monsoon ONLY when raining!)
+    if (isSkidding) {
+      const rearX = v.x - nfx * (spec.length * 0.34);
+      const rearY = v.y - nfy * (spec.length * 0.34);
+      const trackHalf = Math.max(4, spec.width * 0.38);
+      if (spec.kind !== 'scooter') {
+        hooks.onAddSkid(
+          rearX - nrx * trackHalf,
+          rearY - nry * trackHalf,
+          rearX - nrx * trackHalf - v.vx * dt,
+          rearY - nry * trackHalf - v.vy * dt
+        );
+        hooks.onAddSkid(
+          rearX + nrx * trackHalf,
+          rearY + nry * trackHalf,
+          rearX + nrx * trackHalf - v.vx * dt,
+          rearY + nry * trackHalf - v.vy * dt
+        );
+      } else {
+        hooks.onAddSkid(rearX, rearY, rearX - v.vx * dt, rearY - v.vy * dt);
+      }
+
       if (this.rng.chance(0.55)) {
         hooks.onSpawnParticle(
           rearX + this.rng.range(-6, 6),
           rearY + this.rng.range(-6, 6),
-          -v.vx * 0.16 + this.rng.range(-26, 26),
-          -v.vy * 0.16 + this.rng.range(-26, 26),
+          -v.vx * 0.16 + this.rng.range(-24, 24),
+          -v.vy * 0.16 + this.rng.range(-24, 24),
           this.rng.range(6, 11),
-          'rgba(205, 228, 240, 0.55)',
-          this.rng.range(0.38, 0.62),
+          isWetRoad ? 'rgba(205, 228, 240, 0.45)' : 'rgba(220, 224, 230, 0.48)',
+          this.rng.range(0.36, 0.58),
           'smoke'
         );
       }
-      if (this.rng.chance(0.4)) {
+      if (isWetRoad && this.rng.chance(0.45)) {
         hooks.onSpawnParticle(
           rearX,
           rearY,
-          -v.vx * 0.25 + this.rng.range(-24, 24),
-          -v.vy * 0.25 + this.rng.range(-24, 24),
-          3,
-          '#00e5ff',
-          0.28,
+          -v.vx * 0.24 + this.rng.range(-22, 22),
+          -v.vy * 0.24 + this.rng.range(-22, 22),
+          2.6,
+          '#9be7ff',
+          0.26,
           'dot'
         );
       }
-    } else if (Math.abs(forwardVel) > 150 && this.rng.chance(0.25) && v.airTimer <= 0) {
-      const rearX = v.x - nfx * (spec.length * 0.3);
-      const rearY = v.y - nfy * (spec.length * 0.3);
+    } else if (isWetRoad && absFwd > 145 && this.rng.chance(0.28) && v.airTimer <= 0) {
+      // Wet-road spray mist behind fast-rolling tyres ONLY during monsoon rain
+      const rearX = v.x - nfx * (spec.length * 0.32);
+      const rearY = v.y - nfy * (spec.length * 0.32);
       hooks.onSpawnParticle(
         rearX,
         rearY,
-        this.rng.range(-30, 30),
-        this.rng.range(-30, 30),
-        2.5,
-        '#00e5ff',
+        -v.vx * 0.18 + this.rng.range(-24, 24),
+        -v.vy * 0.18 + this.rng.range(-24, 24),
+        2.4,
+        '#9be7ff',
         0.22,
         'dot'
+      );
+    }
+
+    // Subtle 1987 exhaust tailpipe puff on hard throttle launch / high-torque pull
+    if (throttle > 0.6 && absFwd < spec.maxSpeed * 0.55 && v.airTimer <= 0 && this.rng.chance(0.22)) {
+      const pipeX = v.x - nfx * (spec.length * 0.48) - nrx * (spec.width * 0.24);
+      const pipeY = v.y - nfy * (spec.length * 0.48) - nry * (spec.width * 0.24);
+      hooks.onSpawnParticle(
+        pipeX,
+        pipeY,
+        -nfx * 34 + this.rng.range(-8, 8),
+        -nfy * 34 + this.rng.range(-8, 8),
+        this.rng.range(3.2, 5.8),
+        'rgba(190, 200, 212, 0.36)',
+        this.rng.range(0.28, 0.46),
+        'smoke'
       );
     }
   }
@@ -393,14 +501,12 @@ export class VehiclePhysicsSystem {
     spec: (typeof VEHICLE_SPECS)[VehicleEntity['kind']],
     player: PlayerState,
     wantedLevel: number,
+    worldTime: number,
     searchZone: { x: number; y: number; radius: number; active: boolean } | null
   ): void {
-    const useSearch = Boolean(searchZone && searchZone.active);
-    const targetX = useSearch && searchZone ? searchZone.x : player.x;
-    const targetY = useSearch && searchZone ? searchZone.y : player.y;
-    const dx = targetX - v.x;
-    const dy = targetY - v.y;
-    const dist = Math.hypot(dx, dy);
+    v.handbrakeActive = false;
+    v.wheelSlip = 0;
+    v.burnoutSpin = 1;
 
     // Roadblock cruisers hold their barricade until the player breaches within 190px
     if (v.isRoadblock) {
@@ -410,22 +516,46 @@ export class VehiclePhysicsSystem {
       } else {
         v.vx *= Math.exp(-5 * dt);
         v.vy *= Math.exp(-5 * dt);
+        v.steerAngle = (v.steerAngle ?? 0) * Math.exp(-6 * dt);
         return;
       }
     }
 
-    if (dist > 60 && dist < 1150) {
+    const steer = computePoliceVehicleSteeringTarget(
+      v.id,
+      v.x,
+      v.y,
+      player.x,
+      player.y,
+      player.vx,
+      player.vy,
+      wantedLevel,
+      worldTime,
+      searchZone,
+      this.policeSteerScratch
+    );
+
+    const dx = steer.targetX - v.x;
+    const dy = steer.targetY - v.y;
+    const dist = Math.hypot(dx, dy);
+    const stopRadius = steer.isIntercept ? 45 : 64;
+
+    if (dist > stopRadius && dist < 1450) {
       const desiredAngle = Math.atan2(dy, dx);
       const diff = normalizeAngle(desiredAngle - v.angle);
-      v.angle += Math.max(-2.9 * dt, Math.min(2.9 * dt, diff));
-      const poppedMul = v.tiresPopped ? 0.62 : 1.0;
-      const baseChase = useSearch ? 155 + wantedLevel * 18 : 195 + wantedLevel * 28;
-      const chaseSpeed = Math.min(spec.maxSpeed * 0.8, baseChase) * poppedMul;
+      const turnRate = steer.isIntercept ? 3.25 : 2.75;
+      const stepYaw = Math.max(-turnRate * dt, Math.min(turnRate * dt, diff));
+      v.angle += stepYaw;
+      const targetWheelSteer = Math.max(-0.46, Math.min(0.46, diff * 0.85));
+      v.steerAngle = (v.steerAngle ?? 0) + (targetWheelSteer - (v.steerAngle ?? 0)) * (1 - Math.exp(-10 * dt));
+      const poppedMul = v.tiresPopped ? 0.6 : 1.0;
+      const chaseSpeed = spec.maxSpeed * steer.speedMul * poppedMul;
       v.vx = Math.cos(v.angle) * chaseSpeed;
       v.vy = Math.sin(v.angle) * chaseSpeed;
     } else {
       v.vx *= Math.exp(-4 * dt);
       v.vy *= Math.exp(-4 * dt);
+      v.steerAngle = (v.steerAngle ?? 0) * Math.exp(-7 * dt);
     }
   }
 
@@ -483,6 +613,11 @@ export class VehiclePhysicsSystem {
     const desiredAngle = Math.atan2(desiredY - v.y, desiredX - v.x);
     const angleDiff = normalizeAngle(desiredAngle - v.angle);
     v.angle += Math.max(-4.2 * dt, Math.min(4.2 * dt, angleDiff));
+    const targetTrafficSteer = Math.max(-0.44, Math.min(0.44, angleDiff * 0.85));
+    v.steerAngle = (v.steerAngle ?? 0) + (targetTrafficSteer - (v.steerAngle ?? 0)) * (1 - Math.exp(-10 * dt));
+    v.handbrakeActive = false;
+    v.wheelSlip = 0;
+    v.burnoutSpin = 1;
 
     // Lookahead obstacle avoidance: check cars, player, and pedestrians in front cone
     const fx = Math.cos(v.angle);

@@ -29,6 +29,7 @@ export interface AiSimOptions {
   rainIntensity?: number;
   socialSchedulesEnabled?: boolean;
   searchZone?: { x: number; y: number; radius: number; active: boolean } | null;
+  wantedLevel?: number;
 }
 
 const MAX_ASTAR_PER_TICK = 3;
@@ -62,8 +63,8 @@ export class AiSystem {
       if (dist > radius) continue;
 
       const roll = this.rng.next();
-      const fleeChance = kind === 'gunfire' ? 0.52 : 0.62;
-      const cowerChance = kind === 'gunfire' ? 0.24 : 0.22;
+      const fleeChance = kind === 'gunfire' ? 0.56 : 0.72;
+      const cowerChance = kind === 'gunfire' ? 0.26 : 0.20;
 
       if (roll < fleeChance) {
         npc.pedState = 'flee';
@@ -82,7 +83,7 @@ export class AiSystem {
         npc.path = undefined;
       } else {
         npc.pedState = 'call_police';
-        npc.pedStateTimer = 2.6;
+        npc.pedStateTimer = 3.8;
         npc.callReported = false;
         npc.vx = 0;
         npc.vy = 0;
@@ -115,6 +116,7 @@ export class AiSystem {
     const rainActive = (simOptions?.rainIntensity ?? 0) > 0.15;
     const schedulesOn = Boolean(simOptions?.socialSchedulesEnabled);
     const searchZone = simOptions?.searchZone ?? null;
+    const wantedLevel = simOptions?.wantedLevel ?? 0;
 
     const requestPath = (
       npc: NpcEntity,
@@ -163,7 +165,7 @@ export class AiSystem {
       } else if (npc.role === 'ally') {
         this.stepAlly(dt, npc, player, npcs, hooks);
       } else {
-        this.stepHostile(dt, worldTime, npc, player, hooks, requestPath, searchZone);
+        this.stepHostile(dt, worldTime, npc, player, hooks, requestPath, searchZone, wantedLevel);
       }
 
       if (!(npc.isVip && player.vehicleId !== null)) {
@@ -479,7 +481,8 @@ export class AiSystem {
       preferSidewalk: boolean,
       maxExpanded?: number
     ) => boolean,
-    searchZone: { x: number; y: number; radius: number; active: boolean } | null
+    searchZone: { x: number; y: number; radius: number; active: boolean } | null,
+    wantedLevel = 2
   ): void {
     const dx = player.x - npc.x;
     const dy = player.y - npc.y;
@@ -487,6 +490,12 @@ export class AiSystem {
     const archetype = npc.archetype ?? (npc.role === 'boss' ? 'boss_rathnavel' : 'grunt');
     const engageRange =
       npc.role === 'boss' ? 600 : archetype === 'sniper' ? 580 : 480;
+
+    // GTA 1-star rule: baton/arrest only; auto-draw sidearm if escalated to 2+ stars!
+    const policeNonLethalArrest = npc.role === 'police' && wantedLevel === 1;
+    if (npc.role === 'police' && wantedLevel >= 2 && npc.weapon === 'pipe') {
+      npc.weapon = 'pistol';
+    }
 
     // Stage 5: Ground police sweep the Last-Known-Position search zone when sightline is lost
     if (npc.role === 'police' && searchZone && searchZone.active) {
@@ -686,6 +695,12 @@ export class AiSystem {
             npc.fireCooldown = bossPhase >= 3 ? 0.78 : bossPhase === 2 ? 0.92 : 1.05;
           }
         }
+      } else if (policeNonLethalArrest) {
+        // 1★ Misdemeanor rule: attempt close-range arrest & light baton warning, never lethal gunfire!
+        if (dist < 42) {
+          npc.fireCooldown = 1.25;
+          hooks.onMeleeDamagePlayer(4);
+        }
       } else if (isMelee && dist < 44) {
         npc.fireCooldown = 0.85;
         hooks.onMeleeDamagePlayer(archetype === 'bruiser' ? 14 : 10);
@@ -699,8 +714,14 @@ export class AiSystem {
         hooks.onFireNpcBullet(npc, false, -0.04);
         hooks.onFireNpcBullet(npc, false, 0.04);
       } else if (!isMelee && dist < 370) {
-        npc.fireCooldown = npc.role === 'police' ? 0.88 : 1.02;
-        hooks.onFireNpcBullet(npc, false);
+        const isHeavyPolice = npc.role === 'police' && (npc.weapon === 'smg' || npc.weapon === 'shotgun');
+        npc.fireCooldown = isHeavyPolice ? 0.72 : npc.role === 'police' ? 0.88 : 1.02;
+        if (npc.role === 'police' && npc.weapon === 'shotgun' && dist < 240) {
+          hooks.onFireNpcBullet(npc, false, -0.08, { speed: 520, damage: 6, color: '#ff9e3d' });
+          hooks.onFireNpcBullet(npc, false, 0.08, { speed: 520, damage: 6, color: '#ff9e3d' });
+        } else {
+          hooks.onFireNpcBullet(npc, false);
+        }
       }
     }
   }

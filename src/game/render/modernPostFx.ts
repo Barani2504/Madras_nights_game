@@ -1,23 +1,23 @@
 import * as THREE from 'three';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { computeFrameJitterR2, getSharedBlueNoiseTexture } from './postFxUtils';
 
 /**
- * Modern AAA Cinematic Post-Processing Stack (FXAA + Optical Grade + Subtle CA + Anti-Banding Grain)
- *
- * Runs cleanly inside Three.js EffectComposer on hardware GPUs and is skipped automatically
- * on Software WebGL (`isSoftwareGl`) or Low quality preset.
+ * Modern Filmic Color Grading + Subtle Edge Vignette + Blue-Noise Film Grain + Velocity Chromatic Fringe.
+ * Runs AFTER ACES Filmic OutputPass in sRGB display space at virtually zero GPU cost.
  */
-
-export const ModernCinematicShader = {
+const ModernFilmicGradeShader = {
   uniforms: {
-    tDiffuse: { value: null },
+    tDiffuse: { value: null as THREE.Texture | null },
+    tBlueNoise: { value: null as THREE.Texture | null },
+    uFrameJitter: { value: new THREE.Vector2(0, 0) },
     uTime: { value: 0 },
-    uAberration: { value: 0.00085 },
-    uGrain: { value: 0.014 },
+    uSpeedRatio: { value: 0 },
     uVignette: { value: 0.24 },
-    uContrast: { value: 1.06 },
-    uSaturation: { value: 1.08 },
+    uGrain: { value: 0.016 },
+    uContrast: { value: 1.04 },
+    uSaturation: { value: 1.06 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -28,48 +28,46 @@ export const ModernCinematicShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
+    uniform sampler2D tBlueNoise;
+    uniform vec2 uFrameJitter;
     uniform float uTime;
-    uniform float uAberration;
-    uniform float uGrain;
+    uniform float uSpeedRatio;
     uniform float uVignette;
+    uniform float uGrain;
     uniform float uContrast;
     uniform float uSaturation;
     varying vec2 vUv;
-
-    float hash12(vec2 p) {
-      vec3 p3 = fract(vec3(p.xyx) * 0.1031);
-      p3 += dot(p3, p3.yzx + 33.33);
-      return fract((p3.x + p3.y) * p3.z);
-    }
 
     void main() {
       vec2 centered = vUv - 0.5;
       float dist2 = dot(centered, centered);
 
-      // Subtle radial optical chromatic aberration at frame periphery
-      vec2 offset = centered * dist2 * uAberration * 3.0;
-      float r = texture2D(tDiffuse, vUv + offset).r;
-      float g = texture2D(tDiffuse, vUv).g;
-      float b = texture2D(tDiffuse, vUv - offset).b;
-      vec3 col = vec3(r, g, b);
+      // Subtle high-speed radial chromatic dispersion at screen corners during chases
+      float ca = uSpeedRatio * 0.0020 * smoothstep(0.08, 0.45, dist2);
+      vec3 col;
+      if (ca > 0.0001) {
+        vec2 dir = centered * ca;
+        col.r = texture2D(tDiffuse, vUv + dir).r;
+        col.g = texture2D(tDiffuse, vUv).g;
+        col.b = texture2D(tDiffuse, vUv - dir).b;
+      } else {
+        col = texture2D(tDiffuse, vUv).rgb;
+      }
 
-      // Clean modern filmic contrast & vibrance boost
+      // Gentle 1987 coastal filmic contrast & split-tone (cool coastal shadows, warm amber highlights)
       col = (col - 0.5) * uContrast + 0.5;
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
       col = mix(vec3(luma), col, uSaturation);
+      col += mix(vec3(-0.006, 0.002, 0.012), vec3(0.014, 0.006, -0.006), smoothstep(0.18, 0.85, luma));
 
-      // Subtle cool-shadow / warm-highlight split tone for modern AAA atmospheric depth
-      vec3 shadowTint = vec3(0.96, 0.99, 1.04);
-      vec3 highlightTint = vec3(1.03, 1.00, 0.96);
-      col *= mix(shadowTint, highlightTint, smoothstep(0.18, 0.82, luma));
+      // Subtle cinematic vignette
+      float vig = 1.0 - smoothstep(0.20, 0.78, dist2) * uVignette;
+      col *= vig;
 
-      // Optical lens edge vignette
-      float vig = 1.0 - dist2 * uVignette * 2.1;
-      col *= clamp(vig, 0.65, 1.0);
-
-      // Fine micro film grain (eliminates sky gradient banding)
-      float noise = (hash12(gl_FragCoord.xy + fract(uTime) * 100.0) - 0.5) * uGrain;
-      col += noise;
+      // High-frequency 64x64 Blue-Noise film grain (zero screen-aligned grid or frozen pattern)
+      float bn = texture2D(tBlueNoise, (gl_FragCoord.xy + uFrameJitter * 64.0) / 64.0).a;
+      float grain = (bn - 0.5) * uGrain;
+      col += vec3(grain);
 
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
@@ -81,7 +79,10 @@ export interface ModernPostFxPasses {
   gradePass: ShaderPass;
   resize: (width: number, height: number, pixelRatio: number) => void;
   update: (worldTime: number, speedRatio: number, reducedFlashing: boolean) => void;
+  dispose: () => void;
 }
+
+export type ModernPostFxChain = ModernPostFxPasses;
 
 export function createModernPostFxPasses(
   width: number,
@@ -89,23 +90,33 @@ export function createModernPostFxPasses(
   pixelRatio: number
 ): ModernPostFxPasses {
   const fxaaPass = new ShaderPass(FXAAShader);
-  const gradePass = new ShaderPass(ModernCinematicShader);
+  const gradePass = new ShaderPass(ModernFilmicGradeShader);
+  gradePass.uniforms.tBlueNoise.value = getSharedBlueNoiseTexture();
+  let frameCounter = 0;
+  const jitter = { x: 0, y: 0 };
 
   const resize = (w: number, h: number, pr: number) => {
-    const rw = Math.max(1, w * pr);
-    const rh = Math.max(1, h * pr);
-    fxaaPass.material.uniforms['resolution'].value.set(1 / rw, 1 / rh);
+    const rw = Math.max(1, Math.floor(w * pr));
+    const rh = Math.max(1, Math.floor(h * pr));
+    if (fxaaPass.material.uniforms.resolution) {
+      fxaaPass.material.uniforms.resolution.value.set(1 / rw, 1 / rh);
+    }
   };
-
   resize(width, height, pixelRatio);
 
   const update = (worldTime: number, speedRatio: number, reducedFlashing: boolean) => {
-    gradePass.uniforms['uTime'].value = reducedFlashing ? 0 : worldTime;
-    // Slight speed-coupled peripheral lens pull when tearing down Marina roads
-    gradePass.uniforms['uAberration'].value = reducedFlashing
-      ? 0.0003
-      : 0.00075 + Math.max(0, Math.min(1, speedRatio)) * 0.0012;
+    frameCounter = (frameCounter + 1) | 0;
+    computeFrameJitterR2(reducedFlashing ? 1 : frameCounter, jitter);
+    gradePass.uniforms.uFrameJitter.value.set(jitter.x, jitter.y);
+    gradePass.uniforms.uTime.value = reducedFlashing ? 0 : worldTime;
+    gradePass.uniforms.uSpeedRatio.value = reducedFlashing ? 0 : Math.min(1, Math.max(0, speedRatio));
+    gradePass.uniforms.uGrain.value = reducedFlashing ? 0.0 : 0.016;
   };
 
-  return { fxaaPass, gradePass, resize, update };
+  const dispose = () => {
+    fxaaPass.dispose();
+    gradePass.dispose();
+  };
+
+  return { fxaaPass, gradePass, resize, update, dispose };
 }

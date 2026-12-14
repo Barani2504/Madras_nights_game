@@ -1,5 +1,9 @@
 import { MarinaAudio } from './audio';
-import type { BenchmarkCameraPose, BenchmarkScenarioSpec } from './bench/benchmarkHarness';
+import type {
+  BenchmarkCameraPose,
+  BenchmarkScenarioSpec,
+  ScreenshotSpotSpec,
+} from './bench/benchmarkHarness';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from './missions';
 import { Renderer } from './render/renderer';
 import { ThreeRenderer } from './render/threeRenderer';
@@ -15,6 +19,14 @@ import {
   cycleViceCameraPreset,
   VICE_CAMERA_PRESET_LABELS,
 } from './render/viceCamera';
+import {
+  type OnFootMovementOutput,
+  stepOnFootMovementCurve,
+} from './render/locomotionKinematics';
+import {
+  computeVehicleGearAndRpm,
+  type VehicleDrivetrainReadout,
+} from './render/vehicleRig';
 import { SeededRng } from './rng';
 import { computeCompletionStats } from './save';
 import {
@@ -61,7 +73,9 @@ import {
   isNearInteriorCounter,
   isNearInteriorExit,
 } from './world/interiors';
+import { isNavigableRiverWater, isWaterBlockedForLand } from './world/terrainHeight';
 import { WantedSystem } from './systems/wantedSystem';
+import { getStarResponseProfile, type CrimeKind } from './systems/policeRules';
 import { getDistrictLabel, I18nKey, t } from './i18n';
 import {
   ControlAction,
@@ -209,6 +223,12 @@ export class MarinaEngine {
   private readonly spikeStrips: SpikeStripEntity[] = [];
   private readonly downedBodies: DownedBody[] = [];
   private readonly muzzleFlashes: MuzzleFlashLight[] = [];
+  private readonly drivetrainScratch: VehicleDrivetrainReadout = {
+    gear: 'N',
+    gearIndex: 0,
+    rpmPct: 0.12,
+    isRedline: false,
+  };
   private readonly puddleRipples: PuddleRipple[] = [];
   private readonly bullets: BulletEntity[] = [];
   private readonly thrownProjectiles: ThrownProjectile[] = [];
@@ -221,6 +241,13 @@ export class MarinaEngine {
   private benchmarkActive = false;
   private benchmarkPose: BenchmarkCameraPose | null = null;
   private lastCpuSimMs = 0;
+  private readonly onFootMoveScratch: OnFootMovementOutput = {
+    vx: 0,
+    vy: 0,
+    angle: 0,
+    speed: 0,
+    walkCycleDelta: 0,
+  };
 
   // Stage 5 Enterable 3D Interior State & Emergency Dispatch Cooldown
   private activeInterior: ActiveInteriorState | null = null;
@@ -1004,9 +1031,79 @@ export class MarinaEngine {
     );
   }
 
+  public applyScreenshotSpot(
+    spot: ScreenshotSpotSpec,
+    seed: number
+  ): { spawnedNpcs: number; spawnedVehicles: number } {
+    this.benchmarkActive = true;
+    this.mode = 'PLAYING';
+    this.missionRunner.clear();
+    this.wanted.reset();
+    if (spot.wantedLevel > 0) {
+      this.wanted.setLevel(spot.wantedLevel);
+    }
+    this.player.vehicleId = null;
+    this.player.x = spot.focusX;
+    this.player.y = spot.focusY;
+    this.player.prevX = spot.focusX;
+    this.player.prevY = spot.focusY;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.cam.x = spot.pose.targetX;
+    this.cam.y = spot.pose.targetZ;
+    this.cam.prevX = spot.pose.targetX;
+    this.cam.prevY = spot.pose.targetZ;
+    this.cam.shake = 0;
+    this.environment.setBenchmarkOverride(spot.clockHours, spot.weather);
+    this.envState = this.environment.getState();
+    this.setBenchmarkPose(spot.pose);
+
+    const spawned = this.spawner.populateBenchmarkEntities(
+      this.vehicles,
+      this.npcs,
+      spot.focusX,
+      spot.focusY,
+      spot.targetNpcs,
+      spot.targetVehicles,
+      seed
+    );
+
+    // Guarantee a framed police cruiser with active siren in wanted screenshot spots
+    if (spot.wantedLevel > 0) {
+      const policeCar = this.vehicles.find((v) => v.isPolice) ?? this.vehicles[0];
+      if (policeCar) {
+        policeCar.kind = 'police_cruiser';
+        policeCar.isPolice = true;
+        policeCar.sirenPhase = 0.85;
+        policeCar.x = spot.pose.targetX;
+        policeCar.y = spot.pose.targetZ;
+        policeCar.prevX = policeCar.x;
+        policeCar.prevY = policeCar.y;
+        policeCar.vx = 0;
+        policeCar.vy = 0;
+        policeCar.angle = Math.atan2(
+          spot.pose.targetZ - spot.pose.eyeZ,
+          spot.pose.targetX - spot.pose.eyeX
+        );
+        policeCar.prevAngle = policeCar.angle;
+      }
+    }
+    return spawned;
+  }
+
+  /**
+   * Synchronously renders the current frame and immediately extracts a PNG data URL
+   * from the WebGL2 framebuffer (safe even when preserveDrawingBuffer is false).
+   */
+  public captureFramePng(): string | null {
+    this.renderer.render(this.buildRenderState(), 1);
+    return this.renderer.captureCanvasPng?.() ?? null;
+  }
+
   public clearBenchmarkMode(): void {
     this.benchmarkActive = false;
     this.benchmarkPose = null;
+    this.wanted.reset();
     this.environment.clearBenchmarkOverride();
     this.envState = this.environment.getState();
   }
@@ -1188,6 +1285,8 @@ export class MarinaEngine {
         onDamageNpc: (npc, dmg, byPlayer) =>
           this.combat.damageNpc(npc, dmg, byPlayer, this.cam, this.npcs, combatHooks),
         onAddWantedHeat: (amt) => this.wanted.addHeat(amt, () => this.audio.playSirenChirp()),
+        onReportCrime: (crime, cx, cy, witnessed, policeOnScene) =>
+          this.reportCrime(crime, cx, cy, witnessed, policeOnScene),
         onTrafficHorn: (hx, hy) => {
           if (this.ambientHornCooldown <= 0) {
             this.ambientHornCooldown = 3.2;
@@ -1210,6 +1309,7 @@ export class MarinaEngine {
       {
         smartTrafficEnabled: simQ.smartTrafficEnabled,
         searchZone,
+        rainIntensity: this.envState.rainDensity,
       }
     );
     if (!this.benchmarkActive && !this.activeInterior) {
@@ -1234,9 +1334,14 @@ export class MarinaEngine {
           this.combat.fireNpcBullet(npc, friendly, this.bullets, combatHooks, offset, opts),
         onMeleeDamagePlayer: (dmg) => this.combat.damagePlayer(this.player, this.cam, dmg, combatHooks),
         onPedestrianReportedCrime: (rx, ry) => {
-          this.wanted.addHeat(14, () => this.audio.playSirenChirp({ x: rx, y: ry }));
-          this.showToast('Witness Reported Crime to Marina Police!');
-          this.showSubtitle('POLICE DISPATCH', 'All units, civilian caller reports armed disturbance.', 3.8);
+          const res = this.reportCrime('witness_report', rx, ry, true, false);
+          if (res.accepted) {
+            this.showToast(
+              res.escalated
+                ? 'Witness Called Police · 1★ Units Dispatched'
+                : 'Witness Updated Police on Your Location!'
+            );
+          }
         },
         onStealthSpotted: (guard) => {
           this.missionRunner.notifyStealthSpotted(guard, this.npcs, this.getMissionHooks());
@@ -1274,6 +1379,7 @@ export class MarinaEngine {
         rainIntensity: this.envState.rainDensity,
         socialSchedulesEnabled: simQ.socialSchedulesEnabled,
         searchZone,
+        wantedLevel: this.wanted.level,
       }
     );
     this.combat.updateBullets(dt, this.player, this.cam, this.npcs, this.bullets, combatHooks);
@@ -1296,8 +1402,9 @@ export class MarinaEngine {
       this.npcs,
       {
         lockedHeat: this.missionRunner.activeMission?.id === 'm25_last_broadcast',
+        hasLineOfSight: (x1, y1, x2, y2) => this.hasBuildingLineOfSight(x1, y1, x2, y2),
         onSirenChirp: () => this.audio.playSirenChirp(),
-        onHeatCleared: () => this.showToast('Heat Cleared · Police Lost Visual'),
+        onHeatCleared: () => this.showToast('Wanted Level Cleared · Evaded Police'),
         onPlayerBusted: () => {
           this.audio.playWastedSting();
           this.input.clearHeld();
@@ -1312,19 +1419,69 @@ export class MarinaEngine {
           );
         },
         onSpawnPoliceCruiser: (x, y, angle) => {
-          this.spawner.spawnVehicle(this.vehicles, 'police_cruiser', x, y, angle, false);
+          const prof = getStarResponseProfile(this.wanted.level);
+          const roadSpot = this.trafficGraph.pickEdgeNearRing(
+            this.player.x,
+            this.player.y,
+            prof.spawnMinDistWu,
+            prof.spawnMaxDistWu,
+            this.rng
+          );
+          if (roadSpot) {
+            const heading = Math.atan2(this.player.y - roadSpot.y, this.player.x - roadSpot.x);
+            this.spawner.spawnVehicle(
+              this.vehicles,
+              'police_cruiser',
+              roadSpot.x,
+              roadSpot.y,
+              heading,
+              false
+            );
+          } else {
+            this.spawner.spawnVehicle(this.vehicles, 'police_cruiser', x, y, angle, false);
+          }
         },
-        onSpawnPoliceOfficer: (x, y) => {
-          this.spawner.spawnPoliceOfficer(this.npcs, x, y, this.player.x, this.player.y);
+        onSpawnArmouredVan: (x, y, angle) => {
+          const prof = getStarResponseProfile(this.wanted.level);
+          const roadSpot = this.trafficGraph.pickEdgeNearRing(
+            this.player.x,
+            this.player.y,
+            prof.spawnMinDistWu,
+            prof.spawnMaxDistWu + 80,
+            this.rng
+          );
+          const van = roadSpot
+            ? this.spawner.spawnVehicle(
+                this.vehicles,
+                'armoured_van',
+                roadSpot.x,
+                roadSpot.y,
+                Math.atan2(this.player.y - roadSpot.y, this.player.x - roadSpot.x),
+                false
+              )
+            : this.spawner.spawnVehicle(this.vehicles, 'armoured_van', x, y, angle, false);
+          van.isPolice = true;
         },
-        onBackupDispatched: (district, stars) => {
+        onSpawnPoliceOfficer: (x, y, weapon, hp) => {
+          this.spawner.spawnPoliceOfficer(
+            this.npcs,
+            x,
+            y,
+            this.player.x,
+            this.player.y,
+            undefined,
+            weapon,
+            hp
+          );
+        },
+        onBackupDispatched: (district, stars, label) => {
           this.showSubtitle(
             'POLICE DISPATCH',
-            `Code ${stars} backup rolling into ${DISTRICT_LABELS[district]} — establish perimeter!`,
+            `${label ?? `Code ${stars}`} rolling into ${DISTRICT_LABELS[district]} — establish perimeter!`,
             3.6
           );
         },
-        onDeployRoadblock: (px, py, pvx, pvy) => {
+        onDeployRoadblock: (px, py, pvx, pvy, stars = 3) => {
           const site = this.trafficGraph.findRoadblockSiteAhead(px, py, pvx, pvy, 560);
           if (site) {
             this.spawner.spawnRoadblock(
@@ -1336,9 +1493,14 @@ export class MarinaEngine {
               site.roadAngle,
               site.crossAngle,
               px,
-              py
+              py,
+              stars
             );
-            this.showToast('POLICE ROADBLOCK & SPIKE STRIP AHEAD!');
+            this.showToast(
+              stars >= 4
+                ? 'TACTICAL ARMOURED ROADBLOCK AHEAD!'
+                : 'POLICE ROADBLOCK & SPIKE STRIP AHEAD!'
+            );
           }
         },
       },
@@ -1414,6 +1576,7 @@ export class MarinaEngine {
     this.player.hitFlash = Math.max(0, this.player.hitFlash - dt);
     this.player.dodgeTimer = Math.max(0, (this.player.dodgeTimer ?? 0) - dt);
     this.player.dodgeCooldown = Math.max(0, (this.player.dodgeCooldown ?? 0) - dt);
+    this.player.vehicleInteractTimer = Math.max(0, (this.player.vehicleInteractTimer ?? 0) - dt);
 
     if (this.player.vehicleId !== null) {
       const v = this.vehicles.find((veh) => veh.id === this.player.vehicleId);
@@ -1425,6 +1588,7 @@ export class MarinaEngine {
         this.player.vx = v.vx;
         this.player.vy = v.vy;
         this.player.angle = v.angle;
+        this.player.isAiming = false;
         return;
       }
     }
@@ -1434,7 +1598,6 @@ export class MarinaEngine {
     const move = cameraRelativeMove(rawMove.x, rawMove.y, camYaw);
     const ix = move.x;
     const iy = move.y;
-    const mag = Math.hypot(ix, iy);
 
     // Optional Q/E manual keyboard orbit (strafe auto-follow is handled cleanly by ThreeRenderer after 1.5s idle)
     const orbitLeft = this.input.isHeld('q') ? -1 : 0;
@@ -1443,21 +1606,40 @@ export class MarinaEngine {
       this.renderer.adjustCameraOrbit?.((orbitLeft + orbitRight) * dt * 2.1, 0);
     }
 
+    const padAim = this.input.getAimVector();
+    const isAiming = Boolean(padAim) || this.input.isActionHeld('fire') || (this.player.shootAnimTimer ?? 0) > 0;
+    this.player.isAiming = isAiming;
+
+    let aimAngle = camYaw;
+    if (padAim) {
+      const aimVec = cameraRelativeMove(padAim.x, padAim.y, camYaw);
+      aimAngle = Math.atan2(aimVec.y, aimVec.x);
+    }
+
     if ((this.player.dodgeTimer ?? 0) > 0) {
       this.player.vx = (this.player.dodgeDirX ?? Math.cos(this.player.angle)) * 395;
       this.player.vy = (this.player.dodgeDirY ?? Math.sin(this.player.angle)) * 395;
       this.player.walkCycle += dt * 18;
     } else {
-      const sprinting = this.input.isActionHeld('sprint');
-      const speed = sprinting ? 215 : 148;
-      if (mag > 0.05) {
-        this.player.vx = ix * speed;
-        this.player.vy = iy * speed;
-        this.player.walkCycle += dt * (sprinting ? 14 : 9);
-      } else {
-        this.player.vx = 0;
-        this.player.vy = 0;
-      }
+      const sprinting = this.input.isActionHeld('sprint') && !isAiming;
+      stepOnFootMovementCurve(
+        {
+          curVx: this.player.vx,
+          curVy: this.player.vy,
+          curAngle: this.player.angle,
+          inputX: ix,
+          inputY: iy,
+          sprinting,
+          aiming: isAiming,
+          aimAngle,
+          dt,
+        },
+        this.onFootMoveScratch
+      );
+      this.player.vx = this.onFootMoveScratch.vx;
+      this.player.vy = this.onFootMoveScratch.vy;
+      this.player.angle = this.onFootMoveScratch.angle;
+      this.player.walkCycle += this.onFootMoveScratch.walkCycleDelta;
     }
 
     const nextX = this.player.x + this.player.vx * dt;
@@ -1468,19 +1650,23 @@ export class MarinaEngine {
     } else {
       if (!this.collision.isBlockedForFoot(nextX, this.player.y, 12)) this.player.x = nextX;
       if (!this.collision.isBlockedForFoot(this.player.x, nextY, 12)) this.player.y = nextY;
-    }
 
-    const padAim = this.input.getAimVector();
-    // Authentic GTA Vice City / GTA IV third-person facing:
-    // - When firing or aiming: snap smoothly down the center camera reticle (`camYaw`)
-    // - When walking/running: face the direction of travel (`atan2(iy, ix)`) so Kai never walks backwards!
-    if (padAim) {
-      const aimVec = cameraRelativeMove(padAim.x, padAim.y, camYaw);
-      this.player.angle = Math.atan2(aimVec.y, aimVec.x);
-    } else if (this.input.isActionHeld('fire') || (this.player.shootAnimTimer ?? 0) > 0) {
-      this.player.angle = camYaw;
-    } else if (mag > 0.1) {
-      this.player.angle = Math.atan2(iy, ix);
+      // Subtle motion dust / monsoon splash puffs on brisk sprint strides & dodge rolls
+      const footSpd = Math.hypot(this.player.vx, this.player.vy);
+      const isRolling = (this.player.dodgeTimer ?? 0) > 0;
+      if ((footSpd > 175 || isRolling) && this.rng.chance(isRolling ? 0.42 : 0.16)) {
+        const wetGround = this.envState.rainDensity > 0.15;
+        this.spawnParticle(
+          this.player.x - this.player.vx * 0.03 + this.rng.range(-5, 5),
+          this.player.y - this.player.vy * 0.03 + this.rng.range(-5, 5),
+          -this.player.vx * 0.12 + this.rng.range(-14, 14),
+          -this.player.vy * 0.12 + this.rng.range(-14, 14),
+          wetGround ? 2.4 : this.rng.range(3.2, 5.2),
+          wetGround ? '#a5f3fc' : 'rgba(210, 198, 178, 0.36)',
+          wetGround ? 0.22 : 0.34,
+          wetGround ? 'dot' : 'smoke'
+        );
+      }
     }
 
     if (
@@ -1556,6 +1742,7 @@ export class MarinaEngine {
         this.teleportPlayer(spot.x, spot.y);
       }
       this.player.vehicleId = null;
+      this.player.vehicleInteractTimer = 0.25;
       this.emitHud();
       return;
     }
@@ -1571,13 +1758,40 @@ export class MarinaEngine {
       }
     }
     if (closest) {
+      const wasTraffic = closest.isTraffic;
       closest.driverIsPlayer = true;
       closest.isTraffic = false;
       closest.doorOpenTimer = 0.65;
       this.player.vehicleId = closest.id;
       this.audio.playPickup();
       if (closest.isPolice) {
-        this.wanted.addHeat(15, () => this.audio.playSirenChirp());
+        this.reportCrime('steal_police_vehicle', closest.x, closest.y, true, true);
+      } else if (wasTraffic) {
+        const copNearby =
+          this.npcs.some(
+            (n) =>
+              n.role === 'police' &&
+              Math.hypot(n.x - closest.x, n.y - closest.y) < 340 &&
+              this.hasBuildingLineOfSight(n.x, n.y, closest.x, closest.y)
+          ) ||
+          this.vehicles.some(
+            (v) =>
+              v.isPolice &&
+              !v.driverIsPlayer &&
+              Math.hypot(v.x - closest.x, v.y - closest.y) < 380 &&
+              this.hasBuildingLineOfSight(v.x, v.y, closest.x, closest.y)
+          );
+        const witnessed =
+          copNearby ||
+          this.npcs.some(
+            (n) =>
+              n.role === 'civilian' &&
+              Math.hypot(n.x - closest.x, n.y - closest.y) < 300 &&
+              this.hasBuildingLineOfSight(n.x, n.y, closest.x, closest.y)
+          );
+        if (witnessed) {
+          this.reportCrime('car_theft', closest.x, closest.y, true, copNearby);
+        }
       }
       this.missionRunner.notifyEnteredVehicle(closest.kind, this.player, this.save, missionHooks);
       this.emitHud();
@@ -1649,6 +1863,7 @@ export class MarinaEngine {
       if (x < 120 || x > BAY_EAST_X - 18 || y < 140) return true;
       if (y > SEA_START_Y - 12 && !isInLighthousePier(x, y)) return true;
       if (y > pierMaxY) return true;
+      if (isWaterBlockedForLand(x, y, r * 0.5)) return true;
       return collidesBuilding(x, y, r);
     };
 
@@ -1656,14 +1871,16 @@ export class MarinaEngine {
       if (x < 130 || x > BAY_EAST_X - 24 || y < 150) return true;
       if (y > SEA_START_Y - 14 && !isInLighthousePier(x, y)) return true;
       if (y > pierMaxY - 15) return true;
+      if (isWaterBlockedForLand(x, y, r * 0.45)) return true;
       return collidesBuilding(x, y, r);
     };
 
     const isBlockedForBoat = (x: number, y: number, r: number): boolean => {
       if (x < 60 || x > WORLD_WIDTH - 60 || y < 140 || y > WORLD_HEIGHT - 60) return true;
-      // Boats may only navigate open Marina Bay water (south of seawall or east of coastal edge)
-      const inWater = y >= SEA_START_Y + r || x >= BAY_EAST_X + r;
-      if (!inWater) return true;
+      // Boats may navigate open Bay of Bengal / South Sea AND sail west into the Cooum River estuary!
+      const inOpenSea = y >= SEA_START_Y + r || x >= BAY_EAST_X + r;
+      const inRiverEstuary = isNavigableRiverWater(x, y, r);
+      if (!inOpenSea && !inRiverEstuary) return true;
       // Avoid clipping through the solid Lighthouse Pier structure
       if (
         pier &&
@@ -1680,10 +1897,10 @@ export class MarinaEngine {
     const findSafeSpotNear = (x: number, y: number): { x: number; y: number } => {
       const clampedX = Math.max(160, Math.min(BAY_EAST_X - 40, x));
       const clampedY = Math.max(180, Math.min(WORLD_HEIGHT - 80, y));
-      if (!collidesBuilding(clampedX, clampedY, 22)) {
+      if (!collidesBuilding(clampedX, clampedY, 22) && !isWaterBlockedForLand(clampedX, clampedY, 16)) {
         return { x: clampedX, y: clampedY };
       }
-      for (let r = 36; r <= 280; r += 36) {
+      for (let r = 36; r <= 360; r += 36) {
         for (let a = 0; a < Math.PI * 2; a += Math.PI / 4) {
           const tx = clampedX + Math.cos(a) * r;
           const ty = clampedY + Math.sin(a) * r;
@@ -1692,6 +1909,7 @@ export class MarinaEngine {
             tx < BAY_EAST_X - 30 &&
             ty > 170 &&
             ty < SEA_START_Y - 20 &&
+            !isWaterBlockedForLand(tx, ty, 16) &&
             !collidesBuilding(tx, ty, 24)
           ) {
             return { x: tx, y: ty };
@@ -1710,6 +1928,71 @@ export class MarinaEngine {
       isBlockedForBoat,
       findSafeSpotNear,
     };
+  }
+
+  /**
+   * Zero-GC building raycast used by WantedSystem for real GTA V-style police line-of-sight.
+   */
+  private hasBuildingLineOfSight(x1: number, y1: number, x2: number, y2: number): boolean {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 18) return true;
+    const steps = Math.max(2, Math.min(20, Math.ceil(dist / 24)));
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (this.collision.collidesBuilding(x1 + dx * t, y1 + dy * t, 6)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Routes gameplay crimes through GTA-style severity & witness rules and emits police dispatch subtitles.
+   */
+  private reportCrime(
+    crime: CrimeKind,
+    x: number,
+    y: number,
+    witnessed: boolean,
+    explicitPoliceOnScene?: boolean
+  ) {
+    const policeOnScene =
+      explicitPoliceOnScene ??
+      (this.npcs.some(
+        (n) =>
+          n.role === 'police' &&
+          Math.hypot(n.x - x, n.y - y) < 360 &&
+          this.hasBuildingLineOfSight(n.x, n.y, x, y)
+      ) ||
+        this.vehicles.some(
+          (v) =>
+            v.isPolice &&
+            !v.driverIsPlayer &&
+            Math.hypot(v.x - x, v.y - y) < 400 &&
+            this.hasBuildingLineOfSight(v.x, v.y, x, y)
+        ));
+
+    const res = this.wanted.reportCrime(
+      crime,
+      {
+        x,
+        y,
+        witnessed,
+        policeOnScene,
+        worldTime: this.worldTime,
+        playerVehicleId: this.player.vehicleId,
+      },
+      () => this.audio.playSirenChirp({ x, y })
+    );
+    if (res.accepted && res.escalated) {
+      const profile = getStarResponseProfile(res.level);
+      const statusHint =
+        this.wanted.phase === 'dispatching' ? 'Units En Route' : profile.title;
+      this.showSubtitle('POLICE DISPATCH', `${res.dispatchLabel} (${statusHint})`, 3.6);
+    }
+    return res;
   }
 
   private getCombatHooks(): CombatHooks {
@@ -1736,6 +2019,28 @@ export class MarinaEngine {
       onMuzzleFlash: (x, y, color, radius = 78) => {
         if (this.muzzleFlashes.length > 24) this.muzzleFlashes.shift();
         this.muzzleFlashes.push({ x, y, color, radius, life: 0.085, maxLife: 0.085 });
+        // Crisp gunsmoke wisp + ejected brass shell casing glint at the muzzle
+        this.spawnParticle(
+          x,
+          y,
+          this.rng.range(-18, 18),
+          this.rng.range(-18, 18),
+          this.rng.range(3.6, 6.2),
+          'rgba(220, 226, 232, 0.42)',
+          this.rng.range(0.24, 0.42),
+          'smoke'
+        );
+        const ejectAng = this.player.angle + Math.PI * 0.5 + this.rng.range(-0.35, 0.35);
+        this.spawnParticle(
+          x,
+          y,
+          Math.cos(ejectAng) * this.rng.range(38, 62),
+          Math.sin(ejectAng) * this.rng.range(38, 62),
+          2.1,
+          '#f6d365',
+          0.26,
+          'spark'
+        );
       },
       onNpcKilled: (npc) => {
         if (this.downedBodies.length > 28) this.downedBodies.shift();
@@ -1757,6 +2062,8 @@ export class MarinaEngine {
         this.missionRunner.notifyVipKilled(vip, this.getMissionHooks());
       },
       onAddWantedHeat: (amt) => this.wanted.addHeat(amt, () => this.audio.playSirenChirp()),
+      onReportCrime: (crime, cx, cy, witnessed, policeOnScene) =>
+        this.reportCrime(crime, cx, cy, witnessed, policeOnScene),
       onMissionTargetKilled: () => this.missionRunner.notifyTargetKilled(),
       onCashEarned: (amt) => {
         this.save.cash += amt;
@@ -2100,13 +2407,13 @@ export class MarinaEngine {
     const blips: HudSnapshot['minimapBlips'] = [];
     for (const n of this.npcs) {
       if (n.role === 'enemy' || n.role === 'boss') blips.push({ x: n.x, y: n.y, kind: 'enemy' });
-      else if (n.role === 'police') blips.push({ x: n.x, y: n.y, kind: 'police' });
+      else if (n.role === 'police') blips.push({ x: n.x, y: n.y, angle: n.angle, kind: 'police' });
       else if (n.isFollowTarget) blips.push({ x: n.x, y: n.y, kind: 'target' });
       else if (n.role === 'ally') blips.push({ x: n.x, y: n.y, kind: 'ally' });
     }
     for (const v of this.vehicles) {
       if (v.isPolice && !v.driverIsPlayer && this.wanted.level > 0) {
-        blips.push({ x: v.x, y: v.y, kind: 'police' });
+        blips.push({ x: v.x, y: v.y, angle: v.angle, kind: 'police' });
       }
     }
     for (const r of FILM_REELS) {
@@ -2132,6 +2439,48 @@ export class MarinaEngine {
       goldTotal: [...MAIN_MISSIONS, ...SIDE_MISSIONS].filter((m) => Boolean(m.goldCriteria)).length,
     });
 
+    let vehicleSpeedKmh = 0;
+    let vehicleRpmPct = 0.12;
+    let vehicleGear = 'N';
+    let vehicleRedline = false;
+    let vehicleSteer = 0;
+    let vehicleBraking = false;
+    let vehicleHandbrake = false;
+    let vehicleDrifting = false;
+    let vehicleIsBoat = false;
+    if (activeVeh) {
+      const spec = VEHICLE_SPECS[activeVeh.kind];
+      const cosA = Math.cos(activeVeh.angle);
+      const sinA = Math.sin(activeVeh.angle);
+      const fwdSpd = activeVeh.vx * cosA + activeVeh.vy * sinA;
+      const latSpd = -activeVeh.vx * sinA + activeVeh.vy * cosA;
+      const absSpd = Math.hypot(activeVeh.vx, activeVeh.vy);
+      vehicleSpeedKmh = worldSpeedToKmh(absSpd);
+      const maxKmh = worldSpeedToKmh(spec.maxSpeed);
+      const isRev = fwdSpd < -8;
+      vehicleHandbrake = Boolean(activeVeh.handbrakeActive);
+      vehicleIsBoat = Boolean(spec.isBoat);
+      vehicleDrifting =
+        !vehicleIsBoat && (Math.abs(latSpd) > 54 || (vehicleHandbrake && absSpd > 85));
+      vehicleBraking =
+        (this.input.isActionHeld('moveDown') && fwdSpd > 10) || isRev || vehicleHandbrake;
+      vehicleSteer = Math.max(-1, Math.min(1, (activeVeh.steerAngle ?? 0) / 0.52));
+
+      computeVehicleGearAndRpm(
+        vehicleSpeedKmh,
+        maxKmh,
+        isRev,
+        vehicleHandbrake,
+        activeVeh.burnoutSpin ?? 1,
+        vehicleIsBoat,
+        this.drivetrainScratch
+      );
+      vehicleRpmPct = this.drivetrainScratch.rpmPct;
+      vehicleGear = this.drivetrainScratch.gear;
+      vehicleRedline = this.drivetrainScratch.isRedline;
+    }
+
+    const sz = this.wanted.getSearchZone();
     this.callbacks.onHudUpdate({
       health: Math.round(this.player.hp),
       maxHealth: this.player.maxHp,
@@ -2140,14 +2489,29 @@ export class MarinaEngine {
       cash: this.save.cash,
       wantedLevel: this.wanted.level,
       wantedCooldownPct: this.wanted.getCooldownPct(),
+      wantedPhase: this.wanted.phase,
+      arrestProgress: this.wanted.arrestProgress,
+      vehicleHiddenFromPolice: this.wanted.vehicleHiddenFromPolice,
+      policeSearchZone:
+        this.wanted.level > 0 && sz.active
+          ? { x: sz.x, y: sz.y, radius: sz.radius, active: true }
+          : null,
       weapon: this.player.weapon,
       unlockedWeapons: this.save.unlockedWeapons,
       district: distId,
       districtLabel: getDistrictLabel(this.settings.locale, distId),
       inVehicle: activeVeh !== null,
       vehicleName: activeVeh ? VEHICLE_SPECS[activeVeh.kind].name : '',
-      vehicleSpeedKmh: activeVeh ? worldSpeedToKmh(Math.hypot(activeVeh.vx, activeVeh.vy)) : 0,
+      vehicleSpeedKmh,
       vehicleHpPct: activeVeh ? Math.round((activeVeh.hp / activeVeh.maxHp) * 100) : 100,
+      vehicleRpmPct,
+      vehicleGear,
+      vehicleRedline,
+      vehicleSteer,
+      vehicleBraking,
+      vehicleHandbrake,
+      vehicleDrifting,
+      vehicleIsBoat,
       nearbyPrompt,
       activeMissionTitle: this.missionRunner.activeMission?.title ?? null,
       activeMissionAct: this.missionRunner.activeMission?.act ?? 0,

@@ -30,4 +30,6 @@ export interface Renderer {
   screenToWorld?(screenX: number, screenY: number): { x: number; y: number } | null;
   /** Returns live GPU / frame / solar telemetry for the optional F3 debug overlay. */
   getDebugStats?(): RenderDebugStats;
+  /** Captures the active framebuffer as a PNG data URL (used by ?bench=1&shot=1). */
+  captureCanvasPng?(): string | null;
 }

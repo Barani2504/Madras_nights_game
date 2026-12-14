@@ -9,6 +9,7 @@ import {
   WorldCollision,
 } from '../simTypes';
 import { WEAPONS } from '../worldData';
+import type { CrimeKind } from './policeRules';
 
 export interface CombatHooks {
   onMeleeAudio: (heavy: boolean) => void;
@@ -30,6 +31,13 @@ export interface CombatHooks {
   onNpcKilled?: (npc: NpcEntity) => void;
   onVipKilled?: (vip: NpcEntity) => void;
   onAddWantedHeat: (amount: number) => void;
+  onReportCrime?: (
+    crime: CrimeKind,
+    x: number,
+    y: number,
+    witnessed: boolean,
+    policeOnScene?: boolean
+  ) => void;
   onMissionTargetKilled: () => void;
   onCashEarned: (amount: number) => void;
   onPlayerWasted: () => void;
@@ -136,11 +144,28 @@ export class CombatSystem {
     hooks.onSpawnBurst(flashX, flashY, '#ffd166', pellets > 1 ? 8 : 4, 130, 'spark');
     cam.shake = Math.max(cam.shake, spec.id === 'shotgun' ? 6.4 : spec.id === 'smg' ? 2.8 : 4.2);
 
-    if (wantedLevel === 0) {
-      const nearbyCop = npcs.some(
-        (n) => n.role === 'police' && Math.hypot(n.x - player.x, n.y - player.y) < 340
-      );
-      if (nearbyCop) hooks.onAddWantedHeat(20);
+    const closeCop = npcs.some(
+      (n) => n.role === 'police' && Math.hypot(n.x - player.x, n.y - player.y) < 340
+    );
+    if (closeCop) {
+      if (wantedLevel === 1) {
+        const arrestingCopClose = npcs.some(
+          (n) => n.role === 'police' && Math.hypot(n.x - player.x, n.y - player.y) < 250
+        );
+        if (arrestingCopClose) {
+          if (hooks.onReportCrime) {
+            hooks.onReportCrime('resist_arrest', player.x, player.y, true, true);
+          } else {
+            hooks.onAddWantedHeat(20);
+          }
+        }
+      } else if (wantedLevel === 0) {
+        if (hooks.onReportCrime) {
+          hooks.onReportCrime('gunfire_public', player.x, player.y, true, true);
+        } else {
+          hooks.onAddWantedHeat(20);
+        }
+      }
     }
   }
 
@@ -241,6 +266,18 @@ export class CombatSystem {
           hooks.onSpawnBurst(pr.x, pr.y, '#ffd166', 24, 230, 'spark');
           hooks.onSpawnBurst(pr.x, pr.y, '#ff6b35', 14, 150, 'smoke');
           cam.shake = Math.max(cam.shake, 11);
+
+          if (pr.fromPlayer && hooks.onReportCrime) {
+            const policeNear = npcs.some(
+              (n) => n.role === 'police' && Math.hypot(n.x - pr.x, n.y - pr.y) < 520
+            );
+            const civNear =
+              policeNear ||
+              npcs.some(
+                (n) => n.role === 'civilian' && Math.hypot(n.x - pr.x, n.y - pr.y) < 520
+              );
+            hooks.onReportCrime('vehicle_explosion', pr.x, pr.y, civNear, policeNear);
+          }
 
           for (let j = npcs.length - 1; j >= 0; j--) {
             const npc = npcs[j];
@@ -417,13 +454,63 @@ export class CombatSystem {
         hooks.onMissionTargetKilled();
       }
       if (byPlayer && (npc.role === 'civilian' || npc.role === 'police')) {
-        hooks.onAddWantedHeat(24);
+        if (hooks.onReportCrime) {
+          const policeOnScene =
+            npc.role === 'police' ||
+            npcs.some(
+              (other) =>
+                other.id !== npc.id &&
+                other.role === 'police' &&
+                Math.hypot(other.x - npc.x, other.y - npc.y) < 380
+            );
+          const witnessed =
+            policeOnScene ||
+            npcs.some(
+              (other) =>
+                other.id !== npc.id &&
+                other.role === 'civilian' &&
+                Math.hypot(other.x - npc.x, other.y - npc.y) < 380
+            );
+          hooks.onReportCrime(
+            npc.role === 'police' ? 'kill_police' : 'kill_civilian',
+            npc.x,
+            npc.y,
+            witnessed,
+            policeOnScene
+          );
+        } else {
+          hooks.onAddWantedHeat(24);
+        }
       }
       if (byPlayer && (npc.role === 'enemy' || npc.role === 'boss')) {
         hooks.onCashEarned(npc.role === 'boss' ? 500 : 35);
       }
       const idx = npcs.findIndex((n) => n.id === npc.id);
       if (idx !== -1) npcs.splice(idx, 1);
+    } else if (byPlayer && (npc.role === 'civilian' || npc.role === 'police') && hooks.onReportCrime) {
+      const policeOnScene =
+        npc.role === 'police' ||
+        npcs.some(
+          (other) =>
+            other.id !== npc.id &&
+            other.role === 'police' &&
+            Math.hypot(other.x - npc.x, other.y - npc.y) < 340
+        );
+      const witnessed =
+        policeOnScene ||
+        npcs.some(
+          (other) =>
+            other.id !== npc.id &&
+            other.role === 'civilian' &&
+            Math.hypot(other.x - npc.x, other.y - npc.y) < 340
+        );
+      hooks.onReportCrime(
+        npc.role === 'police' ? 'assault_police' : 'assault_civilian',
+        npc.x,
+        npc.y,
+        witnessed,
+        policeOnScene
+      );
     }
   }
 

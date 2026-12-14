@@ -41,6 +41,12 @@ import {
   TouchControlsMode,
 } from '../game/types';
 import {
+  COOUM_CANAL,
+  ELEVATED_DECKS,
+  getCooumCenterY,
+  getCooumHalfWidth,
+} from '../game/world/terrainHeight';
+import {
   BAY_EAST_X,
   BUILDINGS,
   DISTRICT_LABELS,
@@ -55,6 +61,24 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../game/worldData';
+
+const PAUSE_MAP_COOUM_POINTS = (() => {
+  const top: string[] = [];
+  const bot: string[] = [];
+  for (let x = 0; x <= COOUM_CANAL.maxX; x += 360) {
+    const cy = getCooumCenterY(x);
+    const hw = getCooumHalfWidth(x);
+    top.push(`${x},${Math.round(cy - hw)}`);
+    bot.push(`${x},${Math.round(cy + hw)}`);
+  }
+  const ex = COOUM_CANAL.maxX;
+  const ecy = getCooumCenterY(ex);
+  const ehw = getCooumHalfWidth(ex);
+  top.push(`${ex},${Math.round(ecy - ehw)}`);
+  bot.push(`${ex},${Math.round(ecy + ehw)}`);
+  bot.reverse();
+  return `${top.join(' ')} ${bot.join(' ')}`;
+})();
 
 export type PauseTab = 'map' | 'missions' | 'controls' | 'saves' | 'settings';
 
@@ -273,20 +297,53 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     className="w-full h-auto cursor-crosshair block"
                     onClick={handleMapClick}
                   >
-                    {/* Marina Bay water */}
-                    <rect width={WORLD_WIDTH} height={WORLD_HEIGHT} fill="#061724" />
-                    {/* Land mass */}
-                    <rect x={120} y={140} width={BAY_EAST_X - 120} height={SEA_START_Y - 140} fill="#10212e" />
+                    {/* Bay of Bengal water */}
+                    <rect width={WORLD_WIDTH} height={WORLD_HEIGHT} fill="#061928" />
+                    {/* Madras Land mass */}
+                    <rect x={0} y={0} width={BAY_EAST_X} height={SEA_START_Y} fill="#10212e" />
+                    {/* Marina Beach golden sand coastline */}
+                    <rect x={BAY_EAST_X - 320} y={0} width={320} height={SEA_START_Y} fill="#3c3a2b" />
+                    <rect x={0} y={SEA_START_Y - 210} width={BAY_EAST_X} height={210} fill="#353629" />
 
                     {/* District subtle color zones */}
-                    <rect x={120} y={140} width={DISTRICT_SPLIT_X - 120} height={DISTRICT_SPLIT_Y - 140} fill="#ff9e3d" fillOpacity="0.06" />
-                    <rect x={DISTRICT_SPLIT_X} y={140} width={BAY_EAST_X - DISTRICT_SPLIT_X} height={DISTRICT_SPLIT_Y - 140} fill="#ff2e88" fillOpacity="0.07" />
-                    <rect x={120} y={DISTRICT_SPLIT_Y} width={DISTRICT_SPLIT_X - 120} height={SEA_START_Y - DISTRICT_SPLIT_Y} fill="#00e5ff" fillOpacity="0.05" />
+                    <rect x={0} y={0} width={DISTRICT_SPLIT_X} height={DISTRICT_SPLIT_Y} fill="#ff9e3d" fillOpacity="0.06" />
+                    <rect x={DISTRICT_SPLIT_X} y={0} width={BAY_EAST_X - DISTRICT_SPLIT_X} height={DISTRICT_SPLIT_Y} fill="#ff2e88" fillOpacity="0.07" />
+                    <rect x={0} y={DISTRICT_SPLIT_Y} width={DISTRICT_SPLIT_X} height={SEA_START_Y - DISTRICT_SPLIT_Y} fill="#00e5ff" fillOpacity="0.05" />
                     <rect x={DISTRICT_SPLIT_X} y={DISTRICT_SPLIT_Y} width={BAY_EAST_X - DISTRICT_SPLIT_X} height={SEA_START_Y - DISTRICT_SPLIT_Y} fill="#ffd166" fillOpacity="0.05" />
 
-                    {/* Roads */}
+                    {/* Cooum River flowing all the way east into Bay of Bengal */}
+                    <polygon
+                      points={PAUSE_MAP_COOUM_POINTS}
+                      fill="#09293f"
+                      stroke="#1d5b7d"
+                      strokeWidth={32}
+                    />
+
+                    {/* Surface Roads */}
                     {ROADS.map((r, i) => (
-                      <rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} fill="#243a4a" />
+                      <rect
+                        key={i}
+                        x={r.x}
+                        y={r.y}
+                        width={r.w}
+                        height={r.h}
+                        fill={r.roadClass === 'arterial' ? '#325166' : '#243a4a'}
+                      />
+                    ))}
+
+                    {/* Engineered Bridges & Flyovers */}
+                    {ELEVATED_DECKS.map((deck) => (
+                      <rect
+                        key={deck.id}
+                        x={deck.x}
+                        y={deck.y}
+                        width={deck.w}
+                        height={deck.h}
+                        fill={deck.bridgeStyle === 'bowstring_arch' ? '#6d94ab' : '#537388'}
+                        stroke="#a9d4ea"
+                        strokeOpacity={0.7}
+                        strokeWidth={22}
+                      />
                     ))}
 
                     {/* Buildings */}
@@ -304,7 +361,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       />
                     ))}
 
-                    {/* District watermarks */}
+                    {/* District & Waterway labels */}
                     <text x={(120 + DISTRICT_SPLIT_X) / 2} y={(140 + DISTRICT_SPLIT_Y) / 2} fill="#ff9e3d" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       OLD TOWN
                     </text>
@@ -316,6 +373,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                     </text>
                     <text x={(DISTRICT_SPLIT_X + BAY_EAST_X) / 2} y={(DISTRICT_SPLIT_Y + SEA_START_Y) / 2} fill="#ffd166" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       MARINA HILLS
+                    </text>
+                    <text x={8200} y={COOUM_CANAL.centerY + 40} fill="#38bdf8" fillOpacity="0.72" fontSize="180" fontFamily="Silkscreen, monospace" textAnchor="middle">
+                      COOUM RIVER
                     </text>
                     <text x={BAY_EAST_X / 2} y={SEA_START_Y + 420} fill="#38bdf8" fillOpacity="0.55" fontSize="110" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       MARINA BAY
@@ -948,6 +1008,31 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         }`}
                       >
                         {VICE_CAMERA_PRESET_LABELS[preset]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">On-Foot Shoulder Offset</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      Frames Kai cleanly beside parked cars &amp; walls while keeping sightlines open
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['left', 'center', 'right'] as const).map((side) => (
+                      <button
+                        key={side}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, cameraShoulderOffset: side })}
+                        className={`px-2.5 py-1 text-xs cursor-pointer capitalize ${
+                          (settings.cameraShoulderOffset ?? 'right') === side
+                            ? 'bg-[#00e5ff] text-[#050c14] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {side}
                       </button>
                     ))}
                   </div>

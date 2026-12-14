@@ -86,6 +86,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sandboxUnlockAll: false,
   cameraMode: 'third_person',
   cameraPreset: 'chase_close',
+  cameraShoulderOffset: 'right',
   qualityPreset: 'auto',
   graphicsEffects: {},
   locale: 'en',
@@ -595,6 +596,12 @@ export function loadSettings(
         camPresets.includes(parsed.cameraPreset as ViceCameraPreset)
           ? (parsed.cameraPreset as ViceCameraPreset)
           : DEFAULT_SETTINGS.cameraPreset,
+      cameraShoulderOffset:
+        parsed.cameraShoulderOffset === 'left' ||
+        parsed.cameraShoulderOffset === 'center' ||
+        parsed.cameraShoulderOffset === 'right'
+          ? parsed.cameraShoulderOffset
+          : DEFAULT_SETTINGS.cameraShoulderOffset,
       qualityPreset:
         typeof parsed.qualityPreset === 'string' &&
         qualityPresets.includes(parsed.qualityPreset as QualityPreset)

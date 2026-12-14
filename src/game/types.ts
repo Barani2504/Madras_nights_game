@@ -381,6 +381,8 @@ export interface GameSettings {
   cameraMode?: CameraViewMode;
   /** Active 3D chase camera distance/angle preset (cycled with V). */
   cameraPreset?: ViceCameraPreset;
+  /** Configurable on-foot over-the-shoulder offset ('left' | 'center' | 'right'). */
+  cameraShoulderOffset?: 'left' | 'center' | 'right';
   /** Graphics quality preset controlling shadows, pixel ratio, bloom, and dynamic light budget. */
   qualityPreset?: QualityPreset;
   /** Per-effect graphics overrides; undefined fields inherit from the active qualityPreset. */
@@ -425,6 +427,10 @@ export interface HudSnapshot {
   cash: number;
   wantedLevel: number; // 0..5
   wantedCooldownPct: number; // 0..1
+  wantedPhase?: 'clear' | 'dispatching' | 'pursuit' | 'searching' | 'evading';
+  arrestProgress?: number; // 0..1
+  vehicleHiddenFromPolice?: boolean;
+  policeSearchZone?: { x: number; y: number; radius: number; active: boolean } | null;
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
   district: DistrictId;
@@ -433,6 +439,14 @@ export interface HudSnapshot {
   vehicleName: string;
   vehicleSpeedKmh: number;
   vehicleHpPct: number;
+  vehicleRpmPct?: number;
+  vehicleGear?: string;
+  vehicleRedline?: boolean;
+  vehicleSteer?: number;
+  vehicleBraking?: boolean;
+  vehicleHandbrake?: boolean;
+  vehicleDrifting?: boolean;
+  vehicleIsBoat?: boolean;
   nearbyPrompt: string | null;
   activeMissionTitle: string | null;
   activeMissionAct: number;
@@ -450,6 +464,7 @@ export interface HudSnapshot {
   minimapBlips: Array<{
     x: number;
     y: number;
+    angle?: number;
     kind: 'enemy' | 'police' | 'ally' | 'target' | 'vehicle' | 'reel';
   }>;
   reelsCount: number;

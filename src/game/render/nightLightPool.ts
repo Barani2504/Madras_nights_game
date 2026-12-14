@@ -1,5 +1,11 @@
 import * as THREE from 'three';
 import { BUILDINGS, SHOPS, STREET_LAMPS } from '../worldData';
+import { getGroundHeight } from '../world/terrainHeight';
+import {
+  computeDistanceFadedGlow,
+  computeRoadDecalAttenuation,
+  GlowSpriteAttenuation,
+} from './postFxUtils';
 
 /**
  * nightLightPool.ts — Stage 1 Lighting Foundation:
@@ -150,10 +156,10 @@ export function buildStaticCityLights(): StaticCityLight[] {
       z: lamp.y,
       colorHex: parseHexColor(lamp.color, 0xffa64d),
       kind: 'streetlamp',
-      baseIntensity: 480,
-      distance: 215,
-      decalRadius: 88,
-      glowRadius: 24,
+      baseIntensity: 360,
+      distance: 195,
+      decalRadius: 56,
+      glowRadius: 15,
       flickerSeed: i * 1.37,
     });
   }
@@ -180,10 +186,10 @@ export function buildStaticCityLights(): StaticCityLight[] {
       z: sz,
       colorHex: parseHexColor(sign.color, 0xff2e88),
       kind: 'neon_sign',
-      baseIntensity: 560,
-      distance: 230,
-      decalRadius: 96,
-      glowRadius: 30,
+      baseIntensity: 410,
+      distance: 210,
+      decalRadius: 62,
+      glowRadius: 18,
       flickerSeed: i * 2.13 + sx * 0.03,
     });
   }
@@ -196,10 +202,10 @@ export function buildStaticCityLights(): StaticCityLight[] {
       z: shop.y,
       colorHex: 0x22e3ff,
       kind: 'shop',
-      baseIntensity: 520,
-      distance: 200,
-      decalRadius: 76,
-      glowRadius: 22,
+      baseIntensity: 380,
+      distance: 185,
+      decalRadius: 52,
+      glowRadius: 14,
       flickerSeed: i * 3.1,
     });
   }
@@ -239,6 +245,12 @@ const _pos = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _col = new THREE.Color();
+const _glowAtten: GlowSpriteAttenuation = { scaleMult: 1, intensityMult: 1 };
+const _acceptedDecalX = new Float32Array(MAX_NIGHT_LIGHT_INSTANCES);
+const _acceptedDecalZ = new Float32Array(MAX_NIGHT_LIGHT_INSTANCES);
+const _acceptedGlowX = new Float32Array(MAX_NIGHT_LIGHT_INSTANCES);
+const _acceptedGlowY = new Float32Array(MAX_NIGHT_LIGHT_INSTANCES);
+const _acceptedGlowZ = new Float32Array(MAX_NIGHT_LIGHT_INSTANCES);
 
 export class NightCityLightSystem {
   public readonly staticLights: readonly StaticCityLight[];
@@ -456,11 +468,14 @@ export class NightCityLightSystem {
       return selectedCount;
     }
 
-    const wetBoost = 0.72 + wetness * 0.58;
-    this.decalMat.opacity = Math.min(0.72, 0.34 * wetBoost);
-    this.glowMat.opacity = Math.min(0.75, 0.36 + nightStrength * 0.28);
+    // Tamed caps so dark wet asphalt stays dark charcoal with colored specular pools
+    this.decalMat.opacity = Math.min(0.26, 0.16 + wetness * 0.09);
+    this.glowMat.opacity = Math.min(0.36, 0.20 + nightStrength * 0.14);
 
     const camQuat = camera.quaternion;
+    const camX = camera.position.x;
+    const camY = camera.position.y;
+    const camZ = camera.position.z;
     let decalCount = 0;
     let glowCount = 0;
 
@@ -472,30 +487,65 @@ export class NightCityLightSystem {
       const fade = 1 - Math.max(0, Math.min(1, (dist - 880) / 460));
       if (fade <= 0.02) continue;
 
-      const strength = Math.min(1.25, c.intensity / 480) * fade;
-      _col.setHex(c.colorHex).multiplyScalar(strength);
+      const baseStrength = Math.min(0.75, c.intensity / 480) * fade;
 
-      // Additive road light-pool decal (skip for airborne muzzle flashes to avoid awkward floor discs)
-      if (c.decalRadius > 1 && c.kind !== 'muzzle') {
-        _pos.set(c.x, 1.08, c.z);
-        _quat.identity();
-        const r = c.decalRadius * (0.9 + wetness * 0.22);
-        _scale.set(r, 1, r);
-        _mat4.compose(_pos, _quat, _scale);
-        this.decalInstanced.setMatrixAt(decalCount, _mat4);
-        this.decalInstanced.setColorAt(decalCount, _col);
-        decalCount++;
+      // 1. Terrain-conformed, overlap-attenuated road light-pool decal
+      if (c.decalRadius > 1 && c.kind !== 'muzzle' && decalCount < MAX_NIGHT_LIGHT_INSTANCES) {
+        let overlapCount = 0;
+        const overlapDistSq = 62 * 62;
+        for (let k = 0; k < decalCount; k++) {
+          const odx = c.x - _acceptedDecalX[k];
+          const odz = c.z - _acceptedDecalZ[k];
+          if (odx * odx + odz * odz < overlapDistSq) {
+            overlapCount++;
+          }
+        }
+        const decalStrength = computeRoadDecalAttenuation(overlapCount, wetness, baseStrength * 0.62);
+        if (decalStrength > 0.015) {
+          const groundY = getGroundHeight(c.x, c.z) + 0.30;
+          _pos.set(c.x, groundY, c.z);
+          _quat.identity();
+          const r = Math.min(68, c.decalRadius * (0.82 + wetness * 0.14));
+          _scale.set(r, 1, r);
+          _mat4.compose(_pos, _quat, _scale);
+          _col.setHex(c.colorHex).multiplyScalar(decalStrength);
+          this.decalInstanced.setMatrixAt(decalCount, _mat4);
+          this.decalInstanced.setColorAt(decalCount, _col);
+          _acceptedDecalX[decalCount] = c.x;
+          _acceptedDecalZ[decalCount] = c.z;
+          decalCount++;
+        }
       }
 
-      // Camera-facing halo glow sprite at emitter height
-      if (c.glowRadius > 1) {
-        _pos.set(c.x, c.y, c.z);
-        const g = c.glowRadius * (0.85 + Math.min(0.4, strength * 0.3));
-        _scale.set(g, g, 1);
-        _mat4.compose(_pos, camQuat, _scale);
-        this.glowInstanced.setMatrixAt(glowCount, _mat4);
-        this.glowInstanced.setColorAt(glowCount, _col);
-        glowCount++;
+      // 2. Distance-faded, non-stacking camera-facing halo glow sprite at emitter height
+      if (c.glowRadius > 1 && glowCount < MAX_NIGHT_LIGHT_INSTANCES) {
+        let nearbyGlows = 0;
+        const stackDistSq = 24 * 24;
+        for (let k = 0; k < glowCount; k++) {
+          const gdx = c.x - _acceptedGlowX[k];
+          const gdy = c.y - _acceptedGlowY[k];
+          const gdz = c.z - _acceptedGlowZ[k];
+          if (gdx * gdx + gdy * gdy + gdz * gdz < stackDistSq) {
+            nearbyGlows++;
+          }
+        }
+        const camDist = Math.hypot(c.x - camX, c.y - camY, c.z - camZ);
+        computeDistanceFadedGlow(camDist, nearbyGlows, c.kind === 'siren', _glowAtten);
+        const spriteIntensity = Math.min(0.54, baseStrength * _glowAtten.intensityMult);
+
+        if (spriteIntensity > 0.015) {
+          _pos.set(c.x, c.y, c.z);
+          const g = Math.min(20, c.glowRadius * _glowAtten.scaleMult);
+          _scale.set(g, g, 1);
+          _mat4.compose(_pos, camQuat, _scale);
+          _col.setHex(c.colorHex).multiplyScalar(spriteIntensity);
+          this.glowInstanced.setMatrixAt(glowCount, _mat4);
+          this.glowInstanced.setColorAt(glowCount, _col);
+          _acceptedGlowX[glowCount] = c.x;
+          _acceptedGlowY[glowCount] = c.y;
+          _acceptedGlowZ[glowCount] = c.z;
+          glowCount++;
+        }
       }
     }
 

@@ -15,6 +15,87 @@ import type { VehicleRig } from './threeModels';
  * Strictly zero per-frame allocations (mutates pre-allocated state slots on VehicleRig or pool Map).
  */
 
+export interface VehicleDrivetrainReadout {
+  /** Display gear label: 'R', 'N', '1', '2', '3', '4', '5', or 'FWD' for boats. */
+  gear: string;
+  /** Numeric gear index (-1 = R, 0 = N, 1..5 = forward gears). */
+  gearIndex: number;
+  /** Normalized tachometer RPM in [0..1], idle ~0.12, redline >= 0.88. */
+  rpmPct: number;
+  /** True when tachometer is in the amber/crimson redline shift band. */
+  isRedline: boolean;
+}
+
+const GEAR_SPEED_BOUNDS = [0, 0.2, 0.4, 0.62, 0.82, 0.99] as const;
+
+/**
+ * Pure deterministic 5-speed transmission & engine RPM synthesizer shared between
+ * chassis shift-kick kinematics and the animated car cockpit tachometer HUD.
+ * Zero allocations when `out` is provided.
+ */
+export function computeVehicleGearAndRpm(
+  speedKmh: number,
+  maxSpeedKmh: number,
+  isReversing: boolean,
+  handbrakeActive: boolean,
+  burnoutSpin: number,
+  isBoat: boolean,
+  out?: VehicleDrivetrainReadout
+): VehicleDrivetrainReadout {
+  const target = out ?? { gear: 'N', gearIndex: 0, rpmPct: 0.12, isRedline: false };
+  const absKmh = Math.max(0, Math.abs(speedKmh));
+  const topKmh = Math.max(45, maxSpeedKmh);
+  const normSpd = Math.min(1.08, absKmh / topKmh);
+
+  if (isBoat) {
+    target.gear = isReversing ? 'R' : absKmh < 2 ? 'N' : 'F';
+    target.gearIndex = isReversing ? -1 : absKmh < 2 ? 0 : 1;
+    target.rpmPct = Math.min(0.98, 0.14 + normSpd * 0.82);
+    target.isRedline = target.rpmPct >= 0.88;
+    return target;
+  }
+
+  if (isReversing && absKmh > 1.5) {
+    target.gear = 'R';
+    target.gearIndex = -1;
+    target.rpmPct = Math.min(0.92, 0.22 + (absKmh / (topKmh * 0.35)) * 0.65);
+    target.isRedline = target.rpmPct >= 0.86;
+    return target;
+  }
+
+  if (absKmh < 1.5 && burnoutSpin <= 1.05) {
+    target.gear = 'N';
+    target.gearIndex = 0;
+    target.rpmPct = handbrakeActive ? 0.28 : 0.12;
+    target.isRedline = false;
+    return target;
+  }
+
+  let gearIdx = 1;
+  for (let g = 1; g <= 5; g++) {
+    if (normSpd <= GEAR_SPEED_BOUNDS[g]) {
+      gearIdx = g;
+      break;
+    }
+    gearIdx = 5;
+  }
+
+  const lowBound = GEAR_SPEED_BOUNDS[gearIdx - 1];
+  const highBound = GEAR_SPEED_BOUNDS[gearIdx];
+  const gearProgress = Math.max(0, Math.min(1, (normSpd - lowBound) / Math.max(0.05, highBound - lowBound)));
+
+  // Authentic sawtooth RPM curve: drops to ~0.40 on upshift, climbs briskly to ~0.94 redline
+  const floorRpm = gearIdx === 1 ? 0.18 : 0.42;
+  const spinFlare = Math.max(0, burnoutSpin - 1) * 0.32 + (handbrakeActive && absKmh > 18 ? 0.18 : 0);
+  const rpm = Math.min(0.98, floorRpm + gearProgress * (0.94 - floorRpm) + spinFlare);
+
+  target.gear = String(gearIdx);
+  target.gearIndex = gearIdx;
+  target.rpmPct = rpm;
+  target.isRedline = rpm >= 0.86;
+  return target;
+}
+
 export interface SuspensionProfile {
   pitchStiffness: number;
   pitchDamping: number;
@@ -230,6 +311,43 @@ export interface VehicleKinematicsInput {
   worldTime: number;
   vehicleId: number;
   dt: number;
+  /** Physical front-wheel rack steer angle in sim coords (>0 right, <0 left). */
+  physicalSteerAngle?: number;
+  /** True while handbrake is engaged (locks rear wheels + lights brake lamps). */
+  handbrakeActive?: boolean;
+}
+
+/**
+ * Pure Ackermann steering solver for front wheels in Three.js local coordinates:
+ * - `baseSteerYawRad` is negative for right turns (+Z) and positive for left turns (-Z).
+ * - `wheelSide` is +1 (right wheel at +Z), -1 (left wheel at -Z), or 0 (center front wheel).
+ * The inside wheel turns ~12% tighter and the outside wheel ~10% shallower, matching real steering geometry.
+ */
+export function computeAckermannWheelSteer(baseSteerYawRad: number, wheelSide: number): number {
+  if (wheelSide === 0 || Math.abs(baseSteerYawRad) < 1e-4) return baseSteerYawRad;
+  // Turning right (yaw < 0): right wheel (+1) is inside; turning left (yaw > 0): left wheel (-1) is inside.
+  const isInsideWheel = (baseSteerYawRad < 0 && wheelSide > 0) || (baseSteerYawRad > 0 && wheelSide < 0);
+  return clamp(baseSteerYawRad * (isInsideWheel ? 1.12 : 0.9), -0.62, 0.62);
+}
+
+/**
+ * Pure physically-matched tyre rolling angular step (radians):
+ * - Matches angular velocity `omega = v / R` to each tyre's actual radius (zero ground slip).
+ * - Locks rear tyres (`0 rad`) when the handbrake is engaged.
+ * - Multiplies rear driven-wheel spin during hard throttle launches / burnouts.
+ */
+export function computeWheelAngularStep(
+  signedSpeed: number,
+  wheelRadius: number,
+  dt: number,
+  isFront: boolean,
+  handbrakeActive: boolean,
+  burnoutSpin = 1
+): number {
+  if (!isFront && handbrakeActive) return 0;
+  const safeRadius = Math.max(1.5, wheelRadius);
+  const spinMul = !isFront ? Math.max(1, burnoutSpin) : 1;
+  return (signedSpeed * spinMul * dt) / safeRadius;
 }
 
 export interface VehicleKinematicsResult {
@@ -305,16 +423,20 @@ export function stepVehicleSuspension(
   state.heaveVel += heaveAcc * dt;
   state.heave = clamp(state.heave + state.heaveVel * dt, -2.5, 4.5);
 
-  // Smooth front-wheel steering angle
-  const targetSteer = clamp(-yawRate * 0.26, -0.45, 0.45);
-  state.steerAngle += (targetSteer - state.steerAngle) * (1 - Math.exp(-13 * dt));
+  // Smooth front-wheel steering angle (prefer true physical rack steer so stationary & reverse turning match!)
+  const targetSteer =
+    input.physicalSteerAngle !== undefined
+      ? clamp(-input.physicalSteerAngle, -0.54, 0.54)
+      : clamp(-yawRate * 0.26, -0.45, 0.45);
+  state.steerAngle += (targetSteer - state.steerAngle) * (1 - Math.exp(-15 * dt));
 
   // Subtle damaged chassis droop when HP < 40%
   const targetDamageWarp = input.hpRatio < 0.4 ? (0.4 - input.hpRatio) * 0.08 : 0;
   state.damageWarp += (targetDamageWarp - state.damageWarp) * (1 - Math.exp(-6 * dt));
 
   const isReversing = input.signedSpeed < -10;
-  const isBraking = (accel < -110 && absSpd > 22) || isReversing;
+  const isBraking =
+    Boolean(input.handbrakeActive) || (accel < -110 && absSpd > 22) || isReversing;
 
   // Blinking amber turn indicator when actively steering a corner (> 0.14 rad)
   const indicatorDir: -1 | 0 | 1 =
@@ -486,13 +608,23 @@ export class VehicleSuspensionController {
     inAir: boolean,
     worldTime: number,
     nightLightStrength: number,
-    dt: number
+    dt: number,
+    tyreState?: {
+      steerAngle?: number;
+      handbrakeActive?: boolean;
+      tiresPopped?: boolean;
+      burnoutSpin?: number;
+    }
   ): VehicleKinematicsResult {
     let st = this.states.get(vehicleId);
     if (!st) {
       st = createVehicleSuspensionState(vAngle);
       this.states.set(vehicleId, st);
     }
+
+    const handbrakeActive = Boolean(tyreState?.handbrakeActive);
+    const tiresPopped = Boolean(tyreState?.tiresPopped);
+    const burnoutSpin = tyreState?.burnoutSpin ?? 1;
 
     const res = stepVehicleSuspension(
       st,
@@ -506,6 +638,8 @@ export class VehicleSuspensionController {
         worldTime,
         vehicleId,
         dt,
+        physicalSteerAngle: tyreState?.steerAngle,
+        handbrakeActive,
       },
       this.scratchResult
     );
@@ -518,34 +652,87 @@ export class VehicleSuspensionController {
     rig.steerAngle = res.steerAngle;
 
     // Apply physical spring suspension to chassis bodyPivot (wheels stay planted on road!)
+    const poppedDrop = !isBoat && tiresPopped ? -0.95 : 0;
     rig.bodyPivot.rotation.set(res.roll, 0, res.pitch);
-    rig.bodyPivot.position.y = res.heaveOffset;
+    rig.bodyPivot.position.y = res.heaveOffset + poppedDrop;
 
-    // Spin wheels & turn front wheels
-    const wheelSpin = (signedSpeed * dt) / 5.8;
+    // Roll each wheel purely around its horizontal Z axle at its exact radius-matched speed
+    const absSpd = Math.abs(signedSpeed);
     for (let i = 0; i < rig.wheels.length; i++) {
-      rig.wheels[i].rotation.z -= wheelSpin;
-    }
-    for (let i = 0; i < rig.frontWheelPivots.length; i++) {
-      rig.frontWheelPivots[i].rotation.y = res.steerAngle;
+      const wheelPivot = rig.wheels[i];
+      const radius =
+        typeof wheelPivot.userData?.wheelRadius === 'number' ? wheelPivot.userData.wheelRadius : 5.6;
+      const isFront = Boolean(wheelPivot.userData?.isFront);
+      const deltaSpin = computeWheelAngularStep(
+        signedSpeed,
+        radius,
+        dt,
+        isFront,
+        handbrakeActive,
+        burnoutSpin
+      );
+      wheelPivot.rotation.z -= deltaSpin;
+
+      // Visibly deflate & wobble popped tyres on the rim; keep ALL wheels (front & rear) planted on y = 0
+      const mountPivot = wheelPivot.parent;
+      const hasMountBaseY = typeof mountPivot?.userData?.baseY === 'number';
+      if (tiresPopped && !isBoat) {
+        const wobble = absSpd > 8 ? Math.sin(wheelPivot.rotation.z * 1.5 + i * 1.7) * 0.08 : 0;
+        if (hasMountBaseY && mountPivot) {
+          const baseY = mountPivot.userData.baseY as number;
+          mountPivot.scale.set(1.02, 0.84, 1.02);
+          mountPivot.position.y = baseY * 0.84;
+          if (wheelPivot.scale.y !== 1) wheelPivot.scale.set(1, 1, 1);
+        } else {
+          wheelPivot.scale.set(1.03, 0.82, 1.03);
+        }
+        wheelPivot.rotation.x = wobble;
+      } else {
+        if (hasMountBaseY && mountPivot) {
+          const baseY = mountPivot.userData.baseY as number;
+          if (mountPivot.scale.y !== 1) mountPivot.scale.set(1, 1, 1);
+          if (mountPivot.position.y !== baseY) mountPivot.position.y = baseY;
+        }
+        if (wheelPivot.scale.y !== 1) wheelPivot.scale.set(1, 1, 1);
+        if (wheelPivot.rotation.x !== 0) wheelPivot.rotation.x = 0;
+      }
     }
 
-    // Rotate RHD steering wheel and subtly shift seated driver hands with steer angle
+    // Apply Ackermann steering geometry to front wheel pivots
+    for (let i = 0; i < rig.frontWheelPivots.length; i++) {
+      const pivot = rig.frontWheelPivots[i];
+      const side = typeof pivot.userData?.wheelSide === 'number' ? pivot.userData.wheelSide : 0;
+      pivot.rotation.y = computeAckermannWheelSteer(res.steerAngle, side);
+    }
+
+    // Rotate RHD steering wheel and smoothly animate seated driver arms & cornering head/torso lean
     if (rig.steeringWheel) {
-      rig.steeringWheel.rotation.x = -res.steerAngle * 2.4;
+      rig.steeringWheel.rotation.x = -res.steerAngle * 2.55;
     }
     if (rig.driverArmL && rig.driverArmR) {
-      rig.driverArmL.rotation.z = -1.05 - res.steerAngle * 0.28;
-      rig.driverArmR.rotation.z = -1.05 + res.steerAngle * 0.28;
-      rig.driverArmL.rotation.y = res.steerAngle * 0.18;
-      rig.driverArmR.rotation.y = res.steerAngle * 0.18;
+      // Positive rotZ reaches forward toward the steering wheel; opposing arm push-pull tracks steering!
+      rig.driverArmL.rotation.z = 1.12 - res.steerAngle * 0.28;
+      rig.driverArmR.rotation.z = 1.12 + res.steerAngle * 0.28;
+      rig.driverArmL.rotation.y = -res.steerAngle * 0.22;
+      rig.driverArmR.rotation.y = -res.steerAngle * 0.22;
+    }
+    if (rig.driverGroup && rig.driverGroup.visible) {
+      // Driver glances organically into corners & braces with chassis pitch/roll
+      rig.driverGroup.rotation.y = res.steerAngle * 0.42;
+      rig.driverGroup.rotation.x = -res.roll * 0.45;
+      rig.driverGroup.rotation.z = -res.pitch * 0.35;
     }
 
-    // Smooth front door swing open/close (driven by enter/exit impulse)
+    // Smooth front door swing open/close with cubic ease + subtle high-speed/damaged door rattle
     if (rig.leftDoorPivot || rig.rightDoorPivot) {
       const targetDoor = rig.doorOpenAmount ?? 0;
       const clampedDoor = clamp(targetDoor, 0, 1);
-      const swingRad = clampedDoor * 0.92;
+      const easedDoor = clampedDoor * clampedDoor * (3 - 2 * clampedDoor);
+      const speedRattle =
+        !isBoat && clampedDoor < 0.05 && absSpd > 90 && hpRatio < 0.72
+          ? Math.sin(worldTime * 34 + vehicleId * 2.1) * 0.032 * (1 - hpRatio)
+          : 0;
+      const swingRad = easedDoor * 0.94 + speedRattle;
       if (rig.rightDoorPivot) {
         // Indian RHD driver door swings outward on +Z side (right side of +X forward chassis)
         rig.rightDoorPivot.rotation.y = -swingRad;
@@ -555,24 +742,24 @@ export class VehicleSuspensionController {
       }
     }
 
-    // Dynamic brake/reverse lamp flare
+    // Dynamic brake/reverse lamp flare (Stage 1: capped emissive preserves red/amber hue without whiteout bloom)
     if (res.isReversing) {
       rig.brakeLightMat.color.setHex(0xffe6cc);
       rig.brakeLightMat.emissive.setHex(0xffc999);
-      rig.brakeLightMat.emissiveIntensity = 2.6;
+      rig.brakeLightMat.emissiveIntensity = 1.35;
     } else {
       rig.brakeLightMat.color.setHex(0x520b12);
       rig.brakeLightMat.emissive.setHex(0xff1e33);
       rig.brakeLightMat.emissiveIntensity = res.isBraking
-        ? 3.3
-        : 0.42 + nightLightStrength * 0.9;
+        ? 1.55
+        : 0.32 + nightLightStrength * 0.55;
     }
 
     // Blinking amber turn indicators (left -1 / right +1)
     const leftBlink = res.indicatorOn && res.indicatorDir === -1;
     const rightBlink = res.indicatorOn && res.indicatorDir === 1;
-    rig.indicatorLeftMat.emissiveIntensity = leftBlink ? 3.2 : 0.05;
-    rig.indicatorRightMat.emissiveIntensity = rightBlink ? 3.2 : 0.05;
+    rig.indicatorLeftMat.emissiveIntensity = leftBlink ? 1.45 : 0.04;
+    rig.indicatorRightMat.emissiveIntensity = rightBlink ? 1.45 : 0.04;
 
     return res;
   }

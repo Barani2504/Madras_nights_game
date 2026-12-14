@@ -41,6 +41,10 @@ export interface PlayerState {
   dodgeCooldown?: number;
   dodgeDirX?: number;
   dodgeDirY?: number;
+  /** Stage 3: True while holding fire/aim for upper-body combat stance & strafe locomotion. */
+  isAiming?: boolean;
+  /** Stage 3: Brief reach/step-out timer (s) after exiting a vehicle. */
+  vehicleInteractTimer?: number;
 }
 
 export interface CameraState {
@@ -117,6 +121,16 @@ export interface VehicleEntity {
   responderTargetX?: number;
   responderTargetY?: number;
   responderDwellTimer?: number;
+  /** Physical front-wheel rack steer angle in radians (>0 right, <0 left). Works at 0 speed & reverse. */
+  steerAngle?: number;
+  /** True while handbrake is actively locking the rear wheels. */
+  handbrakeActive?: boolean;
+  /** Combined longitudinal + lateral tyre slip intensity (0..1). */
+  wheelSlip?: number;
+  /** Extra driven rear-wheel spin multiplier during hard throttle launch / burnout (>=1). */
+  burnoutSpin?: number;
+  /** Independent deterministic wobble phase for popped/deflated tyres. */
+  poppedWobblePhase?: number;
 }
 
 export interface NpcEntity {

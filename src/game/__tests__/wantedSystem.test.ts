@@ -63,8 +63,11 @@ describe('WantedSystem', () => {
     const hooks = makeHooks(false);
     const npcs: NpcEntity[] = [];
 
-    // Advance past initial 17s cooldown with no cops nearby
-    wanted.update(18, player, [], npcs, hooks);
+    // Advance past 1★ evade cooldown with no cops nearby
+    for (let i = 0; i < 24; i++) {
+      if (wanted.level === 0) break;
+      wanted.update(1.0, player, [], npcs, hooks);
+    }
 
     expect(wanted.level).toBe(0);
     expect(wanted.heat).toBe(0);
@@ -82,14 +85,29 @@ describe('WantedSystem', () => {
     expect(hooks.onHeatCleared).not.toHaveBeenCalled();
   });
 
-  it('spawns police cruisers and officers deterministically when wanted', () => {
+  it('delays initial police arrival realistically and staggers officers after cruisers', () => {
     const wanted = new WantedSystem(new SeededRng(789));
     wanted.setLevel(2);
     const player = makePlayer();
     const hooks = makeHooks(false);
 
-    wanted.update(0.1, player, [], [], hooks);
+    // Police must NOT spawn instantly right after a crime
+    wanted.update(0.5, player, [], [], hooks);
+    expect(hooks.onSpawnPoliceCruiser).not.toHaveBeenCalled();
+    expect(hooks.onSpawnPoliceOfficer).not.toHaveBeenCalled();
+    expect(wanted.phase).toBe('dispatching');
+
+    // Cruiser rolls in once dispatch delay elapses (~6.2s in Harbour Row), while foot officer is still staggered
+    for (let i = 0; i < 65; i++) {
+      wanted.update(0.1, player, [], [], hooks);
+    }
     expect(hooks.onSpawnPoliceCruiser).toHaveBeenCalledTimes(1);
+    expect(hooks.onSpawnPoliceOfficer).not.toHaveBeenCalled();
+
+    // Foot officer deploys after the stagger window
+    for (let i = 0; i < 45; i++) {
+      wanted.update(0.1, player, [], [], hooks);
+    }
     expect(hooks.onSpawnPoliceOfficer).toHaveBeenCalledTimes(1);
   });
 

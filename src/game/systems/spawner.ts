@@ -79,6 +79,11 @@ function createBlankVehicle(): VehicleEntity {
     tiresPopped: false,
     turboTuned: false,
     hitFlash: 0,
+    steerAngle: 0,
+    handbrakeActive: false,
+    wheelSlip: 0,
+    burnoutSpin: 1,
+    poppedWobblePhase: 0,
   };
 }
 
@@ -172,6 +177,11 @@ export class SpawnerSystem {
     v.responderTargetX = undefined;
     v.responderTargetY = undefined;
     v.responderDwellTimer = 0;
+    v.steerAngle = 0;
+    v.handbrakeActive = false;
+    v.wheelSlip = 0;
+    v.burnoutSpin = 1;
+    v.poppedWobblePhase = 0;
     this.vehiclePool.release(v);
   }
 
@@ -247,6 +257,11 @@ export class SpawnerSystem {
     ent.tiresPopped = false;
     ent.turboTuned = false;
     ent.hitFlash = 0;
+    ent.steerAngle = 0;
+    ent.handbrakeActive = false;
+    ent.wheelSlip = 0;
+    ent.burnoutSpin = 1;
+    ent.poppedWobblePhase = 0;
     vehicles.push(ent);
     return ent;
   }
@@ -587,7 +602,9 @@ export class SpawnerSystem {
     y: number,
     targetX: number,
     targetY: number,
-    tacticalRole?: TacticalRole
+    tacticalRole?: TacticalRole,
+    weapon: WeaponId = 'pistol',
+    hp = 58
   ): NpcEntity {
     const pos = this.collision.findSafeSpotNear(x, y);
     const officer = this.npcPool.acquire();
@@ -600,8 +617,8 @@ export class SpawnerSystem {
     officer.vy = 0;
     officer.angle = 0;
     officer.prevAngle = 0;
-    officer.hp = 58;
-    officer.maxHp = 58;
+    officer.hp = hp;
+    officer.maxHp = hp;
     officer.role = 'police';
     officer.spriteVariant = 'police';
     officer.name = undefined;
@@ -609,7 +626,7 @@ export class SpawnerSystem {
     officer.hasUmbrella = false;
     officer.umbrellaColor = '#000';
     officer.umbrellaIndex = 0;
-    officer.weapon = 'pistol';
+    officer.weapon = weapon;
     officer.fireCooldown = 0.85;
     officer.aiTimer = 0.2;
     officer.windupTimer = 0;
@@ -630,8 +647,8 @@ export class SpawnerSystem {
   }
 
   /**
-   * Deploys a high-wanted police roadblock: two angled police cruisers flanking the road,
-   * two tactical officers taking cover behind them, and a deployable spike strip spanning the gap.
+   * Deploys a high-wanted police roadblock: two angled police vehicles flanking the road
+   * (armoured tactical vans at 4★–5★), two armed officers behind cover, and a spike strip.
    */
   public spawnRoadblock(
     vehicles: VehicleEntity[],
@@ -642,22 +659,28 @@ export class SpawnerSystem {
     roadAngle: number,
     crossAngle: number,
     playerX: number,
-    playerY: number
+    playerY: number,
+    stars = 3
   ): SpikeStripEntity {
     const crossX = Math.cos(crossAngle);
     const crossY = Math.sin(crossAngle);
     const alongX = Math.cos(roadAngle);
     const alongY = Math.sin(roadAngle);
 
-    // Two cruisers positioned left & right of center, angled across the lanes
+    const barricadeKind = stars >= 4 ? 'armoured_van' : 'police_cruiser';
+    const officerWeapon: WeaponId = stars >= 4 ? 'shotgun' : 'smg';
+    const officerHp = stars >= 5 ? 108 : stars >= 4 ? 92 : 74;
+
+    // Two vehicles positioned left & right of center, angled across the lanes
     const c1 = this.spawnVehicle(
       vehicles,
-      'police_cruiser',
+      barricadeKind,
       cx - crossX * 42,
       cy - crossY * 42,
       crossAngle + 0.24,
       false
     );
+    c1.isPolice = true;
     c1.isRoadblock = true;
 
     const c2 = this.spawnVehicle(
@@ -668,16 +691,19 @@ export class SpawnerSystem {
       crossAngle - 0.24,
       false
     );
+    c2.isPolice = true;
     c2.isRoadblock = true;
 
-    // Two officers taking cover behind the barricade
+    // Two tactical officers taking cover behind the barricade
     this.spawnPoliceOfficer(
       npcs,
       cx - crossX * 46 - alongX * 36,
       cy - crossY * 46 - alongY * 36,
       playerX,
       playerY,
-      'cover'
+      'cover',
+      officerWeapon,
+      officerHp
     );
     this.spawnPoliceOfficer(
       npcs,
@@ -685,7 +711,9 @@ export class SpawnerSystem {
       cy + crossY * 46 - alongY * 36,
       playerX,
       playerY,
-      'flank_left'
+      'flank_left',
+      stars >= 4 ? 'smg' : 'pistol',
+      officerHp
     );
 
     // Deploy spike strip right across the center lane opening

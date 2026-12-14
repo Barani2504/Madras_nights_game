@@ -1,16 +1,42 @@
 import * as THREE from 'three';
 import type { CharacterRig } from './threeModels';
+import {
+  advanceLocomotionKinematics,
+  clamp,
+  computeFootPlantingPose,
+  computeHeadAndEyeLookAt,
+  computeNaturalStrideLength,
+  computeTurnAndAccelLean,
+  createLocomotionKinematicsState,
+  dampValue,
+  type FootPlantingResult,
+  type HeadLookAtResult,
+  type LocalVelocity,
+  type LocomotionGait,
+  type LocomotionKinematicsState,
+  type TurnAndAccelLeanResult,
+  type TwoBoneIkResult,
+} from './locomotionKinematics';
 
 /**
- * Blend-Tree Humanoid Character Animation Controller (Phase 11 Realistic Upgrade)
+ * Stage 3: Layered Humanoid Character Animation Controller
  *
- * Smoothly drives BOTH:
- * 1. Skinned GLB AnimationMixers (idle / walk / run / drive_sit / aim / punch / fall)
- *    with velocity-matched `timeScale` to eliminate foot sliding.
- * 2. Upgraded procedural 7.5-heads anatomical rigs with pelvis + shoulder counter-rotation,
- *    natural knee & elbow bend, arm counter-swing, head bob, and subtle idle chest breathing.
+ * 3-Layer Animation Architecture (zero per-frame allocations):
+ * - Layer 0 (Lower Body Locomotion + Two-Bone Leg IK):
+ *     Smooth gait state machine (idle -> start -> walk -> jog -> sprint -> stop + turn_in_place),
+ *     stride-length matched phase integration (eliminating foot sliding), strafe vs forward
+ *     velocity decomposition, and analytical two-bone leg IK + pelvis drop on terrain slopes.
+ * - Layer 1 (Spine Dynamics, Breathing & Look-At):
+ *     Acceleration pitch lean, cornering bank roll, strafe lean, pelvis/shoulder counter-twist,
+ *     ambient chest breathing, and anatomically clamped head/eye look-at with shoulder lead.
+ * - Layer 2 (Additive Upper-Body Actions):
+ *     Weapon-specific combat holds (fists, pipe, pistol, two-handed shotgun/SMG low-ready & aim),
+ *     spring-damped recoil kickback, melee torso whip, umbrella, police call, social crowd actions,
+ *     and vehicle enter/exit reach pose — layered cleanly over moving legs.
  *
- * Zero per-frame allocations (reuses pooled AnimPoseState per character ID).
+ * Drives BOTH skinned GLB AnimationMixers (with smooth cross-fades & velocity-matched timeScale)
+ * and procedural 7.5-heads anatomical rigs. Low / Software-GL tiers automatically fall back to the
+ * lightweight single-pass locomotion path (`layeredAnimEnabled: false`).
  */
 
 export type CharacterAnimState =
@@ -58,73 +84,267 @@ export interface CharacterAnimInput {
   socialActivity?: 'none' | 'chat' | 'queue' | 'tea_sip' | 'vendor' | 'sleep';
   /** Optional jump / vault air elevation (wu). */
   airHeight?: number;
+  /** Stage 3: World velocity for strafe vs forward velocity decomposition. */
+  vx?: number;
+  vy?: number;
+  /** Stage 3: Character facing angle (rad) for turn-rate banking & strafe projection. */
+  facingAngle?: number;
+  /** Stage 3: Desired head look-at yaw offset relative to facingAngle (rad). */
+  lookAtYawOffset?: number;
+  /** Stage 3: Desired head look-at pitch offset (rad, positive = look up). */
+  lookAtPitchOffset?: number;
+  /** Stage 3: Terrain ground slope (rise/run) along character forward axis. */
+  slopeForward?: number;
+  /** Stage 3: Terrain ground slope (rise/run) along character right axis. */
+  slopeRight?: number;
+  /** Stage 3: Quality-tier switch for two-bone leg IK + terrain foot planting (default true). */
+  footIkEnabled?: boolean;
+  /** Stage 3: Quality-tier switch for full 3-layer state machine & look-at (default true). */
+  layeredAnimEnabled?: boolean;
+  /** Stage 3: Optional weapon ID for distinct upper-body carry/aim silhouettes. */
+  weaponId?: string;
+  /** Stage 3: True when actively aiming (e.g. holding fire / gamepad aim). */
+  isAiming?: boolean;
+  /** Stage 3: Brief reach/step timer after exiting or entering a vehicle. */
+  vehicleInteractTimer?: number;
+  /** Stage 3: Respect reduced motion accessibility setting (calms head bob & banking). */
+  reducedMotion?: boolean;
 }
 
 export interface CharacterAnimStateData {
   state: CharacterAnimState;
+  gait: LocomotionGait;
   blendMove: number;
   blendAim: number;
   blendPanic: number;
+  blendStrafe: number;
   recoil: number;
+  weaponRecoilKick: number;
   headYaw: number;
   headPitch: number;
   headBobY: number;
   torsoPitch: number;
   torsoYaw: number;
+  torsoRoll: number;
   pelvisYaw: number;
   pelvisRoll: number;
+  pelvisDropY: number;
   shoulderYaw: number;
+  shoulderPitch: number;
   chestBreathScale: number;
   leftLegZ: number;
   rightLegZ: number;
+  leftLegX: number;
+  rightLegX: number;
   leftKneeZ: number;
   rightKneeZ: number;
   leftArmZ: number;
   rightArmZ: number;
   leftArmX: number;
   rightArmX: number;
+  leftArmY: number;
+  rightArmY: number;
   leftElbowZ: number;
   rightElbowZ: number;
+  /** Blended gun kinematics & motion-effect channels (zero-GC). */
+  weaponKickBack: number;
+  weaponPitchKick: number;
+  slideBlowback: number;
+  pumpOffset: number;
+  equipTimer: number;
+  pumpCycleTimer: number;
+  muzzleFlashTimer: number;
+  muzzleFlashScale: number;
+  meleeTrailOpacity: number;
+  comboParity: number;
+  prevShootTimer: number;
+  prevMeleeTimer: number;
+  lastWeaponId: string;
   bodyBobY: number;
   bodyElevY: number;
   bodyPitch: number;
   bodyRoll: number;
   dodgeSpinPhase: number;
   activeGlbClipName: string;
+  kinematics: LocomotionKinematicsState;
 }
+
+export interface WeaponKinematicsStep {
+  weaponKickBack: number;
+  weaponPitchKick: number;
+  slideBlowback: number;
+  pumpOffset: number;
+  equipDipRad: number;
+  muzzleFlashScale: number;
+  meleeTrailOpacity: number;
+}
+
+/**
+ * Pure deterministic solver computing weapon equip dip, 3-stage recoil recovery,
+ * pistol/SMG blowback slide travel, shotgun pump-action forend cycle, and muzzle flash scale.
+ */
+export function evaluateWeaponKinematics(
+  weaponId: string,
+  recoil: number,
+  pumpCycleTimer: number,
+  equipTimer: number,
+  muzzleFlashTimer: number,
+  meleeSwingTimer: number,
+  out: WeaponKinematicsStep
+): WeaponKinematicsStep {
+  const isShotgun = weaponId === 'shotgun';
+  const isSmg = weaponId === 'smg';
+  const isPistol = weaponId === 'pistol';
+  const isFirearm = isShotgun || isSmg || isPistol;
+
+  const kickScale = isShotgun ? 1.65 : isSmg ? 0.72 : isPistol ? 0.92 : 0.35;
+  const pitchScale = isShotgun ? 0.36 : isSmg ? 0.14 : isPistol ? 0.22 : 0.08;
+
+  out.weaponKickBack = recoil * kickScale;
+  out.weaponPitchKick = recoil * pitchScale;
+
+  // Crisp slide / bolt blowback along -X on pistol & SMG shots
+  out.slideBlowback = isPistol ? recoil * 1.55 : isSmg ? recoil * 1.35 : 0;
+
+  // Shotgun pump-action forend pulls smoothly back & forward between 0.06s..0.32s after firing
+  if (isShotgun && pumpCycleTimer > 0.01 && pumpCycleTimer < 0.28) {
+    const u = clamp(1 - pumpCycleTimer / 0.28, 0, 1);
+    out.pumpOffset = Math.sin(u * Math.PI) * 2.55;
+  } else {
+    out.pumpOffset = 0;
+  }
+
+  // Smooth equip/draw arm dip when switching weapons (0.24s)
+  if (equipTimer > 0.001) {
+    const eqU = clamp(1 - equipTimer / 0.24, 0, 1);
+    out.equipDipRad = Math.sin(eqU * Math.PI) * 0.78;
+  } else {
+    out.equipDipRad = 0;
+  }
+
+  // 3D star-cone muzzle flash scale for firearms (~55ms crisp pop)
+  if (isFirearm && muzzleFlashTimer > 0.001) {
+    const mfU = clamp(muzzleFlashTimer / 0.055, 0, 1);
+    const gunSize = isShotgun ? 1.55 : isSmg ? 1.12 : 0.95;
+    out.muzzleFlashScale = (0.45 + mfU * 0.65) * gunSize;
+  } else {
+    out.muzzleFlashScale = 0;
+  }
+
+  // Curved swing-arc motion ribbon opacity during melee strikes
+  if (meleeSwingTimer > 0.01) {
+    const arcU = clamp(meleeSwingTimer / 0.2, 0, 1);
+    out.meleeTrailOpacity = Math.sin(arcU * Math.PI) * (weaponId === 'pipe' ? 0.68 : 0.42);
+  } else {
+    out.meleeTrailOpacity = 0;
+  }
+
+  return out;
+}
+
+// Reusable zero-GC module-level scratch structs for hot-loop animation evaluation
+const VEL_SCRATCH: LocalVelocity = {
+  forward: 0,
+  strafe: 0,
+  speed: 0,
+  isStrafing: false,
+  forwardSign: 1,
+};
+const IK_SCRATCH: TwoBoneIkResult = {
+  hipAngleZ: 0,
+  kneeAngleZ: 0,
+  reachableDist: 10.59,
+  extensionRatio: 1,
+};
+const FOOT_SCRATCH: FootPlantingResult = {
+  pelvisDropY: 0,
+  leftLegZ: 0,
+  rightLegZ: 0,
+  leftLegX: 0,
+  rightLegX: 0,
+  leftKneeZ: 0,
+  rightKneeZ: 0,
+  leftFootHeight: 0,
+  rightFootHeight: 0,
+};
+const LEAN_SCRATCH: TurnAndAccelLeanResult = {
+  accelPitch: 0,
+  bankRoll: 0,
+  strafeRoll: 0,
+};
+const LOOK_SCRATCH: HeadLookAtResult = {
+  headYaw: 0,
+  headPitch: 0,
+  shoulderFollowYaw: 0,
+  eyeYawBias: 0,
+};
+
+const WEAPON_KIN_SCRATCH: WeaponKinematicsStep = {
+  weaponKickBack: 0,
+  weaponPitchKick: 0,
+  slideBlowback: 0,
+  pumpOffset: 0,
+  equipDipRad: 0,
+  muzzleFlashScale: 0,
+  meleeTrailOpacity: 0,
+};
 
 export function createCharacterAnimData(): CharacterAnimStateData {
   return {
     state: 'idle',
+    gait: 'idle',
     blendMove: 0,
     blendAim: 0,
     blendPanic: 0,
+    blendStrafe: 0,
     recoil: 0,
+    weaponRecoilKick: 0,
     headYaw: 0,
     headPitch: 0,
     headBobY: 0,
     torsoPitch: 0,
     torsoYaw: 0,
+    torsoRoll: 0,
     pelvisYaw: 0,
     pelvisRoll: 0,
+    pelvisDropY: 0,
     shoulderYaw: 0,
+    shoulderPitch: 0,
     chestBreathScale: 1,
     leftLegZ: 0,
     rightLegZ: 0,
+    leftLegX: 0,
+    rightLegX: 0,
     leftKneeZ: 0,
     rightKneeZ: 0,
     leftArmZ: 0,
     rightArmZ: 0,
     leftArmX: 0,
     rightArmX: 0,
+    leftArmY: 0,
+    rightArmY: 0,
     leftElbowZ: 0,
     rightElbowZ: 0,
+    weaponKickBack: 0,
+    weaponPitchKick: 0,
+    slideBlowback: 0,
+    pumpOffset: 0,
+    equipTimer: 0,
+    pumpCycleTimer: 0,
+    muzzleFlashTimer: 0,
+    muzzleFlashScale: 0,
+    meleeTrailOpacity: 0,
+    comboParity: 0,
+    prevShootTimer: 0,
+    prevMeleeTimer: 0,
+    lastWeaponId: '',
     bodyBobY: 0,
     bodyElevY: 0,
     bodyPitch: 0,
     bodyRoll: 0,
     dodgeSpinPhase: 0,
     activeGlbClipName: '',
+    kinematics: createLocomotionKinematicsState(),
   };
 }
 
@@ -162,10 +382,14 @@ export function pickPedestrianIdleStyle(entityId: number): PedestrianIdleStyle {
  */
 export function computeGlbClipTimeScale(state: CharacterAnimState, speed: number): number {
   if (state === 'walk') {
-    return Math.max(0.55, Math.min(1.65, speed / 78));
+    const stride = computeNaturalStrideLength(speed);
+    const refRate = 78 / computeNaturalStrideLength(78);
+    return clamp((speed / stride) / refRate, 0.55, 1.65);
   }
   if (state === 'run' || state === 'sprint' || state === 'panic_flee') {
-    return Math.max(0.75, Math.min(1.85, speed / 155));
+    const stride = computeNaturalStrideLength(speed);
+    const refRate = 155 / computeNaturalStrideLength(155);
+    return clamp((speed / stride) / refRate, 0.75, 1.85);
   }
   return 1.0;
 }
@@ -200,70 +424,173 @@ function findMatchingGlbClip(
   return clips[0] ?? null;
 }
 
-function damp(current: number, target: number, lambda: number, dt: number): number {
-  return current + (target - current) * (1 - Math.exp(-lambda * dt));
-}
-
 /**
- * Pure kinematic blend-tree evaluation (mutates `data` in-place, zero GC).
+ * Pure layered kinematic & analytical two-bone leg IK evaluation (mutates `data` in-place, zero GC).
  */
 export function stepCharacterAnimation(
   data: CharacterAnimStateData,
   input: CharacterAnimInput
 ): CharacterAnimStateData {
-  const dt = Math.min(0.05, Math.max(0.004, input.dt));
+  const dt = clamp(input.dt, 0.004, 0.05);
   const nextState = resolveCharacterAnimState(input);
   data.state = nextState;
 
-  const moving =
-    input.speed > 12 &&
+  const layeredEnabled = input.layeredAnimEnabled !== false;
+  const footIkEnabled = layeredEnabled && input.footIkEnabled !== false;
+  const motionScale = input.reducedMotion ? 0.45 : 1.0;
+
+  const canMove =
     !input.isSeated &&
     !input.isFallen &&
-    nextState !== 'sleep_pavement';
-  const moveTarget = moving ? Math.min(1, input.speed / 165) : 0;
-  const aimTarget = input.shootAnimTimer > 0 ? 1 : 0;
+    !input.isDodging &&
+    nextState !== 'sleep_pavement' &&
+    nextState !== 'vault_jump';
+
+  const facingAngle = input.facingAngle ?? 0;
+  const vx = input.vx !== undefined ? input.vx : Math.cos(facingAngle) * input.speed;
+  const vy = input.vy !== undefined ? input.vy : Math.sin(facingAngle) * input.speed;
+
+  // ---------------------------------------------------------------------------
+  // LAYER 0: Lower-Body Locomotion State Machine + Stride-Matched Phase + Foot IK
+  // ---------------------------------------------------------------------------
+  let cycle: number;
+  let gait: LocomotionGait;
+  let isStrafing = false;
+  let strafeSpeed = 0;
+  let forwardSpeed = input.speed;
+  let forwardAccel = 0;
+  let turnRate = 0;
+  let turnInPlaceWeight = 0;
+
+  if (layeredEnabled) {
+    advanceLocomotionKinematics(data.kinematics, vx, vy, facingAngle, dt, canMove, VEL_SCRATCH);
+    gait = data.kinematics.gait;
+    data.gait = gait;
+    cycle = data.kinematics.stridePhase;
+    isStrafing = VEL_SCRATCH.isStrafing;
+    strafeSpeed = data.kinematics.smoothedStrafe;
+    forwardSpeed = data.kinematics.smoothedForward;
+    forwardAccel = data.kinematics.forwardAccel;
+    turnRate = data.kinematics.turnRate;
+    turnInPlaceWeight = clamp(data.kinematics.turnInPlaceTimer / 0.24, 0, 1);
+  } else {
+    gait =
+      !canMove || input.speed <= 12
+        ? 'idle'
+        : input.speed > 175
+          ? 'sprint'
+          : input.speed > 105
+            ? 'jog'
+            : 'walk';
+    data.gait = gait;
+    cycle = input.walkCycle * 1.48;
+  }
+
+  const moving =
+    canMove &&
+    (input.speed > 12 || (layeredEnabled && data.kinematics.smoothedSpeed > 12));
+  const effSpeed = layeredEnabled ? Math.max(input.speed, data.kinematics.smoothedSpeed) : input.speed;
+  const moveTarget = moving ? clamp(effSpeed / 165, 0, 1) : 0;
+  const aimTarget = input.shootAnimTimer > 0 || input.isAiming ? 1 : 0;
   const panicTarget = input.isPanicking ? 1 : 0;
+  const strafeTarget = isStrafing && moving ? clamp(Math.abs(strafeSpeed) / 120, 0, 1) : 0;
 
-  data.blendMove = damp(data.blendMove, moveTarget, 12, dt);
-  data.blendAim = damp(data.blendAim, aimTarget, 16, dt);
-  data.blendPanic = damp(data.blendPanic, panicTarget, 10, dt);
+  data.blendMove = dampValue(data.blendMove, moveTarget, 12, dt);
+  data.blendAim = dampValue(data.blendAim, aimTarget, 16, dt);
+  data.blendPanic = dampValue(data.blendPanic, panicTarget, 10, dt);
+  data.blendStrafe = dampValue(data.blendStrafe, strafeTarget, 12, dt);
 
-  const cycle = input.walkCycle * 1.48;
-  const strideAmp =
-    nextState === 'sprint'
-      ? 0.88
-      : nextState === 'run' || nextState === 'panic_flee'
-        ? 0.72
-        : 0.48;
-  const legSwing = Math.sin(cycle) * strideAmp * data.blendMove;
-  const strideBob = Math.abs(Math.cos(cycle)) * (nextState === 'sprint' ? 1.12 : 0.78) * data.blendMove;
+  let targetLeftLeg: number;
+  let targetRightLeg: number;
+  let targetLeftLegX = 0;
+  let targetRightLegX = 0;
+  let finalLeftKnee: number;
+  let finalRightKnee: number;
+  let targetPelvisDropY = 0;
+  let strideBob: number;
 
-  // Secondary knee bend on swing-through phase (prevents stiff straight-leg mannequin walk!)
-  const kneeAmp = nextState === 'sprint' ? 0.96 : nextState === 'run' ? 0.78 : 0.50;
-  const targetLeftKnee = -Math.max(0, -Math.cos(cycle)) * kneeAmp * data.blendMove;
-  const targetRightKnee = -Math.max(0, Math.cos(cycle)) * kneeAmp * data.blendMove;
+  if (footIkEnabled && canMove) {
+    computeFootPlantingPose(
+      cycle,
+      data.blendMove,
+      forwardSpeed,
+      strafeSpeed,
+      gait,
+      input.slopeForward ?? 0,
+      input.slopeRight ?? 0,
+      turnInPlaceWeight,
+      IK_SCRATCH,
+      FOOT_SCRATCH
+    );
+    targetLeftLeg = FOOT_SCRATCH.leftLegZ;
+    targetRightLeg = FOOT_SCRATCH.rightLegZ;
+    targetLeftLegX = FOOT_SCRATCH.leftLegX;
+    targetRightLegX = FOOT_SCRATCH.rightLegX;
+    finalLeftKnee = FOOT_SCRATCH.leftKneeZ;
+    finalRightKnee = FOOT_SCRATCH.rightKneeZ;
+    targetPelvisDropY = FOOT_SCRATCH.pelvisDropY;
+    const bobAmp = gait === 'sprint' ? 1.05 : gait === 'jog' ? 0.78 : 0.48;
+    strideBob = Math.abs(Math.cos(cycle)) * bobAmp * data.blendMove * motionScale;
+  } else {
+    // Lightweight single-pass trigonometric locomotion (Low / Software-GL / LOD1+ fallback)
+    const strideAmp =
+      nextState === 'sprint'
+        ? 0.88
+        : nextState === 'run' || nextState === 'panic_flee'
+          ? 0.72
+          : 0.48;
+    const legSwing = Math.sin(cycle) * strideAmp * data.blendMove;
+    const kneeAmp = nextState === 'sprint' ? 0.96 : nextState === 'run' ? 0.78 : 0.50;
+    targetLeftLeg = legSwing;
+    targetRightLeg = -legSwing;
+    finalLeftKnee = -Math.max(0, -Math.cos(cycle)) * kneeAmp * data.blendMove;
+    finalRightKnee = -Math.max(0, Math.cos(cycle)) * kneeAmp * data.blendMove;
+    strideBob =
+      Math.abs(Math.cos(cycle)) *
+      (nextState === 'sprint' ? 1.12 : 0.78) *
+      data.blendMove *
+      motionScale;
+  }
 
-  // Idle ambient breathing & subtle Madras pedestrian behaviors
+  // ---------------------------------------------------------------------------
+  // LAYER 1: Spine Dynamics, Breathing, Turn/Accel Lean & Head/Eye Look-At
+  // ---------------------------------------------------------------------------
   const idleStyle = pickPedestrianIdleStyle(input.entityId);
-  const idlePhase = input.worldTime * 2.25 + input.entityId * 1.37;
-  const idleBreathe = Math.sin(idlePhase) * 0.18 * (1 - data.blendMove);
-  const chestBreathScale = 1.0 + Math.sin(idlePhase) * 0.024 * (1 - data.blendMove * 0.5);
+  const breathRate = moving ? 3.2 : 2.15;
+  const idlePhase = input.worldTime * breathRate + input.entityId * 1.37;
+  const idleBreathe = Math.sin(idlePhase) * 0.19 * (1 - data.blendMove * 0.65);
+  const chestBreathScale =
+    1.0 + Math.sin(idlePhase) * (moving ? 0.028 : 0.024) * (1 - data.blendMove * 0.35);
 
-  let targetHeadYaw = Math.sin(input.worldTime * 0.85 + input.entityId * 2.1) * 0.24 * (1 - data.blendMove);
+  let targetHeadYaw =
+    Math.sin(input.worldTime * 0.85 + input.entityId * 2.1) * 0.24 * (1 - data.blendMove);
   let targetHeadPitch = 0;
+  let lookShoulderLead = 0;
+
+  if (layeredEnabled && (input.lookAtYawOffset !== undefined || input.lookAtPitchOffset !== undefined)) {
+    computeHeadAndEyeLookAt(
+      input.lookAtYawOffset ?? 0,
+      input.lookAtPitchOffset ?? 0,
+      effSpeed,
+      data.blendAim > 0.25,
+      LOOK_SCRATCH
+    );
+    targetHeadYaw = LOOK_SCRATCH.headYaw;
+    targetHeadPitch = LOOK_SCRATCH.headPitch;
+    lookShoulderLead = LOOK_SCRATCH.shoulderFollowYaw;
+  }
+
   let idleRightArm = 0;
   let idleLeftArm = 0;
-  let targetLeftArmX = 0.06; // subtle natural outward hang
+  let targetLeftArmX = 0.06;
   let targetRightArmX = -0.06;
 
   if (!moving && !input.isPanicking && input.shootAnimTimer <= 0 && !input.isSeated) {
     if (input.socialActivity === 'tea_sip') {
-      // Sipping hot Madras filter coffee / cutting chai at tea stall
       const sipWave = Math.max(0, Math.sin(input.worldTime * 1.6 + input.entityId));
       idleRightArm = 0.45 + sipWave * 0.72;
       targetHeadPitch = -sipWave * 0.16;
     } else if (input.socialActivity === 'queue') {
-      // Subtle impatient weight shift & looking down the road for the MTC bus
       targetHeadYaw = Math.sin(input.worldTime * 0.7 + input.entityId) * 0.52;
       idleLeftArm = 0.18;
     } else if (input.socialActivity === 'chat' || idleStyle === 'chat_nod') {
@@ -285,14 +612,50 @@ export function stepCharacterAnimation(
     targetHeadPitch = -0.12;
   }
 
-  // Locomotion & combat arms + natural elbow flexion
-  const walkLeftArm = -legSwing * 0.78 + idleLeftArm * (1 - data.blendMove);
-  const walkRightArm = legSwing * 0.78 + idleRightArm * (1 - data.blendMove);
+  // Dynamic turn banking, acceleration pitch lean & strafe roll
+  let accelPitch = 0;
+  let bankRoll = 0;
+  let strafeRoll = 0;
+  if (layeredEnabled && canMove) {
+    computeTurnAndAccelLean(forwardAccel, turnRate, effSpeed, strafeSpeed, LEAN_SCRATCH);
+    accelPitch = LEAN_SCRATCH.accelPitch * motionScale;
+    bankRoll = LEAN_SCRATCH.bankRoll * motionScale;
+    strafeRoll = LEAN_SCRATCH.strafeRoll * motionScale;
+  }
+
+  // Natural pelvis + shoulder counter-rotation + strafe hip angle
+  const legSwingScalar = Math.sin(cycle) * (gait === 'sprint' ? 0.85 : gait === 'jog' ? 0.68 : 0.48) * data.blendMove;
+  const strafePelvisBias = isStrafing ? clamp(strafeSpeed / 150, -1, 1) * 0.28 * data.blendStrafe : 0;
+  const idleWeightShiftRoll = !moving && canMove ? Math.sin(idlePhase * 0.45) * 0.032 : 0;
+  const targetPelvisYaw = moving
+    ? -Math.sin(cycle) * 0.17 * data.blendMove + strafePelvisBias
+    : turnInPlaceWeight * data.kinematics.turnInPlaceDir * 0.16;
+  const targetPelvisRoll = moving
+    ? Math.cos(cycle) * 0.058 * data.blendMove + strafeRoll * 0.5
+    : idleWeightShiftRoll;
+  let targetShoulderYaw =
+    (moving ? Math.sin(cycle) * 0.27 * data.blendMove - strafePelvisBias * 0.55 : 0) +
+    lookShoulderLead;
+
+  const baseForwardLean = moving ? -Math.min(0.25, effSpeed / 880) : 0;
+  let targetTorsoPitch = baseForwardLean + accelPitch;
+  let targetTorsoYaw = moving ? Math.sin(cycle) * 0.14 * data.blendMove : 0;
+  let targetTorsoRoll = bankRoll + strafeRoll;
+  let targetShoulderPitch = Math.sin(idlePhase) * 0.025 * (1 - data.blendMove * 0.5);
+
+  // ---------------------------------------------------------------------------
+  // LAYER 2: Additive Upper-Body Actions (Weapons, Recoil, Melee, Umbrella, Vehicle)
+  // ---------------------------------------------------------------------------
+  const armCounterAmp = gait === 'sprint' ? 0.92 : gait === 'jog' ? 0.78 : 0.66;
+  const walkLeftArm = -legSwingScalar * armCounterAmp + idleLeftArm * (1 - data.blendMove);
+  const walkRightArm = legSwingScalar * armCounterAmp + idleRightArm * (1 - data.blendMove);
 
   let targetLeftArm = walkLeftArm;
   let targetRightArm = walkRightArm;
-  let targetLeftElbow = 0.16 + Math.max(0, -Math.sin(cycle)) * 0.48 * data.blendMove;
-  let targetRightElbow = 0.16 + Math.max(0, Math.sin(cycle)) * 0.48 * data.blendMove;
+  let targetLeftElbow =
+    (gait === 'sprint' ? 0.62 : 0.18) + Math.max(0, -Math.sin(cycle)) * 0.46 * data.blendMove;
+  let targetRightElbow =
+    (gait === 'sprint' ? 0.62 : 0.18) + Math.max(0, Math.sin(cycle)) * 0.46 * data.blendMove;
 
   if (input.hasUmbrella) {
     targetLeftArm = 0.85;
@@ -307,82 +670,185 @@ export function stepCharacterAnimation(
     targetRightElbow = 0.58;
   }
 
-  if (input.meleeSwingTimer > 0) {
-    targetRightArm = 2.15 * Math.sin((input.meleeSwingTimer / 0.2) * Math.PI);
-    targetRightElbow = 0.48;
-    targetRightArmX = 0.28;
-  } else if (data.blendAim > 0.05) {
-    const recoilKick = input.shootAnimTimer > 0.08 ? 0.24 : 0;
-    targetRightArm = targetRightArm * (1 - data.blendAim) + (1.52 + recoilKick) * data.blendAim;
-    targetRightElbow = 0.18;
-    if (input.twoHandedWeapon) {
-      // Authentic two-handed rifle / pump-shotgun / SMG support grip
-      targetLeftArm = targetLeftArm * (1 - data.blendAim) + (1.36 + recoilKick * 0.7) * data.blendAim;
-      targetLeftElbow = 0.55;
-      targetLeftArmX = -0.34 * data.blendAim;
+  // Spring-damped weapon recoil impulse, equip draw, slide blowback, shotgun pump & muzzle flash
+  const curWeapon = input.weaponId ?? (input.twoHandedWeapon ? 'shotgun' : 'fists');
+  if (curWeapon !== data.lastWeaponId) {
+    if (data.lastWeaponId !== '' && curWeapon !== 'fists') {
+      data.equipTimer = 0.24;
     }
-  } else if (input.twoHandedWeapon && !input.isSeated && !input.isFallen && !input.isDodging) {
-    // Low-ready tactical carry for shotgun/SMG when not actively firing
-    targetRightArm = targetRightArm * 0.35 + 0.62;
-    targetRightElbow = 0.65;
-    targetLeftArm = targetLeftArm * 0.35 + 0.52;
+    data.lastWeaponId = curWeapon;
+    data.pumpCycleTimer = 0;
+  }
+  data.equipTimer = Math.max(0, data.equipTimer - dt);
+  data.pumpCycleTimer = Math.max(0, data.pumpCycleTimer - dt);
+  data.muzzleFlashTimer = Math.max(0, data.muzzleFlashTimer - dt);
+
+  // Detect fresh shot trigger (shootAnimTimer rising edge)
+  const freshShot = input.shootAnimTimer > data.prevShootTimer + 0.025;
+  if (freshShot) {
+    data.muzzleFlashTimer = 0.055;
+    if (curWeapon === 'shotgun') {
+      data.pumpCycleTimer = 0.34;
+    }
+  }
+  data.prevShootTimer = input.shootAnimTimer;
+
+  // Detect fresh melee strike to alternate forehand/backhand combo swings fluidly
+  if (input.meleeSwingTimer > data.prevMeleeTimer + 0.025) {
+    data.comboParity = data.comboParity === 0 ? 1 : 0;
+  }
+  data.prevMeleeTimer = input.meleeSwingTimer;
+
+  const recoilTarget = input.shootAnimTimer > 0.065 ? 1.0 : 0.0;
+  data.recoil = dampValue(data.recoil, recoilTarget, recoilTarget > 0 ? 38 : 13, dt);
+  const weaponRecoilKick = data.recoil * (input.twoHandedWeapon ? 0.36 : 0.24);
+
+  evaluateWeaponKinematics(
+    curWeapon,
+    data.recoil,
+    data.pumpCycleTimer,
+    data.equipTimer,
+    data.muzzleFlashTimer,
+    input.meleeSwingTimer,
+    WEAPON_KIN_SCRATCH
+  );
+
+  const isMeleeWeapon = curWeapon === 'pipe' || curWeapon === 'fists';
+  const isThrownWeapon = curWeapon === 'molotov' || curWeapon === 'grenade';
+  let targetLeftArmY = 0;
+  let targetRightArmY = 0;
+  const pumpPullRatio = WEAPON_KIN_SCRATCH.pumpOffset / 2.55;
+
+  if (input.meleeSwingTimer > 0) {
+    // Alternating fluid forehand / backhand combo arc with shoulder sweep & follow-through
+    const u = clamp(1 - input.meleeSwingTimer / 0.2, 0, 1);
+    const swingArc = Math.sin(u * Math.PI);
+    const sweep = (u - 0.5) * 2; // -1 windup -> +1 follow-through
+    const dirSign = data.comboParity === 0 ? 1 : -1;
+    targetRightArm = 1.65 + swingArc * 0.65;
+    targetRightElbow = 0.34 + (1 - swingArc) * 0.42;
+    targetRightArmX = 0.26 * dirSign;
+    targetRightArmY = sweep * 0.85 * dirSign;
+    targetLeftArm = -0.32 * swingArc + 0.38;
     targetLeftElbow = 0.72;
-    targetLeftArmX = -0.24;
+    targetLeftArmY = -0.25 * dirSign;
+  } else if (data.blendAim > 0.05) {
+    const w = data.blendAim;
+    if (isThrownWeapon) {
+      targetRightArm = targetRightArm * (1 - w) + (2.08 - weaponRecoilKick) * w;
+      targetRightElbow = 0.64;
+      targetRightArmY = -0.18 * w;
+      targetLeftArm = targetLeftArm * (1 - w) + 0.56 * w;
+      targetLeftArmY = 0.16 * w;
+    } else {
+      const equipDip = input.shootAnimTimer > 0.01 ? 0 : WEAPON_KIN_SCRATCH.equipDipRad;
+      targetRightArm = targetRightArm * (1 - w) + (1.46 + weaponRecoilKick * 0.85 - equipDip) * w;
+      targetRightElbow = 0.12 + weaponRecoilKick * 0.34 + equipDip * 0.35;
+      targetShoulderPitch += weaponRecoilKick * 0.42 * w;
+      if (input.twoHandedWeapon) {
+        // Two-handed shotgun / SMG shouldered tactical grip with left arm tracking pump forend!
+        const pumpElbowPull = pumpPullRatio * 0.46;
+        const pumpShoulderPull = pumpPullRatio * 0.24;
+        targetRightArmY = 0.14 * w;
+        targetRightArmX = -0.1 * w;
+        targetLeftArm =
+          targetLeftArm * (1 - w) + (1.36 + weaponRecoilKick * 0.65 - pumpShoulderPull - equipDip * 0.5) * w;
+        targetLeftElbow = 0.48 + pumpElbowPull;
+        targetLeftArmX = -0.34 * w;
+        targetLeftArmY = -(0.54 + pumpPullRatio * 0.08) * w;
+        targetShoulderYaw -= 0.18 * w; // slight athletic blading
+      } else {
+        // Authentic two-handed Weaver/isosceles support-hand pistol grip
+        targetRightArmY = 0.18 * w;
+        targetLeftArm = targetLeftArm * (1 - w) + (1.32 + weaponRecoilKick * 0.42 - equipDip * 0.45) * w;
+        targetLeftElbow = 0.34;
+        targetLeftArmX = -0.26 * w;
+        targetLeftArmY = -0.44 * w;
+      }
+    }
+  } else if (input.twoHandedWeapon && canMove) {
+    // Low-ready tactical carry for shotgun/SMG with both hands cradling receiver & forend
+    const equipDip = WEAPON_KIN_SCRATCH.equipDipRad;
+    const strideSway = Math.sin(cycle) * 0.08 * data.blendMove;
+    targetRightArm = 0.56 + strideSway - equipDip * 0.5;
+    targetRightElbow = 0.72;
+    targetRightArmY = 0.16;
+    targetLeftArm = 0.54 - strideSway * 0.6;
+    targetLeftElbow = 0.82;
+    targetLeftArmX = -0.28;
+    targetLeftArmY = -0.48;
+  } else if (curWeapon === 'pipe' && canMove && !input.isPanicking) {
+    // Distinct iron pipe carry at side-ready with natural arm swing
+    targetRightArm = targetRightArm * 0.45 + 0.38 - WEAPON_KIN_SCRATCH.equipDipRad * 0.5;
+    targetRightElbow = 0.52;
+    targetRightArmX = -0.1;
+  } else if (!isMeleeWeapon && curWeapon !== 'fists' && canMove && !input.isPanicking) {
+    // Pistol / throwable low-ready carry
+    targetRightArm = targetRightArm * 0.45 + 0.32 - WEAPON_KIN_SCRATCH.equipDipRad * 0.5;
+    targetRightElbow = 0.48;
   }
 
-  // Natural human pelvis + shoulder counter-rotation + lateral hip sway during walk/run
-  const targetPelvisYaw = moving ? -Math.sin(cycle) * 0.16 * data.blendMove : 0;
-  const targetPelvisRoll = moving ? Math.cos(cycle) * 0.055 * data.blendMove : 0;
-  let targetShoulderYaw = moving ? Math.sin(cycle) * 0.26 * data.blendMove : 0;
+  // Brief vehicle step-out / door-reach upper-body pose
+  if ((input.vehicleInteractTimer ?? 0) > 0.01 && canMove) {
+    const reachW = clamp((input.vehicleInteractTimer ?? 0) / 0.25, 0, 1);
+    targetLeftArm = targetLeftArm * (1 - reachW) + 1.05 * reachW;
+    targetLeftElbow = 0.45;
+    targetLeftArmY = -0.22 * reachW;
+    targetTorsoYaw += 0.22 * reachW;
+  }
 
-  let targetTorsoPitch = moving ? -Math.min(0.24, input.speed / 920) : 0;
-  let targetTorsoYaw = moving ? Math.sin(cycle) * 0.14 * data.blendMove : 0;
   let targetBodyElev = input.airHeight ? Math.min(28, input.airHeight) : 0;
   let targetBodyPitch = 0;
-  let targetBodyRoll = 0;
-  let targetLeftLeg = legSwing;
-  let targetRightLeg = -legSwing;
-  let finalLeftKnee = targetLeftKnee;
-  let finalRightKnee = targetRightKnee;
+  let targetBodyRoll = bankRoll * 0.35;
 
+  // Full-body override states (dodge roll, fall, sleep, vault, stagger, drive)
   if (input.isDodging) {
-    // Smooth 360-degree tucked tactical combat roll
     data.dodgeSpinPhase += dt * 15.5;
     targetBodyPitch = -Math.min(Math.PI * 2, data.dodgeSpinPhase);
     targetTorsoPitch = -0.55;
     targetBodyElev = 2.8 + Math.sin(Math.min(Math.PI, data.dodgeSpinPhase * 0.5)) * 2.4;
+    targetPelvisDropY = 0;
     targetLeftLeg = 1.1;
     targetRightLeg = 0.9;
+    targetLeftLegX = 0;
+    targetRightLegX = 0;
     finalLeftKnee = -1.35;
     finalRightKnee = -1.25;
   } else {
     data.dodgeSpinPhase = 0;
     if (nextState === 'fall') {
-      // Ragdoll-lite death slump onto pavement
       targetBodyPitch = -Math.PI * 0.48;
       targetBodyRoll = (input.entityId % 2 === 0 ? 1 : -1) * 0.26;
       targetBodyElev = -9.6;
+      targetPelvisDropY = 0;
       targetLeftArm = 0.45;
       targetRightArm = -0.35;
       targetLeftLeg = 0.22;
       targetRightLeg = -0.18;
+      targetLeftLegX = 0;
+      targetRightLegX = 0;
       finalLeftKnee = -0.45;
       finalRightKnee = -0.32;
     } else if (nextState === 'sleep_pavement') {
-      // Pavement night sleeper curled on side
       targetBodyPitch = Math.PI * 0.48;
       targetBodyRoll = 0.85;
       targetBodyElev = -9.8;
+      targetPelvisDropY = 0;
       targetLeftLeg = 0.85;
       targetRightLeg = 0.72;
+      targetLeftLegX = 0;
+      targetRightLegX = 0;
       finalLeftKnee = -1.1;
       finalRightKnee = -0.95;
       targetLeftArm = 0.6;
       targetRightArm = 0.45;
     } else if (nextState === 'vault_jump') {
       targetTorsoPitch = -0.25;
+      targetPelvisDropY = 0;
       targetLeftLeg = 0.85;
       targetRightLeg = -0.45;
+      targetLeftLegX = 0;
+      targetRightLegX = 0;
       finalLeftKnee = -0.95;
       finalRightKnee = -0.65;
       targetLeftArm = -0.65;
@@ -399,36 +865,54 @@ export function stepCharacterAnimation(
       targetLeftElbow = 0.55;
       targetRightElbow = 0.55;
       targetBodyElev = -4.2;
+      targetPelvisDropY = 0;
       targetLeftLeg = 1.35;
       targetRightLeg = 1.35;
+      targetLeftLegX = 0;
+      targetRightLegX = 0;
       finalLeftKnee = -1.35;
       finalRightKnee = -1.35;
     }
   }
 
-  data.leftLegZ = damp(data.leftLegZ, targetLeftLeg, 18, dt);
-  data.rightLegZ = damp(data.rightLegZ, targetRightLeg, 18, dt);
-  data.leftKneeZ = damp(data.leftKneeZ, finalLeftKnee, 18, dt);
-  data.rightKneeZ = damp(data.rightKneeZ, finalRightKnee, 18, dt);
-  data.leftArmZ = damp(data.leftArmZ, targetLeftArm, 16, dt);
-  data.rightArmZ = damp(data.rightArmZ, targetRightArm, 18, dt);
-  data.leftArmX = damp(data.leftArmX, targetLeftArmX, 14, dt);
-  data.rightArmX = damp(data.rightArmX, targetRightArmX, 14, dt);
-  data.leftElbowZ = damp(data.leftElbowZ, targetLeftElbow, 16, dt);
-  data.rightElbowZ = damp(data.rightElbowZ, targetRightElbow, 16, dt);
-  data.pelvisYaw = damp(data.pelvisYaw, targetPelvisYaw, 15, dt);
-  data.pelvisRoll = damp(data.pelvisRoll, targetPelvisRoll, 15, dt);
-  data.shoulderYaw = damp(data.shoulderYaw, targetShoulderYaw, 15, dt);
-  data.torsoPitch = damp(data.torsoPitch, targetTorsoPitch, 14, dt);
-  data.torsoYaw = damp(data.torsoYaw, targetTorsoYaw, 14, dt);
-  data.headYaw = damp(data.headYaw, targetHeadYaw, 10, dt);
-  data.headPitch = damp(data.headPitch, targetHeadPitch, 10, dt);
-  data.headBobY = Math.sin(cycle * 2) * 0.16 * data.blendMove;
+  // Smooth exponential damping across all joint & weapon channels (zero pops between states)
+  data.leftLegZ = dampValue(data.leftLegZ, targetLeftLeg, 18, dt);
+  data.rightLegZ = dampValue(data.rightLegZ, targetRightLeg, 18, dt);
+  data.leftLegX = dampValue(data.leftLegX, targetLeftLegX, 16, dt);
+  data.rightLegX = dampValue(data.rightLegX, targetRightLegX, 16, dt);
+  data.leftKneeZ = dampValue(data.leftKneeZ, finalLeftKnee, 18, dt);
+  data.rightKneeZ = dampValue(data.rightKneeZ, finalRightKnee, 18, dt);
+  data.leftArmZ = dampValue(data.leftArmZ, targetLeftArm, 16, dt);
+  data.rightArmZ = dampValue(data.rightArmZ, targetRightArm, 18, dt);
+  data.leftArmX = dampValue(data.leftArmX, targetLeftArmX, 14, dt);
+  data.rightArmX = dampValue(data.rightArmX, targetRightArmX, 14, dt);
+  data.leftArmY = dampValue(data.leftArmY, targetLeftArmY, 16, dt);
+  data.rightArmY = dampValue(data.rightArmY, targetRightArmY, 18, dt);
+  data.leftElbowZ = dampValue(data.leftElbowZ, targetLeftElbow, 16, dt);
+  data.rightElbowZ = dampValue(data.rightElbowZ, targetRightElbow, 16, dt);
+  data.pelvisYaw = dampValue(data.pelvisYaw, targetPelvisYaw, 15, dt);
+  data.pelvisRoll = dampValue(data.pelvisRoll, targetPelvisRoll, 15, dt);
+  data.pelvisDropY = dampValue(data.pelvisDropY, targetPelvisDropY, 16, dt);
+  data.shoulderYaw = dampValue(data.shoulderYaw, targetShoulderYaw, 15, dt);
+  data.shoulderPitch = dampValue(data.shoulderPitch, targetShoulderPitch, 18, dt);
+  data.torsoPitch = dampValue(data.torsoPitch, targetTorsoPitch, 14, dt);
+  data.torsoYaw = dampValue(data.torsoYaw, targetTorsoYaw, 14, dt);
+  data.torsoRoll = dampValue(data.torsoRoll, targetTorsoRoll, 12, dt);
+  data.headYaw = dampValue(data.headYaw, targetHeadYaw, 11, dt);
+  data.headPitch = dampValue(data.headPitch, targetHeadPitch, 11, dt);
+  data.headBobY = Math.sin(cycle * 2) * 0.15 * data.blendMove * motionScale;
   data.chestBreathScale = chestBreathScale;
+  data.weaponRecoilKick = weaponRecoilKick;
+  data.weaponKickBack = dampValue(data.weaponKickBack, WEAPON_KIN_SCRATCH.weaponKickBack, 28, dt);
+  data.weaponPitchKick = dampValue(data.weaponPitchKick, WEAPON_KIN_SCRATCH.weaponPitchKick, 24, dt);
+  data.slideBlowback = dampValue(data.slideBlowback, WEAPON_KIN_SCRATCH.slideBlowback, 42, dt);
+  data.pumpOffset = dampValue(data.pumpOffset, WEAPON_KIN_SCRATCH.pumpOffset, 28, dt);
+  data.muzzleFlashScale = WEAPON_KIN_SCRATCH.muzzleFlashScale;
+  data.meleeTrailOpacity = WEAPON_KIN_SCRATCH.meleeTrailOpacity;
   data.bodyBobY = strideBob + idleBreathe;
-  data.bodyElevY = damp(data.bodyElevY, targetBodyElev, 16, dt);
-  data.bodyPitch = input.isDodging ? targetBodyPitch : damp(data.bodyPitch, targetBodyPitch, 14, dt);
-  data.bodyRoll = damp(data.bodyRoll, targetBodyRoll, 12, dt);
+  data.bodyElevY = dampValue(data.bodyElevY, targetBodyElev, 16, dt);
+  data.bodyPitch = input.isDodging ? targetBodyPitch : dampValue(data.bodyPitch, targetBodyPitch, 14, dt);
+  data.bodyRoll = dampValue(data.bodyRoll, targetBodyRoll, 12, dt);
 
   return data;
 }
@@ -450,49 +934,99 @@ export class CharacterAnimController {
 
     stepCharacterAnimation(data, input);
 
-    // 1. Skinned GLB AnimationMixer path (velocity-matched to avoid foot sliding)
+    // 1. Skinned GLB AnimationMixer path (smooth crossfade & velocity-matched timeScale)
     if (rig.isGlbReplaced && rig.glbMixer && rig.glbClips && rig.glbClips.length > 0) {
       const targetClip = findMatchingGlbClip(rig.glbClips, data.state);
       if (targetClip) {
         const nextAction = rig.glbMixer.clipAction(targetClip);
         const prevAction = this.activeActions.get(input.entityId);
         if (prevAction !== nextAction) {
+          const fadeSec =
+            data.state === 'aim_shoot' || data.state === 'melee_swing' || data.state === 'hit_stagger'
+              ? 0.12
+              : 0.2;
           nextAction.reset().setEffectiveWeight(1).play();
           if (prevAction) {
-            prevAction.crossFadeTo(nextAction, 0.18, false);
+            prevAction.crossFadeTo(nextAction, fadeSec, false);
           }
           this.activeActions.set(input.entityId, nextAction);
           data.activeGlbClipName = targetClip.name;
         }
         nextAction.timeScale = computeGlbClipTimeScale(data.state, input.speed);
       }
-      rig.glbMixer.update(Math.min(0.05, Math.max(0.004, input.dt)));
-      rig.bodyGroup.position.y = data.bodyElevY;
+      rig.glbMixer.update(clamp(input.dt, 0.004, 0.05));
+      rig.bodyGroup.position.y = data.bodyElevY + data.pelvisDropY * 0.5;
       rig.bodyGroup.rotation.z = data.bodyPitch;
       rig.bodyGroup.rotation.x = data.bodyRoll;
       return data;
     }
 
     // 2. Procedural 7.5-heads athletic anatomical rig path
+    rig.pelvisGroup.position.y = 11.4 + data.pelvisDropY + data.bodyBobY * 0.35;
     rig.pelvisGroup.rotation.y = data.pelvisYaw;
     rig.pelvisGroup.rotation.x = data.pelvisRoll;
     rig.leftLeg.rotation.z = data.leftLegZ;
     rig.rightLeg.rotation.z = data.rightLegZ;
+    rig.leftLeg.rotation.x = data.leftLegX;
+    rig.rightLeg.rotation.x = data.rightLegX;
     rig.leftKnee.rotation.z = data.leftKneeZ;
     rig.rightKnee.rotation.z = data.rightKneeZ;
 
-    rig.torsoGroup.position.y = 11.4 + data.bodyBobY;
+    rig.torsoGroup.position.y = 11.4 + data.pelvisDropY + data.bodyBobY;
     rig.torsoGroup.rotation.y = data.torsoYaw;
     rig.torsoGroup.rotation.z = data.torsoPitch;
+    rig.torsoGroup.rotation.x = data.torsoRoll;
     rig.torsoGroup.scale.set(data.chestBreathScale, 1, 1);
 
     rig.shoulderGroup.rotation.y = data.shoulderYaw;
+    rig.shoulderGroup.rotation.z = data.shoulderPitch;
     rig.leftArm.rotation.z = data.leftArmZ;
     rig.rightArm.rotation.z = data.rightArmZ;
     rig.leftArm.rotation.x = data.leftArmX;
     rig.rightArm.rotation.x = data.rightArmX;
+    rig.leftArm.rotation.y = data.leftArmY;
+    rig.rightArm.rotation.y = data.rightArmY;
     rig.leftElbow.rotation.z = data.leftElbowZ;
     rig.rightElbow.rotation.z = data.rightElbowZ;
+
+    // Weapon sits inside articulated rightHandSocket at local (0,0,0) -> apply recoil kickback & muzzle climb
+    const isHandParented = rig.weaponGroup.parent === rig.rightHandSocket;
+    rig.weaponGroup.position.x = (isHandParented ? 0 : 2.8) - data.weaponKickBack;
+    rig.weaponGroup.rotation.z = data.weaponPitchKick;
+
+    // Animate moving gun sub-parts: pistol top slide, SMG bolt, and shotgun wooden pump forend
+    if (rig.weaponSlideMesh) {
+      rig.weaponSlideMesh.position.x = 2.22 - data.slideBlowback;
+    }
+    if (rig.weaponSmgBoltMesh) {
+      rig.weaponSmgBoltMesh.position.x = 3.6 - data.slideBlowback;
+    }
+    if (rig.weaponShotgunPumpMesh) {
+      rig.weaponShotgunPumpMesh.position.x = 6.65 - data.pumpOffset;
+    }
+
+    // Dynamic 3D star-cone muzzle flash anchored directly to gun barrel tip
+    if (rig.weaponMuzzleFlash && rig.weaponMuzzleFlashMat) {
+      const showFlash = data.muzzleFlashScale > 0.02 && rig.weaponGroup.visible;
+      rig.weaponMuzzleFlash.visible = showFlash;
+      if (showFlash) {
+        const s = data.muzzleFlashScale;
+        rig.weaponMuzzleFlash.scale.set(s * 1.15, s, s);
+        rig.weaponMuzzleFlash.rotation.x = (input.worldTime * 47 + input.entityId * 1.7) % (Math.PI * 2);
+        rig.weaponMuzzleFlashMat.opacity = clamp(0.65 + s * 0.25, 0.4, 0.96);
+      }
+    }
+
+    // Translucent curved melee swing-arc trail on punches & iron pipe combos
+    if (rig.meleeTrailMesh && rig.meleeTrailMat) {
+      const showTrail = data.meleeTrailOpacity > 0.02;
+      rig.meleeTrailMesh.visible = showTrail;
+      if (showTrail) {
+        rig.meleeTrailMat.opacity = data.meleeTrailOpacity;
+        rig.meleeTrailMesh.scale.setScalar(data.lastWeaponId === 'pipe' ? 1.15 : 0.72);
+        rig.meleeTrailMesh.rotation.z = data.comboParity === 0 ? 0.2 : -0.2;
+      }
+    }
 
     rig.headGroup.position.y = 1.35 + data.headBobY;
     rig.headGroup.rotation.y = data.headYaw;

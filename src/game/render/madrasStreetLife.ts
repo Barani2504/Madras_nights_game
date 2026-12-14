@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../worldData';
 import { getGroundHeight } from '../world/terrainHeight';
 import { legacyToWorldX, legacyToWorldY } from '../world/worldCoords';
+import { CameraPropOccluder, patchCameraDitherFade } from './cameraOcclusion';
 
 /**
  * 1987 Madras Street Life & Animated Ambient Props (Phase 2.7 & 4.4)
@@ -20,6 +21,7 @@ export interface MadrasStreetLifeRig {
   kites: Array<{ mesh: THREE.Group; baseX: number; baseY: number; baseZ: number; phase: number }>;
   cowTails: Array<{ mesh: THREE.Object3D; phase: number }>;
   teaBulbMat: THREE.MeshStandardMaterial;
+  tallPropOccluders: CameraPropOccluder[];
   counts: {
     teaStalls: number;
     busStops: number;
@@ -53,12 +55,17 @@ export function buildMadrasStreetLife(
   const group = new THREE.Group();
   group.name = 'madras_street_life';
 
-  // Shared PBR materials
+  // Shared PBR materials (tall shelter/stall materials patched for Stage 2 camera dither-clip fade)
   const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b4426, roughness: 0.85, metalness: 0.04 }));
   const tinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x63717a, roughness: 0.56, metalness: 0.52 }));
   const brassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd4a446, roughness: 0.28, metalness: 0.86 }));
   const busBlueMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x1c4b75, roughness: 0.62, metalness: 0.18 }));
   const busYellowMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2b23b, roughness: 0.54, metalness: 0.1 }));
+  patchCameraDitherFade(woodMat);
+  patchCameraDitherFade(tinMat);
+  patchCameraDitherFade(busBlueMat);
+  patchCameraDitherFade(busYellowMat);
+  const tallPropOccluders: CameraPropOccluder[] = [];
   const teaBulbMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xfff0c4,
@@ -95,9 +102,11 @@ export function buildMadrasStreetLife(
     const tx = legacyToWorldX(rawX);
     const tz = legacyToWorldY(rawZ);
     if (!isSpotClearOfRoadsAndBuildings(tx, tz, 10)) continue;
+    const stallY = getGroundHeight(tx, tz) + 0.9;
     const stall = new THREE.Group();
-    stall.position.set(tx, getGroundHeight(tx, tz) + 0.9, tz);
+    stall.position.set(tx, stallY, tz);
     stall.rotation.y = rotY;
+    tallPropOccluders.push({ x: tx, y: stallY, z: tz, radius: 14, height: 22 });
 
     const counter = new THREE.Mesh(counterGeo, woodMat);
     counter.position.y = 5;
@@ -151,9 +160,11 @@ export function buildMadrasStreetLife(
     const bx = legacyToWorldX(rawX);
     const bz = legacyToWorldY(rawZ);
     if (!isSpotClearOfRoadsAndBuildings(bx, bz, 12)) continue;
+    const stopY = getGroundHeight(bx, bz) + 0.9;
     const stop = new THREE.Group();
-    stop.position.set(bx, getGroundHeight(bx, bz) + 0.9, bz);
+    stop.position.set(bx, stopY, bz);
     stop.rotation.y = rotY;
+    tallPropOccluders.push({ x: bx, y: stopY, z: bz, radius: 18, height: 22 });
 
     const back = new THREE.Mesh(busBackGeo, busBlueMat);
     back.position.set(0, 10, -6);
@@ -301,6 +312,7 @@ export function buildMadrasStreetLife(
     kites,
     cowTails,
     teaBulbMat,
+    tallPropOccluders,
     counts: { teaStalls, busStops, cows, kites: kites.length },
   };
 }

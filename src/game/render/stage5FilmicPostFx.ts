@@ -277,7 +277,7 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
 
   vec3 brightPass(vec3 c) {
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    float mask = smoothstep(0.76, 1.0, l);
+    float mask = smoothstep(0.86, 1.0, l);
     return c * mask;
   }
 
@@ -286,20 +286,21 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
     vec3 col = base.rgb;
 
     if (uLutParams.z > 0.5) {
-      // 1. Subtle 7-tap Horizontal Anamorphic Cinema Lens Streaks over bright headlights & neon
+      // 1. Subtle 7-tap Horizontal Anamorphic Cinema Lens Streaks with highlight roll-off
       float ana = uLutParams.y;
-      if (ana > 0.005) {
+      if (ana > 0.004) {
         vec3 streak = vec3(0.0);
-        float stepX = uTexel.x * 5.5;
+        float stepX = uTexel.x * 5.0;
         streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x - stepX * 3.0, 0.002, 0.998), vUv.y)).rgb) * 0.12;
         streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x - stepX * 2.0, 0.002, 0.998), vUv.y)).rgb) * 0.20;
         streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x - stepX * 1.0, 0.002, 0.998), vUv.y)).rgb) * 0.28;
         streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x + stepX * 1.0, 0.002, 0.998), vUv.y)).rgb) * 0.28;
         streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x + stepX * 2.0, 0.002, 0.998), vUv.y)).rgb) * 0.20;
         streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x + stepX * 3.0, 0.002, 0.998), vUv.y)).rgb) * 0.12;
-        // Cool-amber anamorphic glass tint (classic 1980s Panavision C-series flare)
-        vec3 flareTint = mix(vec3(0.78, 0.92, 1.12), vec3(1.10, 0.94, 0.78), uLutWeights.y);
-        col += streak * flareTint * (ana * 0.52);
+        // Cool-amber anamorphic glass tint with soft shoulder roll-off (preserves lamp color saturation)
+        vec3 flareTint = mix(vec3(0.78, 0.90, 1.08), vec3(1.08, 0.94, 0.78), uLutWeights.y);
+        vec3 softShoulder = vec3(1.0) - clamp(col, 0.0, 1.0) * 0.72;
+        col += streak * flareTint * (ana * 0.34) * softShoulder;
       }
 
       // 2. Blended 1987 Madras 3D Filmic Color Grading LUT

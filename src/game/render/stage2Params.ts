@@ -139,7 +139,7 @@ export function computeWetSsrParams(
 
   out.enabled = true;
   out.wetness = wet;
-  out.strength = Math.min(0.92, 0.16 + wet * 0.54 + night * wet * 0.18);
+  out.strength = Math.min(0.58, 0.10 + wet * 0.34 + night * wet * 0.14);
   out.puddleThreshold = Math.max(0.12, 0.72 - wet * 0.56);
   out.rainRippleAmp =
     weather === 'heavy_monsoon' ? 0.018 : weather === 'drizzle' ? 0.008 : 0.0;

@@ -4,6 +4,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { getAccessiblePalette } from '../accessibility';
 import type { CharacterSpriteVariant } from '../assets/palette';
 import { RenderWorldState, lerp, lerpAngle, normalizeAngle } from '../simTypes';
@@ -79,22 +80,38 @@ import {
 } from './entityLod';
 import { TextureBudgetManager } from './textureBudget';
 import {
-  CameraCollisionResult,
   ChaseCameraPose,
   computeChaseCameraPose,
   dampAngle,
   MAX_USER_PITCH_RAD,
   MIN_CAMERA_GROUND_CLEARANCE,
   MIN_USER_PITCH_RAD,
-  resolveCameraBuildingCollision,
+  SHOULDER_OFFSET_WU,
   ViceCameraPreset,
 } from './viceCamera';
 import {
   CameraJitterVec2,
+  CameraLookAheadVec2,
+  computeCameraRollLean,
   computeDynamicFov,
+  computeImpactShakeOffset,
+  computeMovementLookAhead,
   computeOrganicCameraJitter,
+  createCameraSpring3D,
   evaluateTitleFlyoverPose,
+  ImpactShakeSample,
+  resetCameraSpring3D,
+  stepCameraSpring3D,
 } from './cameraModes';
+import {
+  CameraPropOccluder,
+  CameraVehicleOccluder,
+  computeNearLargeObjectAdjust,
+  createCameraObstacleResult,
+  createNearLargeObjectAdjust,
+  resolveCameraObstacles,
+  updateSharedCameraDitherUniforms,
+} from './cameraOcclusion';
 import { CharacterAnimController } from './characterRig';
 import {
   buildMadrasStreetLife,
@@ -113,6 +130,7 @@ import {
   evaluateMonsoonLightning,
 } from './waterMonsoon';
 import { createModernPostFxPasses, ModernPostFxPasses } from './modernPostFx';
+import { EyeAdaptationController } from './postFxUtils';
 import { CsmShadowRig } from './csmShadows';
 import { MAX_REAL_POINT_LIGHTS, NightCityLightSystem } from './nightLightPool';
 import {
@@ -175,13 +193,23 @@ const _chasePose: ChaseCameraPose = {
   targetZ: 0,
   fov: 65,
 };
-const _safeEye: CameraCollisionResult = {
-  eyeX: 0,
-  eyeY: 32,
-  eyeZ: 0,
-  pullbackT: 1,
-};
+const _obstacleResult = createCameraObstacleResult();
+const _nearAdjust = createNearLargeObjectAdjust();
 const _camJitter: CameraJitterVec2 = { x: 0, y: 0 };
+const _lookAhead: CameraLookAheadVec2 = { x: 0, z: 0 };
+const _impactShake: ImpactShakeSample = { x: 0, y: 0, rollRad: 0 };
+const _vehOccluderPool: CameraVehicleOccluder[] = Array.from({ length: 24 }, () => ({
+  id: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  halfLength: 24,
+  halfWidth: 12,
+  height: 22,
+  yaw: 0,
+}));
+const _activeVehOccluders: CameraVehicleOccluder[] = [];
+const _activePropOccluders: CameraPropOccluder[] = [];
 const _pitchRollScratch: GroundPitchRoll = { pitch: 0, roll: 0 };
 
 const MAX_RAIN_STREAKS = 620;
@@ -277,6 +305,12 @@ export class ThreeRenderer implements Renderer {
   private readonly dynamicLights: THREE.PointLight[] = [];
   private readonly nightLights: NightCityLightSystem;
   private readonly irradianceScratch = createIrradianceScratch();
+  private readonly eyeAdaptation = new EyeAdaptationController();
+  private readonly eyeAdaptReadback = new Uint8Array(16 * 16 * 4);
+  private eyeAdaptTarget: THREE.WebGLRenderTarget | null = null;
+  private eyeAdaptMat: THREE.ShaderMaterial | null = null;
+  private eyeAdaptQuad: FullScreenQuad | null = null;
+  private lastSkyTargetExposure = 0.94;
   private madrasCity: MadrasCityAdditions | null = null;
   private activeQuality: QualityPresetSpec;
   private appliedQualityId = '';
@@ -314,6 +348,12 @@ export class ThreeRenderer implements Renderer {
   // Dynamic entity pools & realism kinematic controllers
   private readonly vehicleRigs = new Map<number, VehicleRig>();
   private readonly vehicleSuspension = new VehicleSuspensionController();
+  private readonly vehicleTyreStateScratch: {
+    steerAngle?: number;
+    handbrakeActive?: boolean;
+    tiresPopped?: boolean;
+    burnoutSpin?: number;
+  } = {};
   private readonly npcRigs = new Map<number, CharacterRig>();
   private readonly npcVariants = new Map<number, CharacterSpriteVariant>();
   private readonly charAnim = new CharacterAnimController();
@@ -345,14 +385,25 @@ export class ThreeRenderer implements Renderer {
   private readonly rainPositions: Float32Array;
   private readonly rainMat: THREE.LineBasicMaterial;
 
-  // GTA Vice City Third-Person Camera State
+  // Third-Person Chase Camera State (Stage 2: Spring Follow + Multi-Occluder Avoidance + Lean)
   private cameraYaw = 0;
+  private prevCameraYaw = 0;
   private userOrbitOffset = 0;
   private userPitchOffset = 0;
   private userOrbitHoldTimer = 0;
   private smoothedCollisionT = 1;
-  private currentEye = new THREE.Vector3(520, 34, 2820);
-  private currentTarget = new THREE.Vector3(520, 13, 2680);
+  private smoothedSideSlide = 0;
+  private smoothedLiftOffset = 0;
+  private smoothedNearExtraH = 0;
+  private smoothedNearShoulder = 0;
+  private smoothedAimBlend = 0;
+  private smoothedLookAheadX = 0;
+  private smoothedLookAheadZ = 0;
+  private smoothedRollLean = 0;
+  private readonly eyeSpring = createCameraSpring3D(520, 36, 2820);
+  private readonly targetSpring = createCameraSpring3D(520, 14, 2680);
+  private currentEye = new THREE.Vector3(520, 36, 2820);
+  private currentTarget = new THREE.Vector3(520, 14, 2680);
   private cameraInitialized = false;
   private prevMode: RenderWorldState['mode'] | null = null;
   private lastRenderTime = 0;
@@ -601,6 +652,13 @@ export class ThreeRenderer implements Renderer {
       proceduralPalms: PROCEDURAL_PALM_TREES,
       marinaBeachSlice: MARINA_BEACH_SLICE,
       windFoliageUniforms: this.windFoliageUniforms,
+      sharedRoadMaterials: {
+        roadMatH: this.materials.roadMatH,
+        roadMatV: this.materials.roadMatV,
+        curbMat: this.materials.curbMat,
+        seawallMat: this.materials.seawallMat,
+        crosswalkMat: this.materials.crosswalkMat,
+      },
       terrainSegments: this.activeQuality.terrainSegmentsPerChunk,
       loadRadius: this.activeQuality.chunkLoadRadius,
       hlodRadius: this.activeQuality.chunkHlodRadius,
@@ -644,9 +702,9 @@ export class ThreeRenderer implements Renderer {
         composer.addPass(renderPass);
         const bloom = new UnrealBloomPass(
           new THREE.Vector2(this.viewW, this.viewH),
-          0.36, // subtle cinematic HDR bloom strength
-          0.46, // soft glow spread
-          0.90  // only true HDR emissives (headlights, brake lights, neon, fires) bloom
+          0.18, // calibrated HDR bloom strength (preserves lamp color saturation)
+          0.36, // tight soft glow halo
+          1.20  // only true HDR emissives (headlights, sirens, neon, fires) bloom
         );
         bloom.enabled = this.activeQuality.bloomEnabled;
         composer.addPass(bloom);
@@ -657,6 +715,23 @@ export class ThreeRenderer implements Renderer {
         this.composer = composer;
         this.bloomPass = bloom;
         this.postFx = postFx;
+
+        // Lightweight 16x16 downsample RT for 16-bin log-luminance histogram Eye Adaptation
+        this.eyeAdaptTarget = new THREE.WebGLRenderTarget(16, 16, {
+          type: THREE.UnsignedByteType,
+          minFilter: THREE.LinearFilter,
+          magFilter: THREE.LinearFilter,
+          depthBuffer: false,
+          stencilBuffer: false,
+        });
+        this.eyeAdaptMat = new THREE.ShaderMaterial({
+          uniforms: { tDiffuse: { value: null } },
+          vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+          fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDiffuse, vUv); }',
+          depthTest: false,
+          depthWrite: false,
+        });
+        this.eyeAdaptQuad = new FullScreenQuad(this.eyeAdaptMat);
         this.renderer.compile(this.scene, this.camera);
 
         // Lazy-load Stage 2 (GTAO + Wet SSR), Stage 3 (Volumetric Fog + God Rays), and Stage 5 (Filmic Camera & 3D LUT)
@@ -938,7 +1013,21 @@ export class ThreeRenderer implements Renderer {
       })(),
       textureBudgetInfo: this.textureBudget.formatTelemetryLabel(),
       weatherInfo: `${this.lastWeatherLabel} · ${Math.round(this.lastCloudCover * 100)}% cld · ${Math.round(this.lastWetness * 100)}% wet · ${Math.round(this.lastWindKmh)}km/h`,
+      exposureInfo: `exp ${this.eyeAdaptation.state.currentExposure.toFixed(2)} (tgt ${this.eyeAdaptation.state.targetExposure.toFixed(2)}) · lum ${this.eyeAdaptation.state.avgLuminance.toFixed(2)}`,
     };
+  }
+
+  /**
+   * Captures the live WebGL2 framebuffer immediately as a PNG data URL.
+   * Caller should invoke immediately after `render(...)` in the same frame turn.
+   */
+  public captureCanvasPng(): string | null {
+    if (this.disposed) return null;
+    try {
+      return this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    }
   }
 
   private handleGlbAssetLoaded(assetId: string): void {
@@ -1211,7 +1300,7 @@ export class ThreeRenderer implements Renderer {
           // West & East crosswalks across horizontal road
           _dummy.position.set(vr.x - 16, getGroundHeight(vr.x - 16, iz) + 1.05, iz);
           _dummy.rotation.set(0, 0, 0);
-          _dummy.scale.set(1, hr.h / 96, 1);
+          _dummy.scale.set(1, 1, hr.h / 96);
           _dummy.updateMatrix();
           cwMatrices.push(_dummy.matrix.clone());
 
@@ -1222,7 +1311,7 @@ export class ThreeRenderer implements Renderer {
           // North & South crosswalks across vertical road
           _dummy.position.set(ix, getGroundHeight(ix, hr.y - 16) + 1.05, hr.y - 16);
           _dummy.rotation.set(0, Math.PI / 2, 0);
-          _dummy.scale.set(1, vr.w / 96, 1);
+          _dummy.scale.set(1, 1, vr.w / 96);
           _dummy.updateMatrix();
           cwMatrices.push(_dummy.matrix.clone());
 
@@ -2058,14 +2147,16 @@ export class ThreeRenderer implements Renderer {
     }
     if (this.lampLensMat) {
       const lampOn = Math.max(0, (env.nightLightStrength - 0.24) / 0.76);
-      this.lampLensMat.emissiveIntensity = lampOn * 2.2;
+      this.lampLensMat.emissiveIntensity = lampOn * 1.35;
     }
     if (this.bloomPass) {
       const nightGlow = Math.max(0, (env.nightLightStrength - 0.22) / 0.78);
-      // High threshold during daylight prevents sunlit clothing, cars, or wet asphalt from blooming white
-      this.bloomPass.threshold = 1.28 - nightGlow * 0.36;
+      // High daytime threshold prevents sunlit clothing, cars, or wet asphalt from blooming white;
+      // capped night strength keeps sirens & lamps as crisp coloured cores with soft halos.
+      this.bloomPass.threshold = 1.38 - nightGlow * 0.22;
+      this.bloomPass.radius = 0.36;
       this.bloomPass.strength =
-        (0.08 + nightGlow * 0.30) * this.activeQuality.bloomStrengthScale;
+        (0.04 + nightGlow * 0.18) * this.activeQuality.bloomStrengthScale;
     }
 
     // 2. Sync Realistic 3D Vehicles with Distance LODs, Suspension Pitch/Roll, Damage & RHD Drivers
@@ -2149,9 +2240,13 @@ export class ThreeRenderer implements Renderer {
       const targetDoorOpen = (v.doorOpenTimer ?? 0) > 0 ? Math.min(1, (v.doorOpenTimer ?? 0) * 2.2) : 0;
       rig.doorOpenAmount = (rig.doorOpenAmount ?? 0) + (targetDoorOpen - (rig.doorOpenAmount ?? 0)) * Math.min(1, dt * 11);
 
-      // Second-order spring-damper vehicle suspension (staggered cadence at LOD1/LOD2 for CPU savings)
+      // Second-order spring-damper vehicle suspension & physical tyre kinematics (staggered cadence at LOD1/LOD2)
       if (isPlayerVeh || shouldUpdateEntityAnimation(lod, this.renderFrameIndex, v.id)) {
         const dtScaled = lod === 0 ? dt : lod === 1 ? dt * 2 : dt * 4;
+        this.vehicleTyreStateScratch.steerAngle = v.steerAngle;
+        this.vehicleTyreStateScratch.handbrakeActive = v.handbrakeActive;
+        this.vehicleTyreStateScratch.tiresPopped = v.tiresPopped;
+        this.vehicleTyreStateScratch.burnoutSpin = v.burnoutSpin;
         this.vehicleSuspension.applyToRig(
           v.id,
           rig,
@@ -2162,12 +2257,13 @@ export class ThreeRenderer implements Renderer {
           air > 0.05,
           state.worldTime,
           env.nightLightStrength,
-          dtScaled
+          dtScaled,
+          this.vehicleTyreStateScratch
         );
       }
 
       const waveY = spec.isBoat ? evaluateGerstnerWave(vx, vy, state.worldTime).height * 0.85 : 0;
-      const baseElev = spec.isBoat ? -2.4 + waveY : getGroundHeight(vx, vy) + 0.92;
+      const baseElev = spec.isBoat ? -2.4 + waveY : getGroundHeight(vx, vy) + 0.06;
       const elev = baseElev + air * 52;
 
       rig.group.position.set(vx, elev, vy);
@@ -2218,7 +2314,7 @@ export class ThreeRenderer implements Renderer {
         rig.wakeMesh.scale.set(0.65 + Math.min(1.8, spd / 190), 1, 0.85 + Math.min(0.6, spd / 240));
       }
 
-      // Police siren strobe lights
+      // Police siren strobe lights (capped emissive & radius so sirens read as crisp colored lamp heads)
       if (v.isPolice && rig.sirenRedMat && rig.sirenBlueMat) {
         const activeSiren = state.wantedLevel > 0 || v.driverIsPlayer;
         const phase = reducedFlashing ? 0.5 : Math.sin(v.sirenPhase);
@@ -2226,10 +2322,10 @@ export class ThreeRenderer implements Renderer {
         const blueOn = activeSiren && (reducedFlashing || phase < 0);
         rig.sirenRedMat.color.setHex(redOn ? cbPalette.sirenPrimaryHex : 0x3b1018);
         rig.sirenRedMat.emissive.setHex(redOn ? cbPalette.sirenPrimaryHex : 0x000000);
-        rig.sirenRedMat.emissiveIntensity = redOn ? 2.8 : 0;
+        rig.sirenRedMat.emissiveIntensity = redOn ? 1.42 : 0;
         rig.sirenBlueMat.color.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x0b263b);
         rig.sirenBlueMat.emissive.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x000000);
-        rig.sirenBlueMat.emissiveIntensity = blueOn ? 2.8 : 0;
+        rig.sirenBlueMat.emissiveIntensity = blueOn ? 1.42 : 0;
 
         if (activeSiren && distSq < 760 * 760) {
           this.nightLights.pushDynamicLight(
@@ -2237,10 +2333,10 @@ export class ThreeRenderer implements Renderer {
             elev + 29,
             vy,
             blueOn && !redOn ? cbPalette.sirenSecondaryHex : cbPalette.sirenPrimaryHex,
-            reducedFlashing ? 420 : 880,
-            265,
-            92,
-            28,
+            reducedFlashing ? 230 : 340,
+            195,
+            48,
+            11,
             3.4,
             'siren'
           );
@@ -2263,10 +2359,10 @@ export class ThreeRenderer implements Renderer {
             getGroundHeight(hlX, hlZ) + 18,
             hlZ,
             0xffecc2,
-            680 * env.nightLightStrength,
-            250,
-            84,
-            20,
+            440 * env.nightLightStrength,
+            210,
+            56,
+            13,
             3.2,
             'headlight'
           );
@@ -2362,12 +2458,37 @@ export class ThreeRenderer implements Renderer {
       }
 
       const nGround = getGroundHeight(nx, ny);
-      rig.group.position.set(nx, nGround + 0.9, ny);
+      rig.group.position.set(nx, nGround + 0.08, ny);
       rig.group.rotation.y = -nAngle;
 
       if (isMissionKeyNpc || shouldUpdateEntityAnimation(npcLod, this.renderFrameIndex, npc.id)) {
         const moveSpd = Math.hypot(npc.vx, npc.vy);
         const dtScaled = npcLod === 0 ? dt : npcLod === 1 ? dt * 2 : dt * 4;
+        const layeredAnim = this.activeQuality.layeredCharAnimEnabled && npcLod <= 1;
+        const useFootIk = this.activeQuality.footIkEnabled && npcLod === 0;
+        let slopeForward = 0;
+        let slopeRight = 0;
+        if (useFootIk) {
+          const cf = Math.cos(nAngle);
+          const sf = Math.sin(nAngle);
+          const hFwd = getGroundHeight(nx + cf * 5, ny + sf * 5);
+          const hBack = getGroundHeight(nx - cf * 5, ny - sf * 5);
+          const hRight = getGroundHeight(nx - sf * 3, ny + cf * 3);
+          const hLeft = getGroundHeight(nx + sf * 3, ny - cf * 3);
+          slopeForward = (hFwd - hBack) / 10;
+          slopeRight = (hRight - hLeft) / 6;
+        }
+        // Subtle LOD0 NPC head look-at toward Kai when nearby and not panicking
+        let npcLookYaw: number | undefined;
+        if (layeredAnim && npcLod === 0 && npcDistSq < 185 * 185 && npc.pedState !== 'flee') {
+          const toPlayerAngle = Math.atan2(py - ny, px - nx);
+          let diff = toPlayerAngle - nAngle;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          if (Math.abs(diff) < 1.35) {
+            npcLookYaw = -diff; // rig +Y yaw turns left for positive angle
+          }
+        }
         this.charAnim.applyToRig(rig, {
           speed: moveSpd,
           walkCycle: npc.walkCycle ?? state.worldTime * 8,
@@ -2381,7 +2502,17 @@ export class ThreeRenderer implements Renderer {
           isCallingPolice: npc.pedState === 'call_police',
           hasUmbrella: Boolean(npc.hasUmbrella),
           twoHandedWeapon: npc.weapon === 'shotgun' || npc.weapon === 'smg',
+          weaponId: npc.weapon,
           socialActivity: npc.socialActivity,
+          vx: npc.vx,
+          vy: npc.vy,
+          facingAngle: nAngle,
+          lookAtYawOffset: npcLookYaw,
+          slopeForward,
+          slopeRight,
+          footIkEnabled: useFootIk,
+          layeredAnimEnabled: layeredAnim,
+          reducedMotion: state.settings.screenShake === false || Boolean(state.settings.reducedFlashing),
           dt: dtScaled,
         });
       }
@@ -2471,11 +2602,35 @@ export class ThreeRenderer implements Renderer {
       this.interiors.sync(state.activeInterior ?? null);
       this.playerRig.group.visible = true;
       const pGroundY = state.activeInterior ? 0.0 : getGroundHeight(px, py);
-      this.playerRig.group.position.set(px, pGroundY + 0.9, py);
+      this.playerRig.group.position.set(px, pGroundY + 0.08, py);
       this.playerRig.group.rotation.y = -pAngle;
 
       const pSpd = Math.hypot(p.vx, p.vy);
       const dodging = (p.dodgeTimer ?? 0) > 0;
+      const pLayered = this.activeQuality.layeredCharAnimEnabled;
+      const pFootIk = this.activeQuality.footIkEnabled && !state.activeInterior;
+
+      let pSlopeFwd = 0;
+      let pSlopeRight = 0;
+      if (pFootIk) {
+        const cf = Math.cos(pAngle);
+        const sf = Math.sin(pAngle);
+        const hFwd = getGroundHeight(px + cf * 5, py + sf * 5);
+        const hBack = getGroundHeight(px - cf * 5, py - sf * 5);
+        const hRight = getGroundHeight(px - sf * 3, py + cf * 3);
+        const hLeft = getGroundHeight(px + sf * 3, py - cf * 3);
+        pSlopeFwd = (hFwd - hBack) / 10;
+        pSlopeRight = (hRight - hLeft) / 6;
+      }
+
+      // Look-at yaw: Kai naturally glances along the camera aim direction (e.g. when orbiting or aiming)
+      const camYaw = this.getCameraYaw();
+      let pLookDiff = camYaw - pAngle;
+      while (pLookDiff > Math.PI) pLookDiff -= Math.PI * 2;
+      while (pLookDiff < -Math.PI) pLookDiff += Math.PI * 2;
+      const pLookYaw = -pLookDiff;
+      const pLookPitch = -this.userPitchOffset * 0.45;
+
       this.charAnim.applyToRig(this.playerRig, {
         speed: pSpd,
         walkCycle: p.walkCycle,
@@ -2489,6 +2644,19 @@ export class ThreeRenderer implements Renderer {
         isCallingPolice: false,
         hasUmbrella: false,
         twoHandedWeapon: p.weapon === 'shotgun' || p.weapon === 'smg',
+        weaponId: p.weapon,
+        isAiming: Boolean(p.isAiming),
+        vehicleInteractTimer: p.vehicleInteractTimer ?? 0,
+        vx: p.vx,
+        vy: p.vy,
+        facingAngle: pAngle,
+        lookAtYawOffset: pLookYaw,
+        lookAtPitchOffset: pLookPitch,
+        slopeForward: pSlopeFwd,
+        slopeRight: pSlopeRight,
+        footIkEnabled: pFootIk,
+        layeredAnimEnabled: pLayered,
+        reducedMotion: state.settings.screenShake === false || Boolean(state.settings.reducedFlashing),
         dt,
       });
 
@@ -2528,7 +2696,7 @@ export class ThreeRenderer implements Renderer {
     }
     for (const ns of this.neonSignMats) {
       const flicker = reducedFlashing ? 1.0 : 0.92 + Math.sin(state.worldTime * 7.5 + ns.seed) * 0.08;
-      ns.mat.emissiveIntensity = (0.45 + env.nightLightStrength * 1.45) * flicker;
+      ns.mat.emissiveIntensity = (0.30 + env.nightLightStrength * 0.85) * flicker;
     }
     if (this.lighthouseRig) {
       this.lighthouseRig.beamPivot.rotation.y = -state.worldTime * 0.62;
@@ -2908,7 +3076,9 @@ export class ThreeRenderer implements Renderer {
             this.stage3LightScreenScratch,
             this.lastSunDirX,
             this.lastSunDirY,
-            this.lastSunDirZ
+            this.lastSunDirZ,
+            this.fog.color.getHex(),
+            state.worldTime
           );
         }
         if (this.stage5Pass) {
@@ -2937,6 +3107,37 @@ export class ThreeRenderer implements Renderer {
         }
         this.postFx?.update(state.worldTime, playerVehSpeedRatio, reducedFlashing);
         this.composer.render();
+
+        // Sample a tiny 16x16 downsample every 6 frames for 16-bin histogram Eye Adaptation
+        if (
+          this.eyeAdaptTarget &&
+          this.eyeAdaptMat &&
+          this.eyeAdaptQuad &&
+          (this.renderFrameIndex % 6 === 0)
+        ) {
+          const srcTex = this.composer.readBuffer?.texture;
+          if (srcTex) {
+            const prevTarget = this.renderer.getRenderTarget();
+            this.eyeAdaptMat.uniforms.tDiffuse.value = srcTex;
+            this.renderer.setRenderTarget(this.eyeAdaptTarget);
+            this.eyeAdaptQuad.render(this.renderer);
+            this.renderer.readRenderTargetPixels(
+              this.eyeAdaptTarget,
+              0,
+              0,
+              16,
+              16,
+              this.eyeAdaptReadback
+            );
+            this.renderer.setRenderTarget(prevTarget);
+            this.eyeAdaptation.ingestRgba8Grid(
+              this.eyeAdaptReadback,
+              16,
+              16,
+              this.lastSkyTargetExposure
+            );
+          }
+        }
         return;
       } catch (err) {
         console.error('[ThreeRenderer] EffectComposer render failed, switching to direct 3D render:', err);
@@ -2988,13 +3189,17 @@ export class ThreeRenderer implements Renderer {
       (0.00016 + (1 - dayClarity) * 0.00016) +
       humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
 
-    // Auto-exposure eye adaptation
-    this.renderer.toneMappingExposure = THREE.MathUtils.damp(
-      this.renderer.toneMappingExposure,
-      skyState.exposure,
-      2.5,
-      dt
-    );
+    // Histogram-based Eye Adaptation with sane [0.68..1.14] bounds
+    this.lastSkyTargetExposure = skyState.exposure;
+    if (!this.composer || this.isSoftwareGl || !this.eyeAdaptTarget) {
+      this.eyeAdaptation.ingestAnalytical(
+        skyState.solar.daylight,
+        env.wetness,
+        this.lastActiveLightCount,
+        skyState.exposure
+      );
+    }
+    this.renderer.toneMappingExposure = this.eyeAdaptation.step(dt);
 
     const focusX =
       state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
@@ -3114,15 +3319,17 @@ export class ThreeRenderer implements Renderer {
     playerVehVx: number,
     playerVehVy: number
   ): void {
-    const shakeAmt = state.settings.screenShake === false ? 0 : state.cam.shake;
-    const shakeX = shakeAmt > 0 ? Math.sin(state.worldTime * 97.3) * shakeAmt * 0.45 : 0;
-    const shakeY = shakeAmt > 0 ? Math.cos(state.worldTime * 83.7) * shakeAmt * 0.35 : 0;
+    const reducedMotion = state.settings.screenShake === false;
 
     if (state.benchmarkPose) {
       const bp = state.benchmarkPose;
+      updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
+      this.camera.up.set(0, 1, 0);
       this.camera.position.set(bp.eyeX, bp.eyeY, bp.eyeZ);
       this.currentEye.set(bp.eyeX, bp.eyeY, bp.eyeZ);
       this.currentTarget.set(bp.targetX, bp.targetY, bp.targetZ);
+      resetCameraSpring3D(this.eyeSpring, bp.eyeX, bp.eyeY, bp.eyeZ);
+      resetCameraSpring3D(this.targetSpring, bp.targetX, bp.targetY, bp.targetZ);
       if (Math.abs(this.camera.fov - bp.fov) > 0.01) {
         this.camera.fov = bp.fov;
         this.camera.updateProjectionMatrix();
@@ -3135,6 +3342,8 @@ export class ThreeRenderer implements Renderer {
 
     if (state.mode === 'TITLE_DEMO') {
       const fly = evaluateTitleFlyoverPose(state.worldTime);
+      updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
+      this.camera.up.set(0, 1, 0);
       _v1.set(fly.eyeX, fly.eyeY, fly.eyeZ);
       _v2.set(fly.targetX, fly.targetY, fly.targetZ);
       this.camera.position.lerp(_v1, this.cameraInitialized ? 1 - Math.exp(-3.2 * dt) : 1);
@@ -3152,6 +3361,8 @@ export class ThreeRenderer implements Renderer {
       const cz = lerp(state.cam.prevY, state.cam.y, alpha);
       const cGround = getGroundHeight(cx, cz);
       const sweep = Math.sin(state.worldTime * 0.3) * 0.55;
+      updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
+      this.camera.up.set(0, 1, 0);
       _v1.set(cx + Math.cos(sweep + 1.1) * 155, cGround + 58, cz + Math.sin(sweep + 1.1) * 155);
       _v2.set(cx, cGround + 22, cz);
       this.camera.position.lerp(_v1, this.cameraInitialized ? 1 - Math.exp(-4.0 * dt) : 1);
@@ -3164,7 +3375,7 @@ export class ThreeRenderer implements Renderer {
       return;
     }
 
-    // Active PLAYING mode — GTA Vice City Third-Person Behind-the-Back / Chase Camera
+    // Active PLAYING mode — Stage 2 Readable Third-Person Chase Camera
     const inVehicle = state.player.vehicleId !== null;
     const preset: ViceCameraPreset = state.settings.cameraPreset ?? 'chase_close';
     const jumpedFar = Math.hypot(this.currentTarget.x - px, this.currentTarget.z - py) > 650;
@@ -3180,6 +3391,14 @@ export class ThreeRenderer implements Renderer {
       this.userPitchOffset = 0;
       this.userOrbitHoldTimer = 0;
       this.smoothedCollisionT = 1;
+      this.smoothedSideSlide = 0;
+      this.smoothedLiftOffset = 0;
+      this.smoothedNearExtraH = 0;
+      this.smoothedNearShoulder = 0;
+      this.smoothedAimBlend = 0;
+      this.smoothedLookAheadX = 0;
+      this.smoothedLookAheadZ = 0;
+      this.smoothedRollLean = 0;
     }
 
     if (this.userOrbitHoldTimer > 0) {
@@ -3187,6 +3406,9 @@ export class ThreeRenderer implements Renderer {
     }
 
     const footSpeed = Math.hypot(state.player.vx, state.player.vy);
+    const isAiming = !inVehicle && (state.player.shootAnimTimer ?? 0) > 0;
+    const isSprinting = !inVehicle && footSpeed > 152 && !isAiming;
+    const prevYaw = this.cameraYaw;
 
     if (inVehicle) {
       const speed = Math.hypot(playerVehVx, playerVehVy);
@@ -3194,19 +3416,16 @@ export class ThreeRenderer implements Renderer {
         playerVehVx * Math.cos(playerVehAngle) + playerVehVy * Math.sin(playerVehAngle);
       let desiredCarYaw = playerVehAngle;
       if (speed > 45 && forwardDot > 20) {
-        // Blend car nose with velocity vector (35%) so drifts swing naturally into view
         const velAngle = Math.atan2(playerVehVy, playerVehVx);
         desiredCarYaw = lerpAngle(playerVehAngle, velAngle, 0.35);
       }
 
-      // After 1.5 s with no manual orbit input, smoothly recenter behind the moving vehicle
       if (this.userOrbitHoldTimer <= 0 && speed > 18) {
         this.userOrbitOffset = dampAngle(this.userOrbitOffset, 0, 4.5, dt);
         this.userPitchOffset = THREE.MathUtils.damp(this.userPitchOffset, 0, 4.5, dt);
       }
 
       const targetYaw = normalizeAngle(desiredCarYaw + this.userOrbitOffset);
-      // 7.2 rad/s exponential yaw follow — responsive in tight Madras turns without snapping
       this.cameraYaw = this.cameraInitialized
         ? dampAngle(this.cameraYaw, targetYaw, 7.2, dt)
         : targetYaw;
@@ -3218,17 +3437,13 @@ export class ThreeRenderer implements Renderer {
         this.cameraYaw = lerpAngle(state.player.prevAngle, state.player.angle, alpha);
       }
 
-      // After 1.5 s with no manual orbit input, smoothly recenter pitch and follow behind moving Kai
       if (this.userOrbitHoldTimer <= 0) {
         if (Math.abs(this.userPitchOffset) > 1e-4) {
           this.userPitchOffset = THREE.MathUtils.damp(this.userPitchOffset, 0, 3.8, dt);
         }
-        const isFiring = (state.player.shootAnimTimer ?? 0) > 0;
-        if (footSpeed > 18 && !isFiring) {
+        if (footSpeed > 18 && !isAiming) {
           const moveYaw = Math.atan2(state.player.vy, state.player.vx);
           const headingDiff = Math.abs(normalizeAngle(moveYaw - this.cameraYaw));
-          // Only auto-recenter when moving forward/diagonally/sideways (< 130 deg),
-          // so backing up toward the camera (S) never whips the camera 180 deg.
           if (headingDiff < 2.26) {
             this.cameraYaw = dampAngle(this.cameraYaw, moveYaw, 2.4, dt);
           }
@@ -3236,8 +3451,97 @@ export class ThreeRenderer implements Renderer {
       }
     }
 
+    const yawRate = dt > 1e-4 && this.cameraInitialized
+      ? normalizeAngle(this.cameraYaw - prevYaw) / dt
+      : 0;
+    this.prevCameraYaw = this.cameraYaw;
+
     const activeInterior = state.activeInterior;
     const anchorElev = activeInterior ? 0 : inVehicle ? playerVehElev : getGroundHeight(px, py);
+
+    // Gather nearby vehicle & tall static prop occluders into zero-GC scratch pools
+    _activeVehOccluders.length = 0;
+    _activePropOccluders.length = 0;
+    let nearbyBuildings: readonly BuildingRect[] = [];
+
+    if (!activeInterior) {
+      let vPoolIdx = 0;
+      for (let i = 0; i < state.vehicles.length && vPoolIdx < _vehOccluderPool.length; i++) {
+        const v = state.vehicles[i];
+        if (inVehicle && v.id === state.player.vehicleId) continue;
+        const vx = lerp(v.prevX, v.x, alpha);
+        const vz = lerp(v.prevY, v.y, alpha);
+        const dx = vx - px;
+        const dz = vz - py;
+        if (dx * dx + dz * dz > 240 * 240) continue;
+        const spec = VEHICLE_SPECS[v.kind];
+        const slot = _vehOccluderPool[vPoolIdx++];
+        slot.id = v.id;
+        slot.x = vx;
+        slot.y = getGroundHeight(vx, vz) + 0.9;
+        slot.z = vz;
+        slot.halfLength = spec.length * 0.52;
+        slot.halfWidth = spec.width * 0.54;
+        slot.height =
+          v.kind === 'armoured_van' || v.kind === 'gold_truck'
+            ? 30
+            : v.kind === 'auto_rickshaw'
+              ? 24
+              : v.kind === 'scooter'
+                ? 15
+                : 21;
+        slot.yaw = lerpAngle(v.prevAngle, v.angle, alpha);
+        _activeVehOccluders.push(slot);
+      }
+
+      if (this.madrasStreetLife) {
+        const slProps = this.madrasStreetLife.tallPropOccluders;
+        for (let i = 0; i < slProps.length; i++) {
+          const pr = slProps[i];
+          const dx = pr.x - px;
+          const dz = pr.z - py;
+          if (dx * dx + dz * dz <= 220 * 220) {
+            _activePropOccluders.push(pr);
+          }
+        }
+      }
+      this.chunkStreamer.collectPropOccludersNear(px, py, 220, _activePropOccluders);
+
+      nearbyBuildings = BUILDING_GRID.queryRect(px - 220, py - 220, 440, 440) as readonly BuildingRect[];
+    }
+
+    // Near-large-object auto-adjust on foot (opens sightline beside parked cars & tight walls)
+    if (!inVehicle && !activeInterior) {
+      computeNearLargeObjectAdjust(
+        px,
+        py,
+        this.cameraYaw,
+        nearbyBuildings,
+        _activeVehOccluders,
+        _activePropOccluders,
+        _nearAdjust
+      );
+      this.smoothedNearExtraH = this.cameraInitialized
+        ? THREE.MathUtils.damp(this.smoothedNearExtraH, _nearAdjust.extraHeight, 5.5, dt)
+        : _nearAdjust.extraHeight;
+      this.smoothedNearShoulder = this.cameraInitialized
+        ? THREE.MathUtils.damp(this.smoothedNearShoulder, _nearAdjust.shoulderBias, 5.5, dt)
+        : _nearAdjust.shoulderBias;
+    } else {
+      this.smoothedNearExtraH = THREE.MathUtils.damp(this.smoothedNearExtraH, 0, 6.5, dt);
+      this.smoothedNearShoulder = THREE.MathUtils.damp(this.smoothedNearShoulder, 0, 6.5, dt);
+    }
+
+    // Smooth aim-zoom blend
+    const targetAim = isAiming ? 1 : 0;
+    this.smoothedAimBlend = this.cameraInitialized
+      ? THREE.MathUtils.damp(this.smoothedAimBlend, targetAim, targetAim > this.smoothedAimBlend ? 14 : 6.5, dt)
+      : targetAim;
+
+    const shoulderSetting = state.settings.cameraShoulderOffset ?? 'right';
+    const baseShoulderWu = SHOULDER_OFFSET_WU[shoulderSetting] ?? 9.5;
+    const effectiveShoulderWu = inVehicle ? 0 : baseShoulderWu + this.smoothedNearShoulder;
+
     const pose = computeChaseCameraPose(
       {
         anchorX: px,
@@ -3245,12 +3549,26 @@ export class ThreeRenderer implements Renderer {
         anchorElevation: anchorElev,
         yaw: this.cameraYaw,
         inVehicle,
-        speedRatio: inVehicle ? playerVehSpeedRatio : 0,
+        speedRatio: inVehicle ? playerVehSpeedRatio : Math.min(1, footSpeed / 210),
         preset,
         pitchOffset: this.userPitchOffset,
+        shoulderOffset: effectiveShoulderWu,
+        extraHeight: this.smoothedNearExtraH,
+        aimBlend: this.smoothedAimBlend,
       },
       _chasePose
     );
+
+    // Movement look-ahead vector so the view anticipates player travel direction
+    const moveVx = inVehicle ? playerVehVx : state.player.vx;
+    const moveVy = inVehicle ? playerVehVy : state.player.vy;
+    computeMovementLookAhead(moveVx, moveVy, inVehicle, inVehicle ? 360 : 210, _lookAhead);
+    this.smoothedLookAheadX = this.cameraInitialized
+      ? THREE.MathUtils.damp(this.smoothedLookAheadX, _lookAhead.x, 4.8, dt)
+      : _lookAhead.x;
+    this.smoothedLookAheadZ = this.cameraInitialized
+      ? THREE.MathUtils.damp(this.smoothedLookAheadZ, _lookAhead.z, 4.8, dt)
+      : _lookAhead.z;
 
     let dampedEyeX: number;
     let dampedEyeZ: number;
@@ -3258,7 +3576,6 @@ export class ThreeRenderer implements Renderer {
     let minGroundY: number;
 
     if (activeInterior) {
-      // Inside a 3D Madras interior cell: clamp cleanly within the room walls and beneath ceiling
       minGroundY = MIN_CAMERA_GROUND_CLEARANCE;
       const maxHalfW = activeInterior.roomWidth * 0.5 - 10;
       const maxHalfD = activeInterior.roomDepth * 0.5 - 10;
@@ -3275,6 +3592,8 @@ export class ThreeRenderer implements Renderer {
       );
       dampedEyeY = Math.max(minGroundY, Math.min(48, pose.eyeY * 0.82));
       this.smoothedCollisionT = 1;
+      this.smoothedSideSlide = 0;
+      this.smoothedLiftOffset = 0;
     } else {
       const eyeGroundY = getGroundHeight(pose.eyeX, pose.eyeZ);
       minGroundY = Math.max(
@@ -3282,85 +3601,164 @@ export class ThreeRenderer implements Renderer {
         anchorElev + MIN_CAMERA_GROUND_CLEARANCE,
         eyeGroundY + MIN_CAMERA_GROUND_CLEARANCE
       );
-      const nearbyBuildings = BUILDING_GRID.queryRect(
-        Math.min(px, pose.eyeX) - 64,
-        Math.min(py, pose.eyeZ) - 64,
-        Math.abs(pose.eyeX - px) + 128,
-        Math.abs(pose.eyeZ - py) + 128
-      );
-      const safeEye = resolveCameraBuildingCollision(
-        px,
-        py,
-        pose.eyeX,
-        pose.eyeY,
-        pose.eyeZ,
-        nearbyBuildings as readonly BuildingRect[],
-        _safeEye,
-        minGroundY
+      const resolvedObs = resolveCameraObstacles(
+        {
+          anchorX: px,
+          anchorY: py,
+          anchorElevation: anchorElev,
+          eyeX: pose.eyeX,
+          eyeY: pose.eyeY,
+          eyeZ: pose.eyeZ,
+          cameraYaw: this.cameraYaw,
+          buildings: nearbyBuildings,
+          vehicles: _activeVehOccluders,
+          props: _activePropOccluders,
+          minGroundY,
+          inVehicle,
+        },
+        _obstacleResult
       );
 
-      // Asymmetric collision pull-in damping:
-      // Pull in fast (lambda=28) so camera never clips a facade; release smoothly (lambda=6.5) to prevent corner pop/jitter.
-      const collLambda = safeEye.pullbackT < this.smoothedCollisionT ? 28.0 : 6.5;
-      this.smoothedCollisionT = this.cameraInitialized
-        ? THREE.MathUtils.damp(this.smoothedCollisionT, safeEye.pullbackT, collLambda, dt)
-        : safeEye.pullbackT;
+      // Asymmetric pull-in / evasion damping: evade obstacles swiftly, release smoothly
+      const collLambda = resolvedObs.pullbackT < this.smoothedCollisionT ? 24.0 : 6.2;
+      const evadeLambda =
+        Math.abs(resolvedObs.sideSlide) > Math.abs(this.smoothedSideSlide) ||
+        resolvedObs.liftOffset > this.smoothedLiftOffset
+          ? 14.0
+          : 5.2;
 
-      dampedEyeX = px + (pose.eyeX - px) * this.smoothedCollisionT;
-      dampedEyeZ = py + (pose.eyeZ - py) * this.smoothedCollisionT;
-      const dampedLift = (1 - this.smoothedCollisionT) * 20;
-      dampedEyeY = Math.max(minGroundY, pose.eyeY + dampedLift);
+      if (!this.cameraInitialized) {
+        this.smoothedCollisionT = resolvedObs.pullbackT;
+        this.smoothedSideSlide = resolvedObs.sideSlide;
+        this.smoothedLiftOffset = resolvedObs.liftOffset;
+      } else {
+        this.smoothedCollisionT = THREE.MathUtils.damp(
+          this.smoothedCollisionT,
+          resolvedObs.pullbackT,
+          collLambda,
+          dt
+        );
+        this.smoothedSideSlide = THREE.MathUtils.damp(
+          this.smoothedSideSlide,
+          resolvedObs.sideSlide,
+          evadeLambda,
+          dt
+        );
+        this.smoothedLiftOffset = THREE.MathUtils.damp(
+          this.smoothedLiftOffset,
+          resolvedObs.liftOffset,
+          evadeLambda,
+          dt
+        );
+      }
+
+      const rightX = -Math.sin(this.cameraYaw);
+      const rightZ = Math.cos(this.cameraYaw);
+      dampedEyeX = px + (pose.eyeX - px) * this.smoothedCollisionT + rightX * this.smoothedSideSlide;
+      dampedEyeZ = py + (pose.eyeZ - py) * this.smoothedCollisionT + rightZ * this.smoothedSideSlide;
+      const resolvedGroundY = getGroundHeight(dampedEyeX, dampedEyeZ);
+      minGroundY = Math.max(minGroundY, resolvedGroundY + MIN_CAMERA_GROUND_CLEARANCE);
+      dampedEyeY = Math.max(minGroundY, pose.eyeY + this.smoothedLiftOffset);
     }
 
-    const reducedMotion = state.settings.screenShake === false;
-    const footSpdRatio = inVehicle ? playerVehSpeedRatio : Math.min(1, footSpeed / 210);
+    const speedRatio = inVehicle ? playerVehSpeedRatio : Math.min(1, footSpeed / 210);
     const jitter = computeOrganicCameraJitter(
       state.worldTime,
       inVehicle,
-      footSpdRatio,
+      speedRatio,
       reducedMotion,
       _camJitter
+    );
+    const impact = computeImpactShakeOffset(
+      state.worldTime,
+      state.cam.shake,
+      reducedMotion,
+      _impactShake
     );
     const targetFov = computeDynamicFov(
       pose.fov,
       inVehicle,
-      footSpdRatio,
-      (state.player.shootAnimTimer ?? 0) > 0,
-      reducedMotion
+      speedRatio,
+      isAiming,
+      reducedMotion,
+      isSprinting
     );
+    const targetRoll =
+      computeCameraRollLean(yawRate, speedRatio, inVehicle, isSprinting, reducedMotion) +
+      impact.rollRad;
+    this.smoothedRollLean = this.cameraInitialized
+      ? THREE.MathUtils.damp(this.smoothedRollLean, targetRoll, 9.5, dt)
+      : 0;
 
-    const finalEyeY = activeInterior
-      ? Math.max(minGroundY, Math.min(50, dampedEyeY + shakeY * 0.4))
-      : Math.max(minGroundY, dampedEyeY + shakeY + jitter.y);
-    _v1.set(dampedEyeX + shakeX + jitter.x, finalEyeY, dampedEyeZ);
-    _v2.set(pose.targetX + shakeX * 0.35, pose.targetY + shakeY * 0.35, pose.targetZ);
+    // Critically-damped 3D spring follow on base eye & target (organic weight, zero overshoot)
+    const desiredTargetX = pose.targetX + this.smoothedLookAheadX;
+    const desiredTargetY = pose.targetY;
+    const desiredTargetZ = pose.targetZ + this.smoothedLookAheadZ;
 
-    // Smooth exponential damping on both eye position & look-at target (frame-rate independent)
-    const posLambda = inVehicle ? 9.5 : 11.0;
-    const lookLambda = inVehicle ? 13.0 : 14.5;
     if (
-      Number.isFinite(_v1.x) &&
-      Number.isFinite(_v1.y) &&
-      Number.isFinite(_v1.z) &&
-      Number.isFinite(_v2.x) &&
-      Number.isFinite(_v2.y) &&
-      Number.isFinite(_v2.z)
+      Number.isFinite(dampedEyeX) &&
+      Number.isFinite(dampedEyeY) &&
+      Number.isFinite(dampedEyeZ) &&
+      Number.isFinite(desiredTargetX) &&
+      Number.isFinite(desiredTargetY) &&
+      Number.isFinite(desiredTargetZ)
     ) {
       if (!this.cameraInitialized) {
-        this.currentEye.copy(_v1);
-        this.currentTarget.copy(_v2);
+        resetCameraSpring3D(this.eyeSpring, dampedEyeX, dampedEyeY, dampedEyeZ);
+        resetCameraSpring3D(this.targetSpring, desiredTargetX, desiredTargetY, desiredTargetZ);
         this.camera.fov = targetFov;
         this.cameraInitialized = true;
       } else {
-        this.currentEye.lerp(_v1, 1 - Math.exp(-posLambda * dt));
-        this.currentTarget.lerp(_v2, 1 - Math.exp(-lookLambda * dt));
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 6.5, dt);
+        const eyeOmega = inVehicle ? 11.5 : 13.5;
+        const targetOmega = inVehicle ? 15.0 : 16.5;
+        stepCameraSpring3D(this.eyeSpring, dampedEyeX, dampedEyeY, dampedEyeZ, eyeOmega, dt);
+        stepCameraSpring3D(this.targetSpring, desiredTargetX, desiredTargetY, desiredTargetZ, targetOmega, dt);
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 7.5, dt);
       }
+    }
+
+    const finalEyeY = activeInterior
+      ? Math.max(minGroundY, Math.min(50, this.eyeSpring.y + impact.y * 0.4))
+      : Math.max(minGroundY, this.eyeSpring.y + impact.y + jitter.y);
+    this.currentEye.set(
+      this.eyeSpring.x + impact.x + jitter.x,
+      finalEyeY,
+      this.eyeSpring.z
+    );
+    this.currentTarget.set(
+      this.targetSpring.x + impact.x * 0.3,
+      this.targetSpring.y + impact.y * 0.3,
+      this.targetSpring.z
+    );
+
+    // Apply subtle roll lean around camera forward axis (strictly upright when reducedMotion is on)
+    if (!reducedMotion && Math.abs(this.smoothedRollLean) > 1e-4) {
+      const rx = -Math.sin(this.cameraYaw);
+      const rz = Math.cos(this.cameraYaw);
+      const s = Math.sin(this.smoothedRollLean);
+      const c = Math.cos(this.smoothedRollLean);
+      this.camera.up.set(rx * s, c, rz * s).normalize();
+    } else {
+      this.camera.up.set(0, 1, 0);
     }
 
     this.camera.position.copy(this.currentEye);
     this.camera.updateProjectionMatrix();
     this.camera.lookAt(this.currentTarget);
+
+    // Update GPU screen-door dither-clip occlusion fade uniforms (on foot + Medium/High/Ultra only)
+    const ditherFadeActive =
+      !inVehicle && !activeInterior && this.activeQuality.cameraOcclusionFadeEnabled;
+    updateSharedCameraDitherUniforms(
+      ditherFadeActive,
+      this.currentEye.x,
+      this.currentEye.y,
+      this.currentEye.z,
+      px,
+      anchorElev + 16.5,
+      py,
+      14.5
+    );
   }
 
   private updateRain3D(state: RenderWorldState, dt: number): void {
@@ -3430,6 +3828,9 @@ export class ThreeRenderer implements Renderer {
       this.stage2Pass?.dispose();
       this.stage3Pass?.dispose();
       this.stage5Pass?.dispose();
+      this.eyeAdaptTarget?.dispose();
+      this.eyeAdaptMat?.dispose();
+      this.eyeAdaptQuad?.dispose();
       this.composer?.dispose();
       this.skyAtmosphere.dispose();
       this.atmosphereFx.dispose();

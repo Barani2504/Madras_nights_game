@@ -1,6 +1,7 @@
 import { SpatialHashGrid } from '../spatialGrid';
 import { BuildingRect } from '../types';
 import { RoadSegment } from '../mapLoader';
+import { isInCooumRiverWater, isOnBridgeOrFlyover } from '../world/terrainHeight';
 
 export interface NavPoint {
   x: number;
@@ -26,7 +27,7 @@ export const NAV_ROAD = 4;
 /**
  * Grid-based sidewalk-preferring navigation mesh with zero-allocation A*.
  * Sidewalks/open ground cost 1, asphalt roads cost 4 (pedestrians only cross when needed),
- * and buildings/water are blocked (0).
+ * and buildings/water (sea & Cooum River except on bridges) are blocked (0).
  */
 export class NavGrid {
   public readonly cellSize: number;
@@ -81,7 +82,7 @@ export class NavGrid {
     const rows = this.rows;
     const costs = this.costs;
 
-    // Pass 1: Land & coastal boundary classification
+    // Pass 1: Land, coastal boundary, and Cooum River water classification (bridges stay walkable!)
     for (let r = 0; r < rows; r++) {
       const cy = r * cs + half;
       const rowOff = r * cols;
@@ -92,6 +93,8 @@ export class NavGrid {
       for (let c = 0; c < cols; c++) {
         const cx = c * cs + half;
         if (cx < 60 || cx > worldWidth - 60 || cx > bayEastX - 8) {
+          costs[rowOff + c] = NAV_BLOCKED;
+        } else if (isInCooumRiverWater(cx, cy, 4) && !isOnBridgeOrFlyover(cx, cy, 6)) {
           costs[rowOff + c] = NAV_BLOCKED;
         } else {
           costs[rowOff + c] = NAV_SIDEWALK;

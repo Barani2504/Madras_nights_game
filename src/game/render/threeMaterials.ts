@@ -1059,10 +1059,10 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 0.72,
       metalness: 0.08,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.25,
+      clearcoat: 0.20,
+      clearcoatRoughness: 0.34,
       clearcoatRoughnessMap: roadH.roughnessMap,
-      envMapIntensity: 1.35,
+      envMapIntensity: 0.45,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -1078,10 +1078,10 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
       normalScale: new THREE.Vector2(0.85, 0.85),
       roughness: 0.72,
       metalness: 0.08,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.25,
+      clearcoat: 0.20,
+      clearcoatRoughness: 0.34,
       clearcoatRoughnessMap: roadV.roughnessMap,
-      envMapIntensity: 1.35,
+      envMapIntensity: 0.45,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
@@ -1441,23 +1441,23 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
     clockHours: number
   ): void => {
     const wet = Math.max(0, Math.min(1, wetness));
-    // Wet monsoon roads turn slick inside puddles while staying dark and crisp under daylight sun
-    const roadRough = 0.86 - wet * 0.42;
+    // Wet monsoon roads turn slick inside puddles while staying dark charcoal under sky & lamps
+    const roadRough = 0.86 - wet * 0.40;
     roadMatH.roughness = roadRough;
     roadMatV.roughness = roadRough;
-    roadMatH.clearcoat = 0.08 + wet * 0.68;
-    roadMatV.clearcoat = 0.08 + wet * 0.68;
-    roadMatH.envMapIntensity = 0.42 + wet * 0.62;
-    roadMatV.envMapIntensity = 0.42 + wet * 0.62;
+    roadMatH.clearcoat = 0.06 + wet * 0.46;
+    roadMatV.clearcoat = 0.06 + wet * 0.46;
+    roadMatH.envMapIntensity = 0.28 + wet * 0.40;
+    roadMatV.envMapIntensity = 0.28 + wet * 0.40;
 
     // Animated coastal ocean waves & normal drift
     oceanTimeUniform.value = worldTime;
     oceanNormal.offset.x = (worldTime * 0.018) % 1;
     oceanNormal.offset.y = (worldTime * 0.011 + Math.sin(worldTime * 0.3) * 0.015) % 1;
 
-    // Window emissive glow stays practically off in daylight and ramps up smoothly at dusk & night
+    // Window emissive glow stays practically off in daylight and ramps smoothly at dusk & night without clipping white
     const nightNorm = Math.max(0, Math.min(1, (nightStrength - 0.22) / 0.78));
-    const winGlow = 0.02 + nightNorm * nightNorm * 1.18;
+    const winGlow = 0.015 + nightNorm * nightNorm * 0.86;
     for (const d of districts) {
       facadeMats[d].emissiveIntensity = winGlow;
     }

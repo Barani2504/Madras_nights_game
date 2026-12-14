@@ -126,14 +126,15 @@ export function computeCascadeBlendWeights(
 let csmChunksPatched = false;
 
 const MARINA_SOFT_SHADOW_GLSL = /* glsl */ `
-#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )
+#if defined( USE_MARINA_CSM ) && defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )
 float getMarinaContactSoftShadow(
   sampler2DShadow shadowMap,
   vec2 shadowMapSize,
   float shadowIntensity,
   float shadowBias,
   float shadowRadius,
-  vec4 shadowCoord
+  vec4 shadowCoord,
+  vec2 noisePhase
 ) {
   shadowCoord.xyz /= shadowCoord.w;
   #ifdef USE_REVERSED_DEPTH_BUFFER
@@ -145,7 +146,7 @@ float getMarinaContactSoftShadow(
   if ( !inFrustum || shadowCoord.z > 1.0 ) return 1.0;
 
   vec2 texelSize = vec2( 1.0 ) / shadowMapSize;
-  float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2;
+  float phi = interleavedGradientNoise( gl_FragCoord.xy + noisePhase * 64.0 ) * PI2;
 
   // Inner tight contact ring (4 taps): crisp contact shadows at feet, wheels & wall bases
   vec2 innerRadius = max( 0.75, shadowRadius * 0.55 ) * texelSize;
@@ -177,6 +178,7 @@ const MARINA_CSM_PARS_GLSL = /* glsl */ `
 #ifdef USE_MARINA_CSM
   uniform vec4 uMarinaCsmSplits; // (split0, split1, split2=maxFar, fadeStart)
   uniform vec4 uMarinaCsmParams; // (cameraNear, maxFar, csmEnabled, softShadowsEnabled)
+  uniform vec2 uMarinaCsmNoisePhase; // Per-frame R2 temporal rotation phase
 #endif
 `;
 
@@ -225,7 +227,8 @@ const MARINA_CSM_DIR_LOOP_GLSL = /* glsl */ `
                 directionalLightShadow.shadowIntensity,
                 directionalLightShadow.shadowBias,
                 directionalLightShadow.shadowRadius,
-                vDirectionalShadowCoord[ i ]
+                vDirectionalShadowCoord[ i ],
+                uMarinaCsmNoisePhase
               );
             } else {
               csmRawShadow = getShadow(
@@ -364,12 +367,16 @@ export class CsmShadowRig {
     uMarinaCsmParams: {
       value: new THREE.Vector4(2.0, CSM_DEFAULT_MAX_FAR, 0, 0),
     },
+    uMarinaCsmNoisePhase: {
+      value: new THREE.Vector2(0, 0),
+    },
   };
 
   private readonly patchedMaterials = new WeakSet<THREE.Material>();
   private enabled = false;
   private softShadows = false;
   private mapSize = 0;
+  private noiseFrame = 0;
 
   constructor(scene: THREE.Scene, config: Partial<CsmConfig> = {}) {
     ensureCsmShaderChunksPatched();
@@ -482,6 +489,7 @@ export class CsmShadowRig {
       }
       shader.uniforms.uMarinaCsmSplits = shared.uMarinaCsmSplits;
       shader.uniforms.uMarinaCsmParams = shared.uMarinaCsmParams;
+      shader.uniforms.uMarinaCsmNoisePhase = shared.uMarinaCsmNoisePhase;
     };
     material.needsUpdate = true;
   }
@@ -534,6 +542,12 @@ export class CsmShadowRig {
     );
     this.sharedUniforms.uMarinaCsmParams.value.x = camNear;
     this.sharedUniforms.uMarinaCsmParams.value.y = maxFar;
+    this.noiseFrame = (this.noiseFrame + 1) | 0;
+    const n = (this.noiseFrame & 0x3fff) + 1;
+    this.sharedUniforms.uMarinaCsmNoisePhase.value.set(
+      (0.5 + 0.7548776662 * n) % 1,
+      (0.5 + 0.5698402910 * n) % 1
+    );
 
     // Build orthonormal light orientation basis (looking along _lightDir)
     const up = Math.abs(_lightDir.y) > 0.96 ? _altUp : _lightUp;

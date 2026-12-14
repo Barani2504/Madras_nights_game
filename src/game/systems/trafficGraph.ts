@@ -123,15 +123,17 @@ export class TrafficGraph {
       to: TrafficNode,
       dir: 0 | 1 | 2 | 3,
       orientation: 'h' | 'v',
-      roadName: string
+      roadName: string,
+      roadWidth: number
     ) => {
-      // Left-hand traffic lane offset (1987 India)
+      // Left-hand traffic lane offset (1987 India), scaled proportionally for broadened multi-lane avenues
+      const laneOffset = Math.max(LANE_OFFSET, Math.min(44, Math.round(roadWidth * 0.235)));
       let ox = 0;
       let oy = 0;
-      if (dir === 0) oy = -LANE_OFFSET; // East -> North lane
-      else if (dir === 2) oy = LANE_OFFSET; // West -> South lane
-      else if (dir === 1) ox = LANE_OFFSET; // South -> East lane
-      else if (dir === 3) ox = -LANE_OFFSET; // North -> West lane
+      if (dir === 0) oy = -laneOffset; // East -> North lane
+      else if (dir === 2) oy = laneOffset; // West -> South lane
+      else if (dir === 1) ox = laneOffset; // South -> East lane
+      else if (dir === 3) ox = -laneOffset; // North -> West lane
 
       const startX = from.x + ox;
       const startY = from.y + oy;
@@ -166,8 +168,8 @@ export class TrafficGraph {
         const a = list[i];
         const b = list[i + 1];
         if (a.id === b.id) continue;
-        addEdge(a, b, 0, 'h', hr.name);
-        addEdge(b, a, 2, 'h', hr.name);
+        addEdge(a, b, 0, 'h', hr.name, hr.h);
+        addEdge(b, a, 2, 'h', hr.name, hr.h);
       }
     }
 
@@ -178,8 +180,8 @@ export class TrafficGraph {
         const a = list[i];
         const b = list[i + 1];
         if (a.id === b.id) continue;
-        addEdge(a, b, 1, 'v', vr.name);
-        addEdge(b, a, 3, 'v', vr.name);
+        addEdge(a, b, 1, 'v', vr.name, vr.w);
+        addEdge(b, a, 3, 'v', vr.name, vr.w);
       }
     }
   }

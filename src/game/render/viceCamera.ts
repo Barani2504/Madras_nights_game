@@ -46,33 +46,33 @@ export interface PresetSpec {
  * (13.5 world units = 1 metre).
  */
 export const PRESET_SPECS: Record<ViceCameraPreset, PresetSpec> = {
-  // Classic GTA Vice City street-level third-person chase camera:
-  // ~12.8 deg downward pitch, Kai centered & filling ~42.5% of screen height in lower-middle frame,
+  // Classic GTA street-level third-person chase camera (Stage 2 raised slightly for parked-car clearance):
+  // ~13.6 deg downward pitch, Kai frames at ~42% of screen height (within 35-45% readability band),
   // open perspective of Madras streets, lamps, traffic, buildings, and horizon ahead.
   chase_close: {
-    footDistance: 46, // ~3.4 m behind Kai so 26.5 wu rig fills ~42.5% screen height at 65 deg FOV
-    footHeight: 32.5, // ~2.4 m eye height — slightly above Kai's head for a clean street-level view
-    footLookAhead: 42, // ~3.1 m ahead down the street; paired with heights gives ~12.8 deg downward pitch
-    footLookHeight: 12.5, // Mid-torso / road focal plane keeping Kai in lower-middle third
-    footShoulderOffset: 0, // Centered behind Kai like classic GTA III / Vice City
+    footDistance: 45, // ~3.33 m behind Kai so ~25.5 wu rig fills ~42% screen height at 62 deg FOV
+    footHeight: 35.5, // ~2.63 m eye height — clears parked car hoods while staying grounded
+    footLookAhead: 44, // ~3.26 m ahead down the street; paired with heights gives ~13.6 deg downward pitch
+    footLookHeight: 14.0, // Upper-torso focal plane keeping Kai clearly readable above curbs & cars
+    footShoulderOffset: 0, // Base preset spec remains centered; configurable shoulder offset applied via params.shoulderOffset
     carDistance: 102, // ~7.55 m behind vehicle center — clearly wider than on-foot distance
-    carHeight: 45, // ~3.33 m elevation to clear Ambassador / truck roofs and read oncoming traffic
+    carHeight: 46, // ~3.40 m elevation to clear Ambassador / truck roofs and read oncoming traffic
     carLookAhead: 70, // Looks down the avenue ahead for high-speed corner visibility
-    carLookHeight: 13, // Hood-level focal point giving ~10.5 deg downward pitch while driving
-    fov: 65, // Moderate 60-70 deg perspective FOV; dynamic speed widening applied in cameraModes.ts
+    carLookHeight: 13.5, // Hood-level focal point giving ~10.8 deg downward pitch while driving
+    fov: 62, // Moderate 60-70 deg perspective FOV; dynamic speed/sprint/aim FOV applied in cameraModes.ts
   },
   // Wide Chase — pulled further back for high-speed avenue & multi-lane awareness
   chase_far: {
-    footDistance: 68, // ~5.0 m behind Kai for wider alley / combat awareness
-    footHeight: 42, // Slightly elevated for ~14.5 deg downward view
+    footDistance: 58, // ~4.3 m behind Kai for wider alley / combat awareness (~33% screen height)
+    footHeight: 44, // Slightly elevated for ~14.8 deg downward view over traffic
     footLookAhead: 48, // Balanced forward horizon sightline
-    footLookHeight: 12, // Keeps Kai grounded in the lower half
-    footShoulderOffset: 0, // Classic centered chase alignment
+    footLookHeight: 14, // Keeps Kai grounded in the lower half
+    footShoulderOffset: 0, // Configurable shoulder offset applied via params.shoulderOffset
     carDistance: 138, // Wide driving view for multi-car police chases
     carHeight: 56, // Elevated over roof racks and oncoming buses
     carLookAhead: 88, // Extended forward look-ahead at highway speeds
     carLookHeight: 13, // Keeps horizon clean above roofs
-    fov: 66, // Moderate wide perspective
+    fov: 64, // Moderate wide perspective
   },
   // Low Cinematic Street / Bumper Cam — dramatic sky & towering 1987 Madras skyline
   cinematic_low: {
@@ -107,6 +107,29 @@ export const MIN_USER_PITCH_RAD = -0.18; // Look upward toward Madras skyline wi
 export const MAX_USER_PITCH_RAD = 0.36; // Look downward without flipping overhead
 /** Minimum clearance above local ground / bridge elevation so camera never clips beneath the asphalt. */
 export const MIN_CAMERA_GROUND_CLEARANCE = 12;
+
+export type CameraShoulderMode = 'left' | 'center' | 'right';
+
+export const SHOULDER_OFFSET_WU: Record<CameraShoulderMode, number> = {
+  left: -9.5,
+  center: 0,
+  right: 9.5,
+};
+
+/**
+ * Computes the fraction of vertical viewport height occupied by a character of height
+ * `characterHeightWu` at 3D distance `cameraDistWu` under vertical FOV `fovDeg`.
+ */
+export function computePlayerScreenHeightRatio(
+  characterHeightWu: number,
+  cameraDistWu: number,
+  fovDeg: number
+): number {
+  const safeDist = Math.max(1, cameraDistWu);
+  const halfFovRad = (Math.max(15, Math.min(120, fovDeg)) * Math.PI) / 360;
+  const fullFrustumHeight = 2 * safeDist * Math.tan(halfFovRad);
+  return characterHeightWu / Math.max(1e-4, fullFrustumHeight);
+}
 
 export function cycleViceCameraPreset(current: ViceCameraPreset): ViceCameraPreset {
   const idx = VICE_CAMERA_PRESETS.indexOf(current);
@@ -177,19 +200,44 @@ export function computeChaseCameraPose(
     speedRatio: number; // 0..1
     preset: ViceCameraPreset;
     pitchOffset?: number; // radians, optional user vertical offset
+    /** Optional configurable on-foot shoulder offset in world units (-15..+15). */
+    shoulderOffset?: number;
+    /** Optional dynamic height lift (e.g. near-large-object auto-adjust). */
+    extraHeight?: number;
+    /** Optional 0..1 aim zoom blend that pulls boom slightly tighter over the shoulder. */
+    aimBlend?: number;
   },
   out?: ChaseCameraPose
 ): ChaseCameraPose {
   const spec = PRESET_SPECS[params.preset] ?? PRESET_SPECS.chase_close;
   const speed = Math.max(0, Math.min(1, params.speedRatio));
   const elev = params.anchorElevation ?? 0;
+  const aim = params.inVehicle ? 0 : Math.max(0, Math.min(1, params.aimBlend ?? 0));
+  const extraH = params.inVehicle ? 0 : Math.max(0, Math.min(16, params.extraHeight ?? 0));
 
-  // High-speed driving smoothly pulls the boom back (+26 wu) and extends road look-ahead (+30 wu)
-  const baseDist = params.inVehicle ? spec.carDistance + speed * 26 : spec.footDistance;
-  const baseHeight = params.inVehicle ? spec.carHeight + speed * 8 : spec.footHeight;
-  const lookAhead = params.inVehicle ? spec.carLookAhead + speed * 30 : spec.footLookAhead;
-  const lookHeight = params.inVehicle ? spec.carLookHeight : spec.footLookHeight;
-  const shoulder = params.inVehicle ? 0 : spec.footShoulderOffset;
+  // High-speed driving smoothly pulls the boom back (+26 wu) and extends road look-ahead (+30 wu);
+  // on-foot aim pulls the boom gently closer (-9 wu) for crisp over-the-shoulder aiming.
+  const baseDist = params.inVehicle
+    ? spec.carDistance + speed * 26
+    : Math.max(28, spec.footDistance - aim * 9);
+  const baseHeight = params.inVehicle
+    ? spec.carHeight + speed * 8
+    : spec.footHeight + extraH - aim * 3.2;
+  const lookAhead = params.inVehicle
+    ? spec.carLookAhead + speed * 30
+    : spec.footLookAhead + aim * 22;
+  const lookHeight = params.inVehicle ? spec.carLookHeight : spec.footLookHeight + aim * 3.5;
+
+  // Configurable shoulder offset on foot (tactical_high stays centered overhead)
+  const rawShoulder =
+    params.inVehicle || params.preset === 'tactical_high'
+      ? 0
+      : (params.shoulderOffset !== undefined ? params.shoulderOffset : spec.footShoulderOffset);
+  const aimShoulderBoost =
+    aim > 0.01 && !params.inVehicle && params.preset !== 'tactical_high'
+      ? (rawShoulder < -0.5 ? -3.2 : 3.2) * aim
+      : 0;
+  const shoulder = Math.max(-16, Math.min(16, rawShoulder + aimShoulderBoost));
 
   const pitchAdd = Math.max(
     MIN_USER_PITCH_RAD,
@@ -206,13 +254,13 @@ export function computeChaseCameraPose(
   const minEyeY = Math.max(MIN_CAMERA_GROUND_CLEARANCE, elev + MIN_CAMERA_GROUND_CLEARANCE);
   const eyeY = Math.max(minEyeY, elev + baseHeight + baseDist * Math.sin(pitchAdd));
 
-  const targetX = params.anchorX + cos * lookAhead + rightX * (shoulder * 0.45);
-  const targetZ = params.anchorY + sin * lookAhead + rightZ * (shoulder * 0.45);
+  const targetX = params.anchorX + cos * lookAhead + rightX * (shoulder * 0.55);
+  const targetZ = params.anchorY + sin * lookAhead + rightZ * (shoulder * 0.55);
   // Gently shift look height opposite to user pitch so tilting camera up/down feels natural
   const targetY = Math.max(4, elev + lookHeight - lookAhead * Math.sin(pitchAdd) * 0.35);
 
-  // Base FOV stays pure here; dynamic speed/aim FOV is applied once in computeDynamicFov()
-  // so speed widening is never double-counted.
+  // Base FOV stays pure here; dynamic speed/sprint/aim FOV is applied once in computeDynamicFov()
+  // so widening is never double-counted.
   const fov = spec.fov;
 
   if (out) {

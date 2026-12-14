@@ -249,8 +249,8 @@ describe('Phase 3 Living World Systems', () => {
       }
     });
 
-    // Advance wanted timer so roadblock deploys
-    for (let step = 0; step < 30; step++) {
+    // Advance wanted timer past realistic initial dispatch delay so 3★ roadblock deploys
+    for (let step = 0; step < 140; step++) {
       wanted.update(
         0.1,
         player,

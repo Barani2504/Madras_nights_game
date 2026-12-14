@@ -48,8 +48,43 @@ export interface BenchmarkScenarioSpec {
   readonly weather: WeatherKind;
 }
 
+export type ScreenshotSpotId =
+  | 'street_night'
+  | 'street_noon'
+  | 'beach'
+  | 'alley'
+  | 'car_chase';
+
+export interface ScreenshotSpotSpec {
+  readonly id: ScreenshotSpotId;
+  readonly label: string;
+  readonly pose: BenchmarkCameraPose;
+  readonly focusX: number;
+  readonly focusY: number;
+  readonly clockHours: number;
+  readonly weather: WeatherKind;
+  readonly wantedLevel: number;
+  readonly targetNpcs: number;
+  readonly targetVehicles: number;
+}
+
+export interface ScreenshotCaptureEntry {
+  tier: QualityTierId;
+  spotId: ScreenshotSpotId;
+  label: string;
+  filename: string;
+  dataUrl: string | null;
+  avgFrameMs: number;
+  p95FrameMs: number;
+  drawCalls: number;
+  triangles: number;
+  estVramMb: number;
+  exposureInfo: string;
+}
+
 export interface BenchmarkUrlConfig {
   enabled: boolean;
+  shotMode: boolean;
   tiers: QualityTierId[];
   scenarios: BenchmarkScenarioId[];
   warmupFrames: number;
@@ -276,6 +311,81 @@ export function getBenchmarkScenario(id: BenchmarkScenarioId): BenchmarkScenario
   return BENCHMARK_SCENARIOS[0];
 }
 
+/**
+ * Five fixed Stage 1 visual QA screenshot spots (?bench=1&shot=1):
+ *   1. street_night — Film Street neon boulevard at 22:00 drizzle with active police siren
+ *   2. street_noon  — Harbour Row arterial avenue at 12:30 clear tropical noon
+ *   3. beach        — Marina Beach promenade & Bay of Bengal at 17:30 golden hour
+ *   4. alley        — Old Town narrow bazaar lane at 21:15 drizzle (GTAO + parallax check)
+ *   5. car_chase    — Marina Drive coastal chase at 22:30 heavy monsoon with sirens + wet SSR
+ */
+export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
+  {
+    id: 'street_night',
+    label: 'Street at Night (Siren + Wet Road)',
+    pose: mkBenchWp(2620, 26, 1110, 2860, 22, 1140, 60),
+    focusX: legacyToWorldX(2760),
+    focusY: legacyToWorldY(1125),
+    clockHours: 22.0,
+    weather: 'drizzle',
+    wantedLevel: 2,
+    targetNpcs: 24,
+    targetVehicles: 16,
+  },
+  {
+    id: 'street_noon',
+    label: 'Street at Noon (Daylight Exposure)',
+    pose: mkBenchWp(1180, 28, 1860, 1520, 22, 1860, 62),
+    focusX: legacyToWorldX(1360),
+    focusY: legacyToWorldY(1860),
+    clockHours: 12.5,
+    weather: 'clear',
+    wantedLevel: 0,
+    targetNpcs: 28,
+    targetVehicles: 18,
+  },
+  {
+    id: 'beach',
+    label: 'Marina Beach (Golden Hour)',
+    pose: mkBenchWp(3920, 32, 2280, 4240, 18, 2260, 64),
+    focusX: legacyToWorldX(4060),
+    focusY: legacyToWorldY(2270),
+    clockHours: 17.5,
+    weather: 'clear',
+    wantedLevel: 0,
+    targetNpcs: 22,
+    targetVehicles: 10,
+  },
+  {
+    id: 'alley',
+    label: 'Old Town Alley (GTAO + Lamps)',
+    pose: mkBenchWp(1440, 22, 1340, 1680, 20, 1420, 58),
+    focusX: legacyToWorldX(1560),
+    focusY: legacyToWorldY(1380),
+    clockHours: 21.25,
+    weather: 'drizzle',
+    wantedLevel: 0,
+    targetNpcs: 20,
+    targetVehicles: 8,
+  },
+  {
+    id: 'car_chase',
+    label: 'Car Chase (Monsoon + Sirens)',
+    pose: mkBenchWp(2140, 34, 1865, 2460, 20, 1865, 68),
+    focusX: legacyToWorldX(2320),
+    focusY: legacyToWorldY(1865),
+    clockHours: 22.5,
+    weather: 'heavy_monsoon',
+    wantedLevel: 3,
+    targetNpcs: 18,
+    targetVehicles: 22,
+  },
+];
+
+export function formatScreenshotFilename(tier: QualityTierId, spotId: ScreenshotSpotId): string {
+  return `marina-shot-${tier}-${spotId}.png`;
+}
+
 export function createBenchmarkCameraPoseScratch(): BenchmarkCameraPose {
   const first = BENCH_CAMERA_PATHS.foot[0];
   return {
@@ -368,8 +478,12 @@ export function parseBenchmarkConfig(search: string): BenchmarkUrlConfig {
     return Math.max(min, Math.min(max, n));
   };
 
+  const rawShot = params.get('shot');
+  const shotMode = rawShot === '1' || rawShot === 'true';
+
   return {
     enabled,
+    shotMode,
     tiers,
     scenarios,
     warmupFrames: parseClampedInt(params.get('warmup'), 15, 0, 120),

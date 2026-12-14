@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   computeCascadeBlendWeights,
@@ -5,6 +6,7 @@ import {
   computeShadowFadeFactor,
   CSM_CASCADE_COUNT,
   CSM_DEFAULT_MAX_FAR,
+  CsmShadowRig,
   snapCascadeCenterToTexelGrid,
 } from '../render/csmShadows';
 import {
@@ -78,6 +80,32 @@ describe('Stage 1 — Cascaded Shadow Maps (csmShadows)', () => {
     expect(edge0[0]).toBeCloseTo(0.5, 4);
     expect(edge0[1]).toBeCloseTo(0.5, 4);
     expect(computeCascadeBlendWeights(900, 110, 380)[2]).toBe(1);
+  });
+
+  it('guards getMarinaContactSoftShadow behind USE_MARINA_CSM so unpatched MeshPhysicalMaterial shaders compile cleanly', () => {
+    const scene = new THREE.Scene();
+    const rig = new CsmShadowRig(scene);
+
+    const shadowPars = THREE.ShaderChunk.shadowmap_pars_fragment;
+    const fnIdx = shadowPars.indexOf('float getMarinaContactSoftShadow');
+    expect(fnIdx).toBeGreaterThan(-1);
+    const guardSlice = shadowPars.slice(Math.max(0, fnIdx - 120), fnIdx);
+    expect(guardSlice).toContain('defined( USE_MARINA_CSM )');
+    // Helper body must use its noisePhase parameter rather than referencing uMarinaCsmNoisePhase directly
+    const fnBody = shadowPars.slice(fnIdx);
+    expect(fnBody).not.toContain('uMarinaCsmNoisePhase');
+
+    // Patched MeshPhysicalMaterial gets USE_MARINA_CSM define and all 3 shared CSM uniforms
+    const physMat = new THREE.MeshPhysicalMaterial({ color: 0x334455, clearcoat: 0.7 });
+    rig.setupMaterial(physMat);
+    expect(physMat.defines?.USE_MARINA_CSM).toBe(1);
+    const fakeShader = { uniforms: {} as Record<string, unknown> };
+    physMat.onBeforeCompile(fakeShader as never, {} as never);
+    expect(fakeShader.uniforms.uMarinaCsmSplits).toBeDefined();
+    expect(fakeShader.uniforms.uMarinaCsmParams).toBeDefined();
+    expect(fakeShader.uniforms.uMarinaCsmNoisePhase).toBeDefined();
+
+    rig.dispose(scene);
   });
 });
 

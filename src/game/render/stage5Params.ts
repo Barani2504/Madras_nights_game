@@ -150,8 +150,8 @@ export function computeStage5FilmicParams(
   out.lutGoldenWeight = goldenRaw / weightSum;
   out.lutDayWeight = dayRaw / weightSum;
 
-  // Anamorphic horizontal streaks gleam softly on night headlights/neon & sunset sun
-  const streakBase = 0.14 + night * 0.22 + goldenRaw * 0.12;
+  // Subtle anamorphic horizontal streaks gleam softly on night headlights/neon & sunset sun without blowing out sirens
+  const streakBase = 0.035 + night * 0.075 + goldenRaw * 0.035;
   out.anamorphicStrength = colorLutEnabled
     ? streakBase * (reducedFlashing ? 0.45 : 1.0)
     : 0;

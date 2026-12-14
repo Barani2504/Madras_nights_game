@@ -67,10 +67,10 @@ export function computeWetSurfaceParams(
 ): WetSurfaceParams {
   const wetness = weather === 'heavy_monsoon' ? 1.0 : weather === 'drizzle' ? 0.62 : 0.14;
 
-  // Wet asphalt drops roughness sharply and boosts environment reflections without daytime glare blowout
-  const roadRoughness = 0.78 - wetness * 0.46; // 0.72 dry -> 0.32 heavy monsoon wet sheen
-  const roadEnvIntensity = 0.42 + wetness * 0.63;
-  const sidewalkRoughness = 0.88 - wetness * 0.28;
+  // Wet asphalt drops roughness for puddles while keeping IBL bounded so tarmac stays dark charcoal
+  const roadRoughness = 0.80 - wetness * 0.42; // 0.74 dry -> 0.38 heavy monsoon wet sheen
+  const roadEnvIntensity = 0.28 + wetness * 0.40;
+  const sidewalkRoughness = 0.88 - wetness * 0.24;
   const oceanRoughness = weather === 'heavy_monsoon' ? 0.24 : weather === 'drizzle' ? 0.16 : 0.10;
 
   // Bay of Bengal water colour responds to solar elevation & monsoon cloud overcast
