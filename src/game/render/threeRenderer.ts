@@ -471,7 +471,7 @@ export class ThreeRenderer implements Renderer {
       this.handleGlbAssetLoaded(assetId)
     );
     // Non-blocking manifest load (offline-safe: skips entries with available: false -> zero 404 spam)
-    void this.modelRegistry.loadManifestFromUrl('/models/manifest.json');
+    void this.modelRegistry.loadManifestFromUrl('./models/manifest.json');
 
     // Physical Atmospheric Scattering Sky + Monsoon Cloud Deck + Night Stars & Moon
     this.skyAtmosphere = new SkyAtmosphere();

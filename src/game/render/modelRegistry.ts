@@ -542,6 +542,13 @@ export class ModelRegistry {
     return rig;
   }
 
+  private resolveAssetUrl(url: string): string {
+    if (!url.startsWith('/')) return url;
+    const base = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? './';
+    const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+    return `${normalizedBase}${url.slice(1)}`;
+  }
+
   /**
    * Loads a single GLB URL safely and applies manifest scale + sRGB/linear normalization.
    */
@@ -550,7 +557,7 @@ export class ModelRegistry {
     scale?: number
   ): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[]; isSkinned: boolean } | null> {
     try {
-      const gltf = await this.loader.loadAsync(url);
+      const gltf = await this.loader.loadAsync(this.resolveAssetUrl(url));
       const root = gltf.scene;
       if (scale && scale !== 1) {
         root.scale.setScalar(scale);
@@ -599,13 +606,13 @@ export class ModelRegistry {
   }
 
   /**
-   * Loads `/models/manifest.json` if present and preloads any entries marked `available: true`.
+   * Loads `models/manifest.json` if present and preloads any entries marked `available: true`.
    * Silent & zero-crash if offline or if no GLBs have been exported yet.
    */
-  public async loadManifestFromUrl(manifestUrl = '/models/manifest.json'): Promise<number> {
+  public async loadManifestFromUrl(manifestUrl = './models/manifest.json'): Promise<number> {
     if (typeof fetch !== 'function') return 0;
     try {
-      const res = await fetch(manifestUrl);
+      const res = await fetch(this.resolveAssetUrl(manifestUrl));
       if (!res.ok) return 0;
       const parsed = (await res.json()) as ModelManifest;
       if (!parsed || typeof parsed !== 'object' || !parsed.assets) return 0;
