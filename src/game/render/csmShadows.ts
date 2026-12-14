@@ -157,12 +157,18 @@ float getMarinaContactSoftShadow(
     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 4, phi ) * innerRadius, shadowCoord.z ) );
   float innerShadow = innerSum * 0.25;
 
-  // Outer wide penumbra ring (8 taps): silky soft penumbra on taller shadows
+  // Outer wide penumbra ring (8 taps, explicitly unrolled to avoid ANGLE/D3D11 X3595 gradient-in-loop warnings)
   vec2 outerRadius = max( 1.8, shadowRadius * 1.95 ) * texelSize;
-  float outerSum = 0.0;
-  for ( int k = 0; k < 8; k ++ ) {
-    outerSum += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( k, 8, phi + 0.37 ) * outerRadius, shadowCoord.z ) );
-  }
+  float outerPhi = phi + 0.37;
+  float outerSum =
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 1, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 4, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 5, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 6, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+    texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 7, 8, outerPhi ) * outerRadius, shadowCoord.z ) );
   float outerShadow = outerSum * 0.125;
 
   // Contact-hardening blend: when inner contact is solidly occluded/clear and disagrees with

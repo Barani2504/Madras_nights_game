@@ -253,9 +253,11 @@ export class Stage3VolumetricPass extends Pass {
   private readonly gatherMat: THREE.ShaderMaterial;
   private readonly softenMat: THREE.ShaderMaterial;
   private readonly compositeMat: THREE.ShaderMaterial;
+  private readonly blitMat: THREE.ShaderMaterial;
 
   private volTargetA: THREE.WebGLRenderTarget;
   private volTargetB: THREE.WebGLRenderTarget;
+  private safeCompTarget: THREE.WebGLRenderTarget | null;
 
   private fullW: number;
   private fullH: number;
@@ -283,6 +285,20 @@ export class Stage3VolumetricPass extends Pass {
     const vh = Math.max(32, Math.floor(this.fullH * this.volScale));
     this.volTargetA = this.createTarget(vw, vh);
     this.volTargetB = this.createTarget(vw, vh);
+    this.safeCompTarget = null;
+    this.blitMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        varying vec2 vUv;
+        void main() {
+          gl_FragColor = texture2D(tDiffuse, vUv);
+        }
+      `,
+      uniforms: { tDiffuse: { value: null } },
+      depthTest: false,
+      depthWrite: false,
+    });
 
     this.gatherMat = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
@@ -400,6 +416,9 @@ export class Stage3VolumetricPass extends Pass {
     this.volTargetB.setSize(vw, vh);
     this.softenMat.uniforms.uTexel.value.set(1 / vw, 1 / vh);
     this.compositeMat.uniforms.uVolTexel.value.set(1 / vw, 1 / vh);
+    if (this.safeCompTarget) {
+      this.safeCompTarget.setSize(this.fullW, this.fullH);
+    }
   }
 
   public override setSize(width: number, height: number): void {
@@ -461,8 +480,27 @@ export class Stage3VolumetricPass extends Pass {
     this.compositeMat.uniforms.uCameraNear.value = this.camera.near;
     this.compositeMat.uniforms.uCameraFar.value = this.camera.far;
     this.fsQuad.material = this.compositeMat;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    this.fsQuad.render(renderer);
+    if (!this.renderToScreen && writeBuffer.depthTexture && writeBuffer.depthTexture === depthTex) {
+      // Avoid WebGL2 feedback loop: composite into depth-free intermediate target, then blit color only.
+      if (!this.safeCompTarget) {
+        this.safeCompTarget = this.createTarget(this.fullW, this.fullH);
+      } else if (
+        this.safeCompTarget.width !== writeBuffer.width ||
+        this.safeCompTarget.height !== writeBuffer.height
+      ) {
+        this.safeCompTarget.setSize(writeBuffer.width, writeBuffer.height);
+      }
+      renderer.setRenderTarget(this.safeCompTarget);
+      this.fsQuad.render(renderer);
+
+      this.blitMat.uniforms.tDiffuse.value = this.safeCompTarget.texture;
+      this.fsQuad.material = this.blitMat;
+      renderer.setRenderTarget(writeBuffer);
+      this.fsQuad.render(renderer);
+    } else {
+      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+      this.fsQuad.render(renderer);
+    }
 
     renderer.autoClear = prevAutoClear;
   }
@@ -470,9 +508,11 @@ export class Stage3VolumetricPass extends Pass {
   public override dispose(): void {
     this.volTargetA.dispose();
     this.volTargetB.dispose();
+    this.safeCompTarget?.dispose();
     this.gatherMat.dispose();
     this.softenMat.dispose();
     this.compositeMat.dispose();
+    this.blitMat.dispose();
     this.fsQuad.dispose();
   }
 }

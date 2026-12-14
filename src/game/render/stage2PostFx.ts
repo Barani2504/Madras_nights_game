@@ -550,11 +550,13 @@ export class Stage2ScreenSpacePass extends Pass {
   private readonly ssrMat: THREE.ShaderMaterial;
   private readonly ssrBlurMat: THREE.ShaderMaterial;
   private readonly compositeMat: THREE.ShaderMaterial;
+  private readonly blitMat: THREE.ShaderMaterial;
 
   private aoTargetA: THREE.WebGLRenderTarget;
   private aoTargetB: THREE.WebGLRenderTarget;
   private ssrTargetA: THREE.WebGLRenderTarget;
   private ssrTargetB: THREE.WebGLRenderTarget;
+  private safeCompTarget: THREE.WebGLRenderTarget | null;
 
   private fullW: number;
   private fullH: number;
@@ -580,6 +582,20 @@ export class Stage2ScreenSpacePass extends Pass {
     this.aoTargetB = this.createTarget(Math.max(32, Math.floor(this.fullW * 0.5)), Math.max(32, Math.floor(this.fullH * 0.5)), false);
     this.ssrTargetA = this.createTarget(Math.max(32, Math.floor(this.fullW * 0.5)), Math.max(32, Math.floor(this.fullH * 0.5)), true);
     this.ssrTargetB = this.createTarget(Math.max(32, Math.floor(this.fullW * 0.5)), Math.max(32, Math.floor(this.fullH * 0.5)), true);
+    this.safeCompTarget = null;
+    this.blitMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        varying vec2 vUv;
+        void main() {
+          gl_FragColor = texture2D(tDiffuse, vUv);
+        }
+      `,
+      uniforms: { tDiffuse: { value: null } },
+      depthTest: false,
+      depthWrite: false,
+    });
 
     this.gtaoMat = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERT,
@@ -736,6 +752,9 @@ export class Stage2ScreenSpacePass extends Pass {
     this.ssrTargetB.setSize(ssrW, ssrH);
     this.ssrBlurMat.uniforms.uTexel.value.set(1 / ssrW, 1 / ssrH);
     this.compositeMat.uniforms.uSsrTexel.value.set(1 / ssrW, 1 / ssrH);
+    if (this.safeCompTarget) {
+      this.safeCompTarget.setSize(this.fullW, this.fullH);
+    }
   }
 
   public override setSize(width: number, height: number): void {
@@ -828,8 +847,27 @@ export class Stage2ScreenSpacePass extends Pass {
     this.compositeMat.uniforms.uCameraFar.value = this.camera.far;
 
     this.fsQuad.material = this.compositeMat;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    this.fsQuad.render(renderer);
+    if (!this.renderToScreen && writeBuffer.depthTexture && writeBuffer.depthTexture === depthTex) {
+      // Avoid WebGL2 feedback loop: composite into depth-free intermediate target, then blit color only.
+      if (!this.safeCompTarget) {
+        this.safeCompTarget = this.createTarget(this.fullW, this.fullH, true);
+      } else if (
+        this.safeCompTarget.width !== writeBuffer.width ||
+        this.safeCompTarget.height !== writeBuffer.height
+      ) {
+        this.safeCompTarget.setSize(writeBuffer.width, writeBuffer.height);
+      }
+      renderer.setRenderTarget(this.safeCompTarget);
+      this.fsQuad.render(renderer);
+
+      this.blitMat.uniforms.tDiffuse.value = this.safeCompTarget.texture;
+      this.fsQuad.material = this.blitMat;
+      renderer.setRenderTarget(writeBuffer);
+      this.fsQuad.render(renderer);
+    } else {
+      renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+      this.fsQuad.render(renderer);
+    }
 
     renderer.autoClear = prevAutoClear;
   }
@@ -839,11 +877,13 @@ export class Stage2ScreenSpacePass extends Pass {
     this.aoTargetB.dispose();
     this.ssrTargetA.dispose();
     this.ssrTargetB.dispose();
+    this.safeCompTarget?.dispose();
     this.gtaoMat.dispose();
     this.blurMat.dispose();
     this.ssrMat.dispose();
     this.ssrBlurMat.dispose();
     this.compositeMat.dispose();
+    this.blitMat.dispose();
     this.fsQuad.dispose();
   }
 }

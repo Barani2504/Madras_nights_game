@@ -690,6 +690,14 @@ export class ThreeRenderer implements Renderer {
           depthTexture: depthTex,
         });
         const composer = new EffectComposer(this.renderer, hdrTarget);
+        // Three.js WebGLRenderTarget.clone() copies depthTexture by reference; assign an
+        // independent DepthTexture to renderTarget2 so sampling readBuffer.depthTexture
+        // while rendering into writeBuffer never forms a WebGL2 framebuffer feedback loop.
+        const depthTex2 = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
+        depthTex2.format = THREE.DepthFormat;
+        depthTex2.minFilter = THREE.NearestFilter;
+        depthTex2.magFilter = THREE.NearestFilter;
+        composer.renderTarget2.depthTexture = depthTex2;
         composer.setPixelRatio(pr);
         composer.setSize(this.viewW, this.viewH);
         this.syncComposerDepthSizes(composer, rtW, rtH);

@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "available": false,
+  "notes": "Set available to true and populate cues when optional .ogg audio stems are added under public/audio/. Procedural Web Audio synthesis is active while available is false.",
+  "cues": {}
+}

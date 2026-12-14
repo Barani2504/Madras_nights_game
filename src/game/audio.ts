@@ -194,15 +194,35 @@ export class MarinaAudio {
 
   /**
    * Attempts to preload optional .ogg audio files from a manifest.
-   * Missing files are silently ignored so the procedural synth acts as fallback.
+   * When called with no explicit manifest, checks `./audio/manifest.json` first so
+   * procedural-audio builds emit zero 404 console spam.
    */
   public async loadAudioManifest(
-    manifest: Partial<Record<AudioCueId, string>> = DEFAULT_OGG_MANIFEST,
+    manifest?: Partial<Record<AudioCueId, string>>,
     fetcher: typeof fetch = fetch
   ): Promise<number> {
     if (this.manifestLoaded) return this.oggBuffers.size;
     this.manifestLoaded = true;
-    const entries = Object.entries(manifest) as Array<[AudioCueId, string]>;
+
+    let resolvedManifest = manifest;
+    if (!resolvedManifest) {
+      try {
+        const res = await fetcher('./audio/manifest.json');
+        if (!res.ok) return 0;
+        const parsed = (await res.json()) as {
+          available?: boolean;
+          cues?: Partial<Record<AudioCueId, string>>;
+        };
+        if (!parsed || parsed.available !== true || !parsed.cues) {
+          return 0;
+        }
+        resolvedManifest = parsed.cues;
+      } catch {
+        return 0;
+      }
+    }
+
+    const entries = Object.entries(resolvedManifest) as Array<[AudioCueId, string]>;
     let loadedCount = 0;
 
     await Promise.all(
