@@ -274,6 +274,31 @@ export const Radar: React.FC<RadarProps> = ({ hud, palette }) => {
                   />
                 );
               }
+              if (b.kind === 'hideout') {
+                return (
+                  <g key={idx}>
+                    <circle
+                      cx={bx}
+                      cy={by}
+                      r="4.2"
+                      fill="#064e3b"
+                      stroke="#34d399"
+                      strokeWidth="1.05"
+                    />
+                    <text
+                      x={bx}
+                      y={by + 2.1}
+                      textAnchor="middle"
+                      fill="#a7f3d0"
+                      fontSize="5.8"
+                      fontWeight="bold"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      H
+                    </text>
+                  </g>
+                );
+              }
               const fill = b.kind === 'ally' ? palette.ally : palette.target;
               return (
                 <circle
@@ -322,7 +347,12 @@ export const Radar: React.FC<RadarProps> = ({ hud, palette }) => {
 
             {/* Player Arrow */}
             <g transform={`translate(${cx}, ${cy}) rotate(${playerArrowDeg})`}>
-              <polygon points="7.5,0 -5,-4.6 -2.8,0 -5,4.6" fill="#ffffff" stroke="#06131f" strokeWidth="1.1" />
+              <polygon
+                points="7.5,0 -5,-4.6 -2.8,0 -5,4.6"
+                fill={hud.playerHidden ? '#34d399' : '#ffffff'}
+                stroke={hud.playerHidden ? '#064e3b' : '#06131f'}
+                strokeWidth="1.1"
+              />
             </g>
           </g>
 

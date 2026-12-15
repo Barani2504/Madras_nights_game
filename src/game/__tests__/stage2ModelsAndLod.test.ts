@@ -55,8 +55,14 @@ describe('Stage 2: Canonical 1987 Madras GLB Asset Catalog & Manifest Parity', (
     expect(report.missingIds).toEqual([]);
     expect(report.urlMismatches).toEqual([]);
     expect(report.extraIds).toEqual([]);
-    // Offline-first guarantee: shipped manifest keeps available: false so zero 404s occur offline
-    expect(report.availableAssets).toBe(0);
+    // Offline-first guarantee: only entries whose GLBs actually exist in public/models/ are available: true
+    expect(report.availableAssets).toBe(3);
+    for (const entry of Object.values(manifest.assets)) {
+      if (entry.available) {
+        const diskPath = resolve(process.cwd(), 'public', entry.url.replace(/^\//, ''));
+        expect(readFileSync(diskPath).subarray(0, 4).toString('utf8')).toBe('glTF');
+      }
+    }
   });
 
   it('resolves all 12 Madras vehicle archetypes & character variants to canonical IDs and normalizes legacy _1987 aliases', () => {

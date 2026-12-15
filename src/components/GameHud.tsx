@@ -484,19 +484,45 @@ export const GameHud: React.FC<GameHudProps> = ({
                 hud.wantedPhase === 'evading' ||
                 hud.wantedPhase === 'dispatching') && (
                 <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b12]/80 border border-white/10">
-                  {hud.vehicleHiddenFromPolice && (
+                  {hud.playerHidden ? (
+                    <span className="text-[10px] font-semibold text-emerald-300">
+                      Hidden ·
+                    </span>
+                  ) : hud.vehicleHiddenFromPolice ? (
                     <span className="text-[10px] font-medium text-cyan-300">Hidden Car ·</span>
-                  )}
+                  ) : null}
                   <div className="w-20 h-1 rounded-full bg-white/15 overflow-hidden">
                     <div
                       className={`h-full transition-all duration-100 ${
-                        hud.wantedPhase === 'dispatching' ? 'bg-amber-300' : 'bg-cyan-300'
+                        hud.playerHidden
+                          ? 'bg-emerald-400'
+                          : hud.wantedPhase === 'dispatching'
+                            ? 'bg-amber-300'
+                            : 'bg-cyan-300'
                       }`}
                       style={{ width: `${Math.round(hud.wantedCooldownPct * 100)}%` }}
                     />
                   </div>
                 </div>
               )}
+
+              {hud.playerHidden && hud.activeHideoutName ? (
+                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-950/90 border border-emerald-400/60 text-[10px] font-semibold text-emerald-200 tracking-wide">
+                  <span>HIDDEN · {hud.activeHideoutName}</span>
+                </div>
+              ) : hud.hideoutCompromised ? (
+                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/60 text-[10px] font-semibold text-amber-200 tracking-wide">
+                  <span>SPOTTED · Break Sight First</span>
+                </div>
+              ) : hud.hideoutVehicleTooLarge ? (
+                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/60 text-[10px] font-medium text-cyan-200 tracking-wide">
+                  <span>Exit Vehicle to Hide Here</span>
+                </div>
+              ) : hud.nearestHideout ? (
+                <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#070b12]/78 border border-emerald-400/25 text-[10px] font-mono-num text-emerald-300/90">
+                  <span>Hide: {hud.nearestHideout.name} · {hud.nearestHideout.distMeters}m</span>
+                </div>
+              ) : null}
 
               {(hud.arrestProgress ?? 0) > 0.05 && (
                 <div className="flex items-center gap-2 px-2.5 py-1 rounded bg-rose-950/90 border border-rose-400/70">

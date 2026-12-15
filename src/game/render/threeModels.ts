@@ -116,6 +116,23 @@ export interface VehicleRig {
   doorOpenAmount: number;
 }
 
+export interface GlbHumanoidBoneSet {
+  hips: THREE.Bone | null;
+  spine: THREE.Bone | null;
+  chest: THREE.Bone | null;
+  head: THREE.Bone | null;
+  armL: THREE.Bone | null;
+  forearmL: THREE.Bone | null;
+  armR: THREE.Bone | null;
+  forearmR: THREE.Bone | null;
+  handR: THREE.Bone | null;
+  thighL: THREE.Bone | null;
+  shinL: THREE.Bone | null;
+  thighR: THREE.Bone | null;
+  shinR: THREE.Bone | null;
+  hipsRestY: number;
+}
+
 export interface CharacterRig {
   group: THREE.Group;
   bodyGroup: THREE.Group;
@@ -167,6 +184,10 @@ export interface CharacterRig {
   glbMixer?: THREE.AnimationMixer | null;
   glbClips?: THREE.AnimationClip[];
   glbRoot?: THREE.Object3D | null;
+  /** Extracted humanoid skeleton bone maps across all GLB LOD levels for procedural bone animation. */
+  glbBoneSets?: GlbHumanoidBoneSet[];
+  /** Counter-scaled mount inside GLB hand_r bone holding weaponGroup. */
+  glbWeaponMount?: THREE.Group | null;
   isGlbReplaced?: boolean;
   /** Stage 2: Pre-cached LOD0 fine detail meshes hidden at LOD1/LOD2. */
   lodDetailMeshes: THREE.Object3D[];

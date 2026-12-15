@@ -13,7 +13,7 @@ import {
   RenderDebugStats,
   resolveQualityPreset,
 } from './render/qualityPresets';
-import { worldSpeedToKmh } from './scale';
+import { WORLD_UNITS_PER_METER, worldSpeedToKmh } from './scale';
 import {
   cameraRelativeMove,
   cycleViceCameraPreset,
@@ -59,6 +59,11 @@ import { NavGrid } from './systems/navGrid';
 import { SpawnerSystem } from './systems/spawner';
 import { TrafficGraph } from './systems/trafficGraph';
 import { VehiclePhysicsSystem } from './systems/vehiclePhysics';
+import {
+  findNearestHidingSpot,
+  resolveSafeHidingSpots,
+  type HidingSpot,
+} from './systems/hidingPlaces';
 import { ActiveInteriorState } from './simTypes';
 import {
   countEmergencyResponders,
@@ -252,6 +257,7 @@ export class MarinaEngine {
   // Stage 5 Enterable 3D Interior State & Emergency Dispatch Cooldown
   private activeInterior: ActiveInteriorState | null = null;
   private emergencyDispatchCooldown = 0;
+  private readonly hidingSpots: HidingSpot[];
 
   private readonly boundResize: () => void;
 
@@ -280,6 +286,7 @@ export class MarinaEngine {
         Math.min(window.devicePixelRatio || 1, 2)
       );
     this.collision = this.createWorldCollision();
+    this.hidingSpots = resolveSafeHidingSpots(this.collision.findSafeSpotNear);
 
     this.navGrid = new NavGrid({
       worldWidth: WORLD_WIDTH,
@@ -1403,6 +1410,9 @@ export class MarinaEngine {
       {
         lockedHeat: this.missionRunner.activeMission?.id === 'm25_last_broadcast',
         hasLineOfSight: (x1, y1, x2, y2) => this.hasBuildingLineOfSight(x1, y1, x2, y2),
+        hidingSpots: this.hidingSpots,
+        inInterior: this.activeInterior !== null,
+        onEnteredHideout: (name) => this.showToast(`Hidden in ${name} · Stay Low!`),
         onSirenChirp: () => this.audio.playSirenChirp(),
         onHeatCleared: () => this.showToast('Wanted Level Cleared · Evaded Police'),
         onPlayerBusted: () => {
@@ -2349,6 +2359,8 @@ export class MarinaEngine {
       raindrops: this.raindrops,
       activeInterior: this.activeInterior,
       policeSearchZone: this.wanted.getSearchZone(),
+      hidingSpots: this.hidingSpots,
+      playerHidden: this.wanted.playerHidden,
       benchmarkPose: this.benchmarkPose,
     };
   }
@@ -2416,6 +2428,11 @@ export class MarinaEngine {
         blips.push({ x: v.x, y: v.y, angle: v.angle, kind: 'police' });
       }
     }
+    if (this.wanted.level > 0) {
+      for (const h of this.hidingSpots) {
+        blips.push({ x: h.x, y: h.y, kind: 'hideout' });
+      }
+    }
     for (const r of FILM_REELS) {
       if (!this.save.collectedReels.includes(r.id)) {
         blips.push({ x: r.x, y: r.y, kind: 'reel' });
@@ -2481,6 +2498,15 @@ export class MarinaEngine {
     }
 
     const sz = this.wanted.getSearchZone();
+    const nearestHide =
+      this.wanted.level > 0
+        ? findNearestHidingSpot(
+            this.player.x,
+            this.player.y,
+            activeVeh !== null,
+            this.hidingSpots
+          )
+        : null;
     this.callbacks.onHudUpdate({
       health: Math.round(this.player.hp),
       maxHealth: this.player.maxHp,
@@ -2492,6 +2518,18 @@ export class MarinaEngine {
       wantedPhase: this.wanted.phase,
       arrestProgress: this.wanted.arrestProgress,
       vehicleHiddenFromPolice: this.wanted.vehicleHiddenFromPolice,
+      playerHidden: this.wanted.playerHidden,
+      activeHideoutName: this.wanted.activeHideoutName,
+      hideoutCompromised: this.wanted.hideoutCompromised,
+      hideoutVehicleTooLarge: this.wanted.hideoutVehicleTooLarge,
+      nearestHideout: nearestHide
+        ? {
+            name: nearestHide.spot.name,
+            x: nearestHide.spot.x,
+            y: nearestHide.spot.y,
+            distMeters: Math.max(1, Math.round(nearestHide.dist / WORLD_UNITS_PER_METER)),
+          }
+        : null,
       policeSearchZone:
         this.wanted.level > 0 && sz.active
           ? { x: sz.x, y: sz.y, radius: sz.radius, active: true }

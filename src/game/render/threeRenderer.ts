@@ -8,6 +8,7 @@ import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { getAccessiblePalette } from '../accessibility';
 import type { CharacterSpriteVariant } from '../assets/palette';
 import { RenderWorldState, lerp, lerpAngle, normalizeAngle } from '../simTypes';
+import type { HidingSpot } from '../systems/hidingPlaces';
 import type { BuildingRect } from '../types';
 import {
   BAY_EAST_X,
@@ -367,6 +368,14 @@ export class ThreeRenderer implements Renderer {
   private readonly waypointBeamMat: THREE.MeshBasicMaterial;
   private readonly waypointRingMat: THREE.MeshBasicMaterial;
   private readonly waypointRingMesh: THREE.Mesh;
+
+  private readonly hideoutGroup = new THREE.Group();
+  private hideoutsBuilt = false;
+  private readonly hideoutRings: Array<{
+    spot: HidingSpot;
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+  }> = [];
 
   private readonly bulletPool: THREE.Mesh[] = [];
   private readonly particlePool: THREE.Mesh[] = [];
@@ -1038,6 +1047,196 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
+  private resolveNpcGlbAssetId(variant: CharacterSpriteVariant): string {
+    if (variant === 'police') return 'char_tn_police';
+    if (variant === 'boss_rathnavel' && this.modelRegistry.hasLoaded('char_boss_maharaja')) {
+      return 'char_boss_maharaja';
+    }
+    if (
+      (variant === 'enemy_guard' || variant === 'enemy_shark' || variant === 'enemy_zafar') &&
+      this.modelRegistry.hasLoaded('char_enemy_gang')
+    ) {
+      return 'char_enemy_gang';
+    }
+    if (variant === 'ally' && this.modelRegistry.hasLoaded('char_ally')) {
+      return 'char_ally';
+    }
+    if (variant === 'civilian_b' && this.modelRegistry.hasLoaded('char_citizen_b')) {
+      return 'char_citizen_b';
+    }
+    return resolveCharacterAssetId(variant);
+  }
+
+  private matchesNpcVariantAsset(variant: CharacterSpriteVariant, assetId: string): boolean {
+    if (variant === 'police') return assetId === 'char_tn_police';
+    if (variant === 'boss_rathnavel') {
+      return assetId === 'char_boss_maharaja' || assetId === 'char_madras_citizen';
+    }
+    if (variant === 'enemy_guard' || variant === 'enemy_shark' || variant === 'enemy_zafar') {
+      return assetId === 'char_enemy_gang' || assetId === 'char_madras_citizen';
+    }
+    if (variant === 'ally') {
+      return assetId === 'char_ally' || assetId === 'char_madras_citizen';
+    }
+    if (variant === 'civilian_b') {
+      return assetId === 'char_citizen_b' || assetId === 'char_madras_citizen';
+    }
+    return resolveCharacterAssetId(variant) === assetId;
+  }
+
+  private buildHidingSpotsVisuals(spots: readonly HidingSpot[]): void {
+    if (this.hideoutsBuilt || spots.length === 0) return;
+    this.hideoutsBuilt = true;
+    this.hideoutGroup.name = 'police_hiding_spots';
+
+    const crateMat = new THREE.MeshStandardMaterial({
+      color: 0x6f5136,
+      roughness: 0.9,
+      metalness: 0.05,
+    });
+    const bushMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4d2c,
+      roughness: 0.92,
+      metalness: 0.02,
+    });
+    const bushTopMat = new THREE.MeshStandardMaterial({
+      color: 0x2b6b3c,
+      roughness: 0.88,
+      metalness: 0.02,
+    });
+    const sheetMat = new THREE.MeshStandardMaterial({
+      color: 0x4b5d6b,
+      roughness: 0.65,
+      metalness: 0.45,
+    });
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0x3f4750,
+      roughness: 0.9,
+      metalness: 0.06,
+    });
+
+    const crateGeo = new THREE.BoxGeometry(16, 14, 16);
+    const smallCrateGeo = new THREE.BoxGeometry(12, 10, 12);
+    const bushGeo = new THREE.DodecahedronGeometry(12, 1);
+    const poleGeo = new THREE.CylinderGeometry(1.1, 1.3, 30, 6);
+    const canopyGeo = new THREE.BoxGeometry(58, 2.2, 42);
+    const ringGeo = new THREE.RingGeometry(0.84, 1.0, 28);
+    ringGeo.rotateX(-Math.PI / 2);
+
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      const gy = getGroundHeight(s.x, s.y);
+      const anchor = new THREE.Group();
+      anchor.position.set(s.x, gy, s.y);
+
+      if (s.kind === 'bush_grove') {
+        // Lush layered casuarina / coastal bush ring that Kai can crouch inside
+        for (let b = 0; b < 6; b++) {
+          const ang = (b / 6) * Math.PI * 2 + (i % 3) * 0.4;
+          const dist = s.radius * 0.46;
+          const bush = new THREE.Mesh(bushGeo, b % 2 === 0 ? bushMat : bushTopMat);
+          bush.position.set(Math.cos(ang) * dist, 8.5 + (b % 2) * 2.5, Math.sin(ang) * dist);
+          bush.scale.set(1.25, 0.9 + (b % 2) * 0.25, 1.2);
+          bush.castShadow = !this.isSoftwareGl;
+          bush.receiveShadow = true;
+          anchor.add(bush);
+        }
+      } else if (s.kind === 'crate_yard') {
+        // U-shaped harbour cargo crate stacks open on one side for car or foot entry
+        const offsets: Array<[number, number, number, boolean]> = [
+          [-s.radius * 0.56, 7, -14, false],
+          [-s.radius * 0.56, 7, 14, false],
+          [-s.radius * 0.56, 19, 0, true],
+          [s.radius * 0.56, 7, -14, false],
+          [s.radius * 0.56, 7, 14, false],
+          [0, 7, -s.radius * 0.58, false],
+        ];
+        for (const [ox, oy, oz, small] of offsets) {
+          const m = new THREE.Mesh(small ? smallCrateGeo : crateGeo, crateMat);
+          m.position.set(ox, oy, oz);
+          m.castShadow = !this.isSoftwareGl;
+          m.receiveShadow = true;
+          anchor.add(m);
+        }
+      } else if (s.kind === 'alley_alcove') {
+        // Corrugated tin overhang + back-alley storage crates
+        const roof = new THREE.Mesh(canopyGeo, sheetMat);
+        roof.position.set(0, 29, 0);
+        roof.scale.set(0.75, 1, 0.72);
+        roof.rotation.z = 0.08;
+        roof.castShadow = !this.isSoftwareGl;
+        anchor.add(roof);
+        for (const [px, pz] of [
+          [-19, -12],
+          [19, -12],
+          [-19, 12],
+          [19, 12],
+        ]) {
+          const p = new THREE.Mesh(poleGeo, concreteMat);
+          p.position.set(px, 14.5, pz);
+          anchor.add(p);
+        }
+        const c1 = new THREE.Mesh(crateGeo, crateMat);
+        c1.position.set(-15, 7, -10);
+        anchor.add(c1);
+        const c2 = new THREE.Mesh(smallCrateGeo, crateMat);
+        c2.position.set(15, 5, -10);
+        anchor.add(c2);
+      } else if (s.kind === 'parking_nook') {
+        // Vehicle-accessible corrugated parking canopy bay
+        const roof = new THREE.Mesh(canopyGeo, sheetMat);
+        roof.position.set(0, 32, 0);
+        roof.scale.set(1.15, 1, 1.05);
+        roof.castShadow = !this.isSoftwareGl;
+        anchor.add(roof);
+        for (const [px, pz] of [
+          [-29, -19],
+          [29, -19],
+          [-29, 19],
+          [29, 19],
+        ]) {
+          const p = new THREE.Mesh(poleGeo, concreteMat);
+          p.position.set(px, 15.5, pz);
+          p.scale.set(1.3, 1.08, 1.3);
+          anchor.add(p);
+        }
+      } else {
+        // under_bridge: concrete shadow bay markers flanking the dark underpass hideout
+        for (const [px, pz] of [
+          [-s.radius * 0.55, -s.radius * 0.45],
+          [s.radius * 0.55, -s.radius * 0.45],
+          [-s.radius * 0.55, s.radius * 0.45],
+          [s.radius * 0.55, s.radius * 0.45],
+        ]) {
+          const pier = new THREE.Mesh(poleGeo, concreteMat);
+          pier.position.set(px, 18, pz);
+          pier.scale.set(2.4, 1.25, 2.4);
+          anchor.add(pier);
+        }
+      }
+
+      // Subtle emerald ground ring (ONLY visible while wanted so free-roam stays completely clean!)
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.42,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.set(0, 0.55, 0);
+      ring.scale.set(s.radius, 1, s.radius);
+      ring.visible = false;
+      anchor.add(ring);
+
+      this.hideoutRings.push({ spot: s, mesh: ring, mat: ringMat });
+      this.hideoutGroup.add(anchor);
+    }
+
+    this.csmRig.setupObjectMaterials(this.hideoutGroup);
+    this.scene.add(this.hideoutGroup);
+  }
+
   private handleGlbAssetLoaded(assetId: string): void {
     if (this.disposed) return;
 
@@ -1068,10 +1267,11 @@ export class ThreeRenderer implements Renderer {
     for (const [id, rig] of this.npcRigs.entries()) {
       if (rig.glbRoot) continue;
       const variant = this.npcVariants.get(id) ?? 'civilian_a';
-      if (resolveCharacterAssetId(variant) === assetId) {
+      if (this.matchesNpcVariantAsset(variant, assetId)) {
+        const preferredId = this.resolveNpcGlbAssetId(variant);
         const charVar = resolveCharacterVariation(id, variant, variant === 'boss_rathnavel');
         if (
-          this.modelRegistry.applyCachedAssetToRig(assetId, rig, {
+          this.modelRegistry.applyCachedAssetToRig(preferredId, rig, {
             shirtHex: charVar.shirtInt,
             pantsHex: charVar.pantsInt,
             skinHex: charVar.skinInt,
@@ -2429,7 +2629,7 @@ export class ThreeRenderer implements Renderer {
       if (!rig || this.npcVariants.get(npc.id) !== variant) {
         if (rig) this.scene.remove(rig.group);
         const charVar = resolveCharacterVariation(npc.id, variant, npc.role === 'boss');
-        const assetId = resolveCharacterAssetId(variant);
+        const assetId = this.resolveNpcGlbAssetId(variant);
         rig = this.modelRegistry.resolveSync(
           assetId,
           () => this.models.createCharacter(variant, npc.role === 'boss', !this.isSoftwareGl, npc.id),
@@ -2654,6 +2854,7 @@ export class ThreeRenderer implements Renderer {
         twoHandedWeapon: p.weapon === 'shotgun' || p.weapon === 'smg',
         weaponId: p.weapon,
         isAiming: Boolean(p.isAiming),
+        isHidden: Boolean(p.isHidden),
         vehicleInteractTimer: p.vehicleInteractTimer ?? 0,
         vx: p.vx,
         vy: p.vy,
@@ -2676,12 +2877,32 @@ export class ThreeRenderer implements Renderer {
         this.playerRig.shirtMat.emissiveIntensity = 0;
       }
       this.models.updateCharacterWeaponVisual(this.playerRig, p.weapon);
-      this.playerRig.ringMesh.visible = dodging;
-      this.playerRig.ringMat.color.setHex(0x00e5ff);
-      this.playerRig.ringMat.opacity = 0.85;
+      const hiddenActive = Boolean(p.isHidden);
+      this.playerRig.ringMesh.visible = dodging || hiddenActive;
+      this.playerRig.ringMat.color.setHex(dodging ? 0x00e5ff : 0x10b981);
+      this.playerRig.ringMat.opacity = dodging ? 0.85 : 0.62;
     } else {
       this.interiors.sync(state.activeInterior ?? null);
       this.playerRig.group.visible = false;
+    }
+
+    // 4b. Build & Sync 3D Police Hiding Spots (cover props always present; emerald beacon rings appear when wanted)
+    if (!this.hideoutsBuilt && state.hidingSpots && state.hidingSpots.length > 0) {
+      this.buildHidingSpotsVisuals(state.hidingSpots);
+    }
+    const showHideRings = state.wantedLevel > 0 && !state.activeInterior;
+    for (let i = 0; i < this.hideoutRings.length; i++) {
+      const hr = this.hideoutRings[i];
+      hr.mesh.visible = showHideRings;
+      if (showHideRings) {
+        const dxH = px - hr.spot.x;
+        const dyH = py - hr.spot.y;
+        const inside = dxH * dxH + dyH * dyH <= hr.spot.radius * hr.spot.radius;
+        const pulse = 1 + Math.sin(state.worldTime * 3.8 + i) * 0.045;
+        hr.mesh.scale.set(hr.spot.radius * pulse, 1, hr.spot.radius * pulse);
+        hr.mat.color.setHex(inside && state.playerHidden ? 0x34d399 : 0x10b981);
+        hr.mat.opacity = inside && state.playerHidden ? 0.72 : 0.36;
+      }
     }
 
     // 5. Sync Collectibles, Ramps, Shops, Neon Signs, Waypoint & Lighthouse

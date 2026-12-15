@@ -11,13 +11,21 @@
       "lod1Url": "/models/char_kai_lod1.glb",
       "lod2Url": "/models/char_kai_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 320, 680],
-      "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "lodDistances": [
+        0,
+        320,
+        680
+      ],
+      "targetTriangles": {
+        "lod0": 2500,
+        "lod1": 1200,
+        "lod2": 500
+      },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#char_kai",
-      "sha256": null,
-      "available": false
+      "author": "20-NPC Lowpoly Pack (auto-rigged for Marina Nights)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly",
+      "sha256": "a8fc9ec286c1f12bb26d43169ff8e0956715c50b722800fa2e9c81d7e5f62815",
+      "available": true
     },
     "char_madras_citizen": {
       "id": "char_madras_citizen",
@@ -26,13 +34,21 @@
       "lod1Url": "/models/char_madras_citizen_lod1.glb",
       "lod2Url": "/models/char_madras_citizen_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 280, 620],
-      "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "lodDistances": [
+        0,
+        280,
+        620
+      ],
+      "targetTriangles": {
+        "lod0": 2500,
+        "lod1": 1200,
+        "lod2": 500
+      },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#char_madras_citizen",
-      "sha256": null,
-      "available": false
+      "author": "20-NPC Lowpoly Pack (auto-rigged for Marina Nights)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly",
+      "sha256": "9a677e12b404a81daf4ed9199e6707f10c102f96ee19b02dfa44a44b5587d81d",
+      "available": true
     },
     "char_tn_police": {
       "id": "char_tn_police",
@@ -41,13 +57,21 @@
       "lod1Url": "/models/char_tn_police_lod1.glb",
       "lod2Url": "/models/char_tn_police_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 300, 650],
-      "targetTriangles": { "lod0": 2500, "lod1": 1200, "lod2": 500 },
+      "lodDistances": [
+        0,
+        300,
+        650
+      ],
+      "targetTriangles": {
+        "lod0": 2500,
+        "lod1": 1200,
+        "lod2": 500
+      },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#char_tn_police",
-      "sha256": null,
-      "available": false
+      "author": "20-NPC Lowpoly Pack (auto-rigged for Marina Nights)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly",
+      "sha256": "5ab8513d256bc0486d55e3d084dd5e43c3a02d9fce65be39d28184667537faf5",
+      "available": true
     },
     "vehicle_ambassador": {
       "id": "vehicle_ambassador",
@@ -56,8 +80,16 @@
       "lod1Url": "/models/vehicle_ambassador_lod1.glb",
       "lod2Url": "/models/vehicle_ambassador_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 380, 820],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "lodDistances": [
+        0,
+        380,
+        820
+      ],
+      "targetTriangles": {
+        "lod0": 12000,
+        "lod1": 5000,
+        "lod2": 1800
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_ambassador",
@@ -71,8 +103,16 @@
       "lod1Url": "/models/vehicle_padmini_lod1.glb",
       "lod2Url": "/models/vehicle_padmini_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 380, 820],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "lodDistances": [
+        0,
+        380,
+        820
+      ],
+      "targetTriangles": {
+        "lod0": 12000,
+        "lod1": 5000,
+        "lod2": 1800
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_padmini",
@@ -86,8 +126,16 @@
       "lod1Url": "/models/vehicle_maruti800_lod1.glb",
       "lod2Url": "/models/vehicle_maruti800_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 380, 820],
-      "targetTriangles": { "lod0": 11000, "lod1": 4600, "lod2": 1600 },
+      "lodDistances": [
+        0,
+        380,
+        820
+      ],
+      "targetTriangles": {
+        "lod0": 11000,
+        "lod1": 4600,
+        "lod2": 1600
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_maruti800",
@@ -101,8 +149,16 @@
       "lod1Url": "/models/vehicle_bajaj_auto_lod1.glb",
       "lod2Url": "/models/vehicle_bajaj_auto_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 350, 760],
-      "targetTriangles": { "lod0": 10000, "lod1": 4500, "lod2": 1600 },
+      "lodDistances": [
+        0,
+        350,
+        760
+      ],
+      "targetTriangles": {
+        "lod0": 10000,
+        "lod1": 4500,
+        "lod2": 1600
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_bajaj_auto",
@@ -116,8 +172,16 @@
       "lod1Url": "/models/vehicle_chetak_scooter_lod1.glb",
       "lod2Url": "/models/vehicle_chetak_scooter_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 320, 700],
-      "targetTriangles": { "lod0": 9000, "lod1": 4000, "lod2": 1500 },
+      "lodDistances": [
+        0,
+        320,
+        700
+      ],
+      "targetTriangles": {
+        "lod0": 9000,
+        "lod1": 4000,
+        "lod2": 1500
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_chetak_scooter",
@@ -131,8 +195,16 @@
       "lod1Url": "/models/vehicle_enfield_bullet_lod1.glb",
       "lod2Url": "/models/vehicle_enfield_bullet_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 320, 700],
-      "targetTriangles": { "lod0": 9500, "lod1": 4200, "lod2": 1500 },
+      "lodDistances": [
+        0,
+        320,
+        700
+      ],
+      "targetTriangles": {
+        "lod0": 9500,
+        "lod1": 4200,
+        "lod2": 1500
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_enfield_bullet",
@@ -146,8 +218,16 @@
       "lod1Url": "/models/vehicle_contessa_lod1.glb",
       "lod2Url": "/models/vehicle_contessa_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 400, 860],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "lodDistances": [
+        0,
+        400,
+        860
+      ],
+      "targetTriangles": {
+        "lod0": 12000,
+        "lod1": 5000,
+        "lod2": 1800
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_contessa",
@@ -161,8 +241,16 @@
       "lod1Url": "/models/vehicle_police_jeep_lod1.glb",
       "lod2Url": "/models/vehicle_police_jeep_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 380, 820],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "lodDistances": [
+        0,
+        380,
+        820
+      ],
+      "targetTriangles": {
+        "lod0": 12000,
+        "lod1": 5000,
+        "lod2": 1800
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_police_jeep",
@@ -176,8 +264,16 @@
       "lod1Url": "/models/vehicle_mtc_bus_lod1.glb",
       "lod2Url": "/models/vehicle_mtc_bus_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 460, 980],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "lodDistances": [
+        0,
+        460,
+        980
+      ],
+      "targetTriangles": {
+        "lod0": 12000,
+        "lod1": 5000,
+        "lod2": 1800
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_mtc_bus",
@@ -191,8 +287,16 @@
       "lod1Url": "/models/vehicle_tata_lorry_lod1.glb",
       "lod2Url": "/models/vehicle_tata_lorry_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 440, 940],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "lodDistances": [
+        0,
+        440,
+        940
+      ],
+      "targetTriangles": {
+        "lod0": 12000,
+        "lod1": 5000,
+        "lod2": 1800
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_tata_lorry",
@@ -206,8 +310,16 @@
       "lod1Url": "/models/vehicle_swat_van_lod1.glb",
       "lod2Url": "/models/vehicle_swat_van_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 420, 900],
-      "targetTriangles": { "lod0": 12000, "lod1": 5000, "lod2": 1800 },
+      "lodDistances": [
+        0,
+        420,
+        900
+      ],
+      "targetTriangles": {
+        "lod0": 12000,
+        "lod1": 5000,
+        "lod2": 1800
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_swat_van",
@@ -221,8 +333,16 @@
       "lod1Url": "/models/vehicle_speedboat_lod1.glb",
       "lod2Url": "/models/vehicle_speedboat_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 460, 980],
-      "targetTriangles": { "lod0": 10000, "lod1": 4200, "lod2": 1500 },
+      "lodDistances": [
+        0,
+        460,
+        980
+      ],
+      "targetTriangles": {
+        "lod0": 10000,
+        "lod1": 4200,
+        "lod2": 1500
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#vehicle_speedboat",
@@ -236,8 +356,16 @@
       "lod1Url": "/models/landmark_indo_saracenic_dome_lod1.glb",
       "lod2Url": "/models/landmark_indo_saracenic_dome_lod2.glb",
       "scale": 13.5,
-      "lodDistances": [0, 650, 1400],
-      "targetTriangles": { "lod0": 3600, "lod1": 1600, "lod2": 650 },
+      "lodDistances": [
+        0,
+        650,
+        1400
+      ],
+      "targetTriangles": {
+        "lod0": 3600,
+        "lod1": 1600,
+        "lod2": 650
+      },
       "license": "CC0-1.0",
       "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
       "sourceUrl": "local://tools/blender/build_assets.py#landmark_indo_saracenic_dome",

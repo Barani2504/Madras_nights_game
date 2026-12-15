@@ -54,7 +54,8 @@ export type CharacterAnimState =
   | 'vault_jump'
   | 'sleep_pavement'
   | 'queue_wait'
-  | 'tea_sip';
+  | 'tea_sip'
+  | 'crouch_hide';
 
 export type PedestrianIdleStyle =
   | 'breathe'
@@ -109,6 +110,8 @@ export interface CharacterAnimInput {
   vehicleInteractTimer?: number;
   /** Stage 3: Respect reduced motion accessibility setting (calms head bob & banking). */
   reducedMotion?: boolean;
+  /** True when Kai is actively concealed inside a GTA-style police hiding spot. */
+  isHidden?: boolean;
 }
 
 export interface CharacterAnimStateData {
@@ -357,6 +360,7 @@ export function resolveCharacterAnimState(input: CharacterAnimInput): CharacterA
   if (input.hitFlash > 0.08) return 'hit_stagger';
   if (input.isPanicking) return 'panic_flee';
   if (input.shootAnimTimer > 0) return 'aim_shoot';
+  if (input.isHidden && input.speed <= 75) return 'crouch_hide';
   if (input.speed > 175) return 'sprint';
   if (input.speed > 105) return 'run';
   if (input.speed > 12) return 'walk';
@@ -872,6 +876,21 @@ export function stepCharacterAnimation(
       targetRightLegX = 0;
       finalLeftKnee = -1.35;
       finalRightKnee = -1.35;
+    } else if (nextState === 'crouch_hide') {
+      // GTA-style low stealth crouch behind crates, bushes, or alley cover
+      targetPelvisDropY -= 4.2;
+      targetTorsoPitch = -0.34;
+      targetHeadPitch = 0.22;
+      targetLeftLeg = Math.max(0.68, targetLeftLeg * 0.5 + 0.72);
+      targetRightLeg = Math.max(0.58, targetRightLeg * 0.5 + 0.62);
+      finalLeftKnee = -1.18;
+      finalRightKnee = -1.08;
+      targetLeftArm = 0.48;
+      targetRightArm = 0.52;
+      targetLeftElbow = 0.88;
+      targetRightElbow = 0.88;
+      targetLeftArmX = -0.18;
+      targetRightArmX = 0.16;
     }
   }
 
@@ -956,6 +975,97 @@ export class CharacterAnimController {
       }
       rig.glbMixer.update(clamp(input.dt, 0.004, 0.05));
       rig.bodyGroup.position.y = data.bodyElevY + data.pelvisDropY * 0.5;
+      rig.bodyGroup.rotation.z = data.bodyPitch;
+      rig.bodyGroup.rotation.x = data.bodyRoll;
+      return data;
+    }
+
+    // 1b. Auto-rigged SkinnedMesh GLB procedural bone-driver path (drives all 13 humanoid bones cleanly!)
+    if (rig.isGlbReplaced && rig.glbBoneSets && rig.glbBoneSets.length > 0) {
+      const worldToMeters = 1 / 13.5;
+      const crouchBias = data.state === 'crouch_hide' ? 1 : 0;
+      const aPoseDrop = 1.24; // Drops T-pose arms down to natural relaxed A-pose sides
+
+      for (let i = 0; i < rig.glbBoneSets.length; i++) {
+        const b = rig.glbBoneSets[i];
+        if (b.hips) {
+          b.hips.position.y =
+            b.hipsRestY + (data.pelvisDropY + data.bodyBobY * 0.32) * worldToMeters;
+          b.hips.rotation.set(0, data.pelvisYaw, -data.pelvisRoll);
+        }
+        if (b.spine) {
+          b.spine.rotation.set(
+            -data.torsoPitch * 0.55,
+            data.torsoYaw * 0.55,
+            -data.torsoRoll * 0.55
+          );
+        }
+        if (b.chest) {
+          b.chest.rotation.set(
+            -data.torsoPitch * 0.45 - data.shoulderPitch,
+            data.shoulderYaw * 0.65,
+            -data.torsoRoll * 0.45
+          );
+          b.chest.scale.set(1, 1, data.chestBreathScale);
+        }
+        if (b.head) {
+          b.head.rotation.set(-data.headPitch, data.headYaw, 0);
+        }
+        if (b.thighL) {
+          b.thighL.rotation.set(-data.leftLegZ, 0, data.leftLegX);
+        }
+        if (b.shinL) {
+          b.shinL.rotation.set(Math.max(0, -data.leftKneeZ), 0, 0);
+        }
+        if (b.thighR) {
+          b.thighR.rotation.set(-data.rightLegZ, 0, data.rightLegX);
+        }
+        if (b.shinR) {
+          b.shinR.rotation.set(Math.max(0, -data.rightKneeZ), 0, 0);
+        }
+        if (b.armL) {
+          // Order 'XYZ': Rz drops T-pose +X arm down to side, Ry angles inward, Rx swings forward (+Z)
+          const rollL = -aPoseDrop + data.leftArmX * 0.55 + crouchBias * 0.14;
+          b.armL.rotation.set(-data.leftArmZ, data.leftArmY * 0.75, rollL);
+        }
+        if (b.forearmL) {
+          b.forearmL.rotation.set(0, -Math.max(0.08, data.leftElbowZ), 0);
+        }
+        if (b.armR) {
+          // Order 'XYZ': Rz drops T-pose -X arm down to side, Ry angles inward, Rx swings forward (+Z)
+          const rollR = aPoseDrop + data.rightArmX * 0.55 - crouchBias * 0.14;
+          b.armR.rotation.set(-data.rightArmZ, data.rightArmY * 0.75, rollR);
+        }
+        if (b.forearmR) {
+          b.forearmR.rotation.set(0, Math.max(0.08, data.rightElbowZ), 0);
+        }
+      }
+
+      // Keep weapon recoil kickback, moving gun slide/bolt/pump, muzzle flash & melee trail alive on GLB rigs!
+      const wScale = rig.weaponGroup.scale.x || 1;
+      rig.weaponGroup.position.x = data.weaponKickBack * wScale;
+      rig.weaponGroup.rotation.set(Math.PI / 2, Math.PI, data.weaponPitchKick);
+      if (rig.weaponSlideMesh) rig.weaponSlideMesh.position.x = 2.22 - data.slideBlowback;
+      if (rig.weaponSmgBoltMesh) rig.weaponSmgBoltMesh.position.x = 3.6 - data.slideBlowback;
+      if (rig.weaponShotgunPumpMesh) rig.weaponShotgunPumpMesh.position.x = 6.65 - data.pumpOffset;
+      if (rig.weaponMuzzleFlash && rig.weaponMuzzleFlashMat) {
+        const showFlash = data.muzzleFlashScale > 0.02 && rig.weaponGroup.visible;
+        rig.weaponMuzzleFlash.visible = showFlash;
+        if (showFlash) {
+          const s = data.muzzleFlashScale;
+          rig.weaponMuzzleFlash.scale.set(s * 1.15, s, s);
+          rig.weaponMuzzleFlash.rotation.x = (input.worldTime * 47 + input.entityId * 1.7) % (Math.PI * 2);
+          rig.weaponMuzzleFlashMat.opacity = clamp(0.65 + s * 0.25, 0.4, 0.96);
+        }
+      }
+      if (rig.meleeTrailMesh && rig.meleeTrailMat) {
+        rig.meleeTrailMesh.visible = data.meleeTrailOpacity > 0.02;
+        if (rig.meleeTrailMesh.visible) {
+          rig.meleeTrailMat.opacity = data.meleeTrailOpacity;
+        }
+      }
+
+      rig.bodyGroup.position.y = data.bodyElevY;
       rig.bodyGroup.rotation.z = data.bodyPitch;
       rig.bodyGroup.rotation.x = data.bodyRoll;
       return data;

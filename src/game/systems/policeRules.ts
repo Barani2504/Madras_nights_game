@@ -544,6 +544,8 @@ export interface PoliceSightOptions {
   inUnseenVehicle: boolean;
   /** True when player fired a gun in the last ~1.5s (temporarily expands detection). */
   recentlyFired: boolean;
+  /** Optional hiding-spot / bush / alley concealment sight multiplier (e.g. 0.28 when hidden). */
+  hidingSightMul?: number;
   /** Optional building/wall occlusion raycast callback; defaults to clear sight when omitted. */
   hasLineOfSight?: (x1: number, y1: number, x2: number, y2: number) => boolean;
 }
@@ -558,7 +560,7 @@ function wrapAngle(a: number): number {
 /**
  * Determines whether a single police officer or cruiser has visual detection of the player.
  * Uses:
- *  - Close 360-degree proximity awareness (smaller if hiding inside an unseen swapped vehicle)
+ *  - Close 360-degree proximity awareness (smaller if hiding inside an unseen swapped vehicle or hideout)
  *  - Forward directional vision cone (±62° officer, ±56° cruiser)
  *  - Real building line-of-sight occlusion raycast
  */
@@ -572,13 +574,14 @@ export function canPoliceUnitSeePlayer(
   const dy = playerY - observer.y;
   const distSq = dx * dx + dy * dy;
 
-  const stealthMul = options.inUnseenVehicle ? 0.52 : 1.0;
+  const hideMul = options.hidingSightMul !== undefined ? options.hidingSightMul : 1.0;
+  const stealthMul = (options.inUnseenVehicle ? 0.52 : 1.0) * hideMul;
   const gunfireBonus = options.recentlyFired ? 1.2 : 1.0;
   const maxRange = options.sightRangeWu * stealthMul * gunfireBonus;
   if (distSq > maxRange * maxRange) return false;
 
   const dist = Math.sqrt(distSq);
-  const closeRadius = (observer.isVehicle ? 104 : 82) * stealthMul;
+  const closeRadius = Math.max(22, (observer.isVehicle ? 104 : 82) * stealthMul);
 
   // Outside close proximity, target must be inside the unit's forward vision cone
   if (dist > closeRadius) {
@@ -599,17 +602,19 @@ export function canPoliceUnitSeePlayer(
 /**
  * Computes GTA V-style evasion cooldown multiplier:
  * - Faster when outside the Last-Known-Position search perimeter (or fleeing before cruisers arrive!)
- * - Faster when hidden calmly (slow/stopped behind cover or driving calmly in an unseen car)
+ * - Faster when hidden calmly inside a hiding spot (bush/alley/under-bridge) or driving an unseen car
  */
 export function computeEvadeCooldownRate(
   outsideSearchZone: boolean,
   playerSpeed: number,
-  inUnseenVehicle: boolean
+  inUnseenVehicle: boolean,
+  hideoutEvadeBonus = 0
 ): number {
   let rate = 1.0;
   if (outsideSearchZone) rate += 0.45;
   if (inUnseenVehicle) rate += 0.35;
   else if (playerSpeed < 24) rate += 0.28; // laying low behind cover / alley
+  if (hideoutEvadeBonus > 0) rate += hideoutEvadeBonus;
   return rate;
 }
 

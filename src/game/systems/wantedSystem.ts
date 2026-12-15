@@ -15,6 +15,12 @@ import {
   type SightCheckObserver,
   type WantedPhase,
 } from './policeRules';
+import {
+  createHidingEvalScratch,
+  evaluatePlayerHiding,
+  type HidingSpot,
+  type PlayerHidingEvaluation,
+} from './hidingPlaces';
 
 export interface PoliceSearchZone {
   x: number;
@@ -64,6 +70,12 @@ export interface WantedUpdateHooks {
   onBackupDispatched?: (district: DistrictId, stars: number, label?: string) => void;
   /** Real building/wall occlusion raycast for GTA V-style line-of-sight stealth & hiding. */
   hasLineOfSight?: (x1: number, y1: number, x2: number, y2: number) => boolean;
+  /** World hiding places where Kai can duck out of sight and accelerate wanted evasion. */
+  hidingSpots?: readonly HidingSpot[];
+  /** True while Kai is inside a walk-in interior cell (safehouse / shop refuge). */
+  inInterior?: boolean;
+  /** Fires once when Kai transitions into active concealment inside a hiding spot. */
+  onEnteredHideout?: (hideoutName: string) => void;
 }
 
 const OBSERVER_SCRATCH: { x: number; y: number; angle: number; isVehicle: boolean } = {
@@ -90,6 +102,14 @@ export class WantedSystem {
   public seenVehicleId: number | null = null;
   /** True while player is driving a different vehicle than police last saw them in. */
   public vehicleHiddenFromPolice = false;
+  /** True while player is concealed inside a hiding spot or walk-in interior refuge. */
+  public playerHidden = false;
+  /** Display name of the hiding spot Kai is currently inside (or null). */
+  public activeHideoutName: string | null = null;
+  /** True if Kai ducked into cover while police had active visual (GTA V break-LOS-first rule). */
+  public hideoutCompromised = false;
+  /** True if Kai is in a vehicle inside a foot-only hiding spot (bush/narrow alley). */
+  public hideoutVehicleTooLarge = false;
   /** Most recent police dispatch callout code/text. */
   public lastCrimeLabel = '';
   /** Remaining seconds before the initial dispatched patrol response arrives. */
@@ -115,6 +135,7 @@ export class WantedSystem {
   private hasVisualContact = false;
   private firstUnitDispatched = false;
   private lastCrimeTimes = new Map<CrimeKind, number>();
+  private readonly hidingScratch: PlayerHidingEvaluation = createHidingEvalScratch();
 
   constructor(private readonly rng: SeededRng) {}
 
@@ -126,6 +147,10 @@ export class WantedSystem {
     this.arrestProgress = 0;
     this.seenVehicleId = null;
     this.vehicleHiddenFromPolice = false;
+    this.playerHidden = false;
+    this.activeHideoutName = null;
+    this.hideoutCompromised = false;
+    this.hideoutVehicleTooLarge = false;
     this.lastCrimeLabel = '';
     this.dispatchTimer = 0;
     this.policeSpawnTimer = 0;
@@ -380,6 +405,11 @@ export class WantedSystem {
       this.phase = 'clear';
       this.arrestProgress = 0;
       this.vehicleHiddenFromPolice = false;
+      this.playerHidden = false;
+      this.activeHideoutName = null;
+      this.hideoutCompromised = false;
+      this.hideoutVehicleTooLarge = false;
+      player.isHidden = false;
       this.hasVisualContact = false;
       this.dispatchTimer = 0;
       this.searchZone.active = false;
@@ -419,43 +449,81 @@ export class WantedSystem {
       this.vehicleHiddenFromPolice = false;
     }
 
+    const playerSpeed = Math.hypot(player.vx, player.vy);
     const recentlyFired = (player.shootAnimTimer ?? 0) > 0;
+    const prevHidden = this.playerHidden;
+
+    // Evaluate GTA-style hiding cover BEFORE police sight checks (uses previous frame's visual lock so
+    // entering a hiding spot WHILE a cop is watching marks it compromised until LOS is broken!).
+    evaluatePlayerHiding(
+      player.x,
+      player.y,
+      player.vehicleId !== null,
+      playerSpeed,
+      this.hasVisualContact,
+      recentlyFired,
+      Boolean(hooks.inInterior),
+      hooks.hidingSpots ?? [],
+      this.hidingScratch
+    );
+
     const sightOpts = {
       sightRangeWu: profile.sightRangeWu,
       inUnseenVehicle: this.vehicleHiddenFromPolice,
       recentlyFired,
+      hidingSightMul: this.hidingScratch.sightMultiplier,
       hasLineOfSight: hooks.hasLineOfSight,
     };
 
     // Real Line-of-Sight + Vision Cone visual check across all active police units
     let copHasVisual = false;
-    for (let i = 0; i < vehicles.length; i++) {
-      const v = vehicles[i];
-      if (!v.isPolice || v.driverIsPlayer) continue;
-      OBSERVER_SCRATCH.x = v.x;
-      OBSERVER_SCRATCH.y = v.y;
-      OBSERVER_SCRATCH.angle = v.angle;
-      OBSERVER_SCRATCH.isVehicle = true;
-      if (canPoliceUnitSeePlayer(OBSERVER_SCRATCH as SightCheckObserver, player.x, player.y, sightOpts)) {
-        copHasVisual = true;
-        break;
-      }
-    }
-    if (!copHasVisual) {
-      for (let i = 0; i < npcs.length; i++) {
-        const n = npcs[i];
-        if (n.role !== 'police') continue;
-        OBSERVER_SCRATCH.x = n.x;
-        OBSERVER_SCRATCH.y = n.y;
-        OBSERVER_SCRATCH.angle = n.angle;
-        OBSERVER_SCRATCH.isVehicle = false;
+    if (!hooks.inInterior || !this.hidingScratch.isHidden) {
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        if (!v.isPolice || v.driverIsPlayer) continue;
+        OBSERVER_SCRATCH.x = v.x;
+        OBSERVER_SCRATCH.y = v.y;
+        OBSERVER_SCRATCH.angle = v.angle;
+        OBSERVER_SCRATCH.isVehicle = true;
         if (canPoliceUnitSeePlayer(OBSERVER_SCRATCH as SightCheckObserver, player.x, player.y, sightOpts)) {
           copHasVisual = true;
           break;
         }
       }
+      if (!copHasVisual) {
+        for (let i = 0; i < npcs.length; i++) {
+          const n = npcs[i];
+          if (n.role !== 'police') continue;
+          OBSERVER_SCRATCH.x = n.x;
+          OBSERVER_SCRATCH.y = n.y;
+          OBSERVER_SCRATCH.angle = n.angle;
+          OBSERVER_SCRATCH.isVehicle = false;
+          if (canPoliceUnitSeePlayer(OBSERVER_SCRATCH as SightCheckObserver, player.x, player.y, sightOpts)) {
+            copHasVisual = true;
+            break;
+          }
+        }
+      }
     }
     this.hasVisualContact = copHasVisual;
+
+    // Finalize concealment state after resolving whether any close cop spotted Kai inside cover
+    if (copHasVisual) {
+      this.playerHidden = false;
+      this.activeHideoutName = this.hidingScratch.label;
+      this.hideoutCompromised = this.hidingScratch.inHideoutZone;
+      this.hideoutVehicleTooLarge = this.hidingScratch.vehicleTooLarge;
+      player.isHidden = false;
+    } else {
+      this.playerHidden = this.hidingScratch.isHidden;
+      this.activeHideoutName = this.hidingScratch.label;
+      this.hideoutCompromised = this.hidingScratch.compromised;
+      this.hideoutVehicleTooLarge = this.hidingScratch.vehicleTooLarge;
+      player.isHidden = this.hidingScratch.isHidden;
+      if (!prevHidden && this.playerHidden && this.activeHideoutName) {
+        hooks.onEnteredHideout?.(this.activeHideoutName);
+      }
+    }
 
     // Siren cadence (quiet during initial remote dispatch, calmer during search, urgent during active pursuit)
     if (copHasVisual || this.firstUnitDispatched) {
@@ -494,7 +562,6 @@ export class WantedSystem {
     }
 
     // Check BUSTED / Arrest progression (GTA Vice City + GTA V rules)
-    const playerSpeed = Math.hypot(player.vx, player.vy);
     let closestCopDist = Infinity;
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
@@ -535,15 +602,24 @@ export class WantedSystem {
     const outsideSearch = this.searchZone.active && distFromLkp > this.searchZone.radius;
 
     if (!copHasVisual && !hooks.lockedHeat) {
-      if (this.dispatchTimer > 0 && !this.firstUnitDispatched) {
+      if (this.playerHidden) {
+        this.phase = 'evading';
+      } else if (this.dispatchTimer > 0 && !this.firstUnitDispatched) {
         this.phase = outsideSearch ? 'evading' : 'dispatching';
       } else {
         this.phase = outsideSearch || this.vehicleHiddenFromPolice ? 'evading' : 'searching';
       }
-      const rate = computeEvadeCooldownRate(outsideSearch, playerSpeed, this.vehicleHiddenFromPolice);
+      const hideoutBonus = this.playerHidden ? this.hidingScratch.evadeBonusRate : 0;
+      const rate = computeEvadeCooldownRate(
+        outsideSearch,
+        playerSpeed,
+        this.vehicleHiddenFromPolice,
+        hideoutBonus
+      );
       this.cooldown -= dt * rate;
       if (this.cooldown <= 0) {
         this.reset();
+        player.isHidden = false;
         hooks.onHeatCleared();
         return;
       }

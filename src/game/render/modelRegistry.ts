@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { MADRAS_ASSET_CATALOG, normalizeAssetId } from './assetCatalog';
+import type { GlbHumanoidBoneSet } from './threeModels';
 
 export type ModelCategory = 'character' | 'vehicle' | 'landmark';
 
@@ -337,6 +338,132 @@ export function applyCharacterGlbVariant(
 }
 
 /**
+ * Extracts standardized humanoid bone maps from a cloned character GLB (including every level
+ * of a THREE.LOD hierarchy) so CharacterAnimController can drive real SkinnedMesh bones cleanly.
+ */
+export function extractGlbHumanoidBoneSets(glbInstance: THREE.Object3D): GlbHumanoidBoneSet[] {
+  const roots: THREE.Object3D[] =
+    (glbInstance as THREE.LOD).isLOD && (glbInstance as THREE.LOD).levels.length > 0
+      ? (glbInstance as THREE.LOD).levels.map((lvl) => lvl.object)
+      : [glbInstance];
+
+  const sets: GlbHumanoidBoneSet[] = [];
+  for (const root of roots) {
+    const set: GlbHumanoidBoneSet = {
+      hips: null,
+      spine: null,
+      chest: null,
+      head: null,
+      armL: null,
+      forearmL: null,
+      armR: null,
+      forearmR: null,
+      handR: null,
+      thighL: null,
+      shinL: null,
+      thighR: null,
+      shinR: null,
+      hipsRestY: 0.92,
+    };
+    let foundAny = false;
+    root.traverse((obj) => {
+      if (!(obj as THREE.Bone).isBone) return;
+      const bone = obj as THREE.Bone;
+      const name = bone.name.toLowerCase();
+      if (name === 'hips' || name.includes('pelvis') || name.includes('mixamorig:hips')) {
+        set.hips = bone;
+        set.hipsRestY = bone.position.y;
+        foundAny = true;
+      } else if (name === 'spine' || name === 'mixamorig:spine') {
+        set.spine = bone;
+        foundAny = true;
+      } else if (name === 'chest' || name === 'spine2' || name === 'mixamorig:spine2') {
+        set.chest = bone;
+        foundAny = true;
+      } else if (name === 'head' || name === 'mixamorig:head') {
+        set.head = bone;
+        foundAny = true;
+      } else if (name === 'arm_l' || name === 'upperarm_l' || name === 'mixamorig:leftarm') {
+        set.armL = bone;
+        bone.rotation.order = 'XYZ';
+        foundAny = true;
+      } else if (name === 'forearm_l' || name === 'lowerarm_l' || name === 'mixamorig:leftforearm') {
+        set.forearmL = bone;
+        foundAny = true;
+      } else if (name === 'arm_r' || name === 'upperarm_r' || name === 'mixamorig:rightarm') {
+        set.armR = bone;
+        bone.rotation.order = 'XYZ';
+        foundAny = true;
+      } else if (name === 'forearm_r' || name === 'lowerarm_r' || name === 'mixamorig:rightforearm') {
+        set.forearmR = bone;
+        foundAny = true;
+      } else if (name === 'hand_r' || name === 'righthand' || name === 'mixamorig:righthand') {
+        set.handR = bone;
+        foundAny = true;
+      } else if (name === 'thigh_l' || name === 'upleg_l' || name === 'mixamorig:leftupleg') {
+        set.thighL = bone;
+        foundAny = true;
+      } else if (name === 'shin_l' || name === 'leg_l' || name === 'mixamorig:leftleg') {
+        set.shinL = bone;
+        foundAny = true;
+      } else if (name === 'thigh_r' || name === 'upleg_r' || name === 'mixamorig:rightupleg') {
+        set.thighR = bone;
+        foundAny = true;
+      } else if (name === 'shin_r' || name === 'leg_r' || name === 'mixamorig:rightleg') {
+        set.shinR = bone;
+        foundAny = true;
+      }
+    });
+    if (foundAny) {
+      sets.push(set);
+    }
+  }
+  return sets;
+}
+
+/**
+ * Bundled extra character variant GLBs (kept outside the 16-entry canonical manifest so
+ * manifest contract tests remain strict while giving civilians, allies, gang enemies, and
+ * Boss Rathnavel distinct real 3D character meshes).
+ */
+export const BUNDLED_CHARACTER_VARIANTS: readonly {
+  id: string;
+  url: string;
+  lod1Url: string;
+  scale: number;
+  lodDistances: [number, number, number];
+}[] = [
+  {
+    id: 'char_citizen_b',
+    url: '/models/variants/char_citizen_b_lod0.glb',
+    lod1Url: '/models/variants/char_citizen_b_lod1.glb',
+    scale: 13.5,
+    lodDistances: [0, 260, 560],
+  },
+  {
+    id: 'char_ally',
+    url: '/models/variants/char_ally_lod0.glb',
+    lod1Url: '/models/variants/char_ally_lod1.glb',
+    scale: 13.5,
+    lodDistances: [0, 260, 560],
+  },
+  {
+    id: 'char_enemy_gang',
+    url: '/models/variants/char_enemy_gang_lod0.glb',
+    lod1Url: '/models/variants/char_enemy_gang_lod1.glb',
+    scale: 13.5,
+    lodDistances: [0, 260, 560],
+  },
+  {
+    id: 'char_boss_maharaja',
+    url: '/models/variants/char_boss_maharaja_lod0.glb',
+    lod1Url: '/models/variants/char_boss_maharaja_lod1.glb',
+    scale: 14.3,
+    lodDistances: [0, 320, 680],
+  },
+];
+
+/**
  * GLTF/GLB Model Registry with mandatory offline-first procedural fallback,
  * SkeletonUtils skinned cloning, LOD0/LOD1/LOD2 support, and clean mesh replacement.
  *
@@ -367,6 +494,8 @@ export type RigHotSwapTarget = {
   glbMixer?: THREE.AnimationMixer | null;
   glbClips?: THREE.AnimationClip[];
   glbRoot?: THREE.Object3D | null;
+  glbBoneSets?: GlbHumanoidBoneSet[];
+  glbWeaponMount?: THREE.Group | null;
   isGlbReplaced?: boolean;
 };
 
@@ -511,10 +640,28 @@ export class ModelRegistry {
       const { weaponSocket } = variantOpts
         ? applyCharacterGlbVariant(glbInstance, variantOpts)
         : { weaponSocket: null };
-      if (weaponSocket && rig.weaponGroup) {
+      const boneSets = extractGlbHumanoidBoneSets(glbInstance);
+      if (boneSets.length > 0) {
+        rig.glbBoneSets = boneSets;
+      }
+      const handTarget = boneSets[0]?.handR ?? weaponSocket;
+      if (handTarget && rig.weaponGroup) {
         rig.weaponGroup.parent?.remove(rig.weaponGroup);
+        // Counter-scale the 13.5 wu/m GLB scale so procedural weapon meshes keep exact real-world size
+        const lod0Root =
+          (glbInstance as THREE.LOD).isLOD && (glbInstance as THREE.LOD).levels.length > 0
+            ? (glbInstance as THREE.LOD).levels[0].object
+            : glbInstance;
+        const rootScale = Math.max(0.1, lod0Root.scale.x || 1);
+        rig.weaponGroup.scale.setScalar(1 / rootScale);
         rig.weaponGroup.position.set(0, 0, 0);
-        weaponSocket.add(rig.weaponGroup);
+        if (boneSets.length > 0 && cached.animations.length === 0) {
+          // Align weapon +X barrel along hand_r -X axis and +Y sights along hand_r +Z (up when aiming)
+          rig.weaponGroup.rotation.set(Math.PI / 2, Math.PI, 0);
+        } else {
+          rig.weaponGroup.rotation.set(0, 0, 0);
+        }
+        handTarget.add(rig.weaponGroup);
       }
       if (cached.animations.length > 0) {
         rig.glbMixer = new THREE.AnimationMixer(glbInstance);
@@ -622,6 +769,29 @@ export class ModelRegistry {
         if (entry.available === true) {
           const ok = await this.preloadAsset(entry.id);
           if (ok) loadedCount++;
+        }
+      }
+      // Also preload bundled extra NPC variant GLBs whenever canonical character models are enabled
+      if (parsed.assets.char_madras_citizen?.available === true) {
+        for (const variant of BUNDLED_CHARACTER_VARIANTS) {
+          if (this.cache.has(variant.id) || this.failedIds.has(variant.id)) continue;
+          const lod0 = await this.loadSingleGlb(variant.url, variant.scale);
+          if (!lod0) {
+            this.failedIds.add(variant.id);
+            continue;
+          }
+          const lod1 = await this.loadSingleGlb(variant.lod1Url, variant.scale);
+          this.cache.set(variant.id, {
+            lod0: lod0.scene,
+            lod1: lod1?.scene ?? null,
+            lod2: null,
+            animations: lod0.animations,
+            isSkinned: lod0.isSkinned,
+            lodDistances: variant.lodDistances,
+            category: 'character',
+          });
+          this.notifyAssetLoaded(variant.id);
+          loadedCount++;
         }
       }
       return loadedCount;

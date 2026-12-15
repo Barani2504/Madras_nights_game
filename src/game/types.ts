@@ -430,6 +430,11 @@ export interface HudSnapshot {
   wantedPhase?: 'clear' | 'dispatching' | 'pursuit' | 'searching' | 'evading';
   arrestProgress?: number; // 0..1
   vehicleHiddenFromPolice?: boolean;
+  playerHidden?: boolean;
+  activeHideoutName?: string | null;
+  hideoutCompromised?: boolean;
+  hideoutVehicleTooLarge?: boolean;
+  nearestHideout?: { name: string; x: number; y: number; distMeters: number } | null;
   policeSearchZone?: { x: number; y: number; radius: number; active: boolean } | null;
   weapon: WeaponId;
   unlockedWeapons: WeaponId[];
@@ -465,7 +470,7 @@ export interface HudSnapshot {
     x: number;
     y: number;
     angle?: number;
-    kind: 'enemy' | 'police' | 'ally' | 'target' | 'vehicle' | 'reel';
+    kind: 'enemy' | 'police' | 'ally' | 'target' | 'vehicle' | 'reel' | 'hideout';
   }>;
   reelsCount: number;
   totalReels: number;

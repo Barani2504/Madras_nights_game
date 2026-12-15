@@ -1,6 +1,7 @@
 import { CharacterSpriteVariant } from './assets/palette';
 import { SpatialHashGrid } from './spatialGrid';
 import { EnvironmentState } from './systems/environment';
+import type { HidingSpot } from './systems/hidingPlaces';
 import {
   BuildingRect,
   EnemyArchetype,
@@ -45,6 +46,8 @@ export interface PlayerState {
   isAiming?: boolean;
   /** Stage 3: Brief reach/step-out timer (s) after exiting a vehicle. */
   vehicleInteractTimer?: number;
+  /** True while concealed from police inside a hiding spot or walk-in interior refuge. */
+  isHidden?: boolean;
 }
 
 export interface CameraState {
@@ -331,6 +334,8 @@ export interface RenderWorldState {
   raindrops: readonly RainDrop[];
   activeInterior?: ActiveInteriorState | null;
   policeSearchZone?: { x: number; y: number; radius: number; active: boolean } | null;
+  hidingSpots?: readonly HidingSpot[];
+  playerHidden?: boolean;
   benchmarkPose?: {
     eyeX: number;
     eyeY: number;
