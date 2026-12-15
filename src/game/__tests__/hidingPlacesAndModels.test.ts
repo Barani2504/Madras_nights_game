@@ -379,5 +379,135 @@ describe('Bundled 3D Character GLBs & SkinnedMesh Bone Animation', () => {
     }
     expect(bones.hips!.position.y).toBeLessThan(standingHipsY - 0.18);
     expect(bones.shinL!.rotation.x).toBeGreaterThan(0.7);
+
+    // 4. Natural human walk & run (no zombie shuffle or scarecrow arms!)
+    const walkAnim = new CharacterAnimController();
+    let minThigh = Infinity;
+    let maxThigh = -Infinity;
+    let minArm = Infinity;
+    let maxArm = -Infinity;
+    for (let i = 0; i < 120; i++) {
+      walkAnim.applyToRig(rig, {
+        speed: 64,
+        walkCycle: i * 0.12,
+        worldTime: i * 0.016,
+        entityId: 42,
+        isDodging: false,
+        meleeSwingTimer: 0,
+        shootAnimTimer: 0,
+        hitFlash: 0,
+        isPanicking: false,
+        isCallingPolice: false,
+        hasUmbrella: false,
+        weaponId: 'fists',
+        dt: 0.016,
+      });
+      if (i > 35) {
+        minThigh = Math.min(minThigh, bones.thighL!.rotation.x);
+        maxThigh = Math.max(maxThigh, bones.thighL!.rotation.x);
+        minArm = Math.min(minArm, bones.armL!.rotation.x);
+        maxArm = Math.max(maxArm, bones.armL!.rotation.x);
+      }
+    }
+    // Natural human walk swings thigh BOTH forward (< -0.35) AND backward (> +0.18), with relaxed flush arms!
+    expect(minThigh).toBeLessThan(-0.35);
+    expect(maxThigh).toBeGreaterThan(0.18);
+    expect(minArm).toBeLessThan(-0.2);
+    expect(maxArm).toBeGreaterThan(0.2);
+    expect(Math.abs(bones.armL!.rotation.z)).toBeGreaterThan(1.35);
+    expect(Math.abs(bones.armR!.rotation.z)).toBeGreaterThan(1.35);
+
+    registry.dispose();
+    factory.dispose();
+  });
+
+  it('ships all 16 canonical GLBs with valid glTF headers, matching SHA-256 checksums, and node contracts', () => {
+    const manifestPath = resolve(process.cwd(), 'public/models/manifest.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf-8')) as ModelManifest;
+    const entries = Object.values(manifest.assets);
+    expect(entries.length).toBe(16);
+
+    for (const entry of entries) {
+      expect(entry.available).toBe(true);
+      for (const relUrl of [entry.url, entry.lod1Url, entry.lod2Url]) {
+        expect(relUrl).toBeTruthy();
+        const diskPath = resolve(process.cwd(), 'public', relUrl!.replace(/^\//, ''));
+        expect(existsSync(diskPath)).toBe(true);
+        const buf = readFileSync(diskPath);
+        expect(buf.subarray(0, 4).toString('utf8')).toBe('glTF');
+        if (relUrl === entry.url) {
+          const digest = createHash('sha256').update(buf).digest('hex');
+          expect(digest).toBe(entry.sha256);
+        }
+      }
+    }
+  });
+
+  it('binds exact functional wheels on multi-LOD vehicles without duplicating LOD1/LOD2 wheels and keeps speedboats wheel-less', () => {
+    const registry = new ModelRegistry();
+    const factory = new ThreeModelFactory(new THREE.Texture() as unknown as THREE.CanvasTexture);
+
+    const makeMockCarLod = (wheelNames: string[]): THREE.Group => {
+      const g = new THREE.Group();
+      g.scale.setScalar(13.5);
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(1.6, 0.8, 4.2),
+        new THREE.MeshStandardMaterial({ name: 'body_paint', color: 0xdddddd })
+      );
+      body.name = 'body_chassis';
+      const hl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.1), new THREE.MeshStandardMaterial());
+      hl.name = 'headlight_L';
+      const bl = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.1), new THREE.MeshStandardMaterial());
+      bl.name = 'brakelight_L';
+      g.add(body, hl, bl);
+      for (const wn of wheelNames) {
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.2, 8), new THREE.MeshStandardMaterial());
+        w.name = wn;
+        w.position.set(wn.includes('L') ? 0.75 : -0.75, 0.32, wn.includes('F') ? 1.3 : -1.3);
+        g.add(w);
+      }
+      return g;
+    };
+
+    // Register 3-LOD 4-wheel car -> MUST bind exactly 4 functional wheels (NOT 12!)
+    registry.registerLoadedAsset('vehicle_ambassador', makeMockCarLod(['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']), {
+      lod1: makeMockCarLod(['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']),
+      lod2: makeMockCarLod(['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']),
+      category: 'vehicle',
+    });
+
+    const carRig = registry.resolveSync('vehicle_ambassador', () =>
+      factory.createVehicle('rusty_sedan', true, 7)
+    );
+    expect(carRig.isGlbReplaced).toBe(true);
+    expect(carRig.wheels.length).toBe(4);
+    expect(carRig.frontWheelPivots.length).toBe(2);
+    expect(carRig.wheels.every((w) => typeof w.userData.wheelRadius === 'number' && w.userData.wheelRadius > 2)).toBe(true);
+
+    // Register 3-LOD speedboat (0 wheels!) -> MUST bind 0 wheels cleanly
+    registry.registerLoadedAsset('vehicle_speedboat', makeMockCarLod([]), {
+      lod1: makeMockCarLod([]),
+      category: 'vehicle',
+    });
+    const boatRig = registry.resolveSync('vehicle_speedboat', () =>
+      factory.createVehicle('speedboat', true, 8)
+    );
+    expect(boatRig.isGlbReplaced).toBe(true);
+    expect(boatRig.wheels.length).toBe(0);
+    expect(boatRig.frontWheelPivots.length).toBe(0);
+
+    // Register static non-functional landmark dome
+    const dome = new THREE.Group();
+    const cupola = new THREE.Mesh(new THREE.SphereGeometry(2, 8, 6), new THREE.MeshStandardMaterial());
+    cupola.name = 'dome_cupola';
+    dome.add(cupola);
+    registry.registerLoadedAsset('landmark_indo_saracenic_dome', dome, { category: 'landmark' });
+    const placedDome = registry.instantiateStaticLandmark('landmark_indo_saracenic_dome');
+    expect(placedDome).not.toBeNull();
+    expect(placedDome!.userData.isStaticLandmark).toBe(true);
+
+    registry.dispose();
+    factory.dispose();
   });
 });
+

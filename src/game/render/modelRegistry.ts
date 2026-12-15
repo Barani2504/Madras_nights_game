@@ -47,7 +47,7 @@ export interface GlbVehicleBindings {
   brakeLightMats: THREE.MeshStandardMaterial[];
   indicatorMats: THREE.MeshStandardMaterial[];
   glassMats: THREE.MeshPhysicalMaterial[];
-  chassisMats: THREE.MeshStandardMaterial[];
+  chassisMats: THREE.MeshPhysicalMaterial[];
 }
 
 export interface GlbCharacterVariantOptions {
@@ -154,11 +154,13 @@ export function hideProceduralMeshesOnRig(rig: {
 }
 
 /**
- * Scans a cloned vehicle GLB for standard Marina Nights node names:
- * - Wheels: wheel_FL, wheel_FR, wheel_RL, wheel_RR (plus generic wheel_front / wheel_rear)
- * - Lights: headlight*, brakelight*, indicator*
- * - Glass: glass*
- * - Paint/chassis: body*, paint*, chassis*
+ * Scans a cloned vehicle GLB (single Group or multi-level THREE.LOD) for standard Marina Nights
+ * functional node names:
+ * - Wheels: wheel_FL, wheel_FR, wheel_RL, wheel_RR (extracted ONLY from LOD0 so multi-LOD cars
+ *   never duplicate wheels; duplicate wheel nodes on LOD1/LOD2 are stripped cleanly)
+ * - Lights: headlight*, brakelight*, indicator* (shared across all LOD levels so brake/turn flares stay synced)
+ * - Glass: glass*, windshield* (translucent reflective clearcoat glass)
+ * - Paint/chassis: body*, paint*, chassis*, hull* (clearcoat MeshPhysicalMaterial for wet-paint & damage sync)
  */
 export function extractVehicleGlbBindings(
   glbRoot: THREE.Object3D,
@@ -171,94 +173,205 @@ export function extractVehicleGlbBindings(
   const brakeLightMats: THREE.MeshStandardMaterial[] = [];
   const indicatorMats: THREE.MeshStandardMaterial[] = [];
   const glassMats: THREE.MeshPhysicalMaterial[] = [];
-  const chassisMats: THREE.MeshStandardMaterial[] = [];
+  const chassisMats: THREE.MeshPhysicalMaterial[] = [];
 
-  const wheelNodes: Array<{ node: THREE.Object3D; isFront: boolean }> = [];
+  const isLod = (glbRoot as THREE.LOD).isLOD && (glbRoot as THREE.LOD).levels.length > 0;
+  const lodRoots: THREE.Object3D[] = isLod
+    ? (glbRoot as THREE.LOD).levels.map((lvl) => lvl.object)
+    : [glbRoot];
 
-  glbRoot.traverse((obj) => {
-    const lower = obj.name.toLowerCase();
+  const isWheelName = (lower: string): boolean =>
+    lower === 'wheel_fl' ||
+    lower === 'wheel_fr' ||
+    lower === 'wheel_rl' ||
+    lower === 'wheel_rr' ||
+    lower.startsWith('wheel_front') ||
+    lower.startsWith('wheel_rear');
 
-    if (
-      lower === 'wheel_fl' ||
-      lower === 'wheel_fr' ||
-      lower === 'wheel_rl' ||
-      lower === 'wheel_rr' ||
-      lower.startsWith('wheel_front') ||
-      lower.startsWith('wheel_rear')
-    ) {
-      const isFront =
-        lower === 'wheel_fl' || lower === 'wheel_fr' || lower.startsWith('wheel_front');
-      wheelNodes.push({ node: obj, isFront });
-    }
+  const wheelNodes: Array<{ node: THREE.Object3D; isFront: boolean; lodRoot: THREE.Object3D }> = [];
+  const duplicateLodWheels: THREE.Object3D[] = [];
 
-    if ((obj as THREE.Mesh).isMesh) {
+  // Shared per-vehicle dynamic light/paint materials across LOD0/1/2 so brake lights & paint damage stay 100% synced
+  let sharedHeadlightMat: THREE.MeshStandardMaterial | null = null;
+  let sharedBrakeMat: THREE.MeshStandardMaterial | null = null;
+  let sharedIndicatorLeftMat: THREE.MeshStandardMaterial | null = null;
+  let sharedIndicatorRightMat: THREE.MeshStandardMaterial | null = null;
+  let sharedGlassMat: THREE.MeshPhysicalMaterial | null = null;
+  let sharedPrimaryChassisMat: THREE.MeshPhysicalMaterial | null = null;
+
+  for (let lodIdx = 0; lodIdx < lodRoots.length; lodIdx++) {
+    const levelRoot = lodRoots[lodIdx];
+    levelRoot.traverse((obj) => {
+      const lower = obj.name.toLowerCase();
+
+      if (isWheelName(lower)) {
+        if (lodIdx === 0) {
+          const isFront =
+            lower === 'wheel_fl' || lower === 'wheel_fr' || lower.startsWith('wheel_front');
+          wheelNodes.push({ node: obj, isFront, lodRoot: levelRoot });
+        } else {
+          duplicateLodWheels.push(obj);
+        }
+        return;
+      }
+
+      if (!(obj as THREE.Mesh).isMesh) return;
       const mesh = obj as THREE.Mesh;
-      const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-      if (!mat) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (mats.length === 0 || !mats[0]) return;
 
       if (lower.includes('headlight')) {
-        const cloned = (mat as THREE.MeshStandardMaterial).clone();
-        cloned.emissive = new THREE.Color(0xfff0c4);
-        cloned.emissiveIntensity = 2.2;
-        mesh.material = cloned;
-        headlightMats.push(cloned);
+        if (!sharedHeadlightMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0xfff0c4);
+          cloned.emissiveIntensity = 1.9;
+          sharedHeadlightMat = cloned;
+          headlightMats.push(cloned);
+        }
+        mesh.material = sharedHeadlightMat;
       } else if (lower.includes('brakelight') || lower.includes('taillight')) {
-        const cloned = (mat as THREE.MeshStandardMaterial).clone();
-        cloned.emissive = new THREE.Color(0xff1e33);
-        cloned.emissiveIntensity = 0.9;
-        mesh.material = cloned;
-        brakeLightMats.push(cloned);
+        if (!sharedBrakeMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0xff1e33);
+          cloned.emissiveIntensity = 0.85;
+          sharedBrakeMat = cloned;
+          brakeLightMats.push(cloned);
+        }
+        mesh.material = sharedBrakeMat;
       } else if (lower.includes('indicator') || lower.includes('blinker')) {
-        const cloned = (mat as THREE.MeshStandardMaterial).clone();
-        cloned.emissive = new THREE.Color(0xff9914);
-        cloned.emissiveIntensity = 0.0;
-        mesh.material = cloned;
-        indicatorMats.push(cloned);
+        const isRight = lower.endsWith('_r') || lower.includes('right');
+        if (isRight) {
+          if (!sharedIndicatorRightMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xff9914);
+            cloned.emissiveIntensity = 0.04;
+            sharedIndicatorRightMat = cloned;
+          }
+          mesh.material = sharedIndicatorRightMat;
+        } else {
+          if (!sharedIndicatorLeftMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xff9914);
+            cloned.emissiveIntensity = 0.04;
+            sharedIndicatorLeftMat = cloned;
+          }
+          mesh.material = sharedIndicatorLeftMat;
+        }
       } else if (lower.includes('glass') || lower.includes('windshield') || lower.includes('window')) {
-        const glass = new THREE.MeshPhysicalMaterial({
-          color: 0x0f1f2c,
-          roughness: 0.06,
-          metalness: 0.08,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.04,
-          transparent: true,
-          opacity: 0.36,
-          reflectivity: 0.95,
-          envMapIntensity: 2.0,
-          depthWrite: false,
-        });
-        mesh.material = glass;
+        if (!sharedGlassMat) {
+          sharedGlassMat = new THREE.MeshPhysicalMaterial({
+            color: 0x0f1f2c,
+            roughness: 0.06,
+            metalness: 0.08,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.04,
+            transparent: true,
+            opacity: 0.36,
+            reflectivity: 0.95,
+            envMapIntensity: 2.0,
+            depthWrite: false,
+          });
+          glassMats.push(sharedGlassMat);
+        }
+        mesh.material = sharedGlassMat;
         mesh.renderOrder = 2;
-        glassMats.push(glass);
       } else if (
         lower.includes('body') ||
         lower.includes('chassis') ||
         lower.includes('paint') ||
         lower.includes('hull')
       ) {
-        const cloned = (mat as THREE.MeshStandardMaterial).clone();
-        mesh.material = cloned;
-        chassisMats.push(cloned);
+        // Preserve multi-material primitives (chrome, dark trim, siren lightbar, secondary livery)
+        // while upgrading the primary painted chassis material to clearcoat MeshPhysicalMaterial!
+        const nextMats = mats.map((m, mIdx) => {
+          const std = m as THREE.MeshStandardMaterial;
+          const mName = (std.name || '').toLowerCase();
+          const isPrimaryPaint =
+            mName.includes('body_paint') ||
+            (mIdx === 0 &&
+              !mName.includes('chrome') &&
+              !mName.includes('dark') &&
+              !mName.includes('siren') &&
+              !mName.includes('secondary'));
+          if (isPrimaryPaint) {
+            if (!sharedPrimaryChassisMat) {
+              sharedPrimaryChassisMat = new THREE.MeshPhysicalMaterial({
+                color: std.color ? std.color.clone() : new THREE.Color(0xd8d2c6),
+                roughness: std.roughness ?? 0.32,
+                metalness: std.metalness ?? 0.24,
+                clearcoat: 0.72,
+                clearcoatRoughness: 0.14,
+                envMapIntensity: 0.95,
+              });
+              chassisMats.push(sharedPrimaryChassisMat);
+            }
+            return sharedPrimaryChassisMat;
+          }
+          return m;
+        });
+        mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
       }
-    }
-  });
+    });
+  }
+
+  if (sharedIndicatorLeftMat) indicatorMats.push(sharedIndicatorLeftMat);
+  if (sharedIndicatorRightMat) indicatorMats.push(sharedIndicatorRightMat);
+
+  // Strip duplicate wheel meshes from LOD1/LOD2 so only the single functional LOD0 wheels render
+  for (let i = 0; i < duplicateLodWheels.length; i++) {
+    duplicateLodWheels[i].parent?.remove(duplicateLodWheels[i]);
+  }
 
   // Mount GLB chassis under suspension bodyPivot so vehicleRig.ts pitch/roll/heave drives it
   suspensionTarget.add(glbRoot);
 
-  // Reparent wheel nodes onto vehicleRoot (outside bodyPivot) so tires stay planted on asphalt
-  // while spinning and front wheels pivot cleanly for steering.
+  // Reparent LOD0 wheel nodes onto vehicleRoot (outside bodyPivot) so tires stay planted on asphalt,
+  // spin cleanly around local Z axle (`wheel.rotation.z -= deltaSpin`), and front wheels steer cleanly around Y!
   glbRoot.updateMatrixWorld(true);
+  const invRootMat = new THREE.Matrix4().copy(vehicleRoot.matrixWorld).invert();
+  const relPos = new THREE.Vector3();
+  const worldScale = new THREE.Vector3();
+
   for (const { node, isFront } of wheelNodes) {
-    const pos = node.position.clone();
+    node.updateMatrixWorld(true);
+    node.getWorldPosition(relPos).applyMatrix4(invRootMat);
+    node.getWorldScale(worldScale);
+
+    // Measure wheel radius in vehicleRoot world units (or use grounded center height Y)
+    let wheelRadius = Math.max(2.6, relPos.y);
+    if ((node as THREE.Mesh).isMesh) {
+      const geo = (node as THREE.Mesh).geometry;
+      if (geo) {
+        if (!geo.boundingBox) geo.computeBoundingBox();
+        if (geo.boundingBox) {
+          const halfH = (geo.boundingBox.max.y - geo.boundingBox.min.y) * 0.5 * Math.abs(worldScale.y);
+          if (halfH > 1.5) wheelRadius = halfH;
+        }
+      }
+    }
+
     const steerPivot = new THREE.Group();
     steerPivot.name = `glb_wheel_pivot_${node.name}`;
-    steerPivot.position.copy(pos);
+    steerPivot.position.copy(relPos);
+    steerPivot.userData.wheelSide = relPos.z > 1.0 ? 1 : relPos.z < -1.0 ? -1 : 0;
+    steerPivot.userData.baseY = relPos.y;
+
+    const spinPivot = new THREE.Group();
+    spinPivot.name = `glb_wheel_spin_${node.name}`;
+    spinPivot.userData.isFront = isFront;
+    spinPivot.userData.wheelRadius = wheelRadius;
+
     node.parent?.remove(node);
     node.position.set(0, 0, 0);
-    steerPivot.add(node);
+    // Preserve the +90 deg Y rotation that maps GLB X-axle onto Marina Nights Z-axle + 13.5 wu/m scale!
+    node.rotation.set(0, Math.PI / 2, 0);
+    node.scale.copy(worldScale);
+
+    spinPivot.add(node);
+    steerPivot.add(spinPivot);
     vehicleRoot.add(steerPivot);
-    wheels.push(node);
+
+    wheels.push(spinPivot);
     if (isFront) {
       frontWheelPivots.push(steerPivot);
     }
@@ -486,6 +599,9 @@ export type RigHotSwapTarget = {
   proceduralRoot?: THREE.Group;
   wheels?: THREE.Object3D[];
   frontWheelPivots?: THREE.Group[];
+  chassisMat?: THREE.MeshPhysicalMaterial;
+  baseColor?: THREE.Color;
+  glassMat?: THREE.MeshPhysicalMaterial;
   brakeLightMat?: THREE.MeshStandardMaterial;
   headlightMat?: THREE.MeshStandardMaterial;
   indicatorLeftMat?: THREE.MeshStandardMaterial;
@@ -498,6 +614,15 @@ export type RigHotSwapTarget = {
   glbWeaponMount?: THREE.Group | null;
   isGlbReplaced?: boolean;
 };
+
+const FIXED_LIVERY_VEHICLE_IDS = new Set([
+  'vehicle_padmini',
+  'vehicle_bajaj_auto',
+  'vehicle_police_jeep',
+  'vehicle_mtc_bus',
+  'vehicle_swat_van',
+  'vehicle_speedboat',
+]);
 
 export class ModelRegistry {
   private readonly loader = new GLTFLoader();
@@ -591,6 +716,19 @@ export class ModelRegistry {
   }
 
   /**
+   * Instantiates a static, non-functional architectural landmark GLB (e.g. Indo-Saracenic dome)
+   * with shadow casting/receiving enabled and zero dynamic animation bindings.
+   */
+  public instantiateStaticLandmark(assetId: string): THREE.Object3D | null {
+    const canonicalId = normalizeAssetId(assetId);
+    const cached = this.cache.get(canonicalId);
+    if (!cached) return null;
+    const instance = this.instantiateCachedAsset(canonicalId, cached);
+    instance.userData.isStaticLandmark = true;
+    return instance;
+  }
+
+  /**
    * Hot-swaps an already-spawned procedural rig in-place with a cached GLB clone, removing
    * procedural meshes so both NEVER render simultaneously. Returns true if swapped.
    */
@@ -617,13 +755,26 @@ export class ModelRegistry {
     // 3. Rebind gameplay hooks depending on vehicle vs character rig
     if (rig.bodyPivot) {
       const bindings = extractVehicleGlbBindings(glbInstance, rig.bodyPivot, rig.group);
-      if (bindings.wheels.length > 0 && Array.isArray(rig.wheels)) {
+      // Always replace rig.wheels / rig.frontWheelPivots (including emptying them to 0 for speedboats!)
+      if (Array.isArray(rig.wheels)) {
         rig.wheels.length = 0;
         rig.wheels.push(...bindings.wheels);
       }
-      if (bindings.frontWheelPivots.length > 0 && Array.isArray(rig.frontWheelPivots)) {
+      if (Array.isArray(rig.frontWheelPivots)) {
         rig.frontWheelPivots.length = 0;
         rig.frontWheelPivots.push(...bindings.frontWheelPivots);
+      }
+      if (bindings.chassisMats.length > 0) {
+        const primaryPaint = bindings.chassisMats[0];
+        if (!FIXED_LIVERY_VEHICLE_IDS.has(canonicalId) && rig.baseColor) {
+          primaryPaint.color.copy(rig.baseColor);
+        } else if (rig.baseColor) {
+          rig.baseColor.copy(primaryPaint.color);
+        }
+        rig.chassisMat = primaryPaint;
+      }
+      if (bindings.glassMats.length > 0) {
+        rig.glassMat = bindings.glassMats[0];
       }
       if (bindings.brakeLightMats.length > 0) {
         rig.brakeLightMat = bindings.brakeLightMats[0];

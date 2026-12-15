@@ -408,37 +408,39 @@ export function computeFootPlantingPose(
   const safeSlopeF = clamp(slopeForward, -0.58, 0.58);
   const safeSlopeR = clamp(slopeRight, -0.58, 0.58);
 
-  // Horizontal foot reach amplitude scaled so ground-contact foot matches physical stride!
+  // Horizontal foot reach amplitude tuned so normal walking takes a full natural human stride
+  // (swinging both cleanly forward for heel-strike AND backward for push-off!)
   const speedMag = Math.hypot(forwardSpeed, strafeSpeed);
+  const strideIntensity = clamp(moveBlend * 2.15, 0, 1);
   const halfStride =
     gait === 'sprint'
-      ? 6.1
+      ? 6.6
       : gait === 'jog'
-        ? 4.7
+        ? 5.6
         : gait === 'start'
-          ? 3.8
+          ? 4.4
           : gait === 'stop'
-            ? 2.8
-            : 3.35;
+            ? 3.0
+            : 4.35;
 
   const forwardRatio = speedMag > 8 ? clamp(forwardSpeed / speedMag, -1, 1) : 1;
   const strafeRatio = speedMag > 8 ? clamp(strafeSpeed / speedMag, -1, 1) : 0;
 
-  const effReach = halfStride * moveBlend * Math.max(0.35, Math.abs(forwardRatio));
+  const effReach = halfStride * strideIntensity * Math.max(0.35, Math.abs(forwardRatio));
   const liftAmp =
     gait === 'sprint'
-      ? 3.3
+      ? 3.45
       : gait === 'jog'
-        ? 2.4
+        ? 2.55
         : gait === 'turn_in_place'
-          ? 1.15
-          : 1.55;
+          ? 1.05
+          : 1.45;
 
   // Foot longitudinal displacement: sin(phase) for left, -sin(phase) for right
   const sinP = Math.sin(stridePhase);
   const cosP = Math.cos(stridePhase);
 
-  // Swing lift occurs when foot moves forward (left swings when cosP > 0, right when cosP < 0)
+  // Swing lift peaks smoothly in mid-swing while stance foot stays planted flat on the ground
   const leftSwing = Math.max(0, cosP);
   const rightSwing = Math.max(0, -cosP);
 
@@ -455,8 +457,8 @@ export function computeFootPlantingPose(
     rightFootX -= 1.35;
   }
 
-  const leftFootLift = leftSwing * liftAmp * moveBlend + turnLiftL;
-  const rightFootLift = rightSwing * liftAmp * moveBlend + turnLiftR;
+  const leftFootLift = leftSwing * liftAmp * strideIntensity + turnLiftL;
+  const rightFootLift = rightSwing * liftAmp * strideIntensity + turnLiftR;
 
   // Ground elevation offset at each foot's local (x, z) relative to character root
   // Local left foot z = -RIG_HIP_HALF_WIDTH, right foot z = +RIG_HIP_HALF_WIDTH
@@ -466,21 +468,21 @@ export function computeFootPlantingPose(
   // Required pelvis drop so the lowest ground-contact foot stays comfortably reachable
   const minGroundY = Math.min(leftGroundDeltaY, rightGroundDeltaY);
   const slopePelvisDrop = Math.min(0, minGroundY) - Math.abs(safeSlopeF) * 0.45;
-  // Subtle natural crouch on sprint / stop / start
+  // Upright posture during walk/idle (no zombie squat!); athletic lower center on jog/sprint
   const gaitCrouch =
     gait === 'sprint'
-      ? -0.78
+      ? -0.58
       : gait === 'jog'
-        ? -0.45
+        ? -0.28
         : gait === 'stop'
-          ? -0.58
+          ? -0.42
           : gait === 'start'
-            ? -0.42
-            : -0.14 * moveBlend;
+            ? -0.22
+            : 0;
   const pelvisDropY = clamp(slopePelvisDrop + gaitCrouch, -3.2, 0.2);
 
   // Rest distance from hip pivot to ground sole contact is RIG_LEG_MAX_REACH (10.59 wu)
-  const hipHeight = RIG_LEG_MAX_REACH + pelvisDropY;
+  const hipHeight = RIG_LEG_MAX_REACH * 0.996 + pelvisDropY;
   const leftDownY = Math.max(2.6, hipHeight - leftGroundDeltaY - leftFootLift);
   const rightDownY = Math.max(2.6, hipHeight - rightGroundDeltaY - rightFootLift);
 
@@ -493,7 +495,7 @@ export function computeFootPlantingPose(
   const rightKneeZ = ikScratch.kneeAngleZ;
 
   // Lateral hip abduction for strafing sideways (so character actually side-steps!)
-  const strafeStep = sinP * strafeRatio * 0.36 * moveBlend;
+  const strafeStep = sinP * strafeRatio * 0.36 * strideIntensity;
   const leftLegX = clamp(strafeStep, -0.38, 0.38);
   const rightLegX = clamp(-strafeStep, -0.38, 0.38);
 

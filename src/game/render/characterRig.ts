@@ -586,27 +586,29 @@ export function stepCharacterAnimation(
 
   let idleRightArm = 0;
   let idleLeftArm = 0;
-  let targetLeftArmX = 0.06;
-  let targetRightArmX = -0.06;
+  let targetLeftArmX = 0.04;
+  let targetRightArmX = -0.04;
 
   if (!moving && !input.isPanicking && input.shootAnimTimer <= 0 && !input.isSeated) {
     if (input.socialActivity === 'tea_sip') {
       const sipWave = Math.max(0, Math.sin(input.worldTime * 1.6 + input.entityId));
-      idleRightArm = 0.45 + sipWave * 0.72;
+      idleRightArm = 0.45 + sipWave * 0.68;
       targetHeadPitch = -sipWave * 0.16;
     } else if (input.socialActivity === 'queue') {
-      targetHeadYaw = Math.sin(input.worldTime * 0.7 + input.entityId) * 0.52;
-      idleLeftArm = 0.18;
+      targetHeadYaw = Math.sin(input.worldTime * 0.7 + input.entityId) * 0.44;
+      idleLeftArm = 0.04;
     } else if (input.socialActivity === 'chat' || idleStyle === 'chat_nod') {
-      targetHeadPitch = Math.sin(input.worldTime * 3.8 + input.entityId) * 0.14;
-      idleRightArm = 0.28 + Math.sin(input.worldTime * 3.1 + input.entityId) * 0.22;
-      idleLeftArm = 0.16 + Math.cos(input.worldTime * 2.6 + input.entityId) * 0.14;
+      // Natural conversational nod with relaxed hands near sides (never zombie reaching!)
+      targetHeadPitch = Math.sin(input.worldTime * 3.4 + input.entityId) * 0.12;
+      idleRightArm = 0.09 + Math.sin(input.worldTime * 2.6 + input.entityId) * 0.08;
+      idleLeftArm = 0.05 + Math.cos(input.worldTime * 2.2 + input.entityId) * 0.05;
     } else if (input.socialActivity === 'vendor' || idleStyle === 'vendor_wave') {
-      idleRightArm = 0.78 + Math.sin(input.worldTime * 4.4 + input.entityId) * 0.3;
+      idleRightArm = 0.34 + Math.sin(input.worldTime * 3.8 + input.entityId) * 0.18;
+      targetRightArmX = -0.14;
     } else if (idleStyle === 'bus_wait') {
-      targetHeadYaw = Math.sin(input.worldTime * 0.55 + input.entityId) * 0.48;
+      targetHeadYaw = Math.sin(input.worldTime * 0.55 + input.entityId) * 0.42;
     } else if (idleStyle === 'look_around') {
-      targetHeadYaw = Math.sin(input.worldTime * 1.25 + input.entityId) * 0.56;
+      targetHeadYaw = Math.sin(input.worldTime * 1.15 + input.entityId) * 0.48;
     }
   }
 
@@ -627,39 +629,59 @@ export function stepCharacterAnimation(
     strafeRoll = LEAN_SCRATCH.strafeRoll * motionScale;
   }
 
-  // Natural pelvis + shoulder counter-rotation + strafe hip angle
-  const legSwingScalar = Math.sin(cycle) * (gait === 'sprint' ? 0.85 : gait === 'jog' ? 0.68 : 0.48) * data.blendMove;
+  // Natural pelvis + shoulder counter-rotation scaled by full walk stride intensity (not sluggish sprint fraction)
+  const strideNorm = clamp(data.blendMove * 2.15, 0, 1);
+  const legSwingScalar =
+    Math.sin(cycle) *
+    (gait === 'sprint' ? 0.92 : gait === 'jog' ? 0.74 : 0.50) *
+    strideNorm;
   const strafePelvisBias = isStrafing ? clamp(strafeSpeed / 150, -1, 1) * 0.28 * data.blendStrafe : 0;
-  const idleWeightShiftRoll = !moving && canMove ? Math.sin(idlePhase * 0.45) * 0.032 : 0;
+  const idleWeightShiftRoll = !moving && canMove ? Math.sin(idlePhase * 0.45) * 0.028 : 0;
   const targetPelvisYaw = moving
-    ? -Math.sin(cycle) * 0.17 * data.blendMove + strafePelvisBias
+    ? -Math.sin(cycle) * (gait === 'sprint' ? 0.18 : gait === 'jog' ? 0.14 : 0.10) * strideNorm + strafePelvisBias
     : turnInPlaceWeight * data.kinematics.turnInPlaceDir * 0.16;
   const targetPelvisRoll = moving
-    ? Math.cos(cycle) * 0.058 * data.blendMove + strafeRoll * 0.5
+    ? Math.cos(cycle) * (gait === 'sprint' ? 0.062 : 0.042) * strideNorm + strafeRoll * 0.5
     : idleWeightShiftRoll;
   let targetShoulderYaw =
-    (moving ? Math.sin(cycle) * 0.27 * data.blendMove - strafePelvisBias * 0.55 : 0) +
+    (moving ? Math.sin(cycle) * (gait === 'sprint' ? 0.28 : gait === 'jog' ? 0.21 : 0.14) * strideNorm - strafePelvisBias * 0.55 : 0) +
     lookShoulderLead;
 
-  const baseForwardLean = moving ? -Math.min(0.25, effSpeed / 880) : 0;
+  const baseForwardLean = moving
+    ? gait === 'sprint'
+      ? -0.21
+      : gait === 'jog'
+        ? -0.12
+        : -0.04 * strideNorm
+    : 0;
   let targetTorsoPitch = baseForwardLean + accelPitch;
-  let targetTorsoYaw = moving ? Math.sin(cycle) * 0.14 * data.blendMove : 0;
+  let targetTorsoYaw = moving ? Math.sin(cycle) * 0.11 * strideNorm : 0;
   let targetTorsoRoll = bankRoll + strafeRoll;
-  let targetShoulderPitch = Math.sin(idlePhase) * 0.025 * (1 - data.blendMove * 0.5);
+  let targetShoulderPitch = Math.sin(idlePhase) * 0.022 * (1 - strideNorm * 0.5);
 
   // ---------------------------------------------------------------------------
   // LAYER 2: Additive Upper-Body Actions (Weapons, Recoil, Melee, Umbrella, Vehicle)
   // ---------------------------------------------------------------------------
-  const armCounterAmp = gait === 'sprint' ? 0.92 : gait === 'jog' ? 0.78 : 0.66;
-  const walkLeftArm = -legSwingScalar * armCounterAmp + idleLeftArm * (1 - data.blendMove);
-  const walkRightArm = legSwingScalar * armCounterAmp + idleRightArm * (1 - data.blendMove);
+  // Real human arm counter-swing: left arm swings forward opposite right leg (and vice versa)
+  const armCounterAmp = gait === 'sprint' ? 1.04 : gait === 'jog' ? 0.92 : 0.78;
+  const walkLeftArm = -legSwingScalar * armCounterAmp + idleLeftArm * (1 - strideNorm);
+  const walkRightArm = legSwingScalar * armCounterAmp + idleRightArm * (1 - strideNorm);
 
   let targetLeftArm = walkLeftArm;
   let targetRightArm = walkRightArm;
-  let targetLeftElbow =
-    (gait === 'sprint' ? 0.62 : 0.18) + Math.max(0, -Math.sin(cycle)) * 0.46 * data.blendMove;
-  let targetRightElbow =
-    (gait === 'sprint' ? 0.62 : 0.18) + Math.max(0, Math.sin(cycle)) * 0.46 * data.blendMove;
+
+  // Natural human elbows: relaxed straight (~0.08 rad) in idle & backswing, soft bend on forward walk swing,
+  // athletic bent pump on jog & sprint!
+  const baseElbow = !moving
+    ? 0.07
+    : gait === 'sprint'
+      ? 0.86
+      : gait === 'jog'
+        ? 0.58
+        : 0.08;
+  const swingElbowGain = gait === 'sprint' ? 0.36 : gait === 'jog' ? 0.38 : 0.28;
+  let targetLeftElbow = baseElbow + Math.max(0, -Math.sin(cycle)) * swingElbowGain * strideNorm;
+  let targetRightElbow = baseElbow + Math.max(0, Math.sin(cycle)) * swingElbowGain * strideNorm;
 
   if (input.hasUmbrella) {
     targetLeftArm = 0.85;
@@ -667,11 +689,12 @@ export function stepCharacterAnimation(
   }
 
   if (data.blendPanic > 0.05) {
-    const flail = Math.sin(input.worldTime * 15 + input.entityId) * 0.44;
-    targetLeftArm = targetLeftArm * (1 - data.blendPanic) + (1.92 + flail) * data.blendPanic;
-    targetRightArm = targetRightArm * (1 - data.blendPanic) + (1.92 - flail) * data.blendPanic;
-    targetLeftElbow = 0.58;
-    targetRightElbow = 0.58;
+    // Realistic panicked sprint arm pump (running hard, looking back) rather than stiff zombie arms overhead
+    const panicDrive = Math.sin(cycle) * 0.85;
+    targetLeftArm = targetLeftArm * (1 - data.blendPanic) + (-panicDrive + 0.28) * data.blendPanic;
+    targetRightArm = targetRightArm * (1 - data.blendPanic) + (panicDrive + 0.28) * data.blendPanic;
+    targetLeftElbow = 1.05;
+    targetRightElbow = 1.05;
   }
 
   // Spring-damped weapon recoil impulse, equip draw, slide blowback, shotgun pump & muzzle flash
@@ -894,21 +917,21 @@ export function stepCharacterAnimation(
     }
   }
 
-  // Smooth exponential damping across all joint & weapon channels (zero pops between states)
-  data.leftLegZ = dampValue(data.leftLegZ, targetLeftLeg, 18, dt);
-  data.rightLegZ = dampValue(data.rightLegZ, targetRightLeg, 18, dt);
-  data.leftLegX = dampValue(data.leftLegX, targetLeftLegX, 16, dt);
-  data.rightLegX = dampValue(data.rightLegX, targetRightLegX, 16, dt);
-  data.leftKneeZ = dampValue(data.leftKneeZ, finalLeftKnee, 18, dt);
-  data.rightKneeZ = dampValue(data.rightKneeZ, finalRightKnee, 18, dt);
-  data.leftArmZ = dampValue(data.leftArmZ, targetLeftArm, 16, dt);
-  data.rightArmZ = dampValue(data.rightArmZ, targetRightArm, 18, dt);
-  data.leftArmX = dampValue(data.leftArmX, targetLeftArmX, 14, dt);
-  data.rightArmX = dampValue(data.rightArmX, targetRightArmX, 14, dt);
-  data.leftArmY = dampValue(data.leftArmY, targetLeftArmY, 16, dt);
-  data.rightArmY = dampValue(data.rightArmY, targetRightArmY, 18, dt);
-  data.leftElbowZ = dampValue(data.leftElbowZ, targetLeftElbow, 16, dt);
-  data.rightElbowZ = dampValue(data.rightElbowZ, targetRightElbow, 16, dt);
+  // Smooth exponential damping across all joint & weapon channels (crisp limb tracking without stride attenuation)
+  data.leftLegZ = dampValue(data.leftLegZ, targetLeftLeg, 36, dt);
+  data.rightLegZ = dampValue(data.rightLegZ, targetRightLeg, 36, dt);
+  data.leftLegX = dampValue(data.leftLegX, targetLeftLegX, 26, dt);
+  data.rightLegX = dampValue(data.rightLegX, targetRightLegX, 26, dt);
+  data.leftKneeZ = dampValue(data.leftKneeZ, finalLeftKnee, 36, dt);
+  data.rightKneeZ = dampValue(data.rightKneeZ, finalRightKnee, 36, dt);
+  data.leftArmZ = dampValue(data.leftArmZ, targetLeftArm, 32, dt);
+  data.rightArmZ = dampValue(data.rightArmZ, targetRightArm, 32, dt);
+  data.leftArmX = dampValue(data.leftArmX, targetLeftArmX, 20, dt);
+  data.rightArmX = dampValue(data.rightArmX, targetRightArmX, 20, dt);
+  data.leftArmY = dampValue(data.leftArmY, targetLeftArmY, 22, dt);
+  data.rightArmY = dampValue(data.rightArmY, targetRightArmY, 22, dt);
+  data.leftElbowZ = dampValue(data.leftElbowZ, targetLeftElbow, 28, dt);
+  data.rightElbowZ = dampValue(data.rightElbowZ, targetRightElbow, 28, dt);
   data.pelvisYaw = dampValue(data.pelvisYaw, targetPelvisYaw, 15, dt);
   data.pelvisRoll = dampValue(data.pelvisRoll, targetPelvisRoll, 15, dt);
   data.pelvisDropY = dampValue(data.pelvisDropY, targetPelvisDropY, 16, dt);
@@ -984,60 +1007,62 @@ export class CharacterAnimController {
     if (rig.isGlbReplaced && rig.glbBoneSets && rig.glbBoneSets.length > 0) {
       const worldToMeters = 1 / 13.5;
       const crouchBias = data.state === 'crouch_hide' ? 1 : 0;
-      const aPoseDrop = 1.24; // Drops T-pose arms down to natural relaxed A-pose sides
+      // Drops T-pose arms ~82 deg right alongside the ribcage (natural human resting posture, zero zombie spread)
+      const aPoseDrop = 1.43;
 
       for (let i = 0; i < rig.glbBoneSets.length; i++) {
         const b = rig.glbBoneSets[i];
         if (b.hips) {
           b.hips.position.y =
-            b.hipsRestY + (data.pelvisDropY + data.bodyBobY * 0.32) * worldToMeters;
+            b.hipsRestY + (data.pelvisDropY + data.bodyBobY * 0.36) * worldToMeters;
           b.hips.rotation.set(0, data.pelvisYaw, -data.pelvisRoll);
         }
         if (b.spine) {
           b.spine.rotation.set(
-            -data.torsoPitch * 0.55,
-            data.torsoYaw * 0.55,
-            -data.torsoRoll * 0.55
+            -data.torsoPitch * 0.52,
+            data.torsoYaw * 0.52,
+            -data.torsoRoll * 0.52
           );
         }
         if (b.chest) {
           b.chest.rotation.set(
-            -data.torsoPitch * 0.45 - data.shoulderPitch,
+            -data.torsoPitch * 0.48 - data.shoulderPitch,
             data.shoulderYaw * 0.65,
-            -data.torsoRoll * 0.45
+            -data.torsoRoll * 0.48
           );
           b.chest.scale.set(1, 1, data.chestBreathScale);
         }
         if (b.head) {
-          b.head.rotation.set(-data.headPitch, data.headYaw, 0);
+          // Slight stabilizing counter-pitch keeps head level while running
+          b.head.rotation.set(-data.headPitch + data.torsoPitch * 0.35, data.headYaw, 0);
         }
         if (b.thighL) {
           b.thighL.rotation.set(-data.leftLegZ, 0, data.leftLegX);
         }
         if (b.shinL) {
-          b.shinL.rotation.set(Math.max(0, -data.leftKneeZ), 0, 0);
+          b.shinL.rotation.set(Math.max(0.03, -data.leftKneeZ), 0, 0);
         }
         if (b.thighR) {
           b.thighR.rotation.set(-data.rightLegZ, 0, data.rightLegX);
         }
         if (b.shinR) {
-          b.shinR.rotation.set(Math.max(0, -data.rightKneeZ), 0, 0);
+          b.shinR.rotation.set(Math.max(0.03, -data.rightKneeZ), 0, 0);
         }
         if (b.armL) {
-          // Order 'XYZ': Rz drops T-pose +X arm down to side, Ry angles inward, Rx swings forward (+Z)
-          const rollL = -aPoseDrop + data.leftArmX * 0.55 + crouchBias * 0.14;
-          b.armL.rotation.set(-data.leftArmZ, data.leftArmY * 0.75, rollL);
+          // Order 'XYZ': Rz drops T-pose +X arm flush to side, Ry angles inward, Rx swings forward (+Z) / back (-Z)
+          const rollL = -aPoseDrop + data.leftArmX * 0.45 + crouchBias * 0.14;
+          b.armL.rotation.set(-data.leftArmZ, data.leftArmY * 0.72, rollL);
         }
         if (b.forearmL) {
-          b.forearmL.rotation.set(0, -Math.max(0.08, data.leftElbowZ), 0);
+          b.forearmL.rotation.set(0, -Math.max(0.05, data.leftElbowZ), 0);
         }
         if (b.armR) {
-          // Order 'XYZ': Rz drops T-pose -X arm down to side, Ry angles inward, Rx swings forward (+Z)
-          const rollR = aPoseDrop + data.rightArmX * 0.55 - crouchBias * 0.14;
-          b.armR.rotation.set(-data.rightArmZ, data.rightArmY * 0.75, rollR);
+          // Order 'XYZ': Rz drops T-pose -X arm flush to side, Ry angles inward, Rx swings forward (+Z) / back (-Z)
+          const rollR = aPoseDrop + data.rightArmX * 0.45 - crouchBias * 0.14;
+          b.armR.rotation.set(-data.rightArmZ, data.rightArmY * 0.72, rollR);
         }
         if (b.forearmR) {
-          b.forearmR.rotation.set(0, Math.max(0.08, data.rightElbowZ), 0);
+          b.forearmR.rotation.set(0, Math.max(0.05, data.rightElbowZ), 0);
         }
       }
 

@@ -313,6 +313,7 @@ export class ThreeRenderer implements Renderer {
   private eyeAdaptQuad: FullScreenQuad | null = null;
   private lastSkyTargetExposure = 0.94;
   private madrasCity: MadrasCityAdditions | null = null;
+  private landmarkDomeGroup: THREE.Group | null = null;
   private activeQuality: QualityPresetSpec;
   private appliedQualityId = '';
   private appliedEffectsMask = -1;
@@ -1264,6 +1265,10 @@ export class ThreeRenderer implements Renderer {
       }
     }
 
+    if (assetId === 'landmark_indo_saracenic_dome' && !this.landmarkDomeGroup) {
+      this.mountStaticHeritageDomes();
+    }
+
     for (const [id, rig] of this.npcRigs.entries()) {
       if (rig.glbRoot) continue;
       const variant = this.npcVariants.get(id) ?? 'civilian_a';
@@ -1283,6 +1288,59 @@ export class ThreeRenderer implements Renderer {
           this.csmRig.setupObjectMaterials(rig.group);
         }
       }
+    }
+  }
+
+  /**
+   * Mounts static, non-functional Indo-Saracenic dome GLB crowns onto iconic grand heritage
+   * rooftops in Old Town & Marina Hills (e.g. High Court / Ripon / Senate House silhouettes).
+   * Frozen matrices (`matrixAutoUpdate = false`) guarantee zero per-frame animation overhead.
+   */
+  private mountStaticHeritageDomes(): void {
+    const group = new THREE.Group();
+    group.name = 'static_heritage_domes';
+    let placed = 0;
+
+    for (let i = 0; i < CORE_BUILDINGS.length && placed < 10; i++) {
+      const b = CORE_BUILDINGS[i];
+      if (b.district !== 'old_town' && b.district !== 'marina_hills') continue;
+      if (b.w < 105 || b.h < 105) continue;
+
+      const dome = this.modelRegistry.instantiateStaticLandmark('landmark_indo_saracenic_dome');
+      if (!dome) break;
+
+      const cx = b.x + b.w * 0.5;
+      const cz = b.y + b.h * 0.5;
+      const groundY = getGroundHeight(cx, cz);
+      const podH = 22;
+      const totalH = 82 + b.heightOffset * 4.6;
+      const upperH = Math.max(36, totalH - podH);
+      const roofY = groundY + podH + upperH;
+
+      // Proportion dome cleanly to fit within 70% of building rooftop width
+      const targetSpan = Math.min(b.w, b.h) * 0.62;
+      const domeNominalSpan = 6.0 * 13.5; // 81 wu
+      const relScale = Math.max(0.55, Math.min(1.45, targetSpan / domeNominalSpan));
+
+      dome.position.set(cx, roofY - 1.5, cz);
+      dome.scale.setScalar(relScale);
+      dome.updateMatrixWorld(true);
+      dome.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          obj.castShadow = !this.isSoftwareGl;
+          obj.receiveShadow = true;
+          obj.matrixAutoUpdate = false;
+          obj.updateMatrix();
+        }
+      });
+      group.add(dome);
+      placed++;
+    }
+
+    if (placed > 0) {
+      this.csmRig.setupObjectMaterials(group);
+      this.scene.add(group);
+      this.landmarkDomeGroup = group;
     }
   }
 

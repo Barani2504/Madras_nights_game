@@ -55,8 +55,8 @@ describe('Stage 2: Canonical 1987 Madras GLB Asset Catalog & Manifest Parity', (
     expect(report.missingIds).toEqual([]);
     expect(report.urlMismatches).toEqual([]);
     expect(report.extraIds).toEqual([]);
-    // Offline-first guarantee: only entries whose GLBs actually exist in public/models/ are available: true
-    expect(report.availableAssets).toBe(3);
+    // All 16 canonical Madras 3D GLBs (3 characters, 12 vehicles, 1 heritage landmark) exist on disk
+    expect(report.availableAssets).toBe(16);
     for (const entry of Object.values(manifest.assets)) {
       if (entry.available) {
         const diskPath = resolve(process.cwd(), 'public', entry.url.replace(/^\//, ''));

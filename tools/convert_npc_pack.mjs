@@ -228,33 +228,82 @@ function decimateGeometry(geo, cellSize) {
 }
 
 /**
- * Bone table (13 anatomical humanoid bones, Y-up, +Z forward, +X = Left, -X = Right).
- * Normalized against height H:
- *  0: hips       (0, 0.52*H, 0)         parent: -1
- *  1: spine      (0, 0.09*H, 0)         parent: 0  (world y = 0.61*H)
- *  2: chest      (0, 0.13*H, 0)         parent: 1  (world y = 0.74*H)
- *  3: head       (0, 0.11*H, 0)         parent: 2  (world y = 0.85*H)
- *  4: arm_l      (+0.105*H, 0.055*H, 0) parent: 2  (world x=+0.105H, y=0.795H)
- *  5: forearm_l  (+0.145*H, 0, 0)       parent: 4  (world x=+0.250H, y=0.795H)
- *  6: arm_r      (-0.105*H, 0.055*H, 0) parent: 2  (world x=-0.105H, y=0.795H)
- *  7: forearm_r  (-0.145*H, 0, 0)       parent: 6  (world x=-0.250H, y=0.795H)
- *  8: hand_r     (-0.135*H, 0, 0)       parent: 7  (world x=-0.385H, y=0.795H)
- *  9: thigh_l    (+0.058*H, -0.01*H, 0) parent: 0  (world x=+0.058H, y=0.51*H)
- * 10: shin_l     (0, -0.25*H, 0)        parent: 9  (world x=+0.058H, y=0.26*H)
- * 11: thigh_r    (-0.058*H, -0.01*H, 0) parent: 0  (world x=-0.058H, y=0.51*H)
- * 12: shin_r     (0, -0.25*H, 0)        parent: 11 (world x=-0.058H, y=0.26*H)
+ * Measures actual anatomical landmarks of a normalized height-H humanoid mesh so
+ * bulky jackets (e.g. NPC_19 Police) or slender citizens get exact shoulder, elbow,
+ * wrist, neck, hip, and knee pivots without torso/arm mesh tearing.
  */
-function buildSkeletonDef(H) {
+function measureCharacterAnatomy(geo, H) {
+  const pos = geo.attributes.position;
+  let torsoHW = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const x = Math.abs(pos.getX(i)) / H;
+    const y = pos.getY(i) / H;
+    if (y > 0.54 && y < 0.68) {
+      if (x > torsoHW) torsoHW = x;
+    }
+  }
+  torsoHW = Math.max(0.088, Math.min(0.175, torsoHW || 0.11));
+
+  let armMinY = 0.84;
+  let armMaxY = 0.76;
+  let armSpan = 0.46;
+  let armVerts = 0;
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(pos.getX(i)) / H;
+    const y = pos.getY(i) / H;
+    if (y > 0.70 && y < 0.88 && ax > torsoHW + 0.032) {
+      if (y < armMinY) armMinY = y;
+      if (y > armMaxY) armMaxY = y;
+      if (ax > armSpan) armSpan = ax;
+      armVerts++;
+    }
+  }
+  if (armVerts < 8) {
+    armMinY = 0.74;
+    armMaxY = 0.83;
+    armSpan = 0.48;
+  }
+
+  const shoulderXNorm = Math.max(0.102, Math.min(0.158, torsoHW * 0.96));
+  const armCenterYNorm = Math.max(0.76, Math.min(0.83, (armMinY + armMaxY) * 0.5));
+  const wristXNorm = Math.max(shoulderXNorm + 0.20, armSpan * 0.82);
+  const elbowXNorm = (shoulderXNorm + wristXNorm) * 0.5;
+  const armCutYNorm = Math.max(0.705, armMinY - 0.014);
+
+  return {
+    torsoHW: torsoHW * H,
+    shoulderX: shoulderXNorm * H,
+    elbowX: elbowXNorm * H,
+    wristX: wristXNorm * H,
+    armCenterY: armCenterYNorm * H,
+    armMinY: armCutYNorm * H,
+    neckY: Math.max(0.835, armMaxY + 0.012) * H,
+    hipY: 0.515 * H,
+    kneeY: 0.26 * H,
+  };
+}
+
+/**
+ * Bone table (13 anatomical humanoid bones, Y-up, +Z forward, +X = Left, -X = Right).
+ * Positioned from each character's measured anatomical proportions.
+ */
+function buildSkeletonDef(H, anat) {
+  const chestY = 0.73 * H;
+  const shYOff = anat.armCenterY - chestY;
+  const shX = anat.shoulderX;
+  const upperArmLen = Math.max(0.08 * H, anat.elbowX - shX);
+  const forearmLen = Math.max(0.08 * H, anat.wristX - anat.elbowX);
+
   return [
     { name: 'hips', parent: -1, t: [0, 0.52 * H, 0] },
     { name: 'spine', parent: 0, t: [0, 0.09 * H, 0] },
-    { name: 'chest', parent: 1, t: [0, 0.13 * H, 0] },
-    { name: 'head', parent: 2, t: [0, 0.11 * H, 0] },
-    { name: 'arm_l', parent: 2, t: [0.105 * H, 0.055 * H, 0] },
-    { name: 'forearm_l', parent: 4, t: [0.145 * H, 0, 0] },
-    { name: 'arm_r', parent: 2, t: [-0.105 * H, 0.055 * H, 0] },
-    { name: 'forearm_r', parent: 6, t: [-0.145 * H, 0, 0] },
-    { name: 'hand_r', parent: 7, t: [-0.135 * H, 0, 0] },
+    { name: 'chest', parent: 1, t: [0, 0.12 * H, 0] },
+    { name: 'head', parent: 2, t: [0, anat.neckY - chestY, 0] },
+    { name: 'arm_l', parent: 2, t: [shX, shYOff, 0] },
+    { name: 'forearm_l', parent: 4, t: [upperArmLen, 0, 0] },
+    { name: 'arm_r', parent: 2, t: [-shX, shYOff, 0] },
+    { name: 'forearm_r', parent: 6, t: [-upperArmLen, 0, 0] },
+    { name: 'hand_r', parent: 7, t: [-forearmLen, 0, 0] },
     { name: 'thigh_l', parent: 0, t: [0.058 * H, -0.01 * H, 0] },
     { name: 'shin_l', parent: 9, t: [0, -0.25 * H, 0] },
     { name: 'thigh_r', parent: 0, t: [-0.058 * H, -0.01 * H, 0] },
@@ -272,21 +321,18 @@ function smoothstep(e0, e1, x) {
 }
 
 /**
- * Computes smooth 4-influence skin weights for a T-pose humanoid vertex normalized to height H.
+ * Computes smooth anatomical skin weights using per-character measured torso/arm bounds
+ * so dropping T-pose arms to natural resting sides causes zero jacket or armpit tearing.
  */
-function computeSkinAttributes(geo, H) {
+function computeSkinAttributes(geo, H, anat) {
   const pos = geo.attributes.position;
   const count = pos.count;
   const joints = new Uint16Array(count * 4);
   const weights = new Float32Array(count * 4);
 
-  const shoulderX = 0.115 * H;
-  const elbowX = 0.255 * H;
-  const wristX = 0.375 * H;
-  const armMinY = 0.66 * H;
-  const neckY = 0.84 * H;
-  const hipY = 0.515 * H;
-  const kneeY = 0.26 * H;
+  const { shoulderX, elbowX, wristX, armMinY, neckY, hipY, kneeY } = anat;
+  const shoulderBlendInner = shoulderX * 0.96;
+  const shoulderBlendOuter = shoulderX + 0.042 * H;
 
   for (let i = 0; i < count; i++) {
     const x = pos.getX(i);
@@ -297,33 +343,35 @@ function computeSkinAttributes(geo, H) {
       w0 = 1,
       w1 = 0;
 
-    if (ax > shoulderX * 0.88 && y > armMinY) {
+    if (ax > shoulderBlendInner && y >= armMinY) {
       // Left (+X) or Right (-X) arm
       const isLeft = x > 0;
       const bArm = isLeft ? 4 : 6;
       const bFore = isLeft ? 5 : 7;
       const bHand = isLeft ? 5 : 8;
 
-      if (ax < shoulderX * 1.25) {
-        // Blend chest <-> upper arm across shoulder socket
-        const t = smoothstep(shoulderX * 0.88, shoulderX * 1.25, ax);
+      // Soft vertical taper right at armpit seam so jacket hem never gets pulled
+      const armpitGuard = smoothstep(armMinY, armMinY + 0.025 * H, y);
+
+      if (ax < shoulderBlendOuter) {
+        const t = smoothstep(shoulderBlendInner, shoulderBlendOuter, ax) * armpitGuard;
         j0 = 2; // chest
         j1 = bArm;
         w0 = 1 - t;
         w1 = t;
-      } else if (ax < elbowX - 0.025 * H) {
-        j0 = bArm;
-        w0 = 1;
-      } else if (ax < elbowX + 0.03 * H) {
-        // Blend upper arm <-> forearm across elbow
-        const t = smoothstep(elbowX - 0.025 * H, elbowX + 0.03 * H, ax);
+      } else if (ax < elbowX - 0.028 * H) {
+        j0 = 2;
+        j1 = bArm;
+        w0 = 1 - armpitGuard;
+        w1 = armpitGuard;
+      } else if (ax < elbowX + 0.028 * H) {
+        const t = smoothstep(elbowX - 0.028 * H, elbowX + 0.028 * H, ax);
         j0 = bArm;
         j1 = bFore;
         w0 = 1 - t;
         w1 = t;
       } else if (!isLeft && ax > wristX) {
-        // Right hand_r bone
-        const t = smoothstep(wristX, wristX + 0.03 * H, ax);
+        const t = smoothstep(wristX, wristX + 0.028 * H, ax);
         j0 = bFore;
         j1 = bHand;
         w0 = 1 - t;
@@ -332,23 +380,23 @@ function computeSkinAttributes(geo, H) {
         j0 = bFore;
         w0 = 1;
       }
-    } else if (y > neckY - 0.025 * H) {
+    } else if (y > neckY - 0.022 * H) {
       // Head & neck blend
-      const t = smoothstep(neckY - 0.025 * H, neckY + 0.035 * H, y);
+      const t = smoothstep(neckY - 0.022 * H, neckY + 0.032 * H, y);
       j0 = 2; // chest
       j1 = 3; // head
       w0 = 1 - t;
       w1 = t;
     } else if (y >= hipY) {
       // Torso: hips -> spine -> chest
-      if (y < 0.63 * H) {
-        const t = smoothstep(hipY, 0.63 * H, y);
+      if (y < 0.625 * H) {
+        const t = smoothstep(hipY, 0.625 * H, y);
         j0 = 0; // hips
         j1 = 1; // spine
         w0 = 1 - t;
         w1 = t;
       } else {
-        const t = smoothstep(0.63 * H, 0.74 * H, y);
+        const t = smoothstep(0.625 * H, 0.73 * H, y);
         j0 = 1; // spine
         j1 = 2; // chest
         w0 = 1 - t;
@@ -360,19 +408,19 @@ function computeSkinAttributes(geo, H) {
       const bThigh = isLeft ? 9 : 11;
       const bShin = isLeft ? 10 : 12;
 
-      if (y > hipY - 0.055 * H) {
+      if (y > hipY - 0.052 * H) {
         // Blend hips <-> thigh at groin/pelvis crease
-        const t = smoothstep(hipY, hipY - 0.055 * H, y);
+        const t = smoothstep(hipY, hipY - 0.052 * H, y);
         j0 = 0; // hips
         j1 = bThigh;
         w0 = 1 - t;
         w1 = t;
-      } else if (y > kneeY + 0.035 * H) {
+      } else if (y > kneeY + 0.038 * H) {
         j0 = bThigh;
         w0 = 1;
-      } else if (y > kneeY - 0.035 * H) {
-        // Blend thigh <-> shin across knee
-        const t = smoothstep(kneeY + 0.035 * H, kneeY - 0.035 * H, y);
+      } else if (y > kneeY - 0.038 * H) {
+        // Smooth thigh <-> shin knee band
+        const t = smoothstep(kneeY + 0.038 * H, kneeY - 0.038 * H, y);
         j0 = bThigh;
         j1 = bShin;
         w0 = 1 - t;
@@ -405,7 +453,8 @@ function computeSkinAttributes(geo, H) {
  *
  * Pure Node.js serializer (zero canvas/ImageData dependency!).
  */
-function buildSkinnedGlbBuffer(name, geo, H, jpegBytes) {
+function buildSkinnedGlbBuffer(name, geo, H, jpegBytes, anatOverride) {
+  const anat = anatOverride || measureCharacterAnatomy(geo, H);
   const posAttr = geo.attributes.position;
   const normAttr = geo.attributes.normal;
   const uvAttr = geo.attributes.uv;
@@ -472,10 +521,10 @@ function buildSkinnedGlbBuffer(name, geo, H, jpegBytes) {
     indexComponentType = vCount <= 65535 ? 5123 : 5125;
   }
 
-  const { joints, weights } = computeSkinAttributes(geo, H);
+  const { joints, weights } = computeSkinAttributes(geo, H, anat);
 
   // Compute inverseBindMatrices for the 13 bones (pure translations in bind pose!)
-  const skelDef = buildSkeletonDef(H);
+  const skelDef = buildSkeletonDef(H, anat);
   const worldPos = skelDef.map(() => [0, 0, 0]);
   for (let b = 0; b < skelDef.length; b++) {
     const def = skelDef[b];
@@ -659,6 +708,7 @@ for (const spec of CANONICAL_CHARACTERS) {
   const srcMesh = byName.get(spec.fbxName);
   if (!srcMesh) throw new Error(`Missing ${spec.fbxName} in FBX!`);
   const baseGeo = extractNormalizedGeometry(srcMesh, spec.targetHeight);
+  const anat = measureCharacterAnatomy(baseGeo, spec.targetHeight);
   const lod1Geo = decimateGeometry(baseGeo, 0.028);
   const lod2Geo = decimateGeometry(baseGeo, 0.055);
 
@@ -666,9 +716,9 @@ for (const spec of CANONICAL_CHARACTERS) {
   const tex1 = compressTexture(spec.texNum, 256, 78);
   const tex2 = compressTexture(spec.texNum, 128, 72);
 
-  const glb0 = buildSkinnedGlbBuffer(`${spec.id}_lod0`, baseGeo, spec.targetHeight, tex0);
-  const glb1 = buildSkinnedGlbBuffer(`${spec.id}_lod1`, lod1Geo, spec.targetHeight, tex1);
-  const glb2 = buildSkinnedGlbBuffer(`${spec.id}_lod2`, lod2Geo, spec.targetHeight, tex2);
+  const glb0 = buildSkinnedGlbBuffer(`${spec.id}_lod0`, baseGeo, spec.targetHeight, tex0, anat);
+  const glb1 = buildSkinnedGlbBuffer(`${spec.id}_lod1`, lod1Geo, spec.targetHeight, tex1, anat);
+  const glb2 = buildSkinnedGlbBuffer(`${spec.id}_lod2`, lod2Geo, spec.targetHeight, tex2, anat);
 
   fs.writeFileSync(path.join(OUT_DIR, `${spec.id}_lod0.glb`), glb0);
   fs.writeFileSync(path.join(OUT_DIR, `${spec.id}_lod1.glb`), glb1);
@@ -683,7 +733,7 @@ for (const spec of CANONICAL_CHARACTERS) {
   }
 
   console.log(
-    `Exported ${spec.id} (${spec.fbxName}): LOD0=${Math.round(glb0.byteLength / 1024)}KB (${Math.round((baseGeo.index ? baseGeo.index.count : baseGeo.attributes.position.count) / 3)} tris), LOD1=${Math.round(glb1.byteLength / 1024)}KB (${Math.round(lod1Geo.index.count / 3)} tris), LOD2=${Math.round(glb2.byteLength / 1024)}KB (${Math.round(lod2Geo.index.count / 3)} tris)`
+    `Exported ${spec.id} (${spec.fbxName}, shX=${anat.shoulderX.toFixed(3)}m, armY=${anat.armCenterY.toFixed(3)}m): LOD0=${Math.round(glb0.byteLength / 1024)}KB, LOD1=${Math.round(glb1.byteLength / 1024)}KB, LOD2=${Math.round(glb2.byteLength / 1024)}KB`
   );
 }
 
@@ -691,17 +741,18 @@ for (const spec of VARIANT_CHARACTERS) {
   const srcMesh = byName.get(spec.fbxName);
   if (!srcMesh) throw new Error(`Missing ${spec.fbxName} in FBX!`);
   const baseGeo = extractNormalizedGeometry(srcMesh, spec.targetHeight);
+  const anat = measureCharacterAnatomy(baseGeo, spec.targetHeight);
   const lod1Geo = decimateGeometry(baseGeo, 0.032);
   const tex0 = compressTexture(spec.texNum, 512, 82);
   const tex1 = compressTexture(spec.texNum, 256, 75);
 
-  const glb0 = buildSkinnedGlbBuffer(`${spec.id}_lod0`, baseGeo, spec.targetHeight, tex0);
-  const glb1 = buildSkinnedGlbBuffer(`${spec.id}_lod1`, lod1Geo, spec.targetHeight, tex1);
+  const glb0 = buildSkinnedGlbBuffer(`${spec.id}_lod0`, baseGeo, spec.targetHeight, tex0, anat);
+  const glb1 = buildSkinnedGlbBuffer(`${spec.id}_lod1`, lod1Geo, spec.targetHeight, tex1, anat);
 
   fs.writeFileSync(path.join(OUT_DIR, 'variants', `${spec.id}_lod0.glb`), glb0);
   fs.writeFileSync(path.join(OUT_DIR, 'variants', `${spec.id}_lod1.glb`), glb1);
   console.log(
-    `Exported variant ${spec.id} (${spec.fbxName}): LOD0=${Math.round(glb0.byteLength / 1024)}KB, LOD1=${Math.round(glb1.byteLength / 1024)}KB`
+    `Exported variant ${spec.id} (${spec.fbxName}, shX=${anat.shoulderX.toFixed(3)}m, armY=${anat.armCenterY.toFixed(3)}m): LOD0=${Math.round(glb0.byteLength / 1024)}KB, LOD1=${Math.round(glb1.byteLength / 1024)}KB`
   );
 }
 

@@ -24,7 +24,7 @@
       "license": "CC0-1.0",
       "author": "20-NPC Lowpoly Pack (auto-rigged for Marina Nights)",
       "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly",
-      "sha256": "a8fc9ec286c1f12bb26d43169ff8e0956715c50b722800fa2e9c81d7e5f62815",
+      "sha256": "c46851fde086df5996e8c2c1adbf288b9be3ecf8fbf801fab3ce4f2ccfa600e8",
       "available": true
     },
     "char_madras_citizen": {
@@ -47,7 +47,7 @@
       "license": "CC0-1.0",
       "author": "20-NPC Lowpoly Pack (auto-rigged for Marina Nights)",
       "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly",
-      "sha256": "9a677e12b404a81daf4ed9199e6707f10c102f96ee19b02dfa44a44b5587d81d",
+      "sha256": "f7350c241b4c300a275f553e22727c367216df8e930dc893a6e016b13c4ab724",
       "available": true
     },
     "char_tn_police": {
@@ -70,7 +70,7 @@
       "license": "CC0-1.0",
       "author": "20-NPC Lowpoly Pack (auto-rigged for Marina Nights)",
       "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly",
-      "sha256": "5ab8513d256bc0486d55e3d084dd5e43c3a02d9fce65be39d28184667537faf5",
+      "sha256": "9c964a5b1bd346594e8d47591eeb036e7c8bec7074773af639197038c53a97a8",
       "available": true
     },
     "vehicle_ambassador": {
@@ -91,10 +91,10 @@
         "lod2": 1800
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_ambassador",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "c4ec3135fe9c3ce1609e770f33df8d2da177d5ce7861fe45a7f29e8e832cc127",
+      "available": true
     },
     "vehicle_padmini": {
       "id": "vehicle_padmini",
@@ -114,10 +114,10 @@
         "lod2": 1800
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_padmini",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "c476390b26c5f7b0b67c4475f74ad3184419909d7f711df8d9470d95be7b166b",
+      "available": true
     },
     "vehicle_maruti800": {
       "id": "vehicle_maruti800",
@@ -137,10 +137,10 @@
         "lod2": 1600
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_maruti800",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "04f05ff5b072a041cf4431acfb3145441082b2d1d0384badf1b7f184e00e555c",
+      "available": true
     },
     "vehicle_bajaj_auto": {
       "id": "vehicle_bajaj_auto",
@@ -160,10 +160,10 @@
         "lod2": 1600
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_bajaj_auto",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "27c0345b6d771be75407f2688ed3aab8ddc3fb41ff35538ff0c6fbcdeacf5c4e",
+      "available": true
     },
     "vehicle_chetak_scooter": {
       "id": "vehicle_chetak_scooter",
@@ -183,10 +183,10 @@
         "lod2": 1500
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_chetak_scooter",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "0d47b14500e8fdb97409fde2a0568a68c6ac8f61af770e7f1e98be403bb988c1",
+      "available": true
     },
     "vehicle_enfield_bullet": {
       "id": "vehicle_enfield_bullet",
@@ -206,10 +206,10 @@
         "lod2": 1500
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_enfield_bullet",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "8202c1e07aa96fd261b5bd921f77b341ee2e7e835035149e39d636da47e5d041",
+      "available": true
     },
     "vehicle_contessa": {
       "id": "vehicle_contessa",
@@ -229,10 +229,10 @@
         "lod2": 1800
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_contessa",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "37d1352a8ffedacde252e508efaef4a663dbd74aacf9109318025901d80c2380",
+      "available": true
     },
     "vehicle_police_jeep": {
       "id": "vehicle_police_jeep",
@@ -252,10 +252,10 @@
         "lod2": 1800
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_police_jeep",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "66286f8802e79a600720cb2b467e3039622e0f8bb74dc2148f18c6afbcab7eff",
+      "available": true
     },
     "vehicle_mtc_bus": {
       "id": "vehicle_mtc_bus",
@@ -275,10 +275,10 @@
         "lod2": 1800
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_mtc_bus",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "db93565359fb1d0f0d5b869e1e164991490c5811757fe87773b046b5db2b10f8",
+      "available": true
     },
     "vehicle_tata_lorry": {
       "id": "vehicle_tata_lorry",
@@ -298,10 +298,10 @@
         "lod2": 1800
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_tata_lorry",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "896d2abfe21bac8f35758ce4e6a2c32f4f81edcd57334d49c7c8e0fa308c9bfa",
+      "available": true
     },
     "vehicle_swat_van": {
       "id": "vehicle_swat_van",
@@ -321,10 +321,10 @@
         "lod2": 1800
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_swat_van",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "83d82db7520a3298964df7a92bb27f98e8307a8b155bffbccb314421a31e7899",
+      "available": true
     },
     "vehicle_speedboat": {
       "id": "vehicle_speedboat",
@@ -344,10 +344,10 @@
         "lod2": 1500
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#vehicle_speedboat",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "201c651cc91a6474fa3b7477aafab06fa87bb2a23b432766ce09b7ce08ee520b",
+      "available": true
     },
     "landmark_indo_saracenic_dome": {
       "id": "landmark_indo_saracenic_dome",
@@ -367,10 +367,10 @@
         "lod2": 650
       },
       "license": "CC0-1.0",
-      "author": "Marina Nights Procedural Kit (tools/blender/build_assets.py)",
-      "sourceUrl": "local://tools/blender/build_assets.py#landmark_indo_saracenic_dome",
-      "sha256": null,
-      "available": false
+      "author": "Marina Nights 3D Asset Builder (CC0)",
+      "sourceUrl": "https://github.com/Barani2504/Madras_nights_game/tree/main/public/models",
+      "sha256": "dbe2d5e9732b82ffbd5c6286511de2bcfe217602f5f68aebb25817dbb00ca38d",
+      "available": true
     }
   }
 }
