@@ -28,6 +28,7 @@ import {
   type GeneratedCityBundle,
   type MarinaBeachVerticalSlice,
 } from './world/cityGenerator';
+import { buildCustomWorldCollisionRects } from './world/madrasCustomWorld';
 import { migrateMarinaMapData } from './world/worldCoords';
 
 export type { RoadSegment, VehicleSpawnPoint };
@@ -45,7 +46,8 @@ function buildExpandedMarinaMap(): {
   const generated = generateExpandedMadrasCity(migratedCore.roads, migratedCore.buildings);
 
   const allRoads = [...migratedCore.roads, ...generated.roads];
-  const allBuildings = [...migratedCore.buildings, ...generated.buildings];
+  const customBuildings = buildCustomWorldCollisionRects();
+  const allBuildings = [...migratedCore.buildings, ...generated.buildings, ...customBuildings];
   const allStreetLamps = [...migratedCore.streetLamps, ...generated.streetLamps];
   const allPalmTrees = [...migratedCore.palmTrees, ...generated.palmTrees];
 

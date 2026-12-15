@@ -80,6 +80,13 @@ import {
 } from './world/interiors';
 import { isNavigableRiverWater, isWaterBlockedForLand } from './world/terrainHeight';
 import { WantedSystem } from './systems/wantedSystem';
+import {
+  createInitialTrainState,
+  resolveTrainCollisions,
+  stepTrainSimulation,
+  type TrainSimState,
+} from './systems/trainSimulation';
+import { GAS_STATION_SERVICE_BAY } from './world/madrasCustomWorld';
 import { getStarResponseProfile, type CrimeKind } from './systems/policeRules';
 import { getDistrictLabel, I18nKey, t } from './i18n';
 import {
@@ -257,6 +264,8 @@ export class MarinaEngine {
   // Stage 5 Enterable 3D Interior State & Emergency Dispatch Cooldown
   private activeInterior: ActiveInteriorState | null = null;
   private emergencyDispatchCooldown = 0;
+  private gasStationToastCooldown = 0;
+  private readonly train: TrainSimState = createInitialTrainState();
   private readonly hidingSpots: HidingSpot[];
 
   private readonly boundResize: () => void;
@@ -1170,6 +1179,7 @@ export class MarinaEngine {
 
     this.spawner.updateAmbientTrafficAndPedestrians(dt, this.cam, this.vehicles, this.npcs);
     this.envState = this.environment.update(dt * 0.2, this.settings);
+    stepTrainSimulation(dt, this.train, this.envState.nightLightStrength);
     this.updateRain(dt);
     this.updateEffects(dt);
   }
@@ -1268,6 +1278,9 @@ export class MarinaEngine {
     if (this.emergencyDispatchCooldown > 0) {
       this.emergencyDispatchCooldown = Math.max(0, this.emergencyDispatchCooldown - rawDt);
     }
+    if (this.gasStationToastCooldown > 0) {
+      this.gasStationToastCooldown = Math.max(0, this.gasStationToastCooldown - rawDt);
+    }
     const searchZone = this.wanted.getSearchZone();
 
     this.updatePlayer(dt, combatHooks);
@@ -1319,6 +1332,48 @@ export class MarinaEngine {
         rainIntensity: this.envState.rainDensity,
       }
     );
+    if (!this.activeInterior) {
+      stepTrainSimulation(dt, this.train, this.envState.nightLightStrength, {
+        onTrainHorn: (hx, hy) => {
+          this.audio.playHorn({ x: hx, y: hy });
+        },
+      });
+      resolveTrainCollisions(this.train, this.vehicles, this.player, {
+        onCrashImpact: (cx, cy, isPlayer, dmg) => {
+          this.audio.playCrash(1.0, { x: cx, y: cy });
+          this.spawnBurst(cx, cy, '#ffd166', 10, 120, 'spark');
+          if (isPlayer) {
+            this.cam.shake = Math.max(this.cam.shake, Math.min(18, 8 + dmg * 0.4));
+          }
+        },
+      });
+
+      // Functional Anna Salai Gas Station & Service Bay (slowly repairs & restores punctured tyres)
+      if (this.player.vehicleId !== null) {
+        const pv = this.vehicles.find((v) => v.id === this.player.vehicleId);
+        if (pv) {
+          const spec = VEHICLE_SPECS[pv.kind];
+          const spd = Math.hypot(pv.vx, pv.vy);
+          const dist = Math.hypot(pv.x - GAS_STATION_SERVICE_BAY.x, pv.y - GAS_STATION_SERVICE_BAY.y);
+          if (
+            dist <= GAS_STATION_SERVICE_BAY.radius &&
+            spd < 95 &&
+            (pv.hp < spec.maxHp || pv.tiresPopped)
+          ) {
+            pv.hp = Math.min(spec.maxHp, pv.hp + dt * 36);
+            if (pv.tiresPopped) pv.tiresPopped = false;
+            if (Math.random() < dt * 4) {
+              this.spawnParticle(pv.x, pv.y, 0, -24, 5, '#00e5ff', 0.45, 'spark');
+            }
+            if (this.gasStationToastCooldown <= 0) {
+              this.audio.playPickup();
+              this.showToast(`${GAS_STATION_SERVICE_BAY.name} · Servicing Vehicle`);
+              this.gasStationToastCooldown = 4.5;
+            }
+          }
+        }
+      }
+    }
     if (!this.benchmarkActive && !this.activeInterior) {
       const pop = resolveAdaptivePopulationCaps(
         simQ.maxAmbientPedestrians,
@@ -2361,6 +2416,7 @@ export class MarinaEngine {
       policeSearchZone: this.wanted.getSearchZone(),
       hidingSpots: this.hidingSpots,
       playerHidden: this.wanted.playerHidden,
+      train: this.train,
       benchmarkPose: this.benchmarkPose,
     };
   }

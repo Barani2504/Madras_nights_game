@@ -17,6 +17,7 @@ import {
   LEGACY_OFFSET_X,
   LEGACY_OFFSET_Y,
 } from './worldCoords';
+import { overlapsReservedCustomZone } from './madrasCustomWorld';
 
 /**
  * cityGenerator.ts — Real-World 1987 Chennai (Madras) Road Network, Bridges, Zoning & Marina Beach
@@ -566,25 +567,29 @@ export function generateExpandedMadrasCity(
       const midX = (xLeft + xRight) * 0.5;
       const styleRoll = rng.next();
       if (styleRoll < 0.55) {
-        pushRoad(
-          xLeft - 12,
-          midY - collectorW * 0.5,
-          blockW + 24,
-          collectorW,
-          'h',
-          `Cross Street ${yi + 1}-${xi + 1}`,
-          'collector'
-        );
+        if (!overlapsReservedCustomZone(xLeft - 12, midY - collectorW * 0.5, blockW + 24, collectorW, 18)) {
+          pushRoad(
+            xLeft - 12,
+            midY - collectorW * 0.5,
+            blockW + 24,
+            collectorW,
+            'h',
+            `Cross Street ${yi + 1}-${xi + 1}`,
+            'collector'
+          );
+        }
       } else if (styleRoll < 0.85) {
-        pushRoad(
-          midX - alleyW * 0.5,
-          yTop - 12,
-          alleyW,
-          blockH + 24,
-          'v',
-          `Bazaar Lane ${yi + 1}-${xi + 1}`,
-          'alley'
-        );
+        if (!overlapsReservedCustomZone(midX - alleyW * 0.5, yTop - 12, alleyW, blockH + 24, 18)) {
+          pushRoad(
+            midX - alleyW * 0.5,
+            yTop - 12,
+            alleyW,
+            blockH + 24,
+            'v',
+            `Bazaar Lane ${yi + 1}-${xi + 1}`,
+            'alley'
+          );
+        }
       }
     }
   }
@@ -668,6 +673,7 @@ export function generateExpandedMadrasCity(
           // Leave occasional open courtyards / maidans (14% chance)
           if (rng.next() < 0.14) continue;
 
+          if (overlapsReservedCustomZone(bx, by, bw, bh, 24)) continue;
           if (overlapsAnyRoad(bx, by, bw, bh, 24)) continue;
           if (overlapsAnyBuilding(bx, by, bw, bh, 26)) continue;
 
@@ -812,6 +818,7 @@ export function generateExpandedMadrasCity(
     }
     if (isInCooumRiverWater(px, py, 95)) continue;
     if (getBaseTerrainHeight(px, py) < 5) continue;
+    if (overlapsReservedCustomZone(px - 24, py - 24, 48, 48, 16)) continue;
     if (overlapsAnyRoad(px - 22, py - 22, 44, 44, 12)) continue;
     if (overlapsAnyBuilding(px - 22, py - 22, 44, 44, 14)) continue;
     palmTrees.push({

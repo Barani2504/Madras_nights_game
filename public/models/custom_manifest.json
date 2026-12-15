@@ -1,0 +1,1198 @@
+{
+  "version": 1,
+  "unitsPerMeter": 13.5,
+  "orientation": "Y-up, +Z forward, ground-pivoted (weapons +X forward)",
+  "sourceCount": 28,
+  "assets": {
+    "veh_porsche_992": {
+      "id": "veh_porsche_992",
+      "category": "vehicle",
+      "sourceFile": "2024_porsche_992_gt3_r.glb",
+      "url": "/models/custom/veh_porsche_992_lod0.glb",
+      "lod1Url": "/models/custom/veh_porsche_992_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 19839,
+      "trianglesLod1": 4619,
+      "dimensionsMeters": {
+        "width": 1.929,
+        "height": 1.163,
+        "length": 4.472
+      },
+      "sha256": "78505419bee2779fd122e992748614d3897e52182ad0f59ee251a174c8db72ec",
+      "available": true
+    },
+    "veh_alfa_stradale": {
+      "id": "veh_alfa_stradale",
+      "category": "vehicle",
+      "sourceFile": "alfa_romeo_stradale_1967.glb",
+      "url": "/models/custom/veh_alfa_stradale_lod0.glb",
+      "lod1Url": "/models/custom/veh_alfa_stradale_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 102674,
+      "trianglesLod1": 59309,
+      "dimensionsMeters": {
+        "width": 1.766,
+        "height": 1.021,
+        "length": 4.073
+      },
+      "sha256": "a56243ff27449eb6bf9d40895a2483a4c3f7f4abed4b6729a535ce57eea6bf85",
+      "available": true
+    },
+    "veh_police_cruiser": {
+      "id": "veh_police_cruiser",
+      "category": "vehicle",
+      "sourceFile": "police_car.glb",
+      "url": "/models/custom/veh_police_cruiser_lod0.glb",
+      "lod1Url": "/models/custom/veh_police_cruiser_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 17218,
+      "trianglesLod1": 4003,
+      "dimensionsMeters": {
+        "width": 1.766,
+        "height": 1.394,
+        "length": 4.843
+      },
+      "sha256": "38cd9c0ef50abb1af047d39bfe93d6e443b1376ab612c22a78581bd195db7496",
+      "available": true
+    },
+    "veh_rusty_sedan": {
+      "id": "veh_rusty_sedan",
+      "category": "vehicle",
+      "sourceFile": "old_rusty_car_2.glb",
+      "url": "/models/custom/veh_rusty_sedan_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 2512,
+      "trianglesLod1": 2512,
+      "dimensionsMeters": {
+        "width": 1.586,
+        "height": 1.108,
+        "length": 4.45
+      },
+      "sha256": "607b322000e870190499161925672c360b46ea8ec88d569ecdf186c1a257537d",
+      "available": true
+    },
+    "veh_tuktuk": {
+      "id": "veh_tuktuk",
+      "category": "vehicle",
+      "sourceFile": "low_poly_autorickshaw_aka_tuktuk.glb",
+      "url": "/models/custom/veh_tuktuk_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 4798,
+      "trianglesLod1": 4798,
+      "dimensionsMeters": {
+        "width": 1.523,
+        "height": 1.836,
+        "length": 2.75
+      },
+      "sha256": "cf744cf69f4c5d6ec3c29e05b7b4dd3b83c93371cdf92bf332b11b4126af7e52",
+      "available": true
+    },
+    "veh_city_car_1": {
+      "id": "veh_city_car_1",
+      "category": "vehicle",
+      "sourceFile": "low-poly_cars.glb",
+      "url": "/models/custom/veh_city_car_1_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1247,
+      "trianglesLod1": 1247,
+      "dimensionsMeters": {
+        "width": 1.683,
+        "height": 1.213,
+        "length": 4.1
+      },
+      "sha256": "f42b6bc59b3028212667baac63f13af533e003f2ba05a5cdd3b3662102371ea8",
+      "available": true
+    },
+    "veh_city_car_2": {
+      "id": "veh_city_car_2",
+      "category": "vehicle",
+      "sourceFile": "low-poly_cars.glb",
+      "url": "/models/custom/veh_city_car_2_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1810,
+      "trianglesLod1": 1810,
+      "dimensionsMeters": {
+        "width": 1.967,
+        "height": 1.598,
+        "length": 4.45
+      },
+      "sha256": "c288b143a31292c924e625b62b8aa146ecd05195e1facdba56a82b841cf01129",
+      "available": true
+    },
+    "veh_city_car_3": {
+      "id": "veh_city_car_3",
+      "category": "vehicle",
+      "sourceFile": "low-poly_cars.glb",
+      "url": "/models/custom/veh_city_car_3_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1001,
+      "trianglesLod1": 1001,
+      "dimensionsMeters": {
+        "width": 1.609,
+        "height": 1.194,
+        "length": 4.2
+      },
+      "sha256": "64380b8a87799998e4d0763ccafb0e4da46eef3e665e0cbab306cc43b97a9a71",
+      "available": true
+    },
+    "veh_city_car_4": {
+      "id": "veh_city_car_4",
+      "category": "vehicle",
+      "sourceFile": "low-poly_cars.glb",
+      "url": "/models/custom/veh_city_car_4_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 578,
+      "trianglesLod1": 578,
+      "dimensionsMeters": {
+        "width": 1.602,
+        "height": 1.286,
+        "length": 4.25
+      },
+      "sha256": "545bba0d349e03d761ba5589c4e99423628806b8390531d50413f41617e323c4",
+      "available": true
+    },
+    "veh_police_harley": {
+      "id": "veh_police_harley",
+      "category": "vehicle",
+      "sourceFile": "harley-davidson_police.glb",
+      "url": "/models/custom/veh_police_harley_lod0.glb",
+      "lod1Url": "/models/custom/veh_police_harley_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 67713,
+      "trianglesLod1": 53495,
+      "dimensionsMeters": {
+        "width": 0.824,
+        "height": 1.383,
+        "length": 2.318
+      },
+      "sha256": "662dbf77d614e4a10984000e7f523b3fb55365d81dbc163cdd3f32b64f6653ae",
+      "available": true
+    },
+    "veh_classic_motorbike": {
+      "id": "veh_classic_motorbike",
+      "category": "vehicle",
+      "sourceFile": "classic_motorbike.glb",
+      "url": "/models/custom/veh_classic_motorbike_lod0.glb",
+      "lod1Url": "/models/custom/veh_classic_motorbike_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 17597,
+      "trianglesLod1": 5653,
+      "dimensionsMeters": {
+        "width": 1.236,
+        "height": 1.243,
+        "length": 2.15
+      },
+      "sha256": "a6a02510935e46b691478fe96cabd1a0a1ef801f82719cca10df142cd813446a",
+      "available": true
+    },
+    "veh_street_motorbike": {
+      "id": "veh_street_motorbike",
+      "category": "vehicle",
+      "sourceFile": "motorbike.glb",
+      "url": "/models/custom/veh_street_motorbike_lod0.glb",
+      "lod1Url": "/models/custom/veh_street_motorbike_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 17364,
+      "trianglesLod1": 5185,
+      "dimensionsMeters": {
+        "width": 1.438,
+        "height": 1.283,
+        "length": 2.079
+      },
+      "sha256": "62423876d2734b38f92136241f41ee63746668196f1dfcf545c37663b232caae",
+      "available": true
+    },
+    "veh_nmax_scooter": {
+      "id": "veh_nmax_scooter",
+      "category": "vehicle",
+      "sourceFile": "nmax_motorbike.glb",
+      "url": "/models/custom/veh_nmax_scooter_lod0.glb",
+      "lod1Url": "/models/custom/veh_nmax_scooter_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 39121,
+      "trianglesLod1": 32361,
+      "dimensionsMeters": {
+        "width": 0.768,
+        "height": 1.225,
+        "length": 1.885
+      },
+      "sha256": "8aa3ddc03de308a87597deb03614b7e431b505521cae0e2d305dbf99c461dc87",
+      "available": true
+    },
+    "veh_raider_moto": {
+      "id": "veh_raider_moto",
+      "category": "vehicle",
+      "sourceFile": "postapo_motorcycle_low.glb",
+      "url": "/models/custom/veh_raider_moto_lod0.glb",
+      "lod1Url": "/models/custom/veh_raider_moto_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 16719,
+      "trianglesLod1": 5744,
+      "dimensionsMeters": {
+        "width": 1.021,
+        "height": 1.125,
+        "length": 2.276
+      },
+      "sha256": "666a1368300f3a65f9808b43264c5d5d0b2bc5591d84bcde3189b398515dcb49",
+      "available": true
+    },
+    "char_police_fuse": {
+      "id": "char_police_fuse",
+      "category": "character",
+      "sourceFile": "police_character_fuse_made.glb",
+      "url": "/models/custom/char_police_fuse_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 8023,
+      "trianglesLod1": 8023,
+      "dimensionsMeters": {
+        "width": 1.81,
+        "height": 1.777,
+        "length": 0.307
+      },
+      "sha256": "2213a62b051d13c7a14537c5361d4f16868ae245e4998bc41919f965ed5b479a",
+      "available": true
+    },
+    "wpn_tommy_gun": {
+      "id": "wpn_tommy_gun",
+      "category": "weapon",
+      "sourceFile": "gangster_tommy_gun.glb",
+      "url": "/models/custom/wpn_tommy_gun_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 11963,
+      "trianglesLod1": 11963,
+      "dimensionsMeters": {
+        "width": 0.84,
+        "height": 0.225,
+        "length": 0.167
+      },
+      "sha256": "86bac422e60d5dbf517a13180f8f18d6f485d42470bdde170ee4ea26a7816b39",
+      "available": true
+    },
+    "wpn_mp40": {
+      "id": "wpn_mp40",
+      "category": "weapon",
+      "sourceFile": "mp_40_submachine_gun.glb",
+      "url": "/models/custom/wpn_mp40_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 13527,
+      "trianglesLod1": 13527,
+      "dimensionsMeters": {
+        "width": 0.72,
+        "height": 0.166,
+        "length": 0.057
+      },
+      "sha256": "8deae71f210752c992f8cdd3991fa2a52439e76c877061470991dd9f66f4bd93",
+      "available": true
+    },
+    "wpn_vickers_mg": {
+      "id": "wpn_vickers_mg",
+      "category": "weapon",
+      "sourceFile": "vickers_machine_gun.glb",
+      "url": "/models/custom/wpn_vickers_mg_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 40414,
+      "trianglesLod1": 40414,
+      "dimensionsMeters": {
+        "width": 1.046,
+        "height": 0.269,
+        "length": 0.224
+      },
+      "sha256": "7a2c7d901dffa98102b5dfc42e58a08234d8ee839f5cb9d89f3625a2bcd11cb4",
+      "available": true
+    },
+    "wpn_persian_sword": {
+      "id": "wpn_persian_sword",
+      "category": "weapon",
+      "sourceFile": "persian_sword.glb",
+      "url": "/models/custom/wpn_persian_sword_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1064,
+      "trianglesLod1": 1064,
+      "dimensionsMeters": {
+        "width": 0.94,
+        "height": 0.241,
+        "length": 0.036
+      },
+      "sha256": "bd29ab365c8903ef6ad9da71fa81a2b0b9acfbb6f3d781889a86e1bb68d613ef",
+      "available": true
+    },
+    "wpn_rlyeh_dagger": {
+      "id": "wpn_rlyeh_dagger",
+      "category": "weapon",
+      "sourceFile": "rlyeh_dagger.glb",
+      "url": "/models/custom/wpn_rlyeh_dagger_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 3756,
+      "trianglesLod1": 3756,
+      "dimensionsMeters": {
+        "width": 0.45,
+        "height": 0.094,
+        "length": 0.057
+      },
+      "sha256": "03e379e2f6de8dcc72e66fae95bd144f880e136a27eb5dc4fa1040367c09d44b",
+      "available": true
+    },
+    "wpn_pack_pistol": {
+      "id": "wpn_pack_pistol",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_pistol_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 852,
+      "trianglesLod1": 852,
+      "dimensionsMeters": {
+        "width": 0.28,
+        "height": 0.22,
+        "length": 0.06
+      },
+      "sha256": "53e49729ad6bf9cbfcb8162c267f8da3eef4a594f1d2d8be9384c10706df3216",
+      "available": true
+    },
+    "wpn_pack_1": {
+      "id": "wpn_pack_1",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_1_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 2896,
+      "trianglesLod1": 2896,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.183,
+        "length": 0.059
+      },
+      "sha256": "b95a2ecc3c7aa77c16ca2b5b15960a73dff1c6f2a04e403f1e29ed4a5c43e3b1",
+      "available": true
+    },
+    "wpn_pack_2": {
+      "id": "wpn_pack_2",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_2_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1512,
+      "trianglesLod1": 1512,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.15,
+        "length": 0.033
+      },
+      "sha256": "39c75b23ad1850cb35dc2f4f6ae3e2f2daa67b0acd29cbb35feacdea839556a2",
+      "available": true
+    },
+    "wpn_pack_3": {
+      "id": "wpn_pack_3",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_3_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 718,
+      "trianglesLod1": 718,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.207,
+        "length": 0.095
+      },
+      "sha256": "6baa36b64254cb345acb40d25d17fad5924bfdf02f6ecac63da116f08a873448",
+      "available": true
+    },
+    "wpn_pack_4": {
+      "id": "wpn_pack_4",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_4_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1166,
+      "trianglesLod1": 1166,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.31,
+        "length": 0.061
+      },
+      "sha256": "f108d2fd9a99e6b4dc66f2042f4867165e6dc6506e34ad0597882498253b7241",
+      "available": true
+    },
+    "wpn_pack_5": {
+      "id": "wpn_pack_5",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_5_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1404,
+      "trianglesLod1": 1404,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.301,
+        "length": 0.055
+      },
+      "sha256": "6958e1d83203dfa1a0eff49fbd8f528e567bfc3645819ad6a7011cb8490b7622",
+      "available": true
+    },
+    "wpn_pack_6": {
+      "id": "wpn_pack_6",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_6_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1800,
+      "trianglesLod1": 1800,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.238,
+        "length": 0.038
+      },
+      "sha256": "44e695ec6c8f97de248215511dca4e23bf1c1130e66757d2553768cd338a4ff1",
+      "available": true
+    },
+    "wpn_pack_7": {
+      "id": "wpn_pack_7",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_7_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1650,
+      "trianglesLod1": 1650,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.325,
+        "length": 0.058
+      },
+      "sha256": "0e7a0c1df8a4554e9a4f6616c7d110e0af1d1306553d4594af9cef09ae1358fc",
+      "available": true
+    },
+    "wpn_pack_8": {
+      "id": "wpn_pack_8",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_8_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1238,
+      "trianglesLod1": 1238,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.271,
+        "length": 0.062
+      },
+      "sha256": "962a78612fd170e221901755b21a9bceb3606fb0caa8e890d5843234610fcc4f",
+      "available": true
+    },
+    "wpn_pack_9": {
+      "id": "wpn_pack_9",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_9_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1228,
+      "trianglesLod1": 1228,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.191,
+        "length": 0.045
+      },
+      "sha256": "53ca97956dd4570a1f78b538135f6b4561461e0f37dd5201bba25a8f7414a4d1",
+      "available": true
+    },
+    "wpn_pack_10": {
+      "id": "wpn_pack_10",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_10_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1186,
+      "trianglesLod1": 1186,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.394,
+        "length": 0.078
+      },
+      "sha256": "5a904609d09effd9984b31415baed049dedb2f0e83136ae500717ae0502b7aaf",
+      "available": true
+    },
+    "wpn_pack_11": {
+      "id": "wpn_pack_11",
+      "category": "weapon",
+      "sourceFile": "low-poly_guns_pack.glb",
+      "url": "/models/custom/wpn_pack_11_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 912,
+      "trianglesLod1": 912,
+      "dimensionsMeters": {
+        "width": 0.86,
+        "height": 0.363,
+        "length": 0.056
+      },
+      "sha256": "9c6dedf891205f8a7673b4efe68caa2f71f5026374ca160b3068bb6ba821aa35",
+      "available": true
+    },
+    "env_hindu_temple": {
+      "id": "env_hindu_temple",
+      "category": "landmark",
+      "sourceFile": "hindu_temple.glb",
+      "url": "/models/custom/env_hindu_temple_lod0.glb",
+      "lod1Url": "/models/custom/env_hindu_temple_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 26666,
+      "trianglesLod1": 8917,
+      "dimensionsMeters": {
+        "width": 21.899,
+        "height": 24.689,
+        "length": 21.579
+      },
+      "sha256": "7e55eca40806f17b6f560b482a4af57f1f102a4116e5543d25c5e67863035f92",
+      "available": true
+    },
+    "env_old_residential": {
+      "id": "env_old_residential",
+      "category": "building",
+      "sourceFile": "old_residential_building_4k.glb",
+      "url": "/models/custom/env_old_residential_lod0.glb",
+      "lod1Url": "/models/custom/env_old_residential_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 17512,
+      "trianglesLod1": 5556,
+      "dimensionsMeters": {
+        "width": 19.498,
+        "height": 14.368,
+        "length": 11.464
+      },
+      "sha256": "dc0c28337d48b9cdb92e831958bb77d7754d049ab95126add60e18fe9bb935e4",
+      "available": true
+    },
+    "env_bld_0": {
+      "id": "env_bld_0",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_0_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 256,
+      "trianglesLod1": 256,
+      "dimensionsMeters": {
+        "width": 23.193,
+        "height": 18.8,
+        "length": 17.148
+      },
+      "sha256": "a5b8d5d874e4204c60f314f2444fd846148c3d6ded7cd70c3b35ddca7882b0ca",
+      "available": true
+    },
+    "env_bld_1": {
+      "id": "env_bld_1",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_1_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 162,
+      "trianglesLod1": 162,
+      "dimensionsMeters": {
+        "width": 34.05,
+        "height": 23.552,
+        "length": 19.51
+      },
+      "sha256": "ca7ce7dad82d6dfca53371cf5d7a6572a37257fa59a9042fc6507381856c75e7",
+      "available": true
+    },
+    "env_bld_2": {
+      "id": "env_bld_2",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_2_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 196,
+      "trianglesLod1": 196,
+      "dimensionsMeters": {
+        "width": 28.18,
+        "height": 19.598,
+        "length": 19.429
+      },
+      "sha256": "8a635b507772d2a8083ee2c6910dc71468f15a7273ad1add5f7eadf5b2b68809",
+      "available": true
+    },
+    "env_bld_3": {
+      "id": "env_bld_3",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_3_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 546,
+      "trianglesLod1": 546,
+      "dimensionsMeters": {
+        "width": 40.8,
+        "height": 26.339,
+        "length": 22.883
+      },
+      "sha256": "6e09a7590768b76a289ba39227737ba70ea2cc772db8c1af7ea7e7713fbc9d72",
+      "available": true
+    },
+    "env_bld_4": {
+      "id": "env_bld_4",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_4_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 162,
+      "trianglesLod1": 162,
+      "dimensionsMeters": {
+        "width": 25.492,
+        "height": 18.565,
+        "length": 18.153
+      },
+      "sha256": "2caf2d409de3326246d7453f4427acc69848e507f5baf539be13b69a4a6ad3e1",
+      "available": true
+    },
+    "env_bld_5": {
+      "id": "env_bld_5",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_5_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 236,
+      "trianglesLod1": 236,
+      "dimensionsMeters": {
+        "width": 16.892,
+        "height": 11.887,
+        "length": 13.864
+      },
+      "sha256": "1ff5b5cb3cddf5ddc0d117e32d549153ceeaa5935845953a940a83156a5ae281",
+      "available": true
+    },
+    "env_bld_6": {
+      "id": "env_bld_6",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_6_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 360,
+      "trianglesLod1": 360,
+      "dimensionsMeters": {
+        "width": 29.793,
+        "height": 18.822,
+        "length": 19.099
+      },
+      "sha256": "e9c5158798f7c68b5a1064c2d86e90bae02fb484d5093788d9e5958ae5ece52c",
+      "available": true
+    },
+    "env_bld_7": {
+      "id": "env_bld_7",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_7_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 220,
+      "trianglesLod1": 220,
+      "dimensionsMeters": {
+        "width": 24.878,
+        "height": 14.801,
+        "length": 16.241
+      },
+      "sha256": "31000b9308a9924f964f0f6f893b8562d13082e6dbc6d4e9f3e60396a92e5ccf",
+      "available": true
+    },
+    "env_bld_8": {
+      "id": "env_bld_8",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_8_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 126,
+      "trianglesLod1": 126,
+      "dimensionsMeters": {
+        "width": 15.515,
+        "height": 12.966,
+        "length": 13.95
+      },
+      "sha256": "76fb5fa79641626bf7c641ebd2a66787c0cd3fdad47cf1dd747e2268daad02d9",
+      "available": true
+    },
+    "env_bld_9": {
+      "id": "env_bld_9",
+      "category": "building",
+      "sourceFile": "buildings.glb",
+      "url": "/models/custom/env_bld_9_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 204,
+      "trianglesLod1": 204,
+      "dimensionsMeters": {
+        "width": 33.45,
+        "height": 14.467,
+        "length": 18.674
+      },
+      "sha256": "5ce106f83a927617beb5e638fbe2b0446b73d1f4ac0e5503dcf8b3f7360b8019",
+      "available": true
+    },
+    "env_dao_m3tv": {
+      "id": "env_dao_m3tv",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_m3tv_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 232,
+      "trianglesLod1": 232,
+      "dimensionsMeters": {
+        "width": 14.0,
+        "height": 9.929,
+        "length": 14.092
+      },
+      "sha256": "8ded5c625b35d4f610a16f5831d46015e64da04f99b2e20f184a4488f83ee55c",
+      "available": true
+    },
+    "env_dao_red": {
+      "id": "env_dao_red",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_red_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 5163,
+      "trianglesLod1": 5163,
+      "dimensionsMeters": {
+        "width": 10.5,
+        "height": 10.503,
+        "length": 13.514
+      },
+      "sha256": "de425bcee55898bedc811dc71c1ad73227be74cbbe4f0b576b3a62c7e1db9a5e",
+      "available": true
+    },
+    "env_dao_apothecary": {
+      "id": "env_dao_apothecary",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_apothecary_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 6993,
+      "trianglesLod1": 6993,
+      "dimensionsMeters": {
+        "width": 11.0,
+        "height": 8.529,
+        "length": 8.807
+      },
+      "sha256": "108ba78d2a50f051f53aab698f63fc5510eab51f4d44618a6788978054567cdb",
+      "available": true
+    },
+    "env_dao_coffeeshop": {
+      "id": "env_dao_coffeeshop",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_coffeeshop_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 11691,
+      "trianglesLod1": 11691,
+      "dimensionsMeters": {
+        "width": 8.0,
+        "height": 3.793,
+        "length": 5.093
+      },
+      "sha256": "2b39284d86ac34ee07bd639c1e981db35bf8e93777fb9ef27e4d6a6ba8cb718b",
+      "available": true
+    },
+    "env_dao_train_station": {
+      "id": "env_dao_train_station",
+      "category": "landmark",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_train_station_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 3313,
+      "trianglesLod1": 3313,
+      "dimensionsMeters": {
+        "width": 26.0,
+        "height": 8.123,
+        "length": 15.487
+      },
+      "sha256": "6edf52a64fa46812a4c854a94443b2e43223d83b8739d121201b633e3bad397c",
+      "available": true
+    },
+    "env_dao_water_tower": {
+      "id": "env_dao_water_tower",
+      "category": "prop",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_water_tower_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 3569,
+      "trianglesLod1": 3569,
+      "dimensionsMeters": {
+        "width": 6.5,
+        "height": 19.514,
+        "length": 5.837
+      },
+      "sha256": "6bf4c89410465f1bb4a12d3755f4acd88bb69cffdfabcd8285ae9a1059116cda",
+      "available": true
+    },
+    "env_dao_abandoned": {
+      "id": "env_dao_abandoned",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_abandoned_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 3362,
+      "trianglesLod1": 3362,
+      "dimensionsMeters": {
+        "width": 16.0,
+        "height": 5.8,
+        "length": 15.026
+      },
+      "sha256": "6315308c7060342f1d07706701586b0acf0ce905431d78d8d46d694315a0dda4",
+      "available": true
+    },
+    "env_dao_shop": {
+      "id": "env_dao_shop",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_shop_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1637,
+      "trianglesLod1": 1637,
+      "dimensionsMeters": {
+        "width": 10.5,
+        "height": 5.727,
+        "length": 10.587
+      },
+      "sha256": "75af94a253047621f5e1210d01c8eb27c2114d7ad2c93af41cfdb473b4bb1eb2",
+      "available": true
+    },
+    "env_dao_garage": {
+      "id": "env_dao_garage",
+      "category": "landmark",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_garage_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 13307,
+      "trianglesLod1": 13307,
+      "dimensionsMeters": {
+        "width": 15.0,
+        "height": 7.791,
+        "length": 8.732
+      },
+      "sha256": "6bc92686ca281fcf6de7ad569fb84543c36bdb12b6c3d656723945c3de978325",
+      "available": true
+    },
+    "env_dao_phonebox": {
+      "id": "env_dao_phonebox",
+      "category": "prop",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_phonebox_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 196,
+      "trianglesLod1": 196,
+      "dimensionsMeters": {
+        "width": 1.1,
+        "height": 3.947,
+        "length": 0.649
+      },
+      "sha256": "370e52107ef77c523fda6d4ed3c806aa27381877b47da2dcaca9e79d32627df5",
+      "available": true
+    },
+    "env_dao_yellowshop": {
+      "id": "env_dao_yellowshop",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_yellowshop_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 13316,
+      "trianglesLod1": 13316,
+      "dimensionsMeters": {
+        "width": 9.0,
+        "height": 10.583,
+        "length": 12.303
+      },
+      "sha256": "4966d40466a71c8e99053623a5aa0e237895c9fb1185296f127b7b89c9c31591",
+      "available": true
+    },
+    "env_dao_bankless": {
+      "id": "env_dao_bankless",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_bankless_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 4647,
+      "trianglesLod1": 4647,
+      "dimensionsMeters": {
+        "width": 10.0,
+        "height": 10.001,
+        "length": 12.873
+      },
+      "sha256": "d7450f77bed45f0943094e026f611162f75f34fa82da08535d31ba2b5923f916",
+      "available": true
+    },
+    "env_dao_factory": {
+      "id": "env_dao_factory",
+      "category": "building",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_factory_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 4078,
+      "trianglesLod1": 4078,
+      "dimensionsMeters": {
+        "width": 22.0,
+        "height": 13.384,
+        "length": 14.147
+      },
+      "sha256": "792de3e419410ae37a55c816a08a84df5c92cf5bb9648b8f0c5eff4886cdecb7",
+      "available": true
+    },
+    "env_dao_gas_station": {
+      "id": "env_dao_gas_station",
+      "category": "landmark",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_gas_station_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 3337,
+      "trianglesLod1": 3337,
+      "dimensionsMeters": {
+        "width": 18.0,
+        "height": 11.094,
+        "length": 14.2
+      },
+      "sha256": "99580b2bd88adb2b85c734cd1876c7f28f33fdb7f69a655cecba9a210908aacc",
+      "available": true
+    },
+    "env_dao_bountyboard": {
+      "id": "env_dao_bountyboard",
+      "category": "prop",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_bountyboard_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 840,
+      "trianglesLod1": 840,
+      "dimensionsMeters": {
+        "width": 2.4,
+        "height": 3.636,
+        "length": 0.344
+      },
+      "sha256": "64fa6fe791633416ad9340819dc93ccdcb910ab4bd587b981cd341c925a06422",
+      "available": true
+    },
+    "env_dao_generator": {
+      "id": "env_dao_generator",
+      "category": "prop",
+      "sourceFile": "daotown_building_kit.glb",
+      "url": "/models/custom/env_dao_generator_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 12,
+      "trianglesLod1": 12,
+      "dimensionsMeters": {
+        "width": 3.8,
+        "height": 2.792,
+        "length": 2.056
+      },
+      "sha256": "22861fae0cf6d3aeb352735d026cb248d3f7415036008d2ddf55b616f09ff8b5",
+      "available": true
+    },
+    "env_bridge_arch": {
+      "id": "env_bridge_arch",
+      "category": "infrastructure",
+      "sourceFile": "bridge_road_lowpoly_2.glb",
+      "url": "/models/custom/env_bridge_arch_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 2947,
+      "trianglesLod1": 2947,
+      "dimensionsMeters": {
+        "width": 110.0,
+        "height": 23.893,
+        "length": 12.738
+      },
+      "sha256": "d7ccc1af4cee011dedfe02f8487c3b1c03ec89295359c6b5912f168e444b011a",
+      "available": true
+    },
+    "env_mod_bridge_corner": {
+      "id": "env_mod_bridge_corner",
+      "category": "infrastructure",
+      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
+      "url": "/models/custom/env_mod_bridge_corner_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 7827,
+      "trianglesLod1": 7827,
+      "dimensionsMeters": {
+        "width": 24.941,
+        "height": 2.483,
+        "length": 24.536
+      },
+      "sha256": "59b77af6fb86d121ccfe18f68ed492e63b761120d7e9fe1f9674d80c75419ea6",
+      "available": true
+    },
+    "env_mod_bridge_straight": {
+      "id": "env_mod_bridge_straight",
+      "category": "infrastructure",
+      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
+      "url": "/models/custom/env_mod_bridge_straight_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 7085,
+      "trianglesLod1": 7085,
+      "dimensionsMeters": {
+        "width": 20.0,
+        "height": 2.483,
+        "length": 4.687
+      },
+      "sha256": "ee951260b5a63e4367c62269c6c0eb4f279a7c84af0dba76075fd22fc4a2a826",
+      "available": true
+    },
+    "env_mod_bridge_short": {
+      "id": "env_mod_bridge_short",
+      "category": "infrastructure",
+      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
+      "url": "/models/custom/env_mod_bridge_short_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1477,
+      "trianglesLod1": 1477,
+      "dimensionsMeters": {
+        "width": 4.0,
+        "height": 2.483,
+        "length": 4.687
+      },
+      "sha256": "f1a0bf525bf4090cd3e5da43dcacc603090d2bb16f09cc35e803347f82ce7618",
+      "available": true
+    },
+    "env_mod_bridge_junction": {
+      "id": "env_mod_bridge_junction",
+      "category": "infrastructure",
+      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
+      "url": "/models/custom/env_mod_bridge_junction_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 9330,
+      "trianglesLod1": 9330,
+      "dimensionsMeters": {
+        "width": 14.456,
+        "height": 2.483,
+        "length": 24.9
+      },
+      "sha256": "dbc4235ab6cf5b619f32c7f47c7565322f4c69d9116c2d553be912135686991a",
+      "available": true
+    },
+    "env_mod_bridge_ramp": {
+      "id": "env_mod_bridge_ramp",
+      "category": "infrastructure",
+      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
+      "url": "/models/custom/env_mod_bridge_ramp_lod0.glb",
+      "lod1Url": null,
+      "scale": 13.5,
+      "trianglesLod0": 1692,
+      "trianglesLod1": 1692,
+      "dimensionsMeters": {
+        "width": 8.889,
+        "height": 2.755,
+        "length": 4.687
+      },
+      "sha256": "3107c5bb62cec3086dbfec2df81b564f904d2adf33ccb31004b960b7f6776642",
+      "available": true
+    },
+    "env_road_tunnel": {
+      "id": "env_road_tunnel",
+      "category": "infrastructure",
+      "sourceFile": "game-ready_extra_low_poly_tileable_road_tunnel_v.glb",
+      "url": "/models/custom/env_road_tunnel_lod0.glb",
+      "lod1Url": "/models/custom/env_road_tunnel_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 20253,
+      "trianglesLod1": 7333,
+      "dimensionsMeters": {
+        "width": 41.515,
+        "height": 5.219,
+        "length": 118.0
+      },
+      "sha256": "0d06d0dd6c7e33c534665dd46e4bdb21f993692930d854108d7daf7d0d6a993f",
+      "available": true
+    },
+    "env_train_track": {
+      "id": "env_train_track",
+      "category": "railway",
+      "sourceFile": "train_track.glb",
+      "url": "/models/custom/env_train_track_lod0.glb",
+      "lod1Url": "/models/custom/env_train_track_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 34740,
+      "trianglesLod1": 34204,
+      "dimensionsMeters": {
+        "width": 0.751,
+        "height": 0.447,
+        "length": 29.664
+      },
+      "sha256": "163697177b29b4a9e80f94b8b028a050285425277c9630126959c682ad82bb34",
+      "available": true
+    },
+    "env_train_track_yard": {
+      "id": "env_train_track_yard",
+      "category": "railway",
+      "sourceFile": "train_track_-_modular_pack.glb",
+      "url": "/models/custom/env_train_track_yard_lod0.glb",
+      "lod1Url": "/models/custom/env_train_track_yard_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 19281,
+      "trianglesLod1": 7043,
+      "dimensionsMeters": {
+        "width": 96.0,
+        "height": 0.982,
+        "length": 108.101
+      },
+      "sha256": "ec9b5ebf376e043c44cde0e937f55efc7272b38e83f9804fe519515be74a1568",
+      "available": true
+    },
+    "env_electric_train": {
+      "id": "env_electric_train",
+      "category": "railway",
+      "sourceFile": "er-9-p_electric_train.glb",
+      "url": "/models/custom/env_electric_train_lod0.glb",
+      "lod1Url": "/models/custom/env_electric_train_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 43236,
+      "trianglesLod1": 34642,
+      "dimensionsMeters": {
+        "width": 3.263,
+        "height": 5.304,
+        "length": 71.994
+      },
+      "sha256": "9771b17d63272fbd2123bd75c1dc49bad60ed1ff56582cccde2fbd97d8adb5c1",
+      "available": true
+    }
+  }
+}

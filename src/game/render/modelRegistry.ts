@@ -2,9 +2,18 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { MADRAS_ASSET_CATALOG, normalizeAssetId } from './assetCatalog';
+import { isCustomTwoWheelerAsset } from './customAssetMapping';
 import type { GlbHumanoidBoneSet } from './threeModels';
 
-export type ModelCategory = 'character' | 'vehicle' | 'landmark';
+export type ModelCategory =
+  | 'character'
+  | 'vehicle'
+  | 'landmark'
+  | 'weapon'
+  | 'building'
+  | 'infrastructure'
+  | 'railway'
+  | 'prop';
 
 export interface ModelManifestEntry {
   id: string;
@@ -46,6 +55,8 @@ export interface GlbVehicleBindings {
   headlightMats: THREE.MeshStandardMaterial[];
   brakeLightMats: THREE.MeshStandardMaterial[];
   indicatorMats: THREE.MeshStandardMaterial[];
+  sirenRedMats: THREE.MeshStandardMaterial[];
+  sirenBlueMats: THREE.MeshStandardMaterial[];
   glassMats: THREE.MeshPhysicalMaterial[];
   chassisMats: THREE.MeshPhysicalMaterial[];
 }
@@ -172,6 +183,8 @@ export function extractVehicleGlbBindings(
   const headlightMats: THREE.MeshStandardMaterial[] = [];
   const brakeLightMats: THREE.MeshStandardMaterial[] = [];
   const indicatorMats: THREE.MeshStandardMaterial[] = [];
+  const sirenRedMats: THREE.MeshStandardMaterial[] = [];
+  const sirenBlueMats: THREE.MeshStandardMaterial[] = [];
   const glassMats: THREE.MeshPhysicalMaterial[] = [];
   const chassisMats: THREE.MeshPhysicalMaterial[] = [];
 
@@ -196,8 +209,10 @@ export function extractVehicleGlbBindings(
   let sharedBrakeMat: THREE.MeshStandardMaterial | null = null;
   let sharedIndicatorLeftMat: THREE.MeshStandardMaterial | null = null;
   let sharedIndicatorRightMat: THREE.MeshStandardMaterial | null = null;
+  let sharedSirenRedMat: THREE.MeshStandardMaterial | null = null;
+  let sharedSirenBlueMat: THREE.MeshStandardMaterial | null = null;
   let sharedGlassMat: THREE.MeshPhysicalMaterial | null = null;
-  let sharedPrimaryChassisMat: THREE.MeshPhysicalMaterial | null = null;
+  const upgradedChassisByUuid = new Map<string, THREE.MeshPhysicalMaterial>();
 
   for (let lodIdx = 0; lodIdx < lodRoots.length; lodIdx++) {
     const levelRoot = lodRoots[lodIdx];
@@ -257,6 +272,24 @@ export function extractVehicleGlbBindings(
           }
           mesh.material = sharedIndicatorLeftMat;
         }
+      } else if (lower.includes('siren_red')) {
+        if (!sharedSirenRedMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0xff1e33);
+          cloned.emissiveIntensity = 1.2;
+          sharedSirenRedMat = cloned;
+          sirenRedMats.push(cloned);
+        }
+        mesh.material = sharedSirenRedMat;
+      } else if (lower.includes('siren_blue')) {
+        if (!sharedSirenBlueMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0x1e88ff);
+          cloned.emissiveIntensity = 1.2;
+          sharedSirenBlueMat = cloned;
+          sirenBlueMats.push(cloned);
+        }
+        mesh.material = sharedSirenBlueMat;
       } else if (lower.includes('glass') || lower.includes('windshield') || lower.includes('window')) {
         if (!sharedGlassMat) {
           sharedGlassMat = new THREE.MeshPhysicalMaterial({
@@ -281,31 +314,50 @@ export function extractVehicleGlbBindings(
         lower.includes('paint') ||
         lower.includes('hull')
       ) {
-        // Preserve multi-material primitives (chrome, dark trim, siren lightbar, secondary livery)
-        // while upgrading the primary painted chassis material to clearcoat MeshPhysicalMaterial!
+        // Preserve multi-material primitives & embedded textures while upgrading painted chassis
+        // materials to clearcoat MeshPhysicalMaterial for wet-monsoon & damage sync!
         const nextMats = mats.map((m, mIdx) => {
           const std = m as THREE.MeshStandardMaterial;
           const mName = (std.name || '').toLowerCase();
           const isPrimaryPaint =
             mName.includes('body_paint') ||
+            mName.includes('carpaint') ||
             (mIdx === 0 &&
               !mName.includes('chrome') &&
               !mName.includes('dark') &&
               !mName.includes('siren') &&
               !mName.includes('secondary'));
-          if (isPrimaryPaint) {
-            if (!sharedPrimaryChassisMat) {
-              sharedPrimaryChassisMat = new THREE.MeshPhysicalMaterial({
+          if (isPrimaryPaint || std.map) {
+            let phys = upgradedChassisByUuid.get(std.uuid);
+            if (!phys) {
+              phys = new THREE.MeshPhysicalMaterial({
+                name: std.name,
                 color: std.color ? std.color.clone() : new THREE.Color(0xd8d2c6),
+                map: std.map ?? null,
+                normalMap: std.normalMap ?? null,
+                roughnessMap: std.roughnessMap ?? null,
+                metalnessMap: std.metalnessMap ?? null,
+                emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
+                emissiveMap: std.emissiveMap ?? null,
+                emissiveIntensity: std.emissiveIntensity ?? 1.0,
                 roughness: std.roughness ?? 0.32,
                 metalness: std.metalness ?? 0.24,
-                clearcoat: 0.72,
+                clearcoat: isPrimaryPaint ? 0.72 : 0.35,
                 clearcoatRoughness: 0.14,
                 envMapIntensity: 0.95,
+                side: std.side,
+                alphaTest: std.alphaTest,
+                transparent: std.transparent,
+                opacity: std.opacity,
               });
-              chassisMats.push(sharedPrimaryChassisMat);
+              upgradedChassisByUuid.set(std.uuid, phys);
+              if (isPrimaryPaint) {
+                chassisMats.unshift(phys);
+              } else {
+                chassisMats.push(phys);
+              }
             }
-            return sharedPrimaryChassisMat;
+            return phys;
           }
           return m;
         });
@@ -330,31 +382,36 @@ export function extractVehicleGlbBindings(
   glbRoot.updateMatrixWorld(true);
   const invRootMat = new THREE.Matrix4().copy(vehicleRoot.matrixWorld).invert();
   const relPos = new THREE.Vector3();
+  const boxCenterWorld = new THREE.Vector3();
+  const boxCenterRel = new THREE.Vector3();
+  const wheelBox = new THREE.Box3();
   const worldScale = new THREE.Vector3();
 
   for (const { node, isFront } of wheelNodes) {
     node.updateMatrixWorld(true);
     node.getWorldPosition(relPos).applyMatrix4(invRootMat);
     node.getWorldScale(worldScale);
+    wheelBox.setFromObject(node);
+    const hasValidBox = !wheelBox.isEmpty();
+    if (hasValidBox) {
+      wheelBox.getCenter(boxCenterWorld);
+      boxCenterRel.copy(boxCenterWorld).applyMatrix4(invRootMat);
+    } else {
+      boxCenterRel.copy(relPos);
+    }
 
     // Measure wheel radius in vehicleRoot world units (or use grounded center height Y)
-    let wheelRadius = Math.max(2.6, relPos.y);
-    if ((node as THREE.Mesh).isMesh) {
-      const geo = (node as THREE.Mesh).geometry;
-      if (geo) {
-        if (!geo.boundingBox) geo.computeBoundingBox();
-        if (geo.boundingBox) {
-          const halfH = (geo.boundingBox.max.y - geo.boundingBox.min.y) * 0.5 * Math.abs(worldScale.y);
-          if (halfH > 1.5) wheelRadius = halfH;
-        }
-      }
+    let wheelRadius = Math.max(2.6, boxCenterRel.y);
+    if (hasValidBox) {
+      const halfH = (wheelBox.max.y - wheelBox.min.y) * 0.5;
+      if (halfH > 1.5) wheelRadius = halfH;
     }
 
     const steerPivot = new THREE.Group();
     steerPivot.name = `glb_wheel_pivot_${node.name}`;
-    steerPivot.position.copy(relPos);
-    steerPivot.userData.wheelSide = relPos.z > 1.0 ? 1 : relPos.z < -1.0 ? -1 : 0;
-    steerPivot.userData.baseY = relPos.y;
+    steerPivot.position.copy(boxCenterRel);
+    steerPivot.userData.wheelSide = boxCenterRel.z > 1.0 ? 1 : boxCenterRel.z < -1.0 ? -1 : 0;
+    steerPivot.userData.baseY = boxCenterRel.y;
 
     const spinPivot = new THREE.Group();
     spinPivot.name = `glb_wheel_spin_${node.name}`;
@@ -362,7 +419,7 @@ export function extractVehicleGlbBindings(
     spinPivot.userData.wheelRadius = wheelRadius;
 
     node.parent?.remove(node);
-    node.position.set(0, 0, 0);
+    node.position.copy(relPos).sub(boxCenterRel);
     // Preserve the +90 deg Y rotation that maps GLB X-axle onto Marina Nights Z-axle + 13.5 wu/m scale!
     node.rotation.set(0, Math.PI / 2, 0);
     node.scale.copy(worldScale);
@@ -383,6 +440,8 @@ export function extractVehicleGlbBindings(
     headlightMats,
     brakeLightMats,
     indicatorMats,
+    sirenRedMats,
+    sirenBlueMats,
     glassMats,
     chassisMats,
   };
@@ -606,6 +665,8 @@ export type RigHotSwapTarget = {
   headlightMat?: THREE.MeshStandardMaterial;
   indicatorLeftMat?: THREE.MeshStandardMaterial;
   indicatorRightMat?: THREE.MeshStandardMaterial;
+  sirenRedMat?: THREE.MeshStandardMaterial;
+  sirenBlueMat?: THREE.MeshStandardMaterial;
   weaponGroup?: THREE.Group;
   glbMixer?: THREE.AnimationMixer | null;
   glbClips?: THREE.AnimationClip[];
@@ -613,6 +674,8 @@ export type RigHotSwapTarget = {
   glbBoneSets?: GlbHumanoidBoneSet[];
   glbWeaponMount?: THREE.Group | null;
   isGlbReplaced?: boolean;
+  isTwoWheeler?: boolean;
+  customAssetId?: string;
 };
 
 const FIXED_LIVERY_VEHICLE_IDS = new Set([
@@ -630,6 +693,7 @@ export class ModelRegistry {
   private readonly failedIds = new Set<string>();
   private readonly loadListeners = new Set<(assetId: string) => void>();
   private manifest: ModelManifest = { version: 3, unitsPerMeter: 13.5, assets: {} };
+  private customAssets: Record<string, ModelManifestEntry> = {};
 
   public setManifest(manifest: ModelManifest): void {
     this.manifest = manifest;
@@ -729,6 +793,73 @@ export class ModelRegistry {
   }
 
   /**
+   * Instantiates any custom static GLB (landmark, building, bridge, tunnel, railway, or weapon)
+   * with optional Y-rotation override (`keepNativeAxis: true` skips the +90 deg vehicle rotation).
+   */
+  public instantiateStaticObject(
+    assetId: string,
+    options?: { keepNativeAxis?: boolean; castShadow?: boolean; receiveShadow?: boolean }
+  ): THREE.Object3D | null {
+    const canonicalId = normalizeAssetId(assetId);
+    const cached = this.cache.get(canonicalId);
+    if (!cached) return null;
+
+    const cloneTree = (src: THREE.Group): THREE.Object3D => {
+      const cloned = cached.isSkinned ? SkeletonUtils.clone(src) : src.clone(true);
+      if (!options?.keepNativeAxis) {
+        cloned.rotation.y = Math.PI / 2;
+      }
+      cloned.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          if (options?.castShadow !== undefined) obj.castShadow = options.castShadow;
+          if (options?.receiveShadow !== undefined) obj.receiveShadow = options.receiveShadow;
+        }
+      });
+      return cloned;
+    };
+
+    if (cached.lod1 || cached.lod2) {
+      const lod = new THREE.LOD();
+      lod.name = `glb_${canonicalId}_lod`;
+      lod.addLevel(cloneTree(cached.lod0), cached.lodDistances[0]);
+      if (cached.lod1) lod.addLevel(cloneTree(cached.lod1), cached.lodDistances[1]);
+      if (cached.lod2) lod.addLevel(cloneTree(cached.lod2), cached.lodDistances[2]);
+      return lod;
+    }
+
+    const instance = cloneTree(cached.lod0);
+    instance.name = `glb_${canonicalId}`;
+    return instance;
+  }
+
+  /**
+   * Replaces a character rig's procedural weapon mesh slot (`pipe`, `pistol`, `smg`, `shotgun`)
+   * with a real 3D GLB weapon while keeping `weaponSlideMesh` / `weaponMuzzleFlash` intact.
+   */
+  public replaceWeaponSlotWithGlb(
+    weaponSlotContainer: THREE.Object3D | undefined,
+    assetId: string
+  ): boolean {
+    if (!weaponSlotContainer) return false;
+    if (weaponSlotContainer.userData?.glbWeaponId === assetId) return true;
+    const cached = this.cache.get(normalizeAssetId(assetId));
+    if (!cached) return false;
+
+    const clone = cached.lod0.clone(true);
+    clone.name = `glb_weapon_${assetId}`;
+    // Weapon GLBs are authored in 1m = 1u (+X barrel forward, +Y up); cached.lod0 is scaled by 13.5 wu/m!
+    // Clear existing procedural children (keep animation reference nodes untouched on rig!)
+    for (let i = weaponSlotContainer.children.length - 1; i >= 0; i--) {
+      const ch = weaponSlotContainer.children[i];
+      ch.visible = false;
+      weaponSlotContainer.remove(ch);
+    }
+    weaponSlotContainer.add(clone);
+    weaponSlotContainer.userData.glbWeaponId = assetId;
+    return true;
+  }
+
+  /**
    * Hot-swaps an already-spawned procedural rig in-place with a cached GLB clone, removing
    * procedural meshes so both NEVER render simultaneously. Returns true if swapped.
    */
@@ -751,6 +882,10 @@ export class ModelRegistry {
     const glbInstance = this.instantiateCachedAsset(canonicalId, cached);
     rig.glbRoot = glbInstance;
     rig.isGlbReplaced = true;
+    rig.customAssetId = canonicalId;
+    if (isCustomTwoWheelerAsset(canonicalId)) {
+      rig.isTwoWheeler = true;
+    }
 
     // 3. Rebind gameplay hooks depending on vehicle vs character rig
     if (rig.bodyPivot) {
@@ -766,7 +901,8 @@ export class ModelRegistry {
       }
       if (bindings.chassisMats.length > 0) {
         const primaryPaint = bindings.chassisMats[0];
-        if (!FIXED_LIVERY_VEHICLE_IDS.has(canonicalId) && rig.baseColor) {
+        const hasTexture = Boolean(primaryPaint.map);
+        if (!FIXED_LIVERY_VEHICLE_IDS.has(canonicalId) && !hasTexture && rig.baseColor) {
           primaryPaint.color.copy(rig.baseColor);
         } else if (rig.baseColor) {
           rig.baseColor.copy(primaryPaint.color);
@@ -785,6 +921,45 @@ export class ModelRegistry {
       if (bindings.indicatorMats.length > 0) {
         rig.indicatorLeftMat = bindings.indicatorMats[0];
         rig.indicatorRightMat = bindings.indicatorMats[1] ?? bindings.indicatorMats[0];
+      }
+      if (bindings.sirenRedMats.length > 0) {
+        rig.sirenRedMat = bindings.sirenRedMats[0];
+      }
+      if (bindings.sirenBlueMats.length > 0) {
+        rig.sirenBlueMat = bindings.sirenBlueMats[0];
+      }
+      // Attach compact visible red/blue strobe domes for custom police cruisers & Harley bikes if GLB lacks one
+      if (canonicalId === 'veh_police_cruiser' || canonicalId === 'veh_police_harley') {
+        const isBike = canonicalId === 'veh_police_harley';
+        const beaconY = isBike ? 17.5 : 19.6;
+        const beaconX = isBike ? -10.5 : -2.5;
+        const beaconGeo = new THREE.BoxGeometry(isBike ? 2.6 : 4.2, isBike ? 2.4 : 2.1, isBike ? 2.6 : 5.8);
+        if (bindings.sirenRedMats.length === 0) {
+          const redMat = new THREE.MeshStandardMaterial({
+            color: 0xff1e33,
+            emissive: 0xff1e33,
+            emissiveIntensity: 0,
+            roughness: 0.25,
+          });
+          const redMesh = new THREE.Mesh(beaconGeo, redMat);
+          redMesh.name = 'glb_police_siren_red';
+          redMesh.position.set(beaconX, beaconY, isBike ? -2.2 : -3.4);
+          rig.bodyPivot.add(redMesh);
+          rig.sirenRedMat = redMat;
+        }
+        if (bindings.sirenBlueMats.length === 0) {
+          const blueMat = new THREE.MeshStandardMaterial({
+            color: 0x1e88ff,
+            emissive: 0x1e88ff,
+            emissiveIntensity: 0,
+            roughness: 0.25,
+          });
+          const blueMesh = new THREE.Mesh(beaconGeo, blueMat);
+          blueMesh.name = 'glb_police_siren_blue';
+          blueMesh.position.set(beaconX, beaconY, isBike ? 2.2 : 3.4);
+          rig.bodyPivot.add(blueMesh);
+          rig.sirenBlueMat = blueMat;
+        }
       }
     } else if (rig.bodyGroup) {
       rig.bodyGroup.add(glbInstance);
@@ -875,7 +1050,7 @@ export class ModelRegistry {
     const canonicalId = normalizeAssetId(assetId);
     if (this.cache.has(canonicalId)) return true;
     if (this.failedIds.has(canonicalId)) return false;
-    const entry = this.manifest.assets[canonicalId];
+    const entry = this.manifest.assets[canonicalId] ?? this.customAssets[canonicalId];
     if (!entry || !entry.url || entry.available === false) {
       this.failedIds.add(canonicalId);
       return false;
@@ -890,13 +1065,18 @@ export class ModelRegistry {
     const lod1 = entry.lod1Url ? await this.loadSingleGlb(entry.lod1Url, entry.scale) : null;
     const lod2 = entry.lod2Url ? await this.loadSingleGlb(entry.lod2Url, entry.scale) : null;
 
+    const defaultLodDist: [number, number, number] =
+      entry.category === 'landmark' || entry.category === 'building' || entry.category === 'infrastructure' || entry.category === 'railway'
+        ? [0, 950, 2200]
+        : [0, 380, 820];
+
     this.cache.set(canonicalId, {
       lod0: lod0.scene,
       lod1: lod1?.scene ?? null,
       lod2: lod2?.scene ?? null,
       animations: lod0.animations,
       isSkinned: lod0.isSkinned,
-      lodDistances: entry.lodDistances ?? [0, 340, 740],
+      lodDistances: entry.lodDistances ?? defaultLodDist,
       category: entry.category,
     });
     this.notifyAssetLoaded(canonicalId);
@@ -904,8 +1084,53 @@ export class ModelRegistry {
   }
 
   /**
+   * Loads custom user-contributed GLBs from `models/custom_manifest.json` in parallel batches
+   * without altering the strict 16-entry canonical manifest returned by `getManifest()`.
+   */
+  public async loadCustomManifestFromUrl(
+    customManifestUrl = './models/custom_manifest.json'
+  ): Promise<number> {
+    if (typeof fetch !== 'function') return 0;
+    try {
+      const res = await fetch(this.resolveAssetUrl(customManifestUrl));
+      if (!res.ok) return 0;
+      const parsed = (await res.json()) as ModelManifest;
+      if (!parsed || typeof parsed !== 'object' || !parsed.assets) return 0;
+
+      const entries = Object.values(parsed.assets).filter((e) => e && e.available === true);
+      for (const e of entries) {
+        this.customAssets[e.id] = e;
+      }
+
+      // Priority order: vehicles, weapons, character first, then map landmarks & buildings
+      const priority = (cat?: string) =>
+        cat === 'vehicle' ? 0 : cat === 'weapon' ? 1 : cat === 'character' ? 2 : cat === 'railway' || cat === 'landmark' || cat === 'infrastructure' ? 3 : 4;
+      entries.sort((a, b) => priority(a.category) - priority(b.category));
+
+      let loadedCount = 0;
+      const BATCH_SIZE = 6;
+      for (let i = 0; i < entries.length; i += BATCH_SIZE) {
+        const slice = entries.slice(i, i + BATCH_SIZE);
+        const results = await Promise.all(slice.map((e) => this.preloadAsset(e.id)));
+        for (const ok of results) {
+          if (ok) loadedCount++;
+        }
+      }
+      return loadedCount;
+    } catch {
+      return 0;
+    }
+  }
+
+  public getCustomAssetIds(category?: ModelCategory): string[] {
+    return Object.values(this.customAssets)
+      .filter((e) => !category || e.category === category)
+      .map((e) => e.id);
+  }
+
+  /**
    * Loads `models/manifest.json` if present and preloads any entries marked `available: true`.
-   * Silent & zero-crash if offline or if no GLBs have been exported yet.
+   * Also kicks off non-blocking loading of `models/custom_manifest.json`.
    */
   public async loadManifestFromUrl(manifestUrl = './models/manifest.json'): Promise<number> {
     if (typeof fetch !== 'function') return 0;
@@ -945,6 +1170,8 @@ export class ModelRegistry {
           loadedCount++;
         }
       }
+      // Load all custom compiled 3D models from 3d models/ in parallel batches
+      loadedCount += await this.loadCustomManifestFromUrl('./models/custom_manifest.json');
       return loadedCount;
     } catch {
       return 0;

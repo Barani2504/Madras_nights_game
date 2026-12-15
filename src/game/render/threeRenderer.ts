@@ -9,7 +9,7 @@ import { getAccessiblePalette } from '../accessibility';
 import type { CharacterSpriteVariant } from '../assets/palette';
 import { RenderWorldState, lerp, lerpAngle, normalizeAngle } from '../simTypes';
 import type { HidingSpot } from '../systems/hidingPlaces';
-import type { BuildingRect } from '../types';
+import type { BuildingRect, KaiOutfitId, VehicleKind, WeaponId } from '../types';
 import {
   BAY_EAST_X,
   BUILDING_GRID,
@@ -70,7 +70,16 @@ import {
   VehicleRig,
 } from './threeModels';
 import { ModelRegistry } from './modelRegistry';
-import { resolveCharacterAssetId, resolveVehicleAssetId } from './assetCatalog';
+import { resolveVehicleAssetId } from './assetCatalog';
+import {
+  resolveCustomVehicleCandidates,
+  resolveCustomWeaponAssetId,
+  resolveNpcGlbCandidates,
+} from './customAssetMapping';
+import {
+  createCustomWorldController,
+  type CustomWorldController,
+} from './customWorldBuilder';
 import {
   applyProceduralLodToRig,
   createEntityLodCounters,
@@ -313,6 +322,7 @@ export class ThreeRenderer implements Renderer {
   private eyeAdaptQuad: FullScreenQuad | null = null;
   private lastSkyTargetExposure = 0.94;
   private madrasCity: MadrasCityAdditions | null = null;
+  private customWorld: CustomWorldController | null = null;
   private landmarkDomeGroup: THREE.Group | null = null;
   private activeQuality: QualityPresetSpec;
   private appliedQualityId = '';
@@ -482,6 +492,7 @@ export class ThreeRenderer implements Renderer {
     );
     // Non-blocking manifest load (offline-safe: skips entries with available: false -> zero 404 spam)
     void this.modelRegistry.loadManifestFromUrl('./models/manifest.json');
+    void this.modelRegistry.loadCustomManifestFromUrl('./models/custom_manifest.json');
 
     // Physical Atmospheric Scattering Sky + Monsoon Cloud Deck + Night Stars & Moon
     this.skyAtmosphere = new SkyAtmosphere();
@@ -1049,40 +1060,53 @@ export class ThreeRenderer implements Renderer {
   }
 
   private resolveNpcGlbAssetId(variant: CharacterSpriteVariant): string {
-    if (variant === 'police') return 'char_tn_police';
-    if (variant === 'boss_rathnavel' && this.modelRegistry.hasLoaded('char_boss_maharaja')) {
-      return 'char_boss_maharaja';
+    const candidates = resolveNpcGlbCandidates(variant);
+    for (let i = 0; i < candidates.length; i++) {
+      if (this.modelRegistry.hasLoaded(candidates[i])) {
+        return candidates[i];
+      }
     }
-    if (
-      (variant === 'enemy_guard' || variant === 'enemy_shark' || variant === 'enemy_zafar') &&
-      this.modelRegistry.hasLoaded('char_enemy_gang')
-    ) {
-      return 'char_enemy_gang';
-    }
-    if (variant === 'ally' && this.modelRegistry.hasLoaded('char_ally')) {
-      return 'char_ally';
-    }
-    if (variant === 'civilian_b' && this.modelRegistry.hasLoaded('char_citizen_b')) {
-      return 'char_citizen_b';
-    }
-    return resolveCharacterAssetId(variant);
+    return candidates[candidates.length - 1];
   }
 
   private matchesNpcVariantAsset(variant: CharacterSpriteVariant, assetId: string): boolean {
-    if (variant === 'police') return assetId === 'char_tn_police';
-    if (variant === 'boss_rathnavel') {
-      return assetId === 'char_boss_maharaja' || assetId === 'char_madras_citizen';
+    return resolveNpcGlbCandidates(variant).includes(assetId);
+  }
+
+  private resolveVehicleGlbAssetId(kind: VehicleKind, id: number, archetype: ReturnType<typeof resolveVehicleArchetype>): string {
+    const candidates = resolveCustomVehicleCandidates(kind, id, archetype);
+    for (let i = 0; i < candidates.length; i++) {
+      if (this.modelRegistry.hasLoaded(candidates[i])) {
+        return candidates[i];
+      }
     }
-    if (variant === 'enemy_guard' || variant === 'enemy_shark' || variant === 'enemy_zafar') {
-      return assetId === 'char_enemy_gang' || assetId === 'char_madras_citizen';
+    return candidates[candidates.length - 1];
+  }
+
+  private syncCharacterCustomWeaponGlb(
+    rig: CharacterRig,
+    weapon: WeaponId,
+    variant: CharacterSpriteVariant | KaiOutfitId,
+    entitySeed: number
+  ): void {
+    const customWpnId = resolveCustomWeaponAssetId(weapon, variant, entitySeed);
+    if (!customWpnId || !this.modelRegistry.hasLoaded(customWpnId)) return;
+    const slotKey =
+      weapon === 'pipe'
+        ? 'pipe'
+        : weapon === 'pistol'
+          ? 'pistol'
+          : weapon === 'smg'
+            ? 'smg'
+            : weapon === 'shotgun'
+              ? 'shotgun'
+              : null;
+    if (!slotKey) return;
+    const slotContainer = rig.weaponMeshes[slotKey];
+    if (!slotContainer || slotContainer.userData?.glbWeaponId === customWpnId) return;
+    if (this.modelRegistry.replaceWeaponSlotWithGlb(slotContainer, customWpnId)) {
+      this.csmRig.setupObjectMaterials(slotContainer);
     }
-    if (variant === 'ally') {
-      return assetId === 'char_ally' || assetId === 'char_madras_citizen';
-    }
-    if (variant === 'civilian_b') {
-      return assetId === 'char_citizen_b' || assetId === 'char_madras_citizen';
-    }
-    return resolveCharacterAssetId(variant) === assetId;
   }
 
   private buildHidingSpotsVisuals(spots: readonly HidingSpot[]): void {
@@ -1256,9 +1280,10 @@ export class ThreeRenderer implements Renderer {
       }
     }
 
-    for (const rig of this.vehicleRigs.values()) {
+    for (const [vehId, rig] of this.vehicleRigs.entries()) {
       if (rig.glbRoot) continue;
-      if (resolveVehicleAssetId(rig.archetype) === assetId) {
+      const candidates = resolveCustomVehicleCandidates(rig.kind, vehId, rig.archetype);
+      if (candidates.includes(assetId)) {
         if (this.modelRegistry.applyCachedAssetToRig(assetId, rig)) {
           this.csmRig.setupObjectMaterials(rig.group);
         }
@@ -1268,6 +1293,7 @@ export class ThreeRenderer implements Renderer {
     if (assetId === 'landmark_indo_saracenic_dome' && !this.landmarkDomeGroup) {
       this.mountStaticHeritageDomes();
     }
+    this.customWorld?.onAssetLoaded(assetId);
 
     for (const [id, rig] of this.npcRigs.entries()) {
       if (rig.glbRoot) continue;
@@ -2104,6 +2130,16 @@ export class ThreeRenderer implements Renderer {
 
     // 14. Static Distant InstancedMesh Marina Promenade & Bazaar Crowd (48 onlookers in 3 draw calls!)
     this.buildStaticInstancedCrowd(cast);
+
+    // 15. Custom 3D Models World Integration (Temple, Railway, Live Electric Train, Bridges, Tunnel, Gas Bay, Armory)
+    this.customWorld = createCustomWorldController(
+      this.scene,
+      this.modelRegistry,
+      this.csmRig,
+      cast,
+      (g) => this.trackGeo(g),
+      (m) => this.trackMat(m)
+    );
   }
 
   private buildStaticInstancedCrowd(castShadow: boolean): void {
@@ -2465,7 +2501,7 @@ export class ThreeRenderer implements Renderer {
         }
         const archetype = resolveVehicleArchetype(v.kind, v.id);
         rig = this.modelRegistry.resolveSync(
-          resolveVehicleAssetId(archetype),
+          this.resolveVehicleGlbAssetId(v.kind, v.id, archetype),
           () => this.models.createVehicle(v.kind, !this.isSoftwareGl, v.id)
         );
         rig.prevAngle = vAngle;
@@ -2792,6 +2828,7 @@ export class ThreeRenderer implements Renderer {
       }
 
       this.models.updateCharacterWeaponVisual(rig, npc.weapon);
+      this.syncCharacterCustomWeaponGlb(rig, npc.weapon, variant, npc.id);
       rig.umbrellaGroup.visible = Boolean(npc.hasUmbrella) && npcLod <= 1;
       if (npc.hasUmbrella && npcLod <= 1) {
         rig.umbrellaCanopyMat.color.setHex(parseHex(npc.umbrellaColor, 0x2c4257));
@@ -2935,6 +2972,7 @@ export class ThreeRenderer implements Renderer {
         this.playerRig.shirtMat.emissiveIntensity = 0;
       }
       this.models.updateCharacterWeaponVisual(this.playerRig, p.weapon);
+      this.syncCharacterCustomWeaponGlb(this.playerRig, p.weapon, state.playerOutfit, 0);
       const hiddenActive = Boolean(p.isHidden);
       this.playerRig.ringMesh.visible = dodging || hiddenActive;
       this.playerRig.ringMat.color.setHex(dodging ? 0x00e5ff : 0x10b981);
@@ -2990,6 +3028,17 @@ export class ThreeRenderer implements Renderer {
       this.lighthouseRig.beamMat.opacity = 0.18 * env.nightLightStrength;
       this.lighthouseRig.beamPivot.visible = env.nightLightStrength > 0.15;
     }
+    this.customWorld?.updateFrame(
+      state.train,
+      state.worldTime,
+      env.nightLightStrength,
+      t,
+      lodRefX,
+      lodRefZ,
+      this.camera,
+      this.nightLights,
+      reducedFlashing
+    );
 
     if (state.waypoint) {
       const isCustom = !state.hasActiveMission && state.hasCustomWaypoint;
@@ -4110,6 +4159,8 @@ export class ThreeRenderer implements Renderer {
       this.nightLights.dispose(this.scene);
       this.decals.dispose();
       this.chunkStreamer.dispose();
+      this.customWorld?.dispose();
+      this.customWorld = null;
       this.interiors.dispose();
       this.textureBudget.dispose();
       this.stage2Pass?.dispose();

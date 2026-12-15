@@ -2,6 +2,7 @@ import { CharacterSpriteVariant } from './assets/palette';
 import { SpatialHashGrid } from './spatialGrid';
 import { EnvironmentState } from './systems/environment';
 import type { HidingSpot } from './systems/hidingPlaces';
+import type { TrainSimState } from './systems/trainSimulation';
 import {
   BuildingRect,
   EnemyArchetype,
@@ -336,6 +337,7 @@ export interface RenderWorldState {
   policeSearchZone?: { x: number; y: number; radius: number; active: boolean } | null;
   hidingSpots?: readonly HidingSpot[];
   playerHidden?: boolean;
+  train?: TrainSimState | null;
   benchmarkPose?: {
     eyeX: number;
     eyeY: number;

@@ -629,7 +629,7 @@ export class VehicleSuspensionController {
     const res = stepVehicleSuspension(
       st,
       {
-        kind: rig.kind,
+        kind: rig.isTwoWheeler ? 'scooter' : rig.kind,
         signedSpeed,
         angle: vAngle,
         hpRatio,

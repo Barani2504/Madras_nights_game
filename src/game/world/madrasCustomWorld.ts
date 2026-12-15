@@ -1,0 +1,773 @@
+import type { BuildingRect, DistrictId } from '../types';
+import { COOUM_CANAL } from './terrainHeight';
+import { chunkKeyAtWorldPos } from './worldCoords';
+
+/**
+ * madrasCustomWorld.ts — Deterministic Madras World Integration Layout for All Custom `.glb` Assets
+ *
+ * Pure TypeScript / zero Three.js dependency so cityGenerator, worldData, CollisionSystem,
+ * TrainSimulation, ThreeRenderer, and Vitest unit tests share the exact same single source of truth.
+ */
+
+export interface ReservedZoneRect {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export interface CustomWorldPropPlacement {
+  readonly id: string;
+  readonly assetId: string;
+  readonly label: string;
+  readonly x: number;
+  readonly z: number;
+  readonly yOffset?: number;
+  /** When set, uses exact world elevation Y (ignoring terrain depth) — ideal for river bridges & decks. */
+  readonly absoluteY?: number;
+  readonly rotY: number;
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly scaleZ: number;
+  readonly colliderW?: number;
+  readonly colliderH?: number;
+  readonly district: DistrictId;
+  readonly wallColor?: string;
+  readonly roofColor?: string;
+  readonly heightOffset?: number;
+  readonly nightLightHex?: number;
+  readonly nightLightRadius?: number;
+  readonly nightLightHeight?: number;
+}
+
+/**
+ * Continuous North-South Madras Suburban Electric Railway corridor between Egmore Ave (x=8280)
+ * and Triplicane Ave (x=11006). Clears every N-S arterial and crosses E-W arterials cleanly
+ * at guarded level crossings!
+ */
+export const RAIL_CORRIDOR_X = 9140;
+export const RAIL_CORRIDOR_MIN_Y = 1480;
+export const RAIL_CORRIDOR_MAX_Y = 13520;
+export const RAIL_TRACK_SEGMENT_LEN_WU = 400; // ~29.66m * 13.5 wu/m
+export const RAIL_STATION_STOP_Y = 8420; // Adjacent to Egmore Central Train Station
+export const RAIL_TRAIN_LENGTH_WU = 700; // 72m * 0.72 * 13.5
+export const RAIL_TRAIN_HALF_WIDTH_WU = 24;
+
+export const RAIL_LEVEL_CROSSING_YS: readonly number[] = [
+  2480, // Perambur Barracks Rd
+  4120, // Kilpauk Garden Ave
+  7480, // Nungambakkam High Rd
+  9446, // Anna Salai (Mount Rd)
+  11240, // Royapettah High Rd
+  12866, // Lloyds Rd
+];
+
+/** Functional Gas Station auto-repair bay on Anna Salai (near x=7520, y=9160). */
+export const GAS_STATION_SERVICE_BAY = {
+  id: 'anna_salai_gas_station',
+  name: 'Anna Salai Auto Care & Petrol Bunk',
+  x: 7520,
+  y: 9240,
+  radius: 175,
+} as const;
+
+/** Mylapore Temple Precinct centerpiece. */
+export const HINDU_TEMPLE_PRECINCT = {
+  id: 'kapaleeshwarar_temple',
+  name: 'Sri Kapaleeshwarar Kovil Precinct',
+  x: 11820,
+  y: 10340,
+} as const;
+
+/** Road tunnel spanning Chintadripet Bridge Rd cleanly north of Cooum River. */
+export const ROAD_TUNNEL_ZONE = {
+  id: 'chintadripet_road_tunnel',
+  name: 'Kilpauk Underpass Tunnel',
+  centerX: 5706,
+  centerY: 3300,
+  halfLength: 430,
+  halfClearWidth: 82,
+} as const;
+
+/** Reserved non-overlapping rects where procedural lots/alleys/palms keep clear. */
+export const CUSTOM_RESERVED_ZONES: readonly ReservedZoneRect[] = [
+  // Continuous railway trackbed strip
+  { id: 'rail_corridor', x: RAIL_CORRIDOR_X - 135, y: 1320, w: 270, h: 12360 },
+  // North rail marshalling yard & water tower plaza
+  { id: 'rail_north_yard', x: 9280, y: 1320, w: 1580, h: 1040 },
+  // Egmore Central Train Station plaza
+  { id: 'egmore_station_plaza', x: 8420, y: 7620, w: 620, h: 1680 },
+  // Mylapore Kapaleeshwarar Hindu Temple courtyard
+  { id: 'temple_precinct', x: 11460, y: 9960, w: 720, h: 760 },
+  // Anna Salai Petrol Bunk, Garage & Armory
+  { id: 'gas_station_precinct', x: 6180, y: 8820, w: 1840, h: 520 },
+  // Kilpauk Residential & DAO Bazaar plaza
+  { id: 'kilpauk_custom_block', x: 3540, y: 2640, w: 1960, h: 1340 },
+  // Nungambakkam TV / Bank / City block
+  { id: 'nungambakkam_custom_block', x: 3540, y: 7640, w: 1960, h: 1640 },
+  // Royapettah Custom Architecture block
+  { id: 'royapettah_custom_block', x: 5900, y: 9600, w: 2180, h: 1480 },
+  // Harbour North Industrial Works
+  { id: 'harbour_industrial_block', x: 14840, y: 9600, w: 1700, h: 1480 },
+  // Chintadripet Road Tunnel clearance
+  {
+    id: 'road_tunnel_zone',
+    x: ROAD_TUNNEL_ZONE.centerX - 170,
+    y: ROAD_TUNNEL_ZONE.centerY - 470,
+    w: 340,
+    h: 940,
+  },
+];
+
+export function overlapsReservedCustomZone(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  pad = 12
+): boolean {
+  for (let i = 0; i < CUSTOM_RESERVED_ZONES.length; i++) {
+    const z = CUSTOM_RESERVED_ZONES[i];
+    if (
+      x < z.x + z.w + pad &&
+      x + w + pad > z.x &&
+      y < z.y + z.h + pad &&
+      y + h + pad > z.y
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Complete catalog of static custom 3D buildings, landmarks, infrastructure, bridges,
+ * tunnel, railway yard & street props compiled from `3d models/`.
+ */
+export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
+  // 1. Hindu Temple Precinct (Mylapore)
+  {
+    id: 'temple_kapaleeshwarar',
+    assetId: 'env_hindu_temple',
+    label: 'Sri Kapaleeshwarar Kovil',
+    x: HINDU_TEMPLE_PRECINCT.x,
+    z: HINDU_TEMPLE_PRECINCT.y,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 270,
+    colliderH: 265,
+    district: 'marina_hills',
+    wallColor: '#d99e5b',
+    roofColor: '#dfae62',
+    heightOffset: 38,
+    nightLightHex: 0xffb347,
+    nightLightRadius: 340,
+    nightLightHeight: 85,
+  },
+
+  // 2. Egmore Central Station & Railway Yard
+  {
+    id: 'dao_train_station',
+    assetId: 'env_dao_train_station',
+    label: 'Egmore Central Railway Station',
+    x: 8820,
+    z: RAIL_STATION_STOP_Y,
+    rotY: Math.PI / 2,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 205,
+    colliderH: 340,
+    district: 'old_town',
+    wallColor: '#b94436',
+    roofColor: '#3a424d',
+    heightOffset: 18,
+    nightLightHex: 0xffe4a8,
+    nightLightRadius: 320,
+    nightLightHeight: 70,
+  },
+  {
+    id: 'train_yard_north',
+    assetId: 'env_train_track_yard',
+    label: 'Perambur Rail Marshalling Yard',
+    x: 9840,
+    z: 1860,
+    rotY: 0,
+    scaleX: 0.42,
+    scaleY: 0.75,
+    scaleZ: 0.42,
+    district: 'old_town',
+    nightLightHex: 0xffcc77,
+    nightLightRadius: 280,
+    nightLightHeight: 55,
+  },
+  {
+    id: 'dao_water_tower_yard',
+    assetId: 'env_dao_water_tower',
+    label: 'Rail Yard Water Tower',
+    x: 9440,
+    z: 2220,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 78,
+    colliderH: 74,
+    district: 'old_town',
+    heightOffset: 32,
+  },
+
+  // 3. Anna Salai Petrol Bunk, Garage & Armory Props
+  {
+    id: 'dao_gas_station',
+    assetId: 'env_dao_gas_station',
+    label: 'Anna Salai Petrol Bunk',
+    x: GAS_STATION_SERVICE_BAY.x,
+    z: 9040,
+    rotY: Math.PI,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 220,
+    colliderH: 155,
+    district: 'old_town',
+    nightLightHex: 0xfff0c4,
+    nightLightRadius: 320,
+    nightLightHeight: 75,
+  },
+  {
+    id: 'dao_garage_anna',
+    assetId: 'env_dao_garage',
+    label: 'Madras Motors Service Bay',
+    x: 6520,
+    z: 9080,
+    rotY: Math.PI,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 190,
+    colliderH: 112,
+    district: 'old_town',
+    nightLightHex: 0xffc878,
+    nightLightRadius: 240,
+    nightLightHeight: 55,
+  },
+  {
+    id: 'dao_phonebox_station',
+    assetId: 'env_dao_phonebox',
+    label: 'STD Call Booth',
+    x: 8960,
+    z: 8660,
+    rotY: Math.PI / 2,
+    scaleX: 1.2,
+    scaleY: 1.2,
+    scaleZ: 1.2,
+    district: 'old_town',
+    nightLightHex: 0xff6b6b,
+    nightLightRadius: 110,
+    nightLightHeight: 35,
+  },
+  {
+    id: 'dao_bountyboard_station',
+    assetId: 'env_dao_bountyboard',
+    label: 'Port Wanted Notice Board',
+    x: 8955,
+    z: 8190,
+    rotY: Math.PI / 2,
+    scaleX: 1.3,
+    scaleY: 1.3,
+    scaleZ: 1.3,
+    district: 'old_town',
+  },
+  {
+    id: 'dao_coffeeshop_station',
+    assetId: 'env_dao_coffeeshop',
+    label: 'Filter Kaapi Stall',
+    x: 8620,
+    z: 8040,
+    rotY: 0,
+    scaleX: 1.15,
+    scaleY: 1.15,
+    scaleZ: 1.15,
+    colliderW: 118,
+    colliderH: 78,
+    district: 'old_town',
+    nightLightHex: 0xffd184,
+    nightLightRadius: 210,
+    nightLightHeight: 45,
+  },
+
+  // 4. Kilpauk Old Residential & Boutique Plaza
+  {
+    id: 'old_residential_kilpauk',
+    assetId: 'env_old_residential',
+    label: 'Kilpauk Heritage Mansion',
+    x: 3920,
+    z: 3060,
+    rotY: 0,
+    scaleX: 1.0,
+    scaleY: 1.0,
+    scaleZ: 1.0,
+    colliderW: 255,
+    colliderH: 152,
+    district: 'old_town',
+    heightOffset: 22,
+    nightLightHex: 0xffd699,
+    nightLightRadius: 240,
+    nightLightHeight: 55,
+  },
+  {
+    id: 'bld_0_kilpauk',
+    assetId: 'env_bld_0',
+    label: 'Kilpauk Chambers',
+    x: 4460,
+    z: 3060,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 305,
+    colliderH: 226,
+    district: 'old_town',
+    heightOffset: 24,
+  },
+  {
+    id: 'bld_1_kilpauk',
+    assetId: 'env_bld_1',
+    label: 'Gemini Arcade Tower',
+    x: 5060,
+    z: 3080,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 448,
+    colliderH: 256,
+    district: 'old_town',
+    heightOffset: 30,
+  },
+  {
+    id: 'bld_2_kilpauk',
+    assetId: 'env_bld_2',
+    label: 'Kellys Flats',
+    x: 4000,
+    z: 3640,
+    rotY: Math.PI,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 370,
+    colliderH: 254,
+    district: 'old_town',
+    heightOffset: 25,
+  },
+  {
+    id: 'dao_apothecary_kilpauk',
+    assetId: 'env_dao_apothecary',
+    label: 'Madras Siddha Pharmacy',
+    x: 4620,
+    z: 3660,
+    rotY: Math.PI,
+    scaleX: 1.1,
+    scaleY: 1.1,
+    scaleZ: 1.1,
+    colliderW: 155,
+    colliderH: 124,
+    district: 'old_town',
+  },
+  {
+    id: 'dao_yellowshop_kilpauk',
+    assetId: 'env_dao_yellowshop',
+    label: 'Saffron Silk House',
+    x: 5060,
+    z: 3660,
+    rotY: Math.PI,
+    scaleX: 1.1,
+    scaleY: 1.1,
+    scaleZ: 1.1,
+    colliderW: 128,
+    colliderH: 175,
+    district: 'old_town',
+  },
+
+  // 5. Nungambakkam Commercial & Broadcast Block
+  {
+    id: 'bld_3_nungam',
+    assetId: 'env_bld_3',
+    label: 'Nungambakkam Exchange',
+    x: 4120,
+    z: 8140,
+    rotY: 0,
+    scaleX: 0.95,
+    scaleY: 0.95,
+    scaleZ: 0.95,
+    colliderW: 510,
+    colliderH: 288,
+    district: 'old_town',
+    heightOffset: 34,
+  },
+  {
+    id: 'bld_4_nungam',
+    assetId: 'env_bld_4',
+    label: 'Sterling Commercial Plaza',
+    x: 4920,
+    z: 8140,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 335,
+    colliderH: 238,
+    district: 'old_town',
+    heightOffset: 24,
+  },
+  {
+    id: 'bld_5_nungam',
+    assetId: 'env_bld_5',
+    label: 'College Road Annex',
+    x: 3820,
+    z: 8820,
+    rotY: Math.PI,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 220,
+    colliderH: 182,
+    district: 'old_town',
+    heightOffset: 18,
+  },
+  {
+    id: 'dao_m3tv_nungam',
+    assetId: 'env_dao_m3tv',
+    label: 'Doordarshan Relay Kendra',
+    x: 4320,
+    z: 8840,
+    rotY: Math.PI,
+    scaleX: 1.05,
+    scaleY: 1.05,
+    scaleZ: 1.05,
+    colliderW: 192,
+    colliderH: 192,
+    district: 'old_town',
+    nightLightHex: 0x62e5ff,
+    nightLightRadius: 240,
+    nightLightHeight: 75,
+  },
+  {
+    id: 'dao_bankless_nungam',
+    assetId: 'env_dao_bankless',
+    label: 'Madras Merchant Vault',
+    x: 4780,
+    z: 8840,
+    rotY: Math.PI,
+    scaleX: 1.05,
+    scaleY: 1.05,
+    scaleZ: 1.05,
+    colliderW: 138,
+    colliderH: 178,
+    district: 'old_town',
+  },
+  {
+    id: 'dao_shop_nungam',
+    assetId: 'env_dao_shop',
+    label: 'Spencers Corner Store',
+    x: 5200,
+    z: 8840,
+    rotY: Math.PI,
+    scaleX: 1.05,
+    scaleY: 1.05,
+    scaleZ: 1.05,
+    colliderW: 145,
+    colliderH: 145,
+    district: 'old_town',
+  },
+
+  // 6. Royapettah Residential & Film Quarter
+  {
+    id: 'bld_6_royapettah',
+    assetId: 'env_bld_6',
+    label: 'Royapettah Clock Tower Block',
+    x: 6260,
+    z: 10040,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 390,
+    colliderH: 250,
+    district: 'harbour_row',
+    heightOffset: 24,
+  },
+  {
+    id: 'bld_7_royapettah',
+    assetId: 'env_bld_7',
+    label: 'Woods Road Chambers',
+    x: 6880,
+    z: 10040,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 325,
+    colliderH: 212,
+    district: 'harbour_row',
+    heightOffset: 20,
+  },
+  {
+    id: 'bld_8_royapettah',
+    assetId: 'env_bld_8',
+    label: 'Gopals Corner House',
+    x: 7520,
+    z: 10040,
+    rotY: 0,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 202,
+    colliderH: 182,
+    district: 'harbour_row',
+    heightOffset: 17,
+  },
+  {
+    id: 'bld_9_royapettah',
+    assetId: 'env_bld_9',
+    label: 'Mount Road Press',
+    x: 6480,
+    z: 10680,
+    rotY: Math.PI,
+    scaleX: 1,
+    scaleY: 1,
+    scaleZ: 1,
+    colliderW: 440,
+    colliderH: 244,
+    district: 'harbour_row',
+    heightOffset: 19,
+  },
+  {
+    id: 'dao_red_royapettah',
+    assetId: 'env_dao_red',
+    label: 'Lal Darwaza Arcade',
+    x: 7440,
+    z: 10680,
+    rotY: Math.PI,
+    scaleX: 1.15,
+    scaleY: 1.15,
+    scaleZ: 1.15,
+    colliderW: 158,
+    colliderH: 204,
+    district: 'harbour_row',
+  },
+
+  // 7. Harbour North Industrial Works & Ruins
+  {
+    id: 'dao_factory_harbour',
+    assetId: 'env_dao_factory',
+    label: 'Ennore Foundry & Mills',
+    x: 15460,
+    z: 10180,
+    rotY: 0,
+    scaleX: 1.1,
+    scaleY: 1.1,
+    scaleZ: 1.1,
+    colliderW: 318,
+    colliderH: 205,
+    district: 'film_street',
+    heightOffset: 22,
+    nightLightHex: 0xff9e3d,
+    nightLightRadius: 280,
+    nightLightHeight: 65,
+  },
+  {
+    id: 'dao_abandoned_harbour',
+    assetId: 'env_dao_abandoned',
+    label: 'Old Godown Ruin',
+    x: 16120,
+    z: 10180,
+    rotY: Math.PI * 0.5,
+    scaleX: 1.05,
+    scaleY: 1.05,
+    scaleZ: 1.05,
+    colliderW: 210,
+    colliderH: 220,
+    district: 'film_street',
+  },
+  {
+    id: 'dao_generator_harbour',
+    assetId: 'env_dao_generator',
+    label: 'MES Diesel Generator Unit',
+    x: 15800,
+    z: 10680,
+    rotY: 0,
+    scaleX: 1.35,
+    scaleY: 1.35,
+    scaleZ: 1.35,
+    colliderW: 66,
+    colliderH: 36,
+    district: 'film_street',
+  },
+
+  // 8. Engineered River Arch Bridge on Harris Bridge (Egmore) & Modular Overpass Promenade
+  {
+    id: 'bridge_arch_egmore',
+    assetId: 'env_bridge_arch',
+    label: 'Harris Bridge Masonry Arch',
+    x: 8280,
+    z: 6260,
+    absoluteY: 54.4,
+    rotY: Math.PI / 2,
+    scaleX: 1.22,
+    scaleY: 0.72,
+    scaleZ: 1.1,
+    district: 'old_town',
+  },
+  {
+    id: 'mod_bridge_ramp_n',
+    assetId: 'env_mod_bridge_ramp',
+    label: 'Estuary Overpass North Ramp',
+    x: 13620,
+    z: 5620,
+    absoluteY: 6,
+    rotY: Math.PI / 2,
+    scaleX: 2.2,
+    scaleY: 1.4,
+    scaleZ: 2.2,
+    district: 'film_street',
+  },
+  {
+    id: 'mod_bridge_straight_1',
+    assetId: 'env_mod_bridge_straight',
+    label: 'Estuary Overpass Deck A',
+    x: 13620,
+    z: 5950,
+    absoluteY: 44,
+    rotY: Math.PI / 2,
+    scaleX: 2.2,
+    scaleY: 1.4,
+    scaleZ: 2.2,
+    district: 'film_street',
+  },
+  {
+    id: 'mod_bridge_junction',
+    assetId: 'env_mod_bridge_junction',
+    label: 'Estuary Overpass Junction',
+    x: 13620,
+    z: 6360,
+    absoluteY: 44,
+    rotY: 0,
+    scaleX: 2.2,
+    scaleY: 1.4,
+    scaleZ: 2.2,
+    district: 'film_street',
+  },
+  {
+    id: 'mod_bridge_short_spur',
+    assetId: 'env_mod_bridge_short',
+    label: 'Estuary Lookout Spur',
+    x: 13960,
+    z: 6360,
+    absoluteY: 44,
+    rotY: 0,
+    scaleX: 2.2,
+    scaleY: 1.4,
+    scaleZ: 2.2,
+    district: 'film_street',
+  },
+  {
+    id: 'mod_bridge_corner_turn',
+    assetId: 'env_mod_bridge_corner',
+    label: 'Estuary Quay Turnaround',
+    x: 13620,
+    z: 6820,
+    absoluteY: 44,
+    rotY: 0,
+    scaleX: 2.2,
+    scaleY: 1.4,
+    scaleZ: 2.2,
+    district: 'film_street',
+  },
+
+  // 9. Kilpauk / Chintadripet Road Tunnel (arterial underpass straddling x = 5706)
+  {
+    id: 'tunnel_chintadripet',
+    assetId: 'env_road_tunnel',
+    label: 'Chintadripet Road Tunnel',
+    x: ROAD_TUNNEL_ZONE.centerX,
+    z: ROAD_TUNNEL_ZONE.centerY,
+    yOffset: 0.4,
+    rotY: 0,
+    scaleX: 0.42,
+    scaleY: 1.35,
+    scaleZ: 0.55,
+    district: 'old_town',
+    nightLightHex: 0xffaa44,
+    nightLightRadius: 290,
+    nightLightHeight: 58,
+  },
+];
+
+/**
+ * Generates collision `BuildingRect` entries for all solid custom GLB buildings + tunnel walls
+ * so Kai, vehicles, bullets, and NavGrid collide accurately against the 3D silhouettes.
+ */
+export function buildCustomWorldCollisionRects(): BuildingRect[] {
+  const rects: BuildingRect[] = [];
+
+  for (let i = 0; i < CUSTOM_WORLD_PLACEMENTS.length; i++) {
+    const p = CUSTOM_WORLD_PLACEMENTS[i];
+    if (!p.colliderW || !p.colliderH) continue;
+    // Skip any coordinate in Cooum river water just to uphold map dryness invariant
+    if (Math.abs(p.z - COOUM_CANAL.centerY) < COOUM_CANAL.halfWidth + 80) continue;
+
+    rects.push({
+      id: `custom_glb_${p.id}`,
+      x: Math.round(p.x - p.colliderW * 0.5),
+      y: Math.round(p.z - p.colliderH * 0.5),
+      w: Math.round(p.colliderW),
+      h: Math.round(p.colliderH),
+      district: p.district,
+      roofColor: p.roofColor ?? '#343c44',
+      wallColor: p.wallColor ?? '#c7aa82',
+      heightOffset: p.heightOffset ?? 14,
+      label: p.label,
+      isProcedural: true,
+      chunkKey: chunkKeyAtWorldPos(p.x, p.z),
+    });
+  }
+
+  // Left & right side portal retaining walls for Chintadripet Road Tunnel (keeps broadened 188-wu arterial open!)
+  const wallH = ROAD_TUNNEL_ZONE.halfLength * 1.92;
+  const wallY = ROAD_TUNNEL_ZONE.centerY - wallH * 0.5;
+  rects.push(
+    {
+      id: 'custom_glb_tunnel_wall_w',
+      x: Math.round(ROAD_TUNNEL_ZONE.centerX - 134),
+      y: Math.round(wallY),
+      w: 24,
+      h: Math.round(wallH),
+      district: 'old_town',
+      roofColor: '#2c3238',
+      wallColor: '#484f57',
+      heightOffset: 10,
+      isProcedural: true,
+      chunkKey: chunkKeyAtWorldPos(ROAD_TUNNEL_ZONE.centerX, ROAD_TUNNEL_ZONE.centerY),
+    },
+    {
+      id: 'custom_glb_tunnel_wall_e',
+      x: Math.round(ROAD_TUNNEL_ZONE.centerX + 110),
+      y: Math.round(wallY),
+      w: 24,
+      h: Math.round(wallH),
+      district: 'old_town',
+      roofColor: '#2c3238',
+      wallColor: '#484f57',
+      heightOffset: 10,
+      isProcedural: true,
+      chunkKey: chunkKeyAtWorldPos(ROAD_TUNNEL_ZONE.centerX, ROAD_TUNNEL_ZONE.centerY),
+    }
+  );
+
+  return rects;
+}

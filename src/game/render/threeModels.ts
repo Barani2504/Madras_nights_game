@@ -89,6 +89,8 @@ export interface VehicleRig {
   wakeMesh?: THREE.Mesh;
   glbRoot?: THREE.Object3D | null;
   isGlbReplaced?: boolean;
+  isTwoWheeler?: boolean;
+  customAssetId?: string;
   /** Stage 2: Pre-cached glass meshes for lazy per-vehicle cracked-windshield damage cloning. */
   glassMeshes: THREE.Mesh[];
   glassClonedForDamage: boolean;
