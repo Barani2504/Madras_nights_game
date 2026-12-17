@@ -81,6 +81,10 @@ import {
   type CustomWorldController,
 } from './customWorldBuilder';
 import {
+  ALL_CUSTOM_BUILDING_ASSET_IDS,
+  resolveBuildingCustomAssignment,
+} from '../world/madrasCustomWorld';
+import {
   applyProceduralLodToRig,
   createEntityLodCounters,
   evaluateEntityLod,
@@ -324,6 +328,13 @@ export class ThreeRenderer implements Renderer {
   private madrasCity: MadrasCityAdditions | null = null;
   private customWorld: CustomWorldController | null = null;
   private landmarkDomeGroup: THREE.Group | null = null;
+  private readonly coreBuildingUpgradeSlots: Array<{
+    b: BuildingRect;
+    bIdx: number;
+    assetId: string;
+    fallbackGroup: THREE.Group;
+    replaced: boolean;
+  }> = [];
   private activeQuality: QualityPresetSpec;
   private appliedQualityId = '';
   private appliedEffectsMask = -1;
@@ -689,6 +700,9 @@ export class ThreeRenderer implements Renderer {
       anisotropy: maxAniso,
       castShadow: this.activeQuality.shadowsEnabled && !this.isSoftwareGl,
       onSetupMaterials: (obj) => this.csmRig.setupObjectMaterials(obj),
+      resolveCustomBuildingObject: (b, idx) => this.instantiateCustomBuildingForRect(b, idx),
+      matchCustomBuildingAsset: (b, idx, assetId) =>
+        resolveBuildingCustomAssignment(b, ROADS, idx).assetId === assetId,
     });
     this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, 0.5);
 
@@ -1294,6 +1308,10 @@ export class ThreeRenderer implements Renderer {
       this.mountStaticHeritageDomes();
     }
     this.customWorld?.onAssetLoaded(assetId);
+    if (ALL_CUSTOM_BUILDING_ASSET_IDS.includes(assetId)) {
+      this.upgradeCoreBuildingsForAsset(assetId);
+      this.chunkStreamer.refreshChunksForCustomBuildingAsset(assetId);
+    }
 
     for (const [id, rig] of this.npcRigs.entries()) {
       if (rig.glbRoot) continue;
@@ -1367,6 +1385,45 @@ export class ThreeRenderer implements Renderer {
       this.csmRig.setupObjectMaterials(group);
       this.scene.add(group);
       this.landmarkDomeGroup = group;
+    }
+  }
+
+  private instantiateCustomBuildingForRect(b: BuildingRect, index: number): THREE.Object3D | null {
+    const assign = resolveBuildingCustomAssignment(b, ROADS, index);
+    const obj = this.modelRegistry.instantiateStaticObject(assign.assetId, {
+      keepNativeAxis: true,
+      castShadow: this.activeQuality.shadowsEnabled && !this.isSoftwareGl,
+      receiveShadow: true,
+    });
+    if (!obj) return null;
+    const gy = getGroundHeight(assign.cx, assign.cz);
+    obj.position.set(assign.cx, gy + assign.yOffset, assign.cz);
+    obj.rotation.set(0, assign.rotY, 0);
+    obj.scale.set(
+      obj.scale.x * assign.scaleX,
+      obj.scale.y * assign.scaleY,
+      obj.scale.z * assign.scaleZ
+    );
+    obj.updateMatrixWorld(true);
+    return obj;
+  }
+
+  private upgradeCoreBuildingsForAsset(assetId: string): void {
+    for (let i = 0; i < this.coreBuildingUpgradeSlots.length; i++) {
+      const slot = this.coreBuildingUpgradeSlots[i];
+      if (slot.replaced || slot.assetId !== assetId) continue;
+      const obj = this.instantiateCustomBuildingForRect(slot.b, slot.bIdx);
+      if (!obj) continue;
+      slot.replaced = true;
+      this.scene.remove(slot.fallbackGroup);
+      obj.traverse((ch) => {
+        if ((ch as THREE.Mesh).isMesh) {
+          ch.matrixAutoUpdate = false;
+          ch.updateMatrix();
+        }
+      });
+      this.csmRig.setupObjectMaterials(obj);
+      this.scene.add(obj);
     }
   }
 
@@ -1649,17 +1706,22 @@ export class ThreeRenderer implements Renderer {
           pUv.setXY(i, pUv.getX(i) * Math.max(1, Math.round(spanW / 54)), pUv.getY(i));
         }
       }
+      const hasHeritageDomeCrown =
+        (b.district === 'old_town' || b.district === 'marina_hills') && b.w >= 105 && b.h >= 105;
+      const canUpgradeCoreWithGlb = !b.isLandmark && !b.neonSign && !hasHeritageDomeCrown;
+      const buildingTarget: THREE.Object3D = canUpgradeCoreWithGlb ? new THREE.Group() : this.scene;
+
       const podMesh = new THREE.Mesh(podGeo, this.materials.podiumMat);
       podMesh.position.set(cx, groundY - embed + (podH + embed) / 2, cz);
       podMesh.castShadow = cast;
       podMesh.receiveShadow = true;
-      this.scene.add(podMesh);
+      buildingTarget.add(podMesh);
 
       // Projecting first-floor architectural cornice band
       const bandGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 6, 3.4, b.h + 6));
       const bandMesh = new THREE.Mesh(bandGeo, this.materials.concreteDetailMat);
       bandMesh.position.set(cx, groundY + podH + 1.5, cz);
-      this.scene.add(bandMesh);
+      buildingTarget.add(bandMesh);
 
       // Upper main architectural tower with paired Albedo + Normal + Roughness + Emissive maps
       const upperH = Math.max(36, h - podH);
@@ -1686,13 +1748,27 @@ export class ThreeRenderer implements Renderer {
       bMesh.position.set(cx, groundY + podH + upperH / 2, cz);
       bMesh.castShadow = cast;
       bMesh.receiveShadow = true;
-      this.scene.add(bMesh);
+      buildingTarget.add(bMesh);
 
       // Rooftop concrete parapet lip
       const paraGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 5, 5.2, b.h + 5));
       const para = new THREE.Mesh(paraGeo, this.materials.concreteDetailMat);
       para.position.set(cx, groundY + h + 1.8, cz);
-      this.scene.add(para);
+      buildingTarget.add(para);
+
+      if (canUpgradeCoreWithGlb) {
+        const grp = buildingTarget as THREE.Group;
+        grp.name = `core_fallback_${b.id}`;
+        this.scene.add(grp);
+        const assign = resolveBuildingCustomAssignment(b, ROADS, bIdx);
+        this.coreBuildingUpgradeSlots.push({
+          b,
+          bIdx,
+          assetId: assign.assetId,
+          fallbackGroup: grp,
+          replaced: false,
+        });
+      }
 
       // Rooftop mechanicals (stairwell penthouse, chiller AC units, coastal water tanks)
       if (b.w >= 110 && b.h >= 72) {

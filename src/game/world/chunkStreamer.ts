@@ -349,6 +349,8 @@ export class WorldChunkRenderer {
   private lastCenterCx = -999;
   private lastCenterCy = -999;
   private onSetupMaterials?: (obj: THREE.Object3D) => void;
+  private resolveCustomBuildingObject?: (b: BuildingRect, index: number) => THREE.Object3D | null;
+  private matchCustomBuildingAsset?: (b: BuildingRect, index: number, assetId: string) => boolean;
 
   constructor(options: {
     scene: THREE.Scene;
@@ -368,6 +370,8 @@ export class WorldChunkRenderer {
     anisotropy?: number;
     castShadow: boolean;
     onSetupMaterials?: (obj: THREE.Object3D) => void;
+    resolveCustomBuildingObject?: (b: BuildingRect, index: number) => THREE.Object3D | null;
+    matchCustomBuildingAsset?: (b: BuildingRect, index: number, assetId: string) => boolean;
   }) {
     this.scene = options.scene;
     this.terrainSegments = Math.max(8, options.terrainSegments);
@@ -378,6 +382,8 @@ export class WorldChunkRenderer {
     this.terrainDetailNormalsEnabled = options.terrainDetailNormalsEnabled ?? true;
     this.castShadow = options.castShadow;
     this.onSetupMaterials = options.onSetupMaterials;
+    this.resolveCustomBuildingObject = options.resolveCustomBuildingObject;
+    this.matchCustomBuildingAsset = options.matchCustomBuildingAsset;
 
     this.root.name = 'world_chunk_stream_root';
     this.scene.add(this.root);
@@ -715,6 +721,38 @@ export class WorldChunkRenderer {
     }
     this.lastCenterCx = -999;
     this.lastCenterCy = -999;
+  }
+
+  /**
+   * Refreshes loaded full chunks when a custom 3D building `.glb` asset finishes loading
+   * so procedural fallback boxes upgrade live into real 3D architecture without waiting for movement.
+   */
+  public refreshChunksForCustomBuildingAsset(assetId: string): void {
+    const refreshKeys: Array<[string, ChunkLodTier]> = [];
+    for (const [key, visual] of this.loaded.entries()) {
+      if (visual.mode !== 'full') continue;
+      const bucket = this.buckets.get(key);
+      if (!bucket) continue;
+      let hit = false;
+      if (this.matchCustomBuildingAsset) {
+        for (let i = 0; i < bucket.buildings.length; i++) {
+          if (this.matchCustomBuildingAsset(bucket.buildings[i], i, assetId)) {
+            hit = true;
+            break;
+          }
+        }
+      } else {
+        hit = bucket.buildings.length > 0;
+      }
+      if (hit) {
+        refreshKeys.push([key, visual.tier]);
+      }
+    }
+    for (let i = 0; i < refreshKeys.length; i++) {
+      const [key, tier] = refreshKeys[i];
+      this.unloadChunk(key);
+      this.loadFullChunk(key, tier);
+    }
   }
 
   /**
@@ -1140,134 +1178,155 @@ export class WorldChunkRenderer {
         deckIds.push(deck.id);
       }
 
-      // 4. Batched InstancedMesh Procedural Buildings (bodies + roof slabs + proper domes/gopurams)
+      // 4. Custom 3D `.glb` Map Buildings + Batched InstancedMesh Procedural Fallbacks (zero double-render!)
       if (bucket.buildings.length > 0) {
-        const count = bucket.buildings.length;
-        const bodyInst = new THREE.InstancedMesh(this.unitBoxGeo, this.bldBodyMat, count);
-        const roofInst = new THREE.InstancedMesh(this.unitBoxGeo, this.bldRoofMat, count);
-        bodyInst.castShadow = this.castShadow;
-        bodyInst.receiveShadow = true;
-        roofInst.receiveShadow = true;
-
-        const domeBuildings: BuildingRect[] = [];
-        const gopuramBuildings: BuildingRect[] = [];
-        for (let i = 0; i < count; i++) {
+        const fallbackBuildings: BuildingRect[] = [];
+        for (let i = 0; i < bucket.buildings.length; i++) {
           const b = bucket.buildings[i];
-          const bx = b.x + b.w * 0.5;
-          const bz = b.y + b.h * 0.5;
-          const groundY = getBaseTerrainHeight(bx, bz);
-          const h = 48 + b.heightOffset * 4.4;
-          const embed = 14;
-          const totalH = h + embed;
-
-          _dummy.position.set(bx, groundY - embed + totalH * 0.5, bz);
-          _dummy.rotation.set(0, 0, 0);
-          _dummy.scale.set(b.w, totalH, b.h);
-          _dummy.updateMatrix();
-          bodyInst.setMatrixAt(i, _dummy.matrix);
-          _color.setHex(parseHexColor(b.wallColor, 0x6b6054));
-          bodyInst.setColorAt(i, _color);
-
-          _dummy.position.set(bx, groundY + h + 2.4, bz);
-          _dummy.scale.set(b.w + 4.5, 4.8, b.h + 4.5);
-          _dummy.updateMatrix();
-          roofInst.setMatrixAt(i, _dummy.matrix);
-          _color.setHex(parseHexColor(b.roofColor, 0x2b343e));
-          roofInst.setColorAt(i, _color);
-
-          if (b.typology === 'indo_saracenic') {
-            domeBuildings.push(b);
-          } else if (b.typology === 'temple_gopuram') {
-            gopuramBuildings.push(b);
+          const customObj = this.resolveCustomBuildingObject?.(b, i);
+          if (customObj) {
+            customObj.traverse((ch) => {
+              if ((ch as THREE.Mesh).isMesh) {
+                ch.castShadow = this.castShadow;
+                ch.receiveShadow = true;
+                ch.matrixAutoUpdate = false;
+                ch.updateMatrix();
+              }
+            });
+            group.add(customObj);
+          } else {
+            fallbackBuildings.push(b);
           }
         }
-        bodyInst.instanceMatrix.needsUpdate = true;
-        roofInst.instanceMatrix.needsUpdate = true;
-        if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true;
-        if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
-        bodyInst.computeBoundingSphere();
-        roofInst.computeBoundingSphere();
-        group.add(bodyInst, roofInst);
 
-        // Indo-Saracenic hemispherical heritage domes on octagonal drums (like High Court / Ripon / Senate House)
-        if (domeBuildings.length > 0) {
-          const drumInst = new THREE.InstancedMesh(this.unitCylGeo, this.monumentStoneMat, domeBuildings.length);
-          const hemiInst = new THREE.InstancedMesh(this.domeHemiGeo, this.domeAccentMat, domeBuildings.length);
-          const finialInst = new THREE.InstancedMesh(this.domeConeGeo, this.gopuramGoldMat, domeBuildings.length);
-          hemiInst.castShadow = this.castShadow;
-          for (let i = 0; i < domeBuildings.length; i++) {
-            const b = domeBuildings[i];
+        const count = fallbackBuildings.length;
+        if (count > 0) {
+          const bodyInst = new THREE.InstancedMesh(this.unitBoxGeo, this.bldBodyMat, count);
+          const roofInst = new THREE.InstancedMesh(this.unitBoxGeo, this.bldRoofMat, count);
+          bodyInst.castShadow = this.castShadow;
+          bodyInst.receiveShadow = true;
+          roofInst.receiveShadow = true;
+
+          const domeBuildings: BuildingRect[] = [];
+          const gopuramBuildings: BuildingRect[] = [];
+          for (let i = 0; i < count; i++) {
+            const b = fallbackBuildings[i];
             const bx = b.x + b.w * 0.5;
             const bz = b.y + b.h * 0.5;
             const groundY = getBaseTerrainHeight(bx, bz);
             const h = 48 + b.heightOffset * 4.4;
-            const domeD = Math.min(b.w, b.h) * 0.44;
-            const drumH = 11;
+            const embed = 14;
+            const totalH = h + embed;
 
-            _dummy.position.set(bx, groundY + h + 4.8 + drumH * 0.5, bz);
+            _dummy.position.set(bx, groundY - embed + totalH * 0.5, bz);
             _dummy.rotation.set(0, 0, 0);
-            _dummy.scale.set(domeD * 0.92, drumH, domeD * 0.92);
+            _dummy.scale.set(b.w, totalH, b.h);
             _dummy.updateMatrix();
-            drumInst.setMatrixAt(i, _dummy.matrix);
+            bodyInst.setMatrixAt(i, _dummy.matrix);
+            _color.setHex(parseHexColor(b.wallColor, 0x6b6054));
+            bodyInst.setColorAt(i, _color);
 
-            _dummy.position.set(bx, groundY + h + 4.8 + drumH, bz);
-            _dummy.scale.set(domeD, domeD * 0.72, domeD);
+            _dummy.position.set(bx, groundY + h + 2.4, bz);
+            _dummy.scale.set(b.w + 4.5, 4.8, b.h + 4.5);
             _dummy.updateMatrix();
-            hemiInst.setMatrixAt(i, _dummy.matrix);
+            roofInst.setMatrixAt(i, _dummy.matrix);
+            _color.setHex(parseHexColor(b.roofColor, 0x2b343e));
+            roofInst.setColorAt(i, _color);
 
-            _dummy.position.set(bx, groundY + h + 4.8 + drumH + domeD * 0.42, bz);
-            _dummy.scale.set(5.5, 11, 5.5);
-            _dummy.updateMatrix();
-            finialInst.setMatrixAt(i, _dummy.matrix);
-          }
-          drumInst.instanceMatrix.needsUpdate = true;
-          hemiInst.instanceMatrix.needsUpdate = true;
-          finialInst.instanceMatrix.needsUpdate = true;
-          drumInst.computeBoundingSphere();
-          hemiInst.computeBoundingSphere();
-          finialInst.computeBoundingSphere();
-          group.add(drumInst, hemiInst, finialInst);
-        }
-
-        // Dravidian Temple Gopuram golden barrel sala crests & kalasams (Mylapore / Triplicane)
-        if (gopuramBuildings.length > 0) {
-          const salaInst = new THREE.InstancedMesh(this.unitBoxGeo, this.domeAccentMat, gopuramBuildings.length);
-          const kalasamInst = new THREE.InstancedMesh(this.domeConeGeo, this.gopuramGoldMat, gopuramBuildings.length * 3);
-          salaInst.castShadow = this.castShadow;
-          let kIdx = 0;
-          for (let i = 0; i < gopuramBuildings.length; i++) {
-            const b = gopuramBuildings[i];
-            const bx = b.x + b.w * 0.5;
-            const bz = b.y + b.h * 0.5;
-            const groundY = getBaseTerrainHeight(bx, bz);
-            const h = 48 + b.heightOffset * 4.4;
-            const crestY = groundY + h + 40;
-            const crestW = Math.max(18, b.w * 0.34);
-            const crestD = Math.max(14, b.h * 0.24);
-
-            _dummy.position.set(bx, crestY, bz);
-            _dummy.rotation.set(0, 0, 0);
-            _dummy.scale.set(crestW, 12, crestD);
-            _dummy.updateMatrix();
-            salaInst.setMatrixAt(i, _dummy.matrix);
-
-            for (const off of [-0.32, 0, 0.32]) {
-              _dummy.position.set(bx + crestW * off, crestY + 9.5, bz);
-              _dummy.scale.set(4.4, 8.5, 4.4);
-              _dummy.updateMatrix();
-              kalasamInst.setMatrixAt(kIdx++, _dummy.matrix);
+            if (b.typology === 'indo_saracenic') {
+              domeBuildings.push(b);
+            } else if (b.typology === 'temple_gopuram') {
+              gopuramBuildings.push(b);
             }
           }
-          salaInst.instanceMatrix.needsUpdate = true;
-          kalasamInst.instanceMatrix.needsUpdate = true;
-          salaInst.computeBoundingSphere();
-          kalasamInst.computeBoundingSphere();
-          group.add(salaInst, kalasamInst);
-        }
+          bodyInst.instanceMatrix.needsUpdate = true;
+          roofInst.instanceMatrix.needsUpdate = true;
+          if (bodyInst.instanceColor) bodyInst.instanceColor.needsUpdate = true;
+          if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
+          bodyInst.computeBoundingSphere();
+          roofInst.computeBoundingSphere();
+          group.add(bodyInst, roofInst);
 
-        // Modular 1987 Madras Building Kit (attached to detailGroup so LOD1 hides it in O(1))
-        if (this.modularDetailEnabled) {
-          this.buildModularBuildingDetails(detailGroup, key, bucket.buildings, trackLocal);
+          // Indo-Saracenic hemispherical heritage domes on octagonal drums (like High Court / Ripon / Senate House)
+          if (domeBuildings.length > 0) {
+            const drumInst = new THREE.InstancedMesh(this.unitCylGeo, this.monumentStoneMat, domeBuildings.length);
+            const hemiInst = new THREE.InstancedMesh(this.domeHemiGeo, this.domeAccentMat, domeBuildings.length);
+            const finialInst = new THREE.InstancedMesh(this.domeConeGeo, this.gopuramGoldMat, domeBuildings.length);
+            hemiInst.castShadow = this.castShadow;
+            for (let i = 0; i < domeBuildings.length; i++) {
+              const b = domeBuildings[i];
+              const bx = b.x + b.w * 0.5;
+              const bz = b.y + b.h * 0.5;
+              const groundY = getBaseTerrainHeight(bx, bz);
+              const h = 48 + b.heightOffset * 4.4;
+              const domeD = Math.min(b.w, b.h) * 0.44;
+              const drumH = 11;
+
+              _dummy.position.set(bx, groundY + h + 4.8 + drumH * 0.5, bz);
+              _dummy.rotation.set(0, 0, 0);
+              _dummy.scale.set(domeD * 0.92, drumH, domeD * 0.92);
+              _dummy.updateMatrix();
+              drumInst.setMatrixAt(i, _dummy.matrix);
+
+              _dummy.position.set(bx, groundY + h + 4.8 + drumH, bz);
+              _dummy.scale.set(domeD, domeD * 0.72, domeD);
+              _dummy.updateMatrix();
+              hemiInst.setMatrixAt(i, _dummy.matrix);
+
+              _dummy.position.set(bx, groundY + h + 4.8 + drumH + domeD * 0.42, bz);
+              _dummy.scale.set(5.5, 11, 5.5);
+              _dummy.updateMatrix();
+              finialInst.setMatrixAt(i, _dummy.matrix);
+            }
+            drumInst.instanceMatrix.needsUpdate = true;
+            hemiInst.instanceMatrix.needsUpdate = true;
+            finialInst.instanceMatrix.needsUpdate = true;
+            drumInst.computeBoundingSphere();
+            hemiInst.computeBoundingSphere();
+            finialInst.computeBoundingSphere();
+            group.add(drumInst, hemiInst, finialInst);
+          }
+
+          // Dravidian Temple Gopuram golden barrel sala crests & kalasams (Mylapore / Triplicane)
+          if (gopuramBuildings.length > 0) {
+            const salaInst = new THREE.InstancedMesh(this.unitBoxGeo, this.domeAccentMat, gopuramBuildings.length);
+            const kalasamInst = new THREE.InstancedMesh(this.domeConeGeo, this.gopuramGoldMat, gopuramBuildings.length * 3);
+            salaInst.castShadow = this.castShadow;
+            let kIdx = 0;
+            for (let i = 0; i < gopuramBuildings.length; i++) {
+              const b = gopuramBuildings[i];
+              const bx = b.x + b.w * 0.5;
+              const bz = b.y + b.h * 0.5;
+              const groundY = getBaseTerrainHeight(bx, bz);
+              const h = 48 + b.heightOffset * 4.4;
+              const crestY = groundY + h + 40;
+              const crestW = Math.max(18, b.w * 0.34);
+              const crestD = Math.max(14, b.h * 0.24);
+
+              _dummy.position.set(bx, crestY, bz);
+              _dummy.rotation.set(0, 0, 0);
+              _dummy.scale.set(crestW, 12, crestD);
+              _dummy.updateMatrix();
+              salaInst.setMatrixAt(i, _dummy.matrix);
+
+              for (const off of [-0.32, 0, 0.32]) {
+                _dummy.position.set(bx + crestW * off, crestY + 9.5, bz);
+                _dummy.scale.set(4.4, 8.5, 4.4);
+                _dummy.updateMatrix();
+                kalasamInst.setMatrixAt(kIdx++, _dummy.matrix);
+              }
+            }
+            salaInst.instanceMatrix.needsUpdate = true;
+            kalasamInst.instanceMatrix.needsUpdate = true;
+            salaInst.computeBoundingSphere();
+            kalasamInst.computeBoundingSphere();
+            group.add(salaInst, kalasamInst);
+          }
+
+          // Modular 1987 Madras Building Kit (attached to detailGroup so LOD1 hides it in O(1))
+          if (this.modularDetailEnabled) {
+            this.buildModularBuildingDetails(detailGroup, key, fallbackBuildings, trackLocal);
+          }
         }
       }
 

@@ -18,13 +18,15 @@ import {
 } from '../systems/trainSimulation';
 import type { PlayerState, VehicleEntity } from '../simTypes';
 import {
+  ALL_CUSTOM_BUILDING_ASSET_IDS,
   buildCustomWorldCollisionRects,
   CUSTOM_WORLD_PLACEMENTS,
   RAIL_CORRIDOR_X,
   RAIL_STATION_STOP_Y,
+  resolveBuildingCustomAssignment,
 } from '../world/madrasCustomWorld';
 import { getBaseTerrainHeight, isInCooumRiverWater } from '../world/terrainHeight';
-import { BUILDINGS, ROADS } from '../worldData';
+import { BUILDINGS, PROCEDURAL_BUILDINGS, ROADS } from '../worldData';
 
 const ROOT = process.cwd();
 const SOURCE_MODELS_DIR = path.join(ROOT, '3d models');
@@ -135,7 +137,7 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
     expect(ALL_CUSTOM_WEAPON_ASSET_IDS.length).toBe(17);
   });
 
-  it('places all custom landmarks/buildings/bridges/tunnel cleanly with zero road or Cooum water overlaps', () => {
+  it('places all custom landmarks/buildings/bridges/tunnel cleanly with aligned snaps and upgrades map buildings', () => {
     const placedIds = new Set(CUSTOM_WORLD_PLACEMENTS.map((p) => p.assetId));
     expect(placedIds.has('env_hindu_temple')).toBe(true);
     expect(placedIds.has('env_old_residential')).toBe(true);
@@ -159,6 +161,29 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
         expect(overlaps).toBe(false);
       }
     }
+
+    const tunnel = CUSTOM_WORLD_PLACEMENTS.find((p) => p.id === 'tunnel_chintadripet');
+    expect(tunnel?.scaleX).toBe(0.5);
+
+    const modBridgeParts = CUSTOM_WORLD_PLACEMENTS.filter((p) => p.id.startsWith('mod_bridge_'));
+    expect(modBridgeParts.length).toBe(5);
+    const firstAbsY = modBridgeParts[0]?.absoluteY;
+    for (const mb of modBridgeParts) {
+      expect(mb.absoluteY).toBe(firstAbsY);
+      expect(isInCooumRiverWater(mb.x, mb.z, 20)).toBe(false);
+    }
+
+    // Every procedural building lot maps cleanly to a grounded, street-aligned custom 3D GLB building
+    const usedBldAssets = new Set<string>();
+    for (let i = 0; i < PROCEDURAL_BUILDINGS.length; i++) {
+      const assign = resolveBuildingCustomAssignment(PROCEDURAL_BUILDINGS[i], ROADS, i);
+      expect(ALL_CUSTOM_BUILDING_ASSET_IDS.includes(assign.assetId)).toBe(true);
+      expect(assign.yOffset).toBeLessThanOrEqual(0);
+      expect(assign.scaleX).toBeGreaterThan(0.2);
+      expect(assign.scaleZ).toBeGreaterThan(0.2);
+      usedBldAssets.add(assign.assetId);
+    }
+    expect(usedBldAssets.size).toBeGreaterThanOrEqual(12);
   });
 
   it('simulates live electric train motion, Cooum river trestle climb, station stop & impacts', () => {

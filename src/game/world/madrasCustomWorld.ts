@@ -1,5 +1,6 @@
-import type { BuildingRect, DistrictId } from '../types';
-import { COOUM_CANAL } from './terrainHeight';
+import type { RoadSegment } from '../mapLoader';
+import type { BuildingRect, DistrictId, MadrasBuildingTypology } from '../types';
+import { COOUM_CANAL, getBaseTerrainHeight } from './terrainHeight';
 import { chunkKeyAtWorldPos } from './worldCoords';
 
 /**
@@ -110,6 +111,8 @@ export const CUSTOM_RESERVED_ZONES: readonly ReservedZoneRect[] = [
   { id: 'royapettah_custom_block', x: 5900, y: 9600, w: 2180, h: 1480 },
   // Harbour North Industrial Works
   { id: 'harbour_industrial_block', x: 14840, y: 9600, w: 1700, h: 1480 },
+  // Harbour North Elevated Modular Flyover plaza (flat dry urban ground)
+  { id: 'harbour_overpass_zone', x: 13200, y: 7600, w: 1200, h: 1700 },
   // Chintadripet Road Tunnel clearance
   {
     id: 'road_tunnel_zone',
@@ -146,13 +149,14 @@ export function overlapsReservedCustomZone(
  * tunnel, railway yard & street props compiled from `3d models/`.
  */
 export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
-  // 1. Hindu Temple Precinct (Mylapore)
+  // 1. Hindu Temple Precinct (Mylapore — grounded flush on sandstone courtyard plinth)
   {
     id: 'temple_kapaleeshwarar',
     assetId: 'env_hindu_temple',
     label: 'Sri Kapaleeshwarar Kovil',
     x: HINDU_TEMPLE_PRECINCT.x,
     z: HINDU_TEMPLE_PRECINCT.y,
+    yOffset: 0.2,
     rotY: 0,
     scaleX: 1,
     scaleY: 1,
@@ -616,9 +620,9 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
     label: 'Harris Bridge Masonry Arch',
     x: 8280,
     z: 6260,
-    absoluteY: 54.4,
+    absoluteY: 54.6,
     rotY: Math.PI / 2,
-    scaleX: 1.22,
+    scaleX: 1.24,
     scaleY: 0.72,
     scaleZ: 1.1,
     district: 'old_town',
@@ -626,79 +630,79 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
   {
     id: 'mod_bridge_ramp_n',
     assetId: 'env_mod_bridge_ramp',
-    label: 'Estuary Overpass North Ramp',
-    x: 13620,
-    z: 5620,
-    absoluteY: 6,
+    label: 'Harbour Flyover North Ramp',
+    x: 13800,
+    z: 7840,
+    absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
     rotY: Math.PI / 2,
-    scaleX: 2.2,
-    scaleY: 1.4,
-    scaleZ: 2.2,
+    scaleX: 2.0,
+    scaleY: 2.0,
+    scaleZ: 2.0,
     district: 'film_street',
   },
   {
     id: 'mod_bridge_straight_1',
     assetId: 'env_mod_bridge_straight',
-    label: 'Estuary Overpass Deck A',
-    x: 13620,
-    z: 5950,
-    absoluteY: 44,
+    label: 'Harbour Flyover Main Span',
+    x: 13800,
+    z: 8230,
+    absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
     rotY: Math.PI / 2,
-    scaleX: 2.2,
-    scaleY: 1.4,
-    scaleZ: 2.2,
-    district: 'film_street',
-  },
-  {
-    id: 'mod_bridge_junction',
-    assetId: 'env_mod_bridge_junction',
-    label: 'Estuary Overpass Junction',
-    x: 13620,
-    z: 6360,
-    absoluteY: 44,
-    rotY: 0,
-    scaleX: 2.2,
-    scaleY: 1.4,
-    scaleZ: 2.2,
+    scaleX: 2.0,
+    scaleY: 2.0,
+    scaleZ: 2.0,
     district: 'film_street',
   },
   {
     id: 'mod_bridge_short_spur',
     assetId: 'env_mod_bridge_short',
-    label: 'Estuary Lookout Spur',
-    x: 13960,
-    z: 6360,
-    absoluteY: 44,
+    label: 'Harbour Flyover Deck Link',
+    x: 13800,
+    z: 8554,
+    absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
+    rotY: Math.PI / 2,
+    scaleX: 2.0,
+    scaleY: 2.0,
+    scaleZ: 2.0,
+    district: 'film_street',
+  },
+  {
+    id: 'mod_bridge_junction',
+    assetId: 'env_mod_bridge_junction',
+    label: 'Harbour Flyover Junction',
+    x: 13800,
+    z: 8920,
+    absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
     rotY: 0,
-    scaleX: 2.2,
-    scaleY: 1.4,
-    scaleZ: 2.2,
+    scaleX: 2.0,
+    scaleY: 2.0,
+    scaleZ: 2.0,
     district: 'film_street',
   },
   {
     id: 'mod_bridge_corner_turn',
     assetId: 'env_mod_bridge_corner',
-    label: 'Estuary Quay Turnaround',
-    x: 13620,
-    z: 6820,
-    absoluteY: 44,
-    rotY: 0,
-    scaleX: 2.2,
-    scaleY: 1.4,
-    scaleZ: 2.2,
+    label: 'Harbour Flyover East Turn',
+    x: 14120,
+    z: 8920,
+    absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
+    rotY: Math.PI,
+    scaleX: 2.0,
+    scaleY: 2.0,
+    scaleZ: 2.0,
     district: 'film_street',
   },
 
-  // 9. Kilpauk / Chintadripet Road Tunnel (arterial underpass straddling x = 5706)
+  // 9. Kilpauk / Chintadripet Dual-Bore Road Tunnel (left/right bores centered on road lanes x=5638.5 / 5773.5)
   {
     id: 'tunnel_chintadripet',
     assetId: 'env_road_tunnel',
     label: 'Chintadripet Road Tunnel',
     x: ROAD_TUNNEL_ZONE.centerX,
     z: ROAD_TUNNEL_ZONE.centerY,
-    yOffset: 0.4,
+    yOffset: 0.2,
     rotY: 0,
-    scaleX: 0.42,
+    scaleX: 0.5,
     scaleY: 1.35,
     scaleZ: 0.55,
     district: 'old_town',
@@ -737,13 +741,13 @@ export function buildCustomWorldCollisionRects(): BuildingRect[] {
     });
   }
 
-  // Left & right side portal retaining walls for Chintadripet Road Tunnel (keeps broadened 188-wu arterial open!)
+  // Left & right side outer portal retaining walls for dual-bore Chintadripet Tunnel (clear of broadened 188-wu road!)
   const wallH = ROAD_TUNNEL_ZONE.halfLength * 1.92;
   const wallY = ROAD_TUNNEL_ZONE.centerY - wallH * 0.5;
   rects.push(
     {
       id: 'custom_glb_tunnel_wall_w',
-      x: Math.round(ROAD_TUNNEL_ZONE.centerX - 134),
+      x: Math.round(ROAD_TUNNEL_ZONE.centerX - 158),
       y: Math.round(wallY),
       w: 24,
       h: Math.round(wallH),
@@ -756,7 +760,7 @@ export function buildCustomWorldCollisionRects(): BuildingRect[] {
     },
     {
       id: 'custom_glb_tunnel_wall_e',
-      x: Math.round(ROAD_TUNNEL_ZONE.centerX + 110),
+      x: Math.round(ROAD_TUNNEL_ZONE.centerX + 134),
       y: Math.round(wallY),
       w: 24,
       h: Math.round(wallH),
@@ -770,4 +774,144 @@ export function buildCustomWorldCollisionRects(): BuildingRect[] {
   );
 
   return rects;
+}
+
+/** Exact verified GLB dimensions in world units (@ 13.5 wu/m) for all 21 building models. */
+export const CUSTOM_BUILDING_NATIVE_DIMS: Readonly<
+  Record<string, { w: number; d: number; minYWu: number }>
+> = {
+  env_hindu_temple: { w: 296, d: 291, minYWu: 1.2 },
+  env_old_residential: { w: 263, d: 155, minYWu: 0 },
+  env_bld_0: { w: 313, d: 232, minYWu: 0 },
+  env_bld_1: { w: 460, d: 263, minYWu: 0 },
+  env_bld_2: { w: 380, d: 262, minYWu: 0 },
+  env_bld_3: { w: 551, d: 309, minYWu: 0 },
+  env_bld_4: { w: 344, d: 245, minYWu: 0 },
+  env_bld_5: { w: 228, d: 187, minYWu: 0 },
+  env_bld_6: { w: 402, d: 258, minYWu: 0 },
+  env_bld_7: { w: 336, d: 219, minYWu: 0 },
+  env_bld_8: { w: 209, d: 188, minYWu: 0 },
+  env_bld_9: { w: 452, d: 252, minYWu: 0 },
+  env_dao_m3tv: { w: 189, d: 190, minYWu: 0 },
+  env_dao_red: { w: 142, d: 182, minYWu: 0 },
+  env_dao_apothecary: { w: 149, d: 119, minYWu: 0 },
+  env_dao_coffeeshop: { w: 108, d: 69, minYWu: 0 },
+  env_dao_abandoned: { w: 216, d: 203, minYWu: 0 },
+  env_dao_shop: { w: 142, d: 143, minYWu: 0 },
+  env_dao_garage: { w: 203, d: 118, minYWu: 0 },
+  env_dao_yellowshop: { w: 122, d: 166, minYWu: 0 },
+  env_dao_bankless: { w: 135, d: 174, minYWu: 0 },
+  env_dao_factory: { w: 297, d: 191, minYWu: 0 },
+};
+
+export const ALL_CUSTOM_BUILDING_ASSET_IDS = Object.keys(
+  CUSTOM_BUILDING_NATIVE_DIMS
+) as readonly string[];
+
+const TYPOLOGY_BUILDING_POOLS: Record<MadrasBuildingTypology, readonly string[]> = {
+  temple_gopuram: ['env_hindu_temple'],
+  warehouse: ['env_dao_factory', 'env_dao_abandoned', 'env_dao_garage'],
+  tea_stall: ['env_dao_coffeeshop', 'env_dao_shop'],
+  indo_saracenic: ['env_old_residential', 'env_dao_bankless', 'env_bld_1', 'env_bld_3'],
+  cinema_hall: ['env_dao_m3tv', 'env_dao_red', 'env_bld_4'],
+  apartment: ['env_bld_0', 'env_bld_2', 'env_bld_6', 'env_bld_7', 'env_bld_9', 'env_bld_1'],
+  slum_hut: ['env_dao_abandoned', 'env_dao_coffeeshop', 'env_dao_shop'],
+  shophouse: [
+    'env_dao_shop',
+    'env_dao_yellowshop',
+    'env_dao_apothecary',
+    'env_bld_5',
+    'env_bld_8',
+    'env_dao_red',
+  ],
+};
+
+export interface CustomBuildingAssignment {
+  readonly assetId: string;
+  readonly cx: number;
+  readonly cz: number;
+  readonly yOffset: number;
+  readonly rotY: number;
+  readonly scaleX: number;
+  readonly scaleY: number;
+  readonly scaleZ: number;
+}
+
+function hashRect(x: number, y: number, idx: number): number {
+  let h = (Math.round(x) * 73856093) ^ (Math.round(y) * 19349663) ^ (idx * 83492791);
+  h = ((h >>> 16) ^ h) * 0x45d9f3b;
+  return (h >>> 0) & 0x7fffffff;
+}
+
+/**
+ * Deterministically assigns a typology-matched 3D GLB building to any map `BuildingRect`,
+ * facing the nearest street and scaling cleanly within `94%` of its exact lot footprint
+ * so it sits flush on terrain with zero street overhang or neighbor collision.
+ */
+export function resolveBuildingCustomAssignment(
+  b: BuildingRect,
+  roads: readonly RoadSegment[],
+  index: number
+): CustomBuildingAssignment {
+  const typology: MadrasBuildingTypology = b.typology ?? (b.isTeaStall ? 'tea_stall' : 'shophouse');
+  const pool = TYPOLOGY_BUILDING_POOLS[typology] ?? TYPOLOGY_BUILDING_POOLS.shophouse;
+  const h = hashRect(b.x, b.y, index);
+  const assetId = pool[h % pool.length];
+  const dims = CUSTOM_BUILDING_NATIVE_DIMS[assetId] ?? CUSTOM_BUILDING_NATIVE_DIMS.env_dao_shop;
+
+  const cx = b.x + b.w * 0.5;
+  const cz = b.y + b.h * 0.5;
+
+  // Determine nearest road frontage direction to orient the facade toward the street
+  let bestDistSq = 380 * 380;
+  let faceNorth = false;
+  let faceEast = false;
+  let faceWest = false;
+  let foundAxis: 'h' | 'v' | null = null;
+
+  for (let i = 0; i < roads.length; i++) {
+    const r = roads[i];
+    const clX = Math.max(r.x, Math.min(cx, r.x + r.w));
+    const clZ = Math.max(r.y, Math.min(cz, r.y + r.h));
+    const dx = clX - cx;
+    const dz = clZ - cz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      if (Math.abs(dx) > Math.abs(dz)) {
+        foundAxis = 'v';
+        faceEast = dx >= 0;
+        faceWest = dx < 0;
+      } else {
+        foundAxis = 'h';
+        faceNorth = dz < 0;
+      }
+    }
+  }
+
+  // Align longer horizontal model dimension with longer world lot axis to avoid distortion
+  const rotateQuarter = b.h > b.w * 1.15 || (foundAxis === 'v' && b.w <= b.h * 1.1);
+  let rotY = 0;
+  if (rotateQuarter) {
+    rotY = faceWest ? -Math.PI * 0.5 : faceEast ? Math.PI * 0.5 : (h % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+  } else {
+    rotY = faceNorth ? Math.PI : 0;
+  }
+
+  const targetX = rotateQuarter ? b.h * 0.94 : b.w * 0.94;
+  const targetZ = rotateQuarter ? b.w * 0.94 : b.h * 0.94;
+  const scaleX = Math.max(0.35, Math.min(1.65, targetX / dims.w));
+  const scaleZ = Math.max(0.35, Math.min(1.65, targetZ / dims.d));
+  const scaleY = Math.max(0.55, Math.min(1.45, (scaleX + scaleZ) * 0.5));
+
+  return {
+    assetId,
+    cx,
+    cz,
+    yOffset: -dims.minYWu * scaleY,
+    rotY,
+    scaleX,
+    scaleY,
+    scaleZ,
+  };
 }

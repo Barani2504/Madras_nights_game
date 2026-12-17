@@ -145,30 +145,47 @@ export function createCustomWorldController(
     }
   }
 
-  // Kilpauk / Chintadripet Road Tunnel Overhead Sodium Lights
-  const tunnelLampGeo = trackGeo(new THREE.BoxGeometry(16, 2.2, 10));
+  // Kilpauk / Chintadripet Dual-Bore Road Tunnel Overhead Sodium Lights (down BOTH lanes x=5638.5 & 5773.5)
+  const tunnelLampGeo = trackGeo(new THREE.BoxGeometry(14, 2.2, 10));
   for (
     let tz = ROAD_TUNNEL_ZONE.centerY - 360;
     tz <= ROAD_TUNNEL_ZONE.centerY + 360;
     tz += 180
   ) {
-    const sodiumMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffe4aa,
-        emissive: 0xff9f38,
-        emissiveIntensity: 1.5,
-        roughness: 0.2,
-      })
-    );
-    tunnelLampMats.push(sodiumMat);
-    const bulb = new THREE.Mesh(tunnelLampGeo, sodiumMat);
-    bulb.position.set(
-      ROAD_TUNNEL_ZONE.centerX,
-      getGroundHeight(ROAD_TUNNEL_ZONE.centerX, tz) + 84,
-      tz
-    );
-    rootGroup.add(bulb);
+    for (const laneOffsetX of [-67.5, 67.5]) {
+      const sodiumMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffe4aa,
+          emissive: 0xff9f38,
+          emissiveIntensity: 1.5,
+          roughness: 0.2,
+        })
+      );
+      tunnelLampMats.push(sodiumMat);
+      const bulb = new THREE.Mesh(tunnelLampGeo, sodiumMat);
+      bulb.position.set(
+        ROAD_TUNNEL_ZONE.centerX + laneOffsetX,
+        getGroundHeight(ROAD_TUNNEL_ZONE.centerX + laneOffsetX, tz) + 74,
+        tz
+      );
+      rootGroup.add(bulb);
+    }
   }
+
+  // Egmore Central Station Raised Boarding Platform Apron beside RAIL_CORRIDOR_X
+  const platformGeo = trackGeo(new THREE.BoxGeometry(165, 8.5, 580));
+  const platformMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x867e72, roughness: 0.88, metalness: 0.06 })
+  );
+  const platformMesh = new THREE.Mesh(platformGeo, platformMat);
+  platformMesh.position.set(
+    9010,
+    getGroundHeight(9010, 8420) + 2.2,
+    8420
+  );
+  platformMesh.receiveShadow = true;
+  platformMesh.castShadow = castShadow;
+  rootGroup.add(platformMesh);
 
   // Kapaleeshwarar Hindu Temple Paved Sandstone Apron Courtyard
   const templePlinthGeo = trackGeo(new THREE.BoxGeometry(430, 3.2, 430));
@@ -178,7 +195,7 @@ export function createCustomWorldController(
   const templePlinth = new THREE.Mesh(templePlinthGeo, templePlinthMat);
   templePlinth.position.set(
     HINDU_TEMPLE_PRECINCT.x,
-    getGroundHeight(HINDU_TEMPLE_PRECINCT.x, HINDU_TEMPLE_PRECINCT.y) + 0.6,
+    getGroundHeight(HINDU_TEMPLE_PRECINCT.x, HINDU_TEMPLE_PRECINCT.y) - 0.2,
     HINDU_TEMPLE_PRECINCT.y
   );
   templePlinth.receiveShadow = true;
@@ -259,7 +276,7 @@ export function createCustomWorldController(
     });
     if (!proto) return;
     mountedTracks = true;
-    const stepZ = 398;
+    const stepZ = 400;
     let segIdx = 0;
     for (let tz = RAIL_CORRIDOR_MIN_Y + 200; tz <= RAIL_CORRIDOR_MAX_Y - 200; tz += stepZ) {
       const seg = segIdx === 0 ? proto : modelRegistry.instantiateStaticObject('env_train_track', {
@@ -273,10 +290,14 @@ export function createCustomWorldController(
       const h1 = getRailwayDeckElevation(tz + stepZ * 0.5);
       const midH = (h0 + h1) * 0.5;
       const pitch = Math.atan2(h1 - h0, stepZ);
-      // Center slightly asymmetric sleeper bed onto RAIL_CORRIDOR_X & broaden gauge to 1.8m
-      seg.position.set(RAIL_CORRIDOR_X + 0.247 * 13.5 * 2.4, midH + 0.35, tz);
+      // Center slightly asymmetric X (-0.247m) & Z (-1.284m) sleeper bed onto RAIL_CORRIDOR_X & broaden gauge cleanly
+      seg.position.set(
+        RAIL_CORRIDOR_X + 0.247 * 13.5 * 2.4,
+        midH + 0.35,
+        tz + 1.284 * 13.5
+      );
       seg.rotation.set(-pitch, 0, 0);
-      seg.scale.set(seg.scale.x * 2.4, seg.scale.y * 1.35, seg.scale.z * 1.02);
+      seg.scale.set(seg.scale.x * 2.4, seg.scale.y * 1.35, seg.scale.z * 1.0);
       seg.updateMatrixWorld(true);
       seg.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) {

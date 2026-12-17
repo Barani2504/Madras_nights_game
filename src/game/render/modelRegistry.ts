@@ -434,6 +434,44 @@ export function extractVehicleGlbBindings(
     }
   }
 
+  // Snap lowest tire/chassis vertex dead flush to Y = 0 in vehicleRoot space so zero cars/bikes sink into asphalt
+  vehicleRoot.updateMatrixWorld(true);
+  const invVehRoot = new THREE.Matrix4().copy(vehicleRoot.matrixWorld).invert();
+  const minRelYBox = new THREE.Box3();
+  let lowestY = Infinity;
+  const checkObjectMinY = (obj: THREE.Object3D): void => {
+    obj.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh && child.visible && child.name !== 'contact_shadow') {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) {
+          minRelYBox
+            .copy(mesh.geometry.boundingBox)
+            .applyMatrix4(mesh.matrixWorld)
+            .applyMatrix4(invVehRoot);
+          if (minRelYBox.min.y < lowestY) lowestY = minRelYBox.min.y;
+        }
+      }
+    });
+  };
+  checkObjectMinY(glbRoot);
+  for (let i = 0; i < wheels.length; i++) {
+    const steerPivot = wheels[i].parent;
+    if (steerPivot) checkObjectMinY(steerPivot);
+  }
+  if (Number.isFinite(lowestY) && Math.abs(lowestY) > 0.25) {
+    glbRoot.position.y -= lowestY;
+    for (let i = 0; i < wheels.length; i++) {
+      const steerPivot = wheels[i].parent;
+      if (steerPivot) {
+        steerPivot.position.y -= lowestY;
+        if (typeof steerPivot.userData.baseY === 'number') {
+          steerPivot.userData.baseY -= lowestY;
+        }
+      }
+    }
+  }
+
   return {
     wheels,
     frontWheelPivots,
