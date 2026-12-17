@@ -93,10 +93,15 @@ export const ROAD_TUNNEL_ZONE = {
 
 /** Reserved non-overlapping rects where procedural lots/alleys/palms keep clear. */
 export const CUSTOM_RESERVED_ZONES: readonly ReservedZoneRect[] = [
-  // Continuous railway trackbed strip
-  { id: 'rail_corridor', x: RAIL_CORRIDOR_X - 135, y: 1320, w: 270, h: 12360 },
+  // Continuous Egmore double-track railway corridor (x=9066 & x=9140)
+  { id: 'rail_corridor', x: RAIL_CORRIDOR_X - 155, y: 1320, w: 300, h: 12360 },
+  // Citywide Madras Suburban Railway Loop corridors (West x=2300, East x=15820, North z=1720, South z=13520)
+  { id: 'rail_loop_west', x: 2100, y: 1560, w: 360, h: 12120 },
+  { id: 'rail_loop_east', x: 15660, y: 1560, w: 380, h: 12120 },
+  { id: 'rail_loop_north', x: 2160, y: 1500, w: 13800, h: 360 },
+  { id: 'rail_loop_south', x: 2160, y: 13300, w: 13800, h: 360 },
   // North rail marshalling yard & water tower plaza
-  { id: 'rail_north_yard', x: 9280, y: 1320, w: 1580, h: 1040 },
+  { id: 'rail_north_yard', x: 9280, y: 1860, w: 1580, h: 520 },
   // Egmore Central Train Station plaza
   { id: 'egmore_station_plaza', x: 8420, y: 7620, w: 620, h: 1680 },
   // Mylapore Kapaleeshwarar Hindu Temple courtyard
@@ -197,12 +202,12 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
     id: 'train_yard_north',
     assetId: 'env_train_track_yard',
     label: 'Perambur Rail Marshalling Yard',
-    x: 9840,
-    z: 1860,
+    x: 10040,
+    z: 2080,
     rotY: 0,
     scaleX: 0.42,
     scaleY: 0.75,
-    scaleZ: 0.42,
+    scaleZ: 0.36,
     district: 'old_town',
     nightLightHex: 0xffcc77,
     nightLightRadius: 280,
@@ -212,8 +217,8 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
     id: 'dao_water_tower_yard',
     assetId: 'env_dao_water_tower',
     label: 'Rail Yard Water Tower',
-    x: 9440,
-    z: 2220,
+    x: 9640,
+    z: 2180,
     rotY: 0,
     scaleX: 1,
     scaleY: 1,
@@ -602,8 +607,8 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
     id: 'dao_generator_harbour',
     assetId: 'env_dao_generator',
     label: 'MES Diesel Generator Unit',
-    x: 15800,
-    z: 10680,
+    x: 15480,
+    z: 10660,
     rotY: 0,
     scaleX: 1.35,
     scaleY: 1.35,
@@ -780,7 +785,7 @@ export function buildCustomWorldCollisionRects(): BuildingRect[] {
 export const CUSTOM_BUILDING_NATIVE_DIMS: Readonly<
   Record<string, { w: number; d: number; minYWu: number }>
 > = {
-  env_hindu_temple: { w: 296, d: 291, minYWu: 1.2 },
+  env_hindu_temple: { w: 296, d: 291, minYWu: 0 },
   env_old_residential: { w: 263, d: 155, minYWu: 0 },
   env_bld_0: { w: 313, d: 232, minYWu: 0 },
   env_bld_1: { w: 460, d: 263, minYWu: 0 },

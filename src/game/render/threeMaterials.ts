@@ -1252,19 +1252,26 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
       .replace(
         '#include <dithering_fragment>',
         `// Stage 3 Bay of Bengal Fresnel sheen, animated sun/moon glitter & multi-band shoreline surf
-         vec3 oViewVec = normalize(cameraPosition - vOceanWorldPos);
+         vec3 oRawView = cameraPosition - vOceanWorldPos;
+         float oViewLen = length(oRawView);
+         vec3 oViewVec = oViewLen > 1e-4 ? (oRawView / oViewLen) : vec3(0.0, 1.0, 0.0);
          float oRipX = sin(vOceanWorldPos.x * 0.085 + uOceanTime * 2.2) * cos(vOceanWorldPos.z * 0.07 - uOceanTime * 1.6);
          float oRipZ = cos(vOceanWorldPos.x * 0.065 - uOceanTime * 1.8) * sin(vOceanWorldPos.z * 0.095 + uOceanTime * 2.4);
          vec3 oMicroN = normalize(vec3(oRipX * 0.09 * uOceanWind, 1.0, oRipZ * 0.09 * uOceanWind));
 
          // Grazing-angle Schlick Fresnel horizon reflection tint
-         float oFresnel = pow(1.0 - max(0.0, dot(oViewVec, oMicroN)), 4.0) * uOceanFx.x;
+         float oFresnelTerm = max(1e-4, 1.0 - max(0.0, dot(oViewVec, oMicroN)));
+         float oFresnel = pow(oFresnelTerm, 4.0) * uOceanFx.x;
          vec3 oHorizonGlow = mix(vec3(0.12, 0.24, 0.36), uOceanSunColor * 0.85, 0.45);
          gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb + oHorizonGlow * 0.42, clamp(oFresnel, 0.0, 0.78));
 
          // Sun / Moon specular glitter path across capillary ripples
-         vec3 oHalfVec = normalize(normalize(uOceanSunDir) + oViewVec);
-         float oSpecCore = pow(max(0.0, dot(oMicroN, oHalfVec)), 72.0);
+         float oSunLen = length(uOceanSunDir);
+         vec3 oSunN = oSunLen > 1e-4 ? (uOceanSunDir / oSunLen) : vec3(0.0, 1.0, 0.0);
+         vec3 oHalfRaw = oSunN + oViewVec;
+         float oHalfLen = length(oHalfRaw);
+         vec3 oHalfVec = oHalfLen > 1e-4 ? (oHalfRaw / oHalfLen) : vec3(0.0, 1.0, 0.0);
+         float oSpecCore = pow(max(1e-4, dot(oMicroN, oHalfVec)), 72.0);
          float oSparkle = 0.65 + 0.35 * sin(vOceanWorldPos.x * 0.16 + uOceanTime * 3.8 + oRipZ * 4.0);
          gl_FragColor.rgb += uOceanSunColor * oSpecCore * oSparkle * uOceanFx.y * 1.35;
 
@@ -1281,6 +1288,9 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
          float oTotalFoam = clamp(oShoreFoam + oWhitecap, 0.0, 0.82);
          vec3 oFoamCol = mix(vec3(0.52, 0.68, 0.76), vec3(0.84, 0.92, 0.95), 0.55);
          gl_FragColor.rgb = mix(gl_FragColor.rgb, oFoamCol, oTotalFoam);
+         if (any(isnan(gl_FragColor.rgb)) || any(isinf(gl_FragColor.rgb))) {
+           gl_FragColor.rgb = vec3(0.03, 0.08, 0.14);
+         }
          #include <dithering_fragment>`
       );
   };

@@ -69,6 +69,7 @@ const ModernFilmicGradeShader = {
       float grain = (bn - 0.5) * uGrain;
       col += vec3(grain);
 
+      if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
       gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
     }
   `,

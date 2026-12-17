@@ -3,24 +3,41 @@ import type { CsmShadowRig } from './csmShadows';
 import type { NightCityLightSystem } from './nightLightPool';
 import type { ModelRegistry } from './modelRegistry';
 import { ALL_CUSTOM_WEAPON_ASSET_IDS } from './customAssetMapping';
-import { getRailwayDeckElevation, type TrainSimState } from '../systems/trainSimulation';
+import {
+  evaluateCrossingStates,
+  type CrossingGateState,
+  type TrainSimState,
+} from '../systems/trainSimulation';
 import {
   CUSTOM_WORLD_PLACEMENTS,
   GAS_STATION_SERVICE_BAY,
   HINDU_TEMPLE_PRECINCT,
-  RAIL_CORRIDOR_MAX_Y,
-  RAIL_CORRIDOR_MIN_Y,
-  RAIL_CORRIDOR_X,
-  RAIL_LEVEL_CROSSING_YS,
   ROAD_TUNNEL_ZONE,
 } from '../world/madrasCustomWorld';
+import {
+  ALL_RAIL_LOOP_IDS,
+  RAIL_LEVEL_CROSSINGS,
+  RAIL_LOOPS,
+  RAIL_RIVER_VIADUCT_XS,
+  RAIL_STATIONS,
+  RAIL_TRESTLE_Z_MAX,
+  RAIL_TRESTLE_Z_MIN,
+  buildLoopTrackPlacements,
+  computeArticulatedCarPoses,
+  getNetworkRailElevation,
+  sampleRailLoopAtDistance,
+  signedShortestArcDelta,
+  wrapLoopS,
+  type ArticulatedCarPose,
+  type RailLoopId,
+} from '../world/madrasRailNetwork';
 import { getGroundHeight } from '../world/terrainHeight';
 
 export interface CustomWorldController {
   readonly rootGroup: THREE.Group;
   onAssetLoaded: (assetId: string) => void;
   updateFrame: (
-    train: TrainSimState | null | undefined,
+    trains: readonly (TrainSimState | null | undefined)[] | TrainSimState | null | undefined,
     worldTime: number,
     nightLightStrength: number,
     alpha: number,
@@ -33,10 +50,46 @@ export interface CustomWorldController {
   dispose: () => void;
 }
 
+interface CrossingRig {
+  lampMatA: THREE.MeshStandardMaterial;
+  lampMatB: THREE.MeshStandardMaterial;
+  boomPivots: THREE.Group[];
+  signSignSide: 1 | -1;
+}
+
+interface ArticulatedTrainRig {
+  loopId: RailLoopId;
+  cars: Array<THREE.Object3D | null>;
+  headlightMat: THREE.MeshStandardMaterial;
+  taillightMat: THREE.MeshStandardMaterial;
+  cabinGlowMat: THREE.MeshStandardMaterial;
+  fallbackBar: THREE.Object3D | null;
+}
+
+const _interpCarPoses: ArticulatedCarPose[] = [
+  { x: 0, y3: 0, z: 0, yaw: 0, pitch: 0 },
+  { x: 0, y3: 0, z: 0, yaw: 0, pitch: 0 },
+  { x: 0, y3: 0, z: 0, yaw: 0, pitch: 0 },
+  { x: 0, y3: 0, z: 0, yaw: 0, pitch: 0 },
+];
+const _activeTrainsScratch: TrainSimState[] = [];
+const _gateStatesScratch: CrossingGateState[] = [];
+const _catenarySample = {
+  x: 0,
+  y3: 0,
+  z: 0,
+  tx: 0,
+  tz: 1,
+  yaw: 0,
+  pitch: 0,
+  curvature: 0,
+  isCurve: false,
+};
+
 /**
- * Builds and manages all custom 3D `.glb` world architecture, infrastructure, railway corridor,
- * live ER-9P electric train visuals, level crossings, sodium-lit road tunnel, functional gas bay,
- * and Armory Weapon Showcase Racks with zero per-frame heap allocations.
+ * Builds and manages all custom 3D `.glb` world architecture, the twin-loop Madras Suburban
+ * Railway Network, 4 Cooum River steel viaducts, 6 raised suburban stations, OHE catenary wires,
+ * animated boom-gate level crossings, and dual articulated 4-car electric trains (`loco + 3 coaches`).
  */
 export function createCustomWorldController(
   scene: THREE.Scene,
@@ -53,23 +106,78 @@ export function createCustomWorldController(
   const mountedPlacements = new Set<string>();
   const mountedWeapons = new Set<string>();
   let mountedTracks = false;
-  let trainObj: THREE.Object3D | null = null;
-  let trainHeadlightMat: THREE.MeshStandardMaterial | null = null;
-  let trainTaillightMat: THREE.MeshStandardMaterial | null = null;
 
-  const crossingLampMats: THREE.MeshStandardMaterial[] = [];
+  const trainRigs: Record<RailLoopId, ArticulatedTrainRig> = {
+    east_express: {
+      loopId: 'east_express',
+      cars: [null, null, null, null],
+      headlightMat: trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff4d4,
+          emissive: 0xffe49c,
+          emissiveIntensity: 2.3,
+        })
+      ),
+      taillightMat: trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xff2233,
+          emissive: 0xff1122,
+          emissiveIntensity: 1.5,
+        })
+      ),
+      cabinGlowMat: trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfde68a,
+          emissive: 0xfbbf24,
+          emissiveIntensity: 0.7,
+        })
+      ),
+      fallbackBar: null,
+    },
+    west_suburban: {
+      loopId: 'west_suburban',
+      cars: [null, null, null, null],
+      headlightMat: trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff4d4,
+          emissive: 0xffe49c,
+          emissiveIntensity: 2.3,
+        })
+      ),
+      taillightMat: trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xff2233,
+          emissive: 0xff1122,
+          emissiveIntensity: 1.5,
+        })
+      ),
+      cabinGlowMat: trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfde68a,
+          emissive: 0xfbbf24,
+          emissiveIntensity: 0.7,
+        })
+      ),
+      fallbackBar: null,
+    },
+  };
+
+  const crossingRigs: CrossingRig[] = [];
+  const stationLampMats: THREE.MeshStandardMaterial[] = [];
   const tunnelLampMats: THREE.MeshStandardMaterial[] = [];
   let gasBayRingMesh: THREE.Mesh | null = null;
   let gasBayRingMat: THREE.MeshBasicMaterial | null = null;
 
   // ---------------------------------------------------------------------------
-  // 1. Static Scenic Foundations: Rail River Trestle, Level Crossings, Temple Plaza,
-  //    Tunnel Sodium Bulbs, Gas Bay Pad, and Armory Weapon Racks
+  // 1. Static Railway Network Infrastructure: 4 Cooum Viaducts, 6 Stations,
+  //    OHE Catenary Masts + Contact Wires, Animated Level Crossing Boom Gates
   // ---------------------------------------------------------------------------
 
-  // Railway trestle bridge over Cooum River (y = 5400..7120 along RAIL_CORRIDOR_X)
   const steelMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x3b444d, roughness: 0.56, metalness: 0.72 })
+  );
+  const darkSteelMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x2a333b, roughness: 0.5, metalness: 0.78 })
   );
   const sleeperBallastMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x4b4640, roughness: 0.92, metalness: 0.08 })
@@ -78,74 +186,310 @@ export function createCustomWorldController(
     new THREE.MeshStandardMaterial({ color: 0x625a51, roughness: 0.88, metalness: 0.08 })
   );
   const crossingPoleMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.45, metalness: 0.5 })
+    new THREE.MeshStandardMaterial({ color: 0xd8dce0, roughness: 0.42, metalness: 0.55 })
   );
-  const crossingStripeMat = trackMat(
+  const crossingStripeRedMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xc92a2a, roughness: 0.48, metalness: 0.25 })
   );
+  const crossingStripeWhiteMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, metalness: 0.12 })
+  );
+  const catenaryWireMat = trackMat(
+    new THREE.MeshBasicMaterial({ color: 0x5c6873, transparent: true, opacity: 0.72 })
+  );
 
+  // 1a. Four Cooum River Steel Rail Viaducts (`2300`, `9066`, `9140`, `15820`)
   const deckSegGeo = trackGeo(new THREE.BoxGeometry(58, 6.5, 118));
-  const trestleGroup = new THREE.Group();
-  trestleGroup.name = 'rail_river_trestle';
-  for (let z = 5440; z <= 7080; z += 112) {
-    const zNext = z + 112;
-    const h0 = getRailwayDeckElevation(z);
-    const h1 = getRailwayDeckElevation(zNext);
-    const midH = (h0 + h1) * 0.5;
-    const pitch = Math.atan2(h1 - h0, 112);
-    const deck = new THREE.Mesh(deckSegGeo, z > 5800 && z < 6720 ? steelMat : sleeperBallastMat);
-    deck.position.set(RAIL_CORRIDOR_X, midH - 3.6, (z + zNext) * 0.5);
-    deck.rotation.x = -pitch;
-    deck.castShadow = castShadow;
-    deck.receiveShadow = true;
-    trestleGroup.add(deck);
-  }
   const railPierGeo = trackGeo(new THREE.BoxGeometry(44, 78, 22));
-  for (let pz = 5880; pz <= 6640; pz += 190) {
-    const deckH = getRailwayDeckElevation(pz);
-    const pier = new THREE.Mesh(railPierGeo, pierMat);
-    pier.position.set(RAIL_CORRIDOR_X, deckH - 41, pz);
-    pier.castShadow = castShadow;
-    pier.receiveShadow = true;
-    trestleGroup.add(pier);
-  }
-  rootGroup.add(trestleGroup);
+  const trussChordGeo = trackGeo(new THREE.BoxGeometry(4.5, 4.5, 860));
+  const trussPillarGeo = trackGeo(new THREE.BoxGeometry(4.5, 42, 4.5));
 
-  // Railway Level Crossing Gantries at all 6 E-W Arterial Intersections
-  const postGeo = trackGeo(new THREE.CylinderGeometry(1.6, 1.8, 34, 8));
-  const armGeo = trackGeo(new THREE.BoxGeometry(36, 1.4, 1.4));
-  const beaconGeo = trackGeo(new THREE.SphereGeometry(2.6, 10, 8));
-  for (let ci = 0; ci < RAIL_LEVEL_CROSSING_YS.length; ci++) {
-    const cy = RAIL_LEVEL_CROSSING_YS[ci];
-    for (const sideX of [-92, 92]) {
-      const gx = RAIL_CORRIDOR_X + sideX;
-      const gz = cy - 84;
-      const gy = getGroundHeight(gx, gz);
-      const post = new THREE.Mesh(postGeo, crossingPoleMat);
-      post.position.set(gx, gy + 17, gz);
-      post.castShadow = castShadow;
-      rootGroup.add(post);
-
-      const band = new THREE.Mesh(armGeo, crossingStripeMat);
-      band.position.set(gx + (sideX < 0 ? 16 : -16), gy + 24, gz);
-      rootGroup.add(band);
-
-      const lampMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x3b0b0e,
-          emissive: 0xff1e2d,
-          emissiveIntensity: 0.1,
-          roughness: 0.25,
-        })
+  for (const span of RAIL_RIVER_VIADUCT_XS) {
+    const trestleGroup = new THREE.Group();
+    trestleGroup.name = `viaduct_${span.id}`;
+    for (let z = span.zMin + 40; z <= span.zMax - 40; z += 112) {
+      const zNext = z + 112;
+      const h0 = getNetworkRailElevation(span.x, z);
+      const h1 = getNetworkRailElevation(span.x, zNext);
+      const midH = (h0 + h1) * 0.5;
+      const pitch = Math.atan2(h1 - h0, 112);
+      const deck = new THREE.Mesh(
+        deckSegGeo,
+        z > 5800 && z < 6720 ? steelMat : sleeperBallastMat
       );
-      crossingLampMats.push(lampMat);
-      const lamp = new THREE.Mesh(beaconGeo, lampMat);
-      lamp.position.set(gx, gy + 35, gz);
-      rootGroup.add(lamp);
+      deck.position.set(span.x, midH - 3.6, (z + zNext) * 0.5);
+      deck.rotation.x = -pitch;
+      deck.castShadow = castShadow;
+      deck.receiveShadow = true;
+      trestleGroup.add(deck);
+    }
+    for (let pz = 5880; pz <= 6640; pz += 190) {
+      const deckH = getNetworkRailElevation(span.x, pz);
+      const pier = new THREE.Mesh(railPierGeo, pierMat);
+      pier.position.set(span.x, deckH - 41, pz);
+      pier.castShadow = castShadow;
+      pier.receiveShadow = true;
+      trestleGroup.add(pier);
+    }
+    // Overhead steel Warren through-truss framing over the main Cooum channel
+    if (span.x !== 9066) {
+      const spanCenterZ = 6260;
+      const trussX = span.x === 9140 ? 9103 : span.x;
+      const halfSpanW = span.x === 9140 ? 64 : 30;
+      const trussBaseY = getNetworkRailElevation(span.x, spanCenterZ);
+      for (const side of [-1, 1]) {
+        const topChord = new THREE.Mesh(trussChordGeo, darkSteelMat);
+        topChord.position.set(trussX + side * halfSpanW, trussBaseY + 46, spanCenterZ);
+        trestleGroup.add(topChord);
+        for (let tz = spanCenterZ - 380; tz <= spanCenterZ + 380; tz += 152) {
+          const post = new THREE.Mesh(trussPillarGeo, darkSteelMat);
+          post.position.set(trussX + side * halfSpanW, trussBaseY + 23, tz);
+          trestleGroup.add(post);
+        }
+      }
+      const braceGeo = trackGeo(new THREE.BoxGeometry(halfSpanW * 2 + 4, 3.8, 3.8));
+      for (let tz = spanCenterZ - 380; tz <= spanCenterZ + 380; tz += 152) {
+        const brace = new THREE.Mesh(braceGeo, darkSteelMat);
+        brace.position.set(trussX, trussBaseY + 48, tz);
+        trestleGroup.add(brace);
+      }
+    }
+    rootGroup.add(trestleGroup);
+  }
+
+  // 1b. Six Suburban Railway Stations with Platforms, Tactile Strip, Canopy & Sodium Lighting
+  const platformConcreteMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x867e72, roughness: 0.88, metalness: 0.06 })
+  );
+  const tactileYellowMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.65, metalness: 0.08 })
+  );
+  const canopyRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.45, metalness: 0.55 })
+  );
+  const canopyColMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.42, metalness: 0.7 })
+  );
+  const stationBoardMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x0f3b72, roughness: 0.35, metalness: 0.25 })
+  );
+
+  for (const st of RAIL_STATIONS) {
+    const isEW = st.platformYaw !== 0;
+    const lenAlongTrack = isEW ? st.platformW : st.platformL;
+    const widthAcrossTrack = isEW ? st.platformL : st.platformW;
+    const gy = getGroundHeight(st.platformX, st.platformZ);
+
+    const stGroup = new THREE.Group();
+    stGroup.name = `station_${st.id}`;
+    stGroup.position.set(st.platformX, gy, st.platformZ);
+    stGroup.rotation.y = st.platformYaw;
+
+    const slabGeo = trackGeo(new THREE.BoxGeometry(widthAcrossTrack, 9.5, lenAlongTrack));
+    const slab = new THREE.Mesh(slabGeo, platformConcreteMat);
+    slab.position.set(0, 4.75, 0);
+    slab.castShadow = castShadow;
+    slab.receiveShadow = true;
+    stGroup.add(slab);
+
+    // Yellow safety tactile strip facing the track edge
+    const edgeSign = st.platformX < st.trackX || st.platformZ < st.trackZ ? 1 : -1;
+    const tactileGeo = trackGeo(new THREE.BoxGeometry(4.5, 0.7, lenAlongTrack - 10));
+    const tactile = new THREE.Mesh(tactileGeo, tactileYellowMat);
+    tactile.position.set(edgeSign * (widthAcrossTrack * 0.5 - 4.2), 9.65, 0);
+    stGroup.add(tactile);
+
+    // Corrugated steel passenger shelter canopy + support columns
+    const canopyL = lenAlongTrack * 0.62;
+    const canopyW = Math.min(72, widthAcrossTrack * 0.64);
+    const roofGeo = trackGeo(new THREE.BoxGeometry(canopyW, 2.8, canopyL));
+    const roof = new THREE.Mesh(roofGeo, canopyRoofMat);
+    roof.position.set(0, 44, 0);
+    roof.castShadow = castShadow;
+    roof.receiveShadow = true;
+    stGroup.add(roof);
+
+    const colGeo = trackGeo(new THREE.CylinderGeometry(1.8, 2.0, 35, 8));
+    for (let zOff = -canopyL * 0.36; zOff <= canopyL * 0.36 + 1; zOff += canopyL * 0.36) {
+      const col = new THREE.Mesh(colGeo, canopyColMat);
+      col.position.set(0, 26.5, zOff);
+      col.castShadow = castShadow;
+      stGroup.add(col);
+    }
+
+    // Blue Madras Suburban Railways nameboard at both platform ends + under-canopy amber light
+    const signGeo = trackGeo(new THREE.BoxGeometry(4, 10, 42));
+    for (const sEnd of [-1, 1]) {
+      const sign = new THREE.Mesh(signGeo, stationBoardMat);
+      sign.position.set(0, 32, sEnd * (lenAlongTrack * 0.42));
+      stGroup.add(sign);
+    }
+
+    const lampMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffefc2,
+        emissive: 0xffb347,
+        emissiveIntensity: 1.2,
+        roughness: 0.25,
+      })
+    );
+    stationLampMats.push(lampMat);
+    const stLampGeo = trackGeo(new THREE.BoxGeometry(8, 1.8, 14));
+    for (const zOff of [-canopyL * 0.25, 0, canopyL * 0.25]) {
+      const stLamp = new THREE.Mesh(stLampGeo, lampMat);
+      stLamp.position.set(0, 41.8, zOff);
+      stGroup.add(stLamp);
+    }
+
+    rootGroup.add(stGroup);
+  }
+
+  // 1c. Animated Boom-Gate Level Crossings at Every Surface Road-Rail Intersection
+  const postGeo = trackGeo(new THREE.CylinderGeometry(1.8, 2.2, 34, 8));
+  const beaconGeo = trackGeo(new THREE.SphereGeometry(2.6, 10, 8));
+
+  for (let ci = 0; ci < RAIL_LEVEL_CROSSINGS.length; ci++) {
+    const c = RAIL_LEVEL_CROSSINGS[ci];
+    const lampMatA = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b0b0e,
+        emissive: 0xff1e2d,
+        emissiveIntensity: 0.1,
+        roughness: 0.25,
+      })
+    );
+    const lampMatB = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b0b0e,
+        emissive: 0xff1e2d,
+        emissiveIntensity: 0.1,
+        roughness: 0.25,
+      })
+    );
+
+    const isHorizRoad = c.roadOrientation === 'h';
+    const boomLen = Math.max(46, c.gateSpanHalfWidth * 0.92);
+    const segLen = boomLen / 5;
+    const segGeo = trackGeo(new THREE.BoxGeometry(segLen, 1.7, 1.9));
+    const rig: CrossingRig = {
+      lampMatA,
+      lampMatB,
+      boomPivots: [],
+      signSignSide: 1,
+    };
+
+    for (const side of [-1, 1] as const) {
+      // Place gate stanchions on opposite corners bordering road & track
+      const gx = isHorizRoad ? c.x + side * c.gateSideOffset : c.x + side * c.gateSpanHalfWidth;
+      const gz = isHorizRoad ? c.z + side * c.gateSpanHalfWidth : c.z + side * c.gateSideOffset;
+      const gy = getGroundHeight(gx, gz);
+
+      const stanchionGroup = new THREE.Group();
+      stanchionGroup.position.set(gx, gy, gz);
+      // Orient boomPivot's -X arm across the roadway (local +Y swings toward local -X when closed)
+      stanchionGroup.rotation.y = isHorizRoad
+        ? side < 0
+          ? Math.PI * 0.5
+          : -Math.PI * 0.5
+        : side < 0
+          ? Math.PI
+          : 0;
+
+      const post = new THREE.Mesh(postGeo, crossingPoleMat);
+      post.position.set(0, 17, 0);
+      post.castShadow = castShadow;
+      stanchionGroup.add(post);
+
+      const lampA = new THREE.Mesh(beaconGeo, lampMatA);
+      lampA.position.set(-2.5, 34, 0);
+      const lampB = new THREE.Mesh(beaconGeo, lampMatB);
+      lampB.position.set(2.5, 34, 0);
+      stanchionGroup.add(lampA, lampB);
+
+      // Pivoting striped boom barrier: rotation.z = 0 (open, vertical upright ~+Y) -> +PI*0.47 (closed, flat across road)
+      const boomPivot = new THREE.Group();
+      boomPivot.position.set(0, 21, 0);
+      for (let sIdx = 0; sIdx < 5; sIdx++) {
+        const piece = new THREE.Mesh(
+          segGeo,
+          sIdx % 2 === 0 ? crossingStripeRedMat : crossingStripeWhiteMat
+        );
+        // Built along +Y upright, rotated downward by -PI/2 around Z when closed!
+        piece.position.set(0, 6 + sIdx * segLen + segLen * 0.5, 0);
+        piece.rotation.z = Math.PI * 0.5;
+        piece.castShadow = castShadow;
+        boomPivot.add(piece);
+      }
+      stanchionGroup.add(boomPivot);
+      rig.boomPivots.push(boomPivot);
+      rootGroup.add(stanchionGroup);
+    }
+
+    crossingRigs.push(rig);
+  }
+
+  // 1d. OHE Catenary Portal Masts & Overhead Contact Wires across both loops
+  const oheMastGeo = trackGeo(new THREE.BoxGeometry(2.6, 82, 2.6));
+  const oheArmGeo = trackGeo(new THREE.BoxGeometry(26, 2.0, 2.0));
+  const oheWirePts: number[] = [];
+
+  for (const loopId of ALL_RAIL_LOOP_IDS) {
+    const len = RAIL_LOOPS[loopId].totalLength;
+    const step = 420;
+    const count = Math.floor(len / step);
+    for (let i = 0; i < count; i++) {
+      const s0 = i * step;
+      const s1 = ((i + 1) % count) * step;
+      const p0 = sampleRailLoopAtDistance(loopId, s0, { ..._catenarySample });
+      const p1 = sampleRailLoopAtDistance(loopId, s1, { ..._catenarySample });
+      const y0 = p0.y3 + 70.5;
+      const y1 = p1.y3 + 70.5;
+      oheWirePts.push(p0.x, y0, p0.z, p1.x, y1, p1.z);
+
+      // Mount catenary mast every ~840 wu (avoiding level crossings & double inner Cooum bridge duplicate)
+      if (i % 2 === 0) {
+        const nearRiver = p0.z > RAIL_TRESTLE_Z_MIN + 150 && p0.z < RAIL_TRESTLE_Z_MAX - 150;
+        let nearCrossing = false;
+        for (let ci = 0; ci < RAIL_LEVEL_CROSSINGS.length; ci++) {
+          const cx = RAIL_LEVEL_CROSSINGS[ci];
+          if (Math.hypot(p0.x - cx.x, p0.z - cx.z) < 175) {
+            nearCrossing = true;
+            break;
+          }
+        }
+        if (nearCrossing) continue;
+        // On Egmore inner west track (9066), place mast outside left (-32) instead of between the tracks
+        const sideSign = loopId === 'west_suburban' ? -1 : 1;
+        const sideX = Math.cos(p0.yaw) * sideSign;
+        const sideZ = -Math.sin(p0.yaw) * sideSign;
+        const mx = p0.x + sideX * 32;
+        const mz = p0.z + sideZ * 32;
+        const my = nearRiver ? p0.y3 : getGroundHeight(mx, mz);
+
+        const mast = new THREE.Mesh(oheMastGeo, canopyColMat);
+        mast.position.set(mx, my + 41, mz);
+        mast.rotation.y = p0.yaw;
+        mast.matrixAutoUpdate = false;
+        mast.updateMatrix();
+        rootGroup.add(mast);
+
+        const arm = new THREE.Mesh(oheArmGeo, canopyColMat);
+        arm.position.set(p0.x + sideX * 16, p0.y3 + 72.5, p0.z + sideZ * 16);
+        arm.rotation.y = p0.yaw;
+        arm.matrixAutoUpdate = false;
+        arm.updateMatrix();
+        rootGroup.add(arm);
+      }
     }
   }
+  if (oheWirePts.length > 0) {
+    const wireGeo = trackGeo(new THREE.BufferGeometry());
+    wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(oheWirePts, 3));
+    const wireLines = new THREE.LineSegments(wireGeo, catenaryWireMat);
+    rootGroup.add(wireLines);
+  }
 
-  // Kilpauk / Chintadripet Dual-Bore Road Tunnel Overhead Sodium Lights (down BOTH lanes x=5638.5 & 5773.5)
+  // Kilpauk / Chintadripet Dual-Bore Road Tunnel Overhead Sodium Lights
   const tunnelLampGeo = trackGeo(new THREE.BoxGeometry(14, 2.2, 10));
   for (
     let tz = ROAD_TUNNEL_ZONE.centerY - 360;
@@ -171,21 +515,6 @@ export function createCustomWorldController(
       rootGroup.add(bulb);
     }
   }
-
-  // Egmore Central Station Raised Boarding Platform Apron beside RAIL_CORRIDOR_X
-  const platformGeo = trackGeo(new THREE.BoxGeometry(165, 8.5, 580));
-  const platformMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x867e72, roughness: 0.88, metalness: 0.06 })
-  );
-  const platformMesh = new THREE.Mesh(platformGeo, platformMat);
-  platformMesh.position.set(
-    9010,
-    getGroundHeight(9010, 8420) + 2.2,
-    8420
-  );
-  platformMesh.receiveShadow = true;
-  platformMesh.castShadow = castShadow;
-  rootGroup.add(platformMesh);
 
   // Kapaleeshwarar Hindu Temple Paved Sandstone Apron Courtyard
   const templePlinthGeo = trackGeo(new THREE.BoxGeometry(430, 3.2, 430));
@@ -269,91 +598,139 @@ export function createCustomWorldController(
 
   const mountTracksCorridor = (): void => {
     if (mountedTracks) return;
-    const proto = modelRegistry.instantiateStaticObject('env_train_track', {
-      keepNativeAxis: true,
-      castShadow: false,
-      receiveShadow: true,
-    });
-    if (!proto) return;
+    if (!modelRegistry.hasLoaded('env_train_track')) return;
     mountedTracks = true;
-    const stepZ = 400;
-    let segIdx = 0;
-    for (let tz = RAIL_CORRIDOR_MIN_Y + 200; tz <= RAIL_CORRIDOR_MAX_Y - 200; tz += stepZ) {
-      const seg = segIdx === 0 ? proto : modelRegistry.instantiateStaticObject('env_train_track', {
-        keepNativeAxis: true,
-        castShadow: false,
-        receiveShadow: true,
-      });
-      if (!seg) break;
-      segIdx++;
-      const h0 = getRailwayDeckElevation(tz - stepZ * 0.5);
-      const h1 = getRailwayDeckElevation(tz + stepZ * 0.5);
-      const midH = (h0 + h1) * 0.5;
-      const pitch = Math.atan2(h1 - h0, stepZ);
-      // Center slightly asymmetric X (-0.247m) & Z (-1.284m) sleeper bed onto RAIL_CORRIDOR_X & broaden gauge cleanly
-      seg.position.set(
-        RAIL_CORRIDOR_X + 0.247 * 13.5 * 2.4,
-        midH + 0.35,
-        tz + 1.284 * 13.5
-      );
-      seg.rotation.set(-pitch, 0, 0);
-      seg.scale.set(seg.scale.x * 2.4, seg.scale.y * 1.35, seg.scale.z * 1.0);
-      seg.updateMatrixWorld(true);
-      seg.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) {
-          o.matrixAutoUpdate = false;
-          o.updateMatrix();
-        }
-      });
-      csmRig.setupObjectMaterials(seg);
-      rootGroup.add(seg);
+
+    const widthScale = 1.38;
+    for (const loopId of ALL_RAIL_LOOP_IDS) {
+      const placements = buildLoopTrackPlacements(loopId, 396);
+      for (let i = 0; i < placements.length; i++) {
+        const pt = placements[i];
+        const seg = modelRegistry.instantiateStaticObject('env_train_track', {
+          keepNativeAxis: true,
+          castShadow: false,
+          receiveShadow: true,
+        });
+        if (!seg) break;
+
+        // Compensate native sleeper pivot offset along local right (+X) and forward (+Z)
+        const cosY = Math.cos(pt.yaw);
+        const sinY = Math.sin(pt.yaw);
+        const sideOff = 0.247 * 13.5 * widthScale;
+        const fwdOff = 1.284 * 13.5;
+
+        seg.position.set(
+          pt.x + cosY * sideOff + sinY * fwdOff,
+          pt.y3 + 0.35,
+          pt.z - sinY * sideOff + cosY * fwdOff
+        );
+        seg.rotation.order = 'YXZ';
+        seg.rotation.set(-pt.pitch, pt.yaw, 0);
+        seg.scale.set(
+          seg.scale.x * widthScale,
+          seg.scale.y * 1.35,
+          seg.scale.z * 1.02
+        );
+        seg.updateMatrixWorld(true);
+        seg.traverse((o) => {
+          if ((o as THREE.Mesh).isMesh) {
+            o.matrixAutoUpdate = false;
+            o.updateMatrix();
+          }
+        });
+        csmRig.setupObjectMaterials(seg);
+        rootGroup.add(seg);
+      }
     }
   };
 
-  const mountElectricTrain = (): void => {
-    if (trainObj) return;
-    const obj = modelRegistry.instantiateStaticObject('env_electric_train', {
-      keepNativeAxis: true,
-      castShadow,
-      receiveShadow: true,
-    });
-    if (!obj) return;
-    obj.scale.setScalar(0.72);
-    trainHeadlightMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xfff3d1,
-        emissive: 0xffe49c,
-        emissiveIntensity: 2.2,
-      })
-    );
-    trainTaillightMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xff2233,
-        emissive: 0xff1122,
-        emissiveIntensity: 1.5,
-      })
-    );
+  const attachCarLights = (
+    carObj: THREE.Object3D,
+    carIndex: number,
+    rig: ArticulatedTrainRig
+  ): void => {
     const hlGeo = trackGeo(new THREE.SphereGeometry(2.6, 8, 8));
-    const hlL = new THREE.Mesh(hlGeo, trainHeadlightMat);
-    const hlR = new THREE.Mesh(hlGeo, trainHeadlightMat);
-    hlL.position.set(-10.5, 19, 482);
-    hlR.position.set(10.5, 19, 482);
-    const tlL = new THREE.Mesh(hlGeo, trainTaillightMat);
-    const tlR = new THREE.Mesh(hlGeo, trainTaillightMat);
-    tlL.position.set(-10.5, 22, -482);
-    tlR.position.set(10.5, 22, -482);
-    obj.add(hlL, hlR, tlL, tlR);
-    csmRig.setupObjectMaterials(obj);
-    scene.add(obj);
-    trainObj = obj;
+    if (carIndex === 0) {
+      const hlL = new THREE.Mesh(hlGeo, rig.headlightMat);
+      const hlR = new THREE.Mesh(hlGeo, rig.headlightMat);
+      hlL.position.set(-10.5, 19, 120);
+      hlR.position.set(10.5, 19, 120);
+      carObj.add(hlL, hlR);
+    }
+    if (carIndex === 3) {
+      const tlL = new THREE.Mesh(hlGeo, rig.taillightMat);
+      const tlR = new THREE.Mesh(hlGeo, rig.taillightMat);
+      tlL.position.set(-10.5, 22, -120);
+      tlR.position.set(10.5, 22, -120);
+      carObj.add(tlL, tlR);
+    }
+    // Interior warm ceiling glow bar
+    const glowBarGeo = trackGeo(new THREE.BoxGeometry(20, 1.8, 170));
+    const glowBar = new THREE.Mesh(glowBarGeo, rig.cabinGlowMat);
+    glowBar.position.set(0, 36, 0);
+    carObj.add(glowBar);
+  };
+
+  const tryMountArticulatedTrains = (): void => {
+    const hasLoco = modelRegistry.hasLoaded('env_train_loco');
+    const hasCoach = modelRegistry.hasLoaded('env_train_coach');
+    if (hasLoco && hasCoach) {
+      for (const loopId of ALL_RAIL_LOOP_IDS) {
+        const rig = trainRigs[loopId];
+        if (rig.fallbackBar) {
+          scene.remove(rig.fallbackBar);
+          rig.fallbackBar = null;
+        }
+        for (let ci = 0; ci < 4; ci++) {
+          if (rig.cars[ci]) continue;
+          const assetId = ci === 0 ? 'env_train_loco' : 'env_train_coach';
+          const obj = modelRegistry.instantiateStaticObject(assetId, {
+            keepNativeAxis: true,
+            castShadow,
+            receiveShadow: true,
+          });
+          if (!obj) continue;
+          obj.scale.setScalar(0.94);
+          obj.rotation.order = 'YXZ';
+          attachCarLights(obj, ci, rig);
+          csmRig.setupObjectMaterials(obj);
+          scene.add(obj);
+          rig.cars[ci] = obj;
+        }
+      }
+      return;
+    }
+
+    // Fallback: single-bar ER-9P train while articulated assets finish streaming
+    if (modelRegistry.hasLoaded('env_electric_train')) {
+      for (const loopId of ALL_RAIL_LOOP_IDS) {
+        const rig = trainRigs[loopId];
+        if (rig.cars[0] || rig.fallbackBar) continue;
+        const obj = modelRegistry.instantiateStaticObject('env_electric_train', {
+          keepNativeAxis: true,
+          castShadow,
+          receiveShadow: true,
+        });
+        if (!obj) continue;
+        obj.scale.setScalar(0.72);
+        obj.rotation.order = 'YXZ';
+        csmRig.setupObjectMaterials(obj);
+        scene.add(obj);
+        rig.fallbackBar = obj;
+      }
+    }
   };
 
   const onAssetLoaded = (assetId: string): void => {
     if (assetId === 'env_train_track') {
       mountTracksCorridor();
     }
-    if (assetId === 'env_electric_train') {
-      mountElectricTrain();
+    if (
+      assetId === 'env_train_loco' ||
+      assetId === 'env_train_coach' ||
+      assetId === 'env_electric_train'
+    ) {
+      tryMountArticulatedTrains();
     }
     mountWeaponOnArmoryRack(assetId);
 
@@ -386,7 +763,7 @@ export function createCustomWorldController(
     }
   };
 
-  // Eagerly check already-cached custom assets (important if preloaded before renderer init)
+  // Eagerly check already-cached custom assets
   for (const id of modelRegistry.getCustomAssetIds()) {
     if (modelRegistry.hasLoaded(id)) {
       onAssetLoaded(id);
@@ -398,7 +775,11 @@ export function createCustomWorldController(
   // ---------------------------------------------------------------------------
 
   const updateFrame = (
-    train: TrainSimState | null | undefined,
+    trainsInput:
+      | readonly (TrainSimState | null | undefined)[]
+      | TrainSimState
+      | null
+      | undefined,
     worldTime: number,
     nightLightStrength: number,
     alpha: number,
@@ -408,13 +789,36 @@ export function createCustomWorldController(
     nightLights: NightCityLightSystem,
     reducedFlashing: boolean
   ): void => {
-    // Crossing beacon pulse when train approaches
-    const warning = Boolean(train?.crossingWarningActive);
-    const pulse = reducedFlashing ? 1.0 : Math.sin(worldTime * 11.5) >= 0 ? 1.0 : 0.15;
-    for (let i = 0; i < crossingLampMats.length; i++) {
-      const m = crossingLampMats[i];
-      const alt = i % 2 === 0 ? pulse : 1.15 - pulse;
-      m.emissiveIntensity = warning ? 0.3 + alt * 2.2 : 0.08;
+    _activeTrainsScratch.length = 0;
+    if (Array.isArray(trainsInput)) {
+      for (let i = 0; i < trainsInput.length; i++) {
+        const t = trainsInput[i];
+        if (t) _activeTrainsScratch.push(t);
+      }
+    } else if (trainsInput && typeof trainsInput === 'object' && 'loopId' in trainsInput) {
+      _activeTrainsScratch.push(trainsInput as TrainSimState);
+    }
+
+    // Animated Crossing Boom Barriers + Alternating Signal Beacons
+    evaluateCrossingStates(1 / 60, _activeTrainsScratch, _gateStatesScratch);
+    const pulse = reducedFlashing ? 1.0 : Math.sin(worldTime * 11.5) >= 0 ? 1.0 : 0.12;
+    for (let i = 0; i < crossingRigs.length; i++) {
+      const cr = crossingRigs[i];
+      const gate = _gateStatesScratch[i];
+      const closedFrac = gate ? gate.closure : 0;
+      const active = gate ? gate.active : false;
+      cr.lampMatA.emissiveIntensity = active ? 0.35 + pulse * 2.2 : 0.08;
+      cr.lampMatB.emissiveIntensity = active ? 0.35 + (1.12 - pulse) * 2.2 : 0.08;
+      const armRot = closedFrac * (Math.PI * 0.48);
+      for (let b = 0; b < cr.boomPivots.length; b++) {
+        cr.boomPivots[b].rotation.z = armRot;
+      }
+    }
+
+    // Station canopy lighting at dusk/night
+    const stLampEmissive = 0.25 + nightLightStrength * 1.45;
+    for (let i = 0; i < stationLampMats.length; i++) {
+      stationLampMats[i].emissiveIntensity = stLampEmissive;
     }
 
     // Tunnel sodium intensity & warm dynamic light near Kilpauk Tunnel
@@ -450,38 +854,62 @@ export function createCustomWorldController(
       gasBayRingMat.opacity = 0.34 + 0.16 * (0.5 + 0.5 * Math.sin(worldTime * 3.4));
     }
 
-    // Live ER-9P Electric Train Transform + Dynamic Headlights + LOD
-    if (train && trainObj) {
-      const ty = train.prevY + (train.y - train.prevY) * alpha;
-      const elev = getRailwayDeckElevation(ty);
-      const frontY = getRailwayDeckElevation(ty + train.direction * 220);
-      const backY = getRailwayDeckElevation(ty - train.direction * 220);
-      const slopePitch = Math.atan2(frontY - backY, 440);
+    // Live Articulated 4-Car Electric Trains (`east_express` & `west_suburban`)
+    for (let ti = 0; ti < _activeTrainsScratch.length; ti++) {
+      const tr = _activeTrainsScratch[ti];
+      const rig = trainRigs[tr.loopId];
+      if (!rig) continue;
 
-      trainObj.position.set(train.x, elev + 0.4, ty);
-      trainObj.rotation.set(-slopePitch, train.direction >= 0 ? 0 : Math.PI, 0);
-      if ((trainObj as THREE.LOD).isLOD) {
-        (trainObj as THREE.LOD).update(camera);
+      const dS = signedShortestArcDelta(tr.loopId, tr.prevS, tr.s);
+      const interpS = wrapLoopS(tr.loopId, tr.prevS + dS * alpha);
+      computeArticulatedCarPoses(tr.loopId, interpS, 1, _interpCarPoses);
+
+      const derailShake =
+        tr.derailedTimer > 0 ? Math.sin(worldTime * 28) * 0.14 : 0;
+
+      if (rig.cars[0]) {
+        for (let ci = 0; ci < 4; ci++) {
+          const carObj = rig.cars[ci];
+          if (!carObj) continue;
+          const pose = _interpCarPoses[ci];
+          carObj.position.set(
+            pose.x + (tr.derailedTimer > 0 ? (ci % 2 === 0 ? 7 : -7) : 0),
+            pose.y3 + 0.45,
+            pose.z
+          );
+          carObj.rotation.set(-pose.pitch, pose.yaw, derailShake);
+          if ((carObj as THREE.LOD).isLOD) {
+            (carObj as THREE.LOD).update(camera);
+          }
+        }
+      } else if (rig.fallbackBar) {
+        const pose = _interpCarPoses[1];
+        rig.fallbackBar.position.set(pose.x, pose.y3 + 0.45, pose.z);
+        rig.fallbackBar.rotation.set(-pose.pitch, pose.yaw, derailShake);
+        if ((rig.fallbackBar as THREE.LOD).isLOD) {
+          (rig.fallbackBar as THREE.LOD).update(camera);
+        }
       }
 
-      if (trainHeadlightMat) {
-        trainHeadlightMat.emissiveIntensity = train.headlightsOn ? 2.4 : 0.3;
-      }
-      if (trainTaillightMat) {
-        trainTaillightMat.emissiveIntensity = 1.4;
-      }
+      rig.headlightMat.emissiveIntensity = tr.headlightsOn ? 2.5 : 0.3;
+      rig.taillightMat.emissiveIntensity = 1.45;
+      rig.cabinGlowMat.emissiveIntensity = 0.25 + nightLightStrength * 1.15;
 
-      const dTrainSq = (focusX - train.x) ** 2 + (focusZ - ty) ** 2;
-      if (train.headlightsOn && dTrainSq < 1800 * 1800) {
-        const beamZ = ty + train.direction * 395;
+      const headPose = _interpCarPoses[0];
+      const dTrainSq = (focusX - headPose.x) ** 2 + (focusZ - headPose.z) ** 2;
+      if (tr.headlightsOn && dTrainSq < 2100 * 2100) {
+        const fwdX = Math.sin(headPose.yaw);
+        const fwdZ = Math.cos(headPose.yaw);
+        const beamX = headPose.x + fwdX * 195;
+        const beamZ = headPose.z + fwdZ * 195;
         nightLights.pushDynamicLight(
-          train.x,
-          getRailwayDeckElevation(beamZ) + 26,
+          beamX,
+          headPose.y3 + 26,
           beamZ,
           0xfff0c4,
-          620 * Math.max(0.4, nightLightStrength),
-          320,
-          75,
+          640 * Math.max(0.45, nightLightStrength),
+          340,
+          80,
           16,
           3.4,
           'headlight'
@@ -492,9 +920,12 @@ export function createCustomWorldController(
 
   const dispose = (): void => {
     scene.remove(rootGroup);
-    if (trainObj) {
-      scene.remove(trainObj);
-      trainObj = null;
+    for (const loopId of ALL_RAIL_LOOP_IDS) {
+      const rig = trainRigs[loopId];
+      for (const car of rig.cars) {
+        if (car) scene.remove(car);
+      }
+      if (rig.fallbackBar) scene.remove(rig.fallbackBar);
     }
   };
 

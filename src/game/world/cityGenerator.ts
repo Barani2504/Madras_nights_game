@@ -798,6 +798,7 @@ export function generateExpandedMadrasCity(
       const py = Math.round(rcy + side * (rhw + 130 + rng.range(10, 38)));
       const px = Math.round(rx + rng.range(-45, 45));
       if (getBaseTerrainHeight(px, py) < 5) continue;
+      if (overlapsReservedCustomZone(px - 24, py - 24, 48, 48, 24)) continue;
       if (overlapsAnyRoad(px - 22, py - 22, 44, 44, 14)) continue;
       if (overlapsAnyBuilding(px - 22, py - 22, 44, 44, 16)) continue;
       palmTrees.push({

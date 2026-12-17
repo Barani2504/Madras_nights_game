@@ -94,16 +94,58 @@ const PRESERVED_ATTACHMENT_NAMES = new Set([
   'driver_silhouette',
 ]);
 
-function normalizeGlbMaterials(root: THREE.Object3D): boolean {
+function sanitizeGeometryNormals(geometry: THREE.BufferGeometry): void {
+  const posAttr = geometry.attributes.position as THREE.BufferAttribute | undefined;
+  if (!posAttr) return;
+  let nrmAttr = geometry.attributes.normal as THREE.BufferAttribute | undefined;
+  if (!nrmAttr) {
+    geometry.computeVertexNormals();
+    nrmAttr = geometry.attributes.normal as THREE.BufferAttribute | undefined;
+    if (!nrmAttr) return;
+  }
+  const arr = nrmAttr.array as Float32Array | undefined;
+  if (!arr || typeof nrmAttr.getX !== 'function') return;
+  let repaired = false;
+  for (let i = 0; i < nrmAttr.count; i++) {
+    const x = nrmAttr.getX(i);
+    const y = nrmAttr.getY(i);
+    const z = nrmAttr.getZ(i);
+    const lenSq = x * x + y * y + z * z;
+    if (!Number.isFinite(lenSq) || lenSq < 1e-4) {
+      nrmAttr.setXYZ(i, 0, 1, 0);
+      repaired = true;
+    }
+  }
+  if (repaired) {
+    nrmAttr.needsUpdate = true;
+  }
+}
+
+export function normalizeGlbMaterials(root: THREE.Object3D, isSecondaryLod = false): boolean {
   let hasSkinned = false;
   root.traverse((obj) => {
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
       hasSkinned = true;
+      obj.frustumCulled = false;
     }
     if ((obj as THREE.Mesh).isMesh) {
       const mesh = obj as THREE.Mesh;
-      mesh.castShadow = true;
+      if (mesh.geometry) {
+        sanitizeGeometryNormals(mesh.geometry);
+      }
+      const lowerName = (mesh.name || '').toLowerCase();
+      const isMinorPart =
+        isSecondaryLod ||
+        lowerName.includes('glass') ||
+        lowerName.includes('windshield') ||
+        lowerName.includes('window') ||
+        lowerName.includes('interior') ||
+        lowerName.includes('siren') ||
+        lowerName.includes('headlight') ||
+        lowerName.includes('brakelight');
+      mesh.castShadow = !isMinorPart;
       mesh.receiveShadow = true;
+
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       for (const mat of mats) {
         if (!mat) continue;
@@ -113,6 +155,32 @@ function normalizeGlbMaterials(root: THREE.Object3D): boolean {
         if (std.normalMap) std.normalMap.colorSpace = THREE.NoColorSpace;
         if (std.roughnessMap) std.roughnessMap.colorSpace = THREE.NoColorSpace;
         if (std.metalnessMap) std.metalnessMap.colorSpace = THREE.NoColorSpace;
+
+        const mname = (std.name || '').toLowerCase();
+        const isGlass = /glass|window|windshield|visor/.test(mname);
+
+        const isMatteTrim = /interior|seat|roof_light_bar|frame|tyre|tire|rubber/.test(mname);
+
+        if (!std.metalnessMap && !std.roughnessMap && std.metalness >= 0.96 && std.roughness >= 0.96) {
+          const isMetal = /chrome|metal|steel|iron|silver|rim|brake|exhaust|alloy|rail|gun|blade|sword|dagger/.test(mname);
+          std.metalness = isMetal ? 0.78 : 0.08;
+          std.roughness = isMetal ? 0.34 : 0.68;
+        }
+
+        if (typeof std.roughness === 'number') {
+          const minR = isGlass ? 0.08 : isMatteTrim ? 0.55 : 0.10;
+          std.roughness = Math.max(minR, Number.isFinite(std.roughness) ? std.roughness : 0.45);
+        }
+        if (typeof std.metalness === 'number') {
+          const maxM = isMatteTrim ? 0.30 : 0.92;
+          std.metalness = Math.min(maxM, Math.max(0, Number.isFinite(std.metalness) ? std.metalness : 0.1));
+        }
+
+        if (std.transparent && !isGlass && !/lamp|light_glow|decal|logo/.test(mname) && (std.opacity >= 0.95 || isMatteTrim)) {
+          std.transparent = false;
+          std.opacity = 1.0;
+          std.depthWrite = true;
+        }
       }
     }
   });
@@ -276,7 +344,12 @@ export function extractVehicleGlbBindings(
         if (!sharedSirenRedMat) {
           const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
           cloned.emissive = new THREE.Color(0xff1e33);
-          cloned.emissiveIntensity = 1.2;
+          cloned.emissiveIntensity = 1.25;
+          cloned.roughness = Math.max(0.16, cloned.roughness ?? 0.22);
+          cloned.metalness = Math.min(0.4, cloned.metalness ?? 0.15);
+          cloned.transparent = false;
+          cloned.opacity = 1.0;
+          cloned.depthWrite = true;
           sharedSirenRedMat = cloned;
           sirenRedMats.push(cloned);
         }
@@ -285,7 +358,12 @@ export function extractVehicleGlbBindings(
         if (!sharedSirenBlueMat) {
           const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
           cloned.emissive = new THREE.Color(0x1e88ff);
-          cloned.emissiveIntensity = 1.2;
+          cloned.emissiveIntensity = 1.25;
+          cloned.roughness = Math.max(0.16, cloned.roughness ?? 0.22);
+          cloned.metalness = Math.min(0.4, cloned.metalness ?? 0.15);
+          cloned.transparent = false;
+          cloned.opacity = 1.0;
+          cloned.depthWrite = true;
           sharedSirenBlueMat = cloned;
           sirenBlueMats.push(cloned);
         }
@@ -294,14 +372,14 @@ export function extractVehicleGlbBindings(
         if (!sharedGlassMat) {
           sharedGlassMat = new THREE.MeshPhysicalMaterial({
             color: 0x0f1f2c,
-            roughness: 0.06,
-            metalness: 0.08,
+            roughness: 0.08,
+            metalness: 0.10,
             clearcoat: 1.0,
-            clearcoatRoughness: 0.04,
+            clearcoatRoughness: 0.06,
             transparent: true,
-            opacity: 0.36,
-            reflectivity: 0.95,
-            envMapIntensity: 2.0,
+            opacity: 0.38,
+            reflectivity: 0.92,
+            envMapIntensity: 1.65,
             depthWrite: false,
           });
           glassMats.push(sharedGlassMat);
@@ -319,17 +397,37 @@ export function extractVehicleGlbBindings(
         const nextMats = mats.map((m, mIdx) => {
           const std = m as THREE.MeshStandardMaterial;
           const mName = (std.name || '').toLowerCase();
+          if (mName.includes('glass') || mName.includes('window')) {
+            return m;
+          }
+          const isOpaqueTrim =
+            mName.includes('interior') ||
+            mName.includes('roof_light_bar') ||
+            mName.includes('seat') ||
+            mName.includes('frame');
           const isPrimaryPaint =
             mName.includes('body_paint') ||
             mName.includes('carpaint') ||
+            mName === 'body' ||
+            mName === 'main_color' ||
             (mIdx === 0 &&
+              !isOpaqueTrim &&
               !mName.includes('chrome') &&
               !mName.includes('dark') &&
               !mName.includes('siren') &&
-              !mName.includes('secondary'));
+              !mName.includes('secondary') &&
+              !mName.includes('tyre') &&
+              !mName.includes('tire') &&
+              !mName.includes('rubber'));
           if (isPrimaryPaint || std.map) {
             let phys = upgradedChassisByUuid.get(std.uuid);
             if (!phys) {
+              const safeRoughness = isOpaqueTrim
+                ? Math.max(0.45, Number.isFinite(std.roughness) ? std.roughness : 0.72)
+                : Math.max(0.10, Number.isFinite(std.roughness) ? std.roughness : 0.30);
+              const safeMetalness = isOpaqueTrim
+                ? Math.min(0.35, Math.max(0, Number.isFinite(std.metalness) ? std.metalness : 0.14))
+                : Math.min(0.88, Math.max(0, Number.isFinite(std.metalness) ? std.metalness : 0.24));
               phys = new THREE.MeshPhysicalMaterial({
                 name: std.name,
                 color: std.color ? std.color.clone() : new THREE.Color(0xd8d2c6),
@@ -337,18 +435,22 @@ export function extractVehicleGlbBindings(
                 normalMap: std.normalMap ?? null,
                 roughnessMap: std.roughnessMap ?? null,
                 metalnessMap: std.metalnessMap ?? null,
-                emissive: std.emissive ? std.emissive.clone() : new THREE.Color(0x000000),
-                emissiveMap: std.emissiveMap ?? null,
-                emissiveIntensity: std.emissiveIntensity ?? 1.0,
-                roughness: std.roughness ?? 0.32,
-                metalness: std.metalness ?? 0.24,
-                clearcoat: isPrimaryPaint ? 0.72 : 0.35,
-                clearcoatRoughness: 0.14,
-                envMapIntensity: 0.95,
+                emissive: isOpaqueTrim
+                  ? new THREE.Color(0x000000)
+                  : std.emissive
+                    ? std.emissive.clone()
+                    : new THREE.Color(0x000000),
+                emissiveMap: isOpaqueTrim ? null : std.emissiveMap ?? null,
+                emissiveIntensity: isOpaqueTrim ? 0 : std.emissiveIntensity ?? 1.0,
+                roughness: safeRoughness,
+                metalness: safeMetalness,
+                clearcoat: isPrimaryPaint ? 0.78 : isOpaqueTrim ? 0.0 : 0.32,
+                clearcoatRoughness: 0.12,
+                envMapIntensity: isOpaqueTrim ? 0.55 : 0.95,
                 side: std.side,
                 alphaTest: std.alphaTest,
-                transparent: std.transparent,
-                opacity: std.opacity,
+                transparent: isOpaqueTrim ? false : std.transparent,
+                opacity: isOpaqueTrim ? 1.0 : std.opacity,
               });
               upgradedChassisByUuid.set(std.uuid, phys);
               if (isPrimaryPaint) {
@@ -668,7 +770,7 @@ export const BUNDLED_CHARACTER_VARIANTS: readonly {
     id: 'char_boss_maharaja',
     url: '/models/variants/char_boss_maharaja_lod0.glb',
     lod1Url: '/models/variants/char_boss_maharaja_lod1.glb',
-    scale: 14.3,
+    scale: 13.5,
     lodDistances: [0, 320, 680],
   },
 ];
@@ -716,13 +818,15 @@ export type RigHotSwapTarget = {
   customAssetId?: string;
 };
 
-const FIXED_LIVERY_VEHICLE_IDS = new Set([
+export const FIXED_LIVERY_VEHICLE_IDS = new Set([
   'vehicle_padmini',
   'vehicle_bajaj_auto',
   'vehicle_police_jeep',
   'vehicle_mtc_bus',
   'vehicle_swat_van',
   'vehicle_speedboat',
+  'veh_police_cruiser',
+  'veh_police_harley',
 ]);
 
 export class ModelRegistry {
@@ -771,9 +875,9 @@ export class ModelRegistry {
     }
   ): void {
     const canonicalId = normalizeAssetId(assetId);
-    const isSkinned = normalizeGlbMaterials(lod0);
-    if (options?.lod1) normalizeGlbMaterials(options.lod1);
-    if (options?.lod2) normalizeGlbMaterials(options.lod2);
+    const isSkinned = normalizeGlbMaterials(lod0, false);
+    if (options?.lod1) normalizeGlbMaterials(options.lod1, true);
+    if (options?.lod2) normalizeGlbMaterials(options.lod2, true);
     this.cache.set(canonicalId, {
       lod0,
       lod1: options?.lod1 ?? null,
@@ -1065,7 +1169,8 @@ export class ModelRegistry {
    */
   private async loadSingleGlb(
     url: string,
-    scale?: number
+    scale?: number,
+    isSecondaryLod = false
   ): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[]; isSkinned: boolean } | null> {
     try {
       const gltf = await this.loader.loadAsync(this.resolveAssetUrl(url));
@@ -1073,7 +1178,7 @@ export class ModelRegistry {
       if (scale && scale !== 1) {
         root.scale.setScalar(scale);
       }
-      const isSkinned = normalizeGlbMaterials(root);
+      const isSkinned = normalizeGlbMaterials(root, isSecondaryLod);
       return { scene: root, animations: gltf.animations ?? [], isSkinned };
     } catch {
       return null;
@@ -1094,19 +1199,21 @@ export class ModelRegistry {
       return false;
     }
 
-    const lod0 = await this.loadSingleGlb(entry.url, entry.scale);
+    const lod0 = await this.loadSingleGlb(entry.url, entry.scale, false);
     if (!lod0) {
       this.failedIds.add(canonicalId);
       return false;
     }
 
-    const lod1 = entry.lod1Url ? await this.loadSingleGlb(entry.lod1Url, entry.scale) : null;
-    const lod2 = entry.lod2Url ? await this.loadSingleGlb(entry.lod2Url, entry.scale) : null;
+    const lod1 = entry.lod1Url ? await this.loadSingleGlb(entry.lod1Url, entry.scale, true) : null;
+    const lod2 = entry.lod2Url ? await this.loadSingleGlb(entry.lod2Url, entry.scale, true) : null;
 
     const defaultLodDist: [number, number, number] =
       entry.category === 'landmark' || entry.category === 'building' || entry.category === 'infrastructure' || entry.category === 'railway'
-        ? [0, 950, 2200]
-        : [0, 380, 820];
+        ? [0, 820, 1900]
+        : entry.category === 'vehicle'
+          ? [0, 260, 620]
+          : [0, 320, 740];
 
     this.cache.set(canonicalId, {
       lod0: lod0.scene,
@@ -1122,8 +1229,8 @@ export class ModelRegistry {
   }
 
   /**
-   * Loads custom user-contributed GLBs from `models/custom_manifest.json` in parallel batches
-   * without altering the strict 16-entry canonical manifest returned by `getManifest()`.
+   * Loads custom user-contributed GLBs from `models/custom_manifest.json` in throttled batches
+   * so gameplay and mobile frames remain responsive while assets stream in.
    */
   public async loadCustomManifestFromUrl(
     customManifestUrl = './models/custom_manifest.json'
@@ -1146,13 +1253,15 @@ export class ModelRegistry {
       entries.sort((a, b) => priority(a.category) - priority(b.category));
 
       let loadedCount = 0;
-      const BATCH_SIZE = 6;
+      const BATCH_SIZE = 3;
       for (let i = 0; i < entries.length; i += BATCH_SIZE) {
         const slice = entries.slice(i, i + BATCH_SIZE);
         const results = await Promise.all(slice.map((e) => this.preloadAsset(e.id)));
         for (const ok of results) {
           if (ok) loadedCount++;
         }
+        // Yield briefly to avoid starving the 60fps main render loop while decoding GLBs
+        await new Promise<void>((resolve) => setTimeout(resolve, 12));
       }
       return loadedCount;
     } catch {
@@ -1194,7 +1303,7 @@ export class ModelRegistry {
             this.failedIds.add(variant.id);
             continue;
           }
-          const lod1 = await this.loadSingleGlb(variant.lod1Url, variant.scale);
+          const lod1 = await this.loadSingleGlb(variant.lod1Url, variant.scale, true);
           this.cache.set(variant.id, {
             lod0: lod0.scene,
             lod1: lod1?.scene ?? null,

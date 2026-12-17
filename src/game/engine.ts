@@ -82,8 +82,12 @@ import { isNavigableRiverWater, isWaterBlockedForLand } from './world/terrainHei
 import { WantedSystem } from './systems/wantedSystem';
 import {
   createInitialTrainState,
+  createWestSuburbanTrainState,
+  fastSkipTrainToNextStation,
+  findNearestBoardableTrainCar,
   resolveTrainCollisions,
   stepTrainSimulation,
+  type TrainDriveControls,
   type TrainSimState,
 } from './systems/trainSimulation';
 import { GAS_STATION_SERVICE_BAY } from './world/madrasCustomWorld';
@@ -202,6 +206,8 @@ export class MarinaEngine {
     dodgeCooldown: 0,
     dodgeDirX: 1,
     dodgeDirY: 0,
+    trainMode: 'none',
+    boardedTrainId: null,
   };
 
   private readonly cam: CameraState = {
@@ -266,6 +272,13 @@ export class MarinaEngine {
   private emergencyDispatchCooldown = 0;
   private gasStationToastCooldown = 0;
   private readonly train: TrainSimState = createInitialTrainState();
+  private readonly secondaryTrain: TrainSimState = createWestSuburbanTrainState();
+  private readonly trainsPair: [TrainSimState, TrainSimState] = [this.train, this.secondaryTrain];
+  private readonly trainDriveControlsScratch: TrainDriveControls = {
+    throttle: 0,
+    emergencyBrake: false,
+    hornPressed: false,
+  };
   private readonly hidingSpots: HidingSpot[];
 
   private readonly boundResize: () => void;
@@ -331,12 +344,17 @@ export class MarinaEngine {
         onToggleMap: () => this.callbacks.onToggleMap(),
         onCycleRadio: () => this.cycleRadio(),
         onHorn: () => {
-          if (this.player.vehicleId !== null) {
+          if (this.player.trainMode === 'driver') {
+            this.audio.playTrainHorn({ x: this.player.x, y: this.player.y });
+            this.spawnBurst(this.player.x, this.player.y, '#ffd166', 6, 85);
+          } else if (this.player.vehicleId !== null) {
             this.audio.playHorn();
             this.spawnBurst(this.player.x, this.player.y, '#ffd166', 5, 70);
           }
         },
         onInteractOrVehicle: () => this.handleInteractOrVehicle(),
+        onBoardTrainPassenger: () => this.handleTrainPassengerInteract(),
+        onTrainFastSkip: () => this.handleTrainFastSkip(),
         onCycleWeapon: (dir) => {
           const list = this.save.unlockedWeapons;
           if (list.length <= 1) return;
@@ -488,6 +506,7 @@ export class MarinaEngine {
   }
 
   public respawnAtGarage(): void {
+    this.clearTrainBoarding();
     const garage = LANDMARKS.gears_garage;
     this.teleportPlayer(garage.x, garage.y);
     this.snapCamera(garage.x, garage.y);
@@ -511,6 +530,7 @@ export class MarinaEngine {
   }
 
   public respawnAtHospital(): void {
+    this.clearTrainBoarding();
     const hospital = LANDMARKS.marina_hospital ?? LANDMARKS.gears_garage;
     const spot = this.collision.findSafeSpotNear(hospital.x, hospital.y + 40);
     this.teleportPlayer(spot.x, spot.y);
@@ -538,6 +558,7 @@ export class MarinaEngine {
   }
 
   public respawnAtPoliceStation(): void {
+    this.clearTrainBoarding();
     const depot = LANDMARKS.police_depot ?? LANDMARKS.gears_garage;
     const spot = this.collision.findSafeSpotNear(depot.x, depot.y + 40);
     this.teleportPlayer(spot.x, spot.y);
@@ -830,6 +851,7 @@ export class MarinaEngine {
 
   public startMission(mission: MissionData): void {
     this.activeInterior = null;
+    this.clearTrainBoarding();
     this.wanted.reset();
     this.spikeStrips.length = 0;
     this.bullets.length = 0;
@@ -887,6 +909,7 @@ export class MarinaEngine {
 
   public retryMissionFromCheckpoint(): boolean {
     if (!this.missionRunner.hasCheckpointRetry()) return false;
+    this.clearTrainBoarding();
     this.wanted.reset();
     this.spikeStrips.length = 0;
     this.bullets.length = 0;
@@ -924,6 +947,7 @@ export class MarinaEngine {
   }
 
   public startFreeRoam(): void {
+    this.clearTrainBoarding();
     this.missionRunner.clear();
     this.timeOfDay = 'night';
     this.environment.setMissionTimeLock(null);
@@ -1180,6 +1204,7 @@ export class MarinaEngine {
     this.spawner.updateAmbientTrafficAndPedestrians(dt, this.cam, this.vehicles, this.npcs);
     this.envState = this.environment.update(dt * 0.2, this.settings);
     stepTrainSimulation(dt, this.train, this.envState.nightLightStrength);
+    stepTrainSimulation(dt, this.secondaryTrain, this.envState.nightLightStrength);
     this.updateRain(dt);
     this.updateEffects(dt);
   }
@@ -1330,23 +1355,68 @@ export class MarinaEngine {
         smartTrafficEnabled: simQ.smartTrafficEnabled,
         searchZone,
         rainIntensity: this.envState.rainDensity,
+        trains: this.trainsPair,
       }
     );
     if (!this.activeInterior) {
-      stepTrainSimulation(dt, this.train, this.envState.nightLightStrength, {
-        onTrainHorn: (hx, hy) => {
-          this.audio.playHorn({ x: hx, y: hy });
-        },
-      });
-      resolveTrainCollisions(this.train, this.vehicles, this.player, {
-        onCrashImpact: (cx, cy, isPlayer, dmg) => {
-          this.audio.playCrash(1.0, { x: cx, y: cy });
-          this.spawnBurst(cx, cy, '#ffd166', 10, 120, 'spark');
-          if (isPlayer) {
-            this.cam.shake = Math.max(this.cam.shake, Math.min(18, 8 + dmg * 0.4));
-          }
-        },
-      });
+      const drive = this.input.getDriveInput();
+      for (let i = 0; i < this.trainsPair.length; i++) {
+        const tr = this.trainsPair[i];
+        const isDriven =
+          tr.playerMode === 'driver' &&
+          this.player.trainMode === 'driver' &&
+          this.player.boardedTrainId === tr.id;
+        let ctrl: TrainDriveControls | undefined;
+        if (isDriven) {
+          this.trainDriveControlsScratch.throttle = drive.throttle;
+          this.trainDriveControlsScratch.emergencyBrake = drive.handbrake;
+          this.trainDriveControlsScratch.hornPressed = this.input.isHeld('h');
+          ctrl = this.trainDriveControlsScratch;
+        }
+        stepTrainSimulation(
+          dt,
+          tr,
+          this.envState.nightLightStrength,
+          {
+            onTrainHorn: (hx, hy) => {
+              this.audio.playTrainHorn({ x: hx, y: hy });
+            },
+            onStationArrive: (_sx, _sy, name) => {
+              if (
+                this.player.trainMode &&
+                this.player.trainMode !== 'none' &&
+                this.player.boardedTrainId === tr.id &&
+                name
+              ) {
+                this.showToast(`${tr.lineName} · Stopped at ${name}`);
+              }
+            },
+            onTrainDerail: (derailedTrain) => {
+              this.audio.playExplosion({ x: derailedTrain.x, y: derailedTrain.y });
+              this.spawnBurst(derailedTrain.x, derailedTrain.y, '#ff6b4a', 24, 210, 'spark');
+              this.cam.shake = Math.max(this.cam.shake, 24);
+              if (this.player.boardedTrainId === derailedTrain.id) {
+                this.exitTrain(true);
+                this.combat.damagePlayer(this.player, this.cam, 18, combatHooks);
+                this.showToast('TRAIN DERAILED ON CURVE! Slow down before tight bends!');
+              }
+            },
+          },
+          ctrl
+        );
+        resolveTrainCollisions(tr, this.vehicles, this.player, {
+          onCrashImpact: (cx, cy, isPlayer, dmg) => {
+            const spd = Math.abs(tr.speedS);
+            if (spd > 28 || isPlayer) {
+              this.audio.playCrash(Math.min(1, spd / 420 + 0.35), { x: cx, y: cy });
+              this.spawnBurst(cx, cy, '#ffd166', 10, 120, 'spark');
+            }
+            if (isPlayer) {
+              this.cam.shake = Math.max(this.cam.shake, Math.min(18, 8 + dmg * 0.4));
+            }
+          },
+        });
+      }
 
       // Functional Anna Salai Gas Station & Service Bay (slowly repairs & restores punctured tyres)
       if (this.player.vehicleId !== null) {
@@ -1471,6 +1541,7 @@ export class MarinaEngine {
         onSirenChirp: () => this.audio.playSirenChirp(),
         onHeatCleared: () => this.showToast('Wanted Level Cleared · Evaded Police'),
         onPlayerBusted: () => {
+          this.clearTrainBoarding();
           this.audio.playWastedSting();
           this.input.clearHeld();
           this.mode = 'PAUSED';
@@ -1658,6 +1729,22 @@ export class MarinaEngine {
       }
     }
 
+    if (this.player.trainMode && this.player.trainMode !== 'none') {
+      const tr = this.getBoardedTrain();
+      if (!tr) {
+        this.clearTrainBoarding();
+      } else {
+        const car = tr.cars[Math.min(tr.boardedCarIndex, tr.cars.length - 1)] ?? tr.cars[0];
+        this.player.x = car.x;
+        this.player.y = car.z;
+        this.player.angle = Math.PI * 0.5 - car.yaw;
+        this.player.vx = Math.sin(car.yaw) * tr.speedS;
+        this.player.vy = Math.cos(car.yaw) * tr.speedS;
+        this.player.isAiming = false;
+        return;
+      }
+    }
+
     const rawMove = this.input.getMoveVector();
     const camYaw = this.renderer.getCameraYaw?.() ?? 0;
     const move = cameraRelativeMove(rawMove.x, rawMove.y, camYaw);
@@ -1812,6 +1899,11 @@ export class MarinaEngine {
       return;
     }
 
+    if (this.player.trainMode && this.player.trainMode !== 'none') {
+      this.exitTrain();
+      return;
+    }
+
     let closest: VehicleEntity | null = null;
     let bestDist = Infinity;
     for (const v of this.vehicles) {
@@ -1821,6 +1913,20 @@ export class MarinaEngine {
         bestDist = d;
         closest = v;
       }
+    }
+    const trainMatch = findNearestBoardableTrainCar(this.player.x, this.player.y, this.trainsPair);
+    if (trainMatch && (!closest || trainMatch.dist <= bestDist)) {
+      const tr = trainMatch.train;
+      tr.playerMode = 'driver';
+      tr.boardedCarIndex = 0;
+      this.player.trainMode = 'driver';
+      this.player.boardedTrainId = tr.id;
+      this.player.isAiming = false;
+      this.audio.playTrainHorn({ x: tr.x, y: tr.y });
+      this.audio.playPickup();
+      this.showToast(`Driving ${tr.lineName} Cab · W/S Throttle · SPACE E-Brake · H Horn`);
+      this.emitHud();
+      return;
     }
     if (closest) {
       const wasTraffic = closest.isTraffic;
@@ -1859,6 +1965,92 @@ export class MarinaEngine {
         }
       }
       this.missionRunner.notifyEnteredVehicle(closest.kind, this.player, this.save, missionHooks);
+      this.emitHud();
+    }
+  }
+
+  private getBoardedTrain(): TrainSimState | null {
+    if (!this.player.trainMode || this.player.trainMode === 'none') return null;
+    for (let i = 0; i < this.trainsPair.length; i++) {
+      if (this.trainsPair[i].id === this.player.boardedTrainId) {
+        return this.trainsPair[i];
+      }
+    }
+    return null;
+  }
+
+  private clearTrainBoarding(): void {
+    this.player.trainMode = 'none';
+    this.player.boardedTrainId = null;
+    for (let i = 0; i < this.trainsPair.length; i++) {
+      this.trainsPair[i].playerMode = 'none';
+      this.trainsPair[i].boardedCarIndex = 0;
+    }
+  }
+
+  private exitTrain(derailed = false): void {
+    const tr = this.getBoardedTrain();
+    const car = tr
+      ? (tr.cars[Math.min(tr.boardedCarIndex, tr.cars.length - 1)] ?? tr.cars[0])
+      : null;
+    if (car) {
+      const cosY = Math.cos(car.yaw);
+      const sinY = Math.sin(car.yaw);
+      const rightX = car.x + cosY * 72;
+      const rightY = car.z - sinY * 72;
+      const leftX = car.x - cosY * 72;
+      const leftY = car.z + sinY * 72;
+      const candX = !this.collision.isBlockedForFoot(rightX, rightY, 12) ? rightX : leftX;
+      const candY = !this.collision.isBlockedForFoot(rightX, rightY, 12) ? rightY : leftY;
+      const spot = this.collision.findSafeSpotNear(candX, candY);
+      this.teleportPlayer(spot.x, spot.y);
+      this.player.angle = Math.PI * 0.5 - car.yaw;
+      this.player.prevAngle = this.player.angle;
+    }
+    this.clearTrainBoarding();
+    this.player.vehicleInteractTimer = 0.25;
+    if (!derailed) {
+      this.showToast('Disembarked Madras Suburban Train');
+    }
+    this.emitHud();
+  }
+
+  private handleTrainPassengerInteract(): boolean {
+    if (this.activeInterior || this.player.vehicleId !== null) return false;
+    if (this.player.trainMode && this.player.trainMode !== 'none') {
+      this.exitTrain();
+      return true;
+    }
+    const match = findNearestBoardableTrainCar(this.player.x, this.player.y, this.trainsPair);
+    if (!match) return false;
+    const tr = match.train;
+    const carIdx = match.isLocomotive ? Math.min(1, tr.cars.length - 1) : match.carIndex;
+    tr.playerMode = 'passenger';
+    tr.boardedCarIndex = carIdx;
+    this.player.trainMode = 'passenger';
+    this.player.boardedTrainId = tr.id;
+    this.player.isAiming = false;
+    this.audio.playPickup();
+    this.showToast(`Boarded ${tr.lineName} Coach · [SPACE] Skip to Next Station`);
+    this.emitHud();
+    return true;
+  }
+
+  private handleTrainFastSkip(): void {
+    if (this.player.trainMode !== 'passenger') return;
+    const tr = this.getBoardedTrain();
+    if (!tr) return;
+    const arrived = fastSkipTrainToNextStation(tr, this.player, {
+      onStationArrive: (sx, sy, name) => {
+        this.audio.playTrainHorn({ x: sx, y: sy });
+        this.audio.playPickup();
+        if (name) {
+          this.showToast(`Arrived at ${name}`);
+        }
+      },
+    });
+    if (arrived) {
+      this.snapCamera(this.player.x, this.player.y);
       this.emitHud();
     }
   }
@@ -2134,6 +2326,7 @@ export class MarinaEngine {
         this.save.cash += amt;
       },
       onPlayerWasted: () => {
+        this.clearTrainBoarding();
         this.input.clearHeld();
         this.mode = 'PAUSED';
         if (this.missionRunner.activeMission) {
@@ -2417,6 +2610,7 @@ export class MarinaEngine {
       hidingSpots: this.hidingSpots,
       playerHidden: this.wanted.playerHidden,
       train: this.train,
+      secondaryTrain: this.secondaryTrain,
       benchmarkPose: this.benchmarkPose,
     };
   }
@@ -2456,12 +2650,25 @@ export class MarinaEngine {
           : `Press F · Enter ${nearShop.name}`;
       }
     }
+    const boardedTrain = this.getBoardedTrain();
+    if (!nearbyPrompt && boardedTrain) {
+      nearbyPrompt =
+        this.player.trainMode === 'driver'
+          ? 'W/S Throttle/Reverse · SPACE E-Brake · H Horn · V Camera · F Exit Cab'
+          : 'SPACE Skip to Next Station · V Camera · E / F Exit Train';
+    }
     if (!nearbyPrompt && this.player.vehicleId === null) {
+      const nearTrain = findNearestBoardableTrainCar(this.player.x, this.player.y, this.trainsPair);
       const nearVeh = this.vehicles.find((v) => {
         const limit = VEHICLE_SPECS[v.kind].isBoat ? 120 : 76;
         return Math.hypot(v.x - this.player.x, v.y - this.player.y) < limit;
       });
-      if (nearVeh) {
+      const nearVehDist = nearVeh
+        ? Math.hypot(nearVeh.x - this.player.x, nearVeh.y - this.player.y)
+        : Infinity;
+      if (nearTrain && nearTrain.dist <= nearVehDist) {
+        nearbyPrompt = `Press E to Board ${nearTrain.train.lineName} · Press F to Drive Locomotive`;
+      } else if (nearVeh) {
         const action = VEHICLE_SPECS[nearVeh.kind].isBoat ? 'board' : 'drive';
         nearbyPrompt = `Press F to ${action} ${VEHICLE_SPECS[nearVeh.kind].name}`;
       }
@@ -2650,6 +2857,24 @@ export class MarinaEngine {
       musicIntensity: this.audio.getMusicIntensity(),
       gamepadConnected: this.input.gamepadConnected,
       autosavePulse: this.autosavePulse,
+      trainStatus: boardedTrain
+        ? {
+            mode: this.player.trainMode === 'driver' ? 'driver' : 'passenger',
+            lineName: boardedTrain.lineName,
+            speedKmh: worldSpeedToKmh(Math.abs(boardedTrain.speedS)),
+            stationName: boardedTrain.currentStationName,
+            nextStationName: boardedTrain.nextStationName,
+            nextStationCode: boardedTrain.nextStationCode,
+            overspeed: boardedTrain.overspeedWarning,
+            derailed: boardedTrain.derailedTimer > 0,
+            stoppedAtStation: boardedTrain.stationStoppedAt,
+          }
+        : null,
+      trainsMini: this.trainsPair.map((tr) => ({
+        id: tr.id,
+        colorHex: tr.colorHex,
+        cars: tr.cars.map((c) => ({ x: c.x, y: c.z, yaw: c.yaw })),
+      })),
     });
   }
 

@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { FullScreenQuad, Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { getAccessiblePalette } from '../accessibility';
 import type { CharacterSpriteVariant } from '../assets/palette';
 import { RenderWorldState, lerp, lerpAngle, normalizeAngle } from '../simTypes';
 import type { HidingSpot } from '../systems/hidingPlaces';
+import type { TrainSimState } from '../systems/trainSimulation';
 import type { BuildingRect, KaiOutfitId, VehicleKind, WeaponId } from '../types';
 import {
   BAY_EAST_X,
@@ -49,6 +49,7 @@ import {
   updateMadrasCityAmbient,
 } from './cityBuilder';
 import {
+  detectMobileDevice,
   QualityPresetSpec,
   RenderDebugStats,
   resolveQualityPreset,
@@ -287,6 +288,10 @@ export class ThreeRenderer implements Renderer {
   private stage5Pass: Stage5FilmicCameraPass | null = null;
   private stage5Loading = false;
   private lastSceneDepthTex: THREE.DepthTexture | null = null;
+  private sceneRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private sceneDepthTex: THREE.DepthTexture | null = null;
+  private sceneBlitMat: THREE.ShaderMaterial | null = null;
+  private sceneBlitQuad: FullScreenQuad | null = null;
   private readonly stage2AoScratch = createStage2AoScratch();
   private readonly stage2SsrScratch = createStage2SsrScratch();
   private readonly stage3VolScratch = createStage3VolumetricScratch();
@@ -385,6 +390,10 @@ export class ThreeRenderer implements Renderer {
   private readonly entityLodCounters = createEntityLodCounters();
   private renderFrameIndex = 0;
   private unsubscribeModelLoad: (() => void) | null = null;
+  private readonly trainsTupleScratch: [
+    TrainSimState | null | undefined,
+    TrainSimState | null | undefined,
+  ] = [null, null];
 
   private readonly waypointGroup = new THREE.Group();
   private readonly waypointBeamMat: THREE.MeshBasicMaterial;
@@ -438,12 +447,16 @@ export class ThreeRenderer implements Renderer {
   private cameraInitialized = false;
   private prevMode: RenderWorldState['mode'] | null = null;
   private lastRenderTime = 0;
+  private isMobileDevice = false;
+  private autoLagFrameStreak = 0;
+  private autoLagThrottled = false;
 
   constructor(canvas: HTMLCanvasElement, width: number, height: number, dpr: number) {
     this.isSoftwareGl = detectSoftwareWebGL();
+    this.isMobileDevice = detectMobileDevice();
     this.baseDpr = Math.max(1, dpr);
     const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
-    this.activeQuality = resolveQualityPreset('auto', this.isSoftwareGl, hwCores);
+    this.activeQuality = resolveQualityPreset('auto', this.isSoftwareGl, hwCores, undefined, this.isMobileDevice);
     this.viewW = Math.max(320, Math.floor(width));
     this.viewH = Math.max(240, Math.floor(height));
 
@@ -503,7 +516,6 @@ export class ThreeRenderer implements Renderer {
     );
     // Non-blocking manifest load (offline-safe: skips entries with available: false -> zero 404 spam)
     void this.modelRegistry.loadManifestFromUrl('./models/manifest.json');
-    void this.modelRegistry.loadCustomManifestFromUrl('./models/custom_manifest.json');
 
     // Physical Atmospheric Scattering Sky + Monsoon Cloud Deck + Night Stars & Moon
     this.skyAtmosphere = new SkyAtmosphere();
@@ -715,34 +727,89 @@ export class ThreeRenderer implements Renderer {
         const pr = Math.min(dpr, this.activeQuality.pixelRatioCap);
         const rtW = Math.max(64, Math.floor(this.viewW * pr));
         const rtH = Math.max(64, Math.floor(this.viewH * pr));
-        const depthTex = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
-        depthTex.format = THREE.DepthFormat;
-        depthTex.minFilter = THREE.NearestFilter;
-        depthTex.magFilter = THREE.NearestFilter;
-        const hdrTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+        // Dedicated scene render target + DepthTexture, completely isolated from EffectComposer's
+        // ping-pong targets so post-FX passes sampling scene depth NEVER form a WebGL2 feedback loop.
+        const sceneDepthTex = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
+        sceneDepthTex.format = THREE.DepthFormat;
+        sceneDepthTex.minFilter = THREE.NearestFilter;
+        sceneDepthTex.magFilter = THREE.NearestFilter;
+        const sceneRT = new THREE.WebGLRenderTarget(rtW, rtH, {
           type: THREE.HalfFloatType,
           depthBuffer: true,
-          depthTexture: depthTex,
+          depthTexture: sceneDepthTex,
+        });
+        this.sceneDepthTex = sceneDepthTex;
+        this.sceneRenderTarget = sceneRT;
+
+        const hdrTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+          type: THREE.HalfFloatType,
+          depthBuffer: false,
+          stencilBuffer: false,
         });
         const composer = new EffectComposer(this.renderer, hdrTarget);
-        // Three.js WebGLRenderTarget.clone() copies depthTexture by reference; assign an
-        // independent DepthTexture to renderTarget2 so sampling readBuffer.depthTexture
-        // while rendering into writeBuffer never forms a WebGL2 framebuffer feedback loop.
-        const depthTex2 = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
-        depthTex2.format = THREE.DepthFormat;
-        depthTex2.minFilter = THREE.NearestFilter;
-        depthTex2.magFilter = THREE.NearestFilter;
-        composer.renderTarget2.depthTexture = depthTex2;
         composer.setPixelRatio(pr);
         composer.setSize(this.viewW, this.viewH);
-        this.syncComposerDepthSizes(composer, rtW, rtH);
-        const renderPass = new RenderPass(this.scene, this.camera);
-        const origRenderPassRender = renderPass.render.bind(renderPass);
-        renderPass.render = (renderer, writeBuffer, readBuffer, deltaTime, maskActive) => {
-          origRenderPassRender(renderer, writeBuffer, readBuffer, deltaTime, maskActive);
-          this.lastSceneDepthTex = readBuffer.depthTexture ?? null;
-        };
-        composer.addPass(renderPass);
+
+        const sceneBlitMat = new THREE.ShaderMaterial({
+          glslVersion: THREE.GLSL3,
+          uniforms: { tDiffuse: { value: null } },
+          vertexShader: /* glsl */ `
+            out vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = vec4(position.xy, 0.0, 1.0);
+            }
+          `,
+          fragmentShader: /* glsl */ `
+            precision highp float;
+            uniform sampler2D tDiffuse;
+            in vec2 vUv;
+            out vec4 fragColor;
+            void main() {
+              vec4 c = texture(tDiffuse, vUv);
+              if (any(isnan(c.rgb)) || any(isinf(c.rgb))) {
+                c.rgb = vec3(0.03, 0.05, 0.09);
+              }
+              c.rgb = clamp(c.rgb, vec3(0.0), vec3(18.0));
+              c.a = clamp(isnan(c.a) || isinf(c.a) ? 1.0 : c.a, 0.0, 1.0);
+              fragColor = c;
+            }
+          `,
+          depthTest: false,
+          depthWrite: false,
+        });
+        const sceneBlitQuad = new FullScreenQuad(sceneBlitMat);
+        this.sceneBlitMat = sceneBlitMat;
+        this.sceneBlitQuad = sceneBlitQuad;
+
+        class IsolatedSceneCapturePass extends Pass {
+          public override needsSwap = true;
+          public override clear = false;
+          public constructor(private readonly owner: ThreeRenderer) {
+            super();
+          }
+          public override render(
+            renderer: THREE.WebGLRenderer,
+            writeBuffer: THREE.WebGLRenderTarget
+          ): void {
+            const rt = this.owner.sceneRenderTarget;
+            const dTex = this.owner.sceneDepthTex;
+            const blitMat = this.owner.sceneBlitMat;
+            const blitQuad = this.owner.sceneBlitQuad;
+            if (!rt || !blitMat || !blitQuad) return;
+            const prevAutoClear = renderer.autoClear;
+            renderer.autoClear = true;
+            renderer.setRenderTarget(rt);
+            renderer.clear();
+            renderer.render(this.owner.scene, this.owner.camera);
+            this.owner.lastSceneDepthTex = dTex;
+            blitMat.uniforms.tDiffuse.value = rt.texture;
+            renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+            blitQuad.render(renderer);
+            renderer.autoClear = prevAutoClear;
+          }
+        }
+        composer.addPass(new IsolatedSceneCapturePass(this));
         const bloom = new UnrealBloomPass(
           new THREE.Vector2(this.viewW, this.viewH),
           0.18, // calibrated HDR bloom strength (preserves lamp color saturation)
@@ -800,19 +867,6 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
-  private syncComposerDepthSizes(composer: EffectComposer, effW: number, effH: number): void {
-    const rt1 = composer.renderTarget1;
-    const rt2 = composer.renderTarget2;
-    if (rt1?.depthTexture?.image) {
-      rt1.depthTexture.image.width = effW;
-      rt1.depthTexture.image.height = effH;
-    }
-    if (rt2?.depthTexture?.image) {
-      rt2.depthTexture.image.width = effW;
-      rt2.depthTexture.image.height = effH;
-    }
-  }
-
   private ensureStage2PostFxLoaded(): void {
     if (this.isSoftwareGl || !this.composer || this.stage2Pass || this.stage2Loading) return;
     this.stage2Loading = true;
@@ -822,8 +876,13 @@ export class ThreeRenderer implements Renderer {
         const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
         const effW = Math.max(64, Math.floor(this.viewW * pr));
         const effH = Math.max(64, Math.floor(this.viewH * pr));
-        const pass = mod.createStage2ScreenSpacePass(this.camera, effW, effH);
-        // Insert immediately after RenderPass (index 0) and BEFORE UnrealBloomPass
+        const pass = mod.createStage2ScreenSpacePass(
+          this.camera,
+          effW,
+          effH,
+          () => this.lastSceneDepthTex
+        );
+        // Insert immediately after IsolatedSceneCapturePass (index 0) and BEFORE UnrealBloomPass
         this.composer.insertPass(pass, 1);
         this.stage2Pass = pass;
       })
@@ -945,13 +1004,15 @@ export class ThreeRenderer implements Renderer {
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(this.viewW, this.viewH, false);
     if (this.composer) {
+      const effW = Math.max(64, Math.floor(this.viewW * pr));
+      const effH = Math.max(64, Math.floor(this.viewH * pr));
+      if (this.sceneDepthTex?.image) {
+        this.sceneDepthTex.image.width = effW;
+        this.sceneDepthTex.image.height = effH;
+      }
+      this.sceneRenderTarget?.setSize(effW, effH);
       this.composer.setPixelRatio(pr);
       this.composer.setSize(this.viewW, this.viewH);
-      this.syncComposerDepthSizes(
-        this.composer,
-        Math.max(64, Math.floor(this.viewW * pr)),
-        Math.max(64, Math.floor(this.viewH * pr))
-      );
     }
     if (this.bloomPass) {
       this.bloomPass.resolution.set(this.viewW, this.viewH);
@@ -1462,7 +1523,10 @@ export class ThreeRenderer implements Renderer {
 
     const prevShadowsEnabled = this.renderer.shadowMap.enabled;
     const hwCores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? 4 : 4;
-    this.activeQuality = resolveQualityPreset(req, this.isSoftwareGl, hwCores, fx);
+    this.isMobileDevice = detectMobileDevice();
+    this.activeQuality = resolveQualityPreset(req, this.isSoftwareGl, hwCores, fx, this.isMobileDevice);
+    this.autoLagFrameStreak = 0;
+    this.autoLagThrottled = false;
 
     const pr = Math.min(this.baseDpr, this.activeQuality.pixelRatioCap);
     this.renderer.setPixelRatio(pr);
@@ -1509,12 +1573,16 @@ export class ThreeRenderer implements Renderer {
     }
 
     if (this.composer) {
+      const effW = Math.max(64, Math.floor(this.viewW * pr));
+      const effH = Math.max(64, Math.floor(this.viewH * pr));
+      if (this.sceneDepthTex?.image) {
+        this.sceneDepthTex.image.width = effW;
+        this.sceneDepthTex.image.height = effH;
+      }
+      this.sceneRenderTarget?.setSize(effW, effH);
       this.composer.setPixelRatio(pr);
-      this.syncComposerDepthSizes(
-        this.composer,
-        Math.max(64, Math.floor(this.viewW * pr)),
-        Math.max(64, Math.floor(this.viewH * pr))
-      );
+      this.composer.setSize(this.viewW, this.viewH);
+      this.postFx?.resize(this.viewW, this.viewH, pr);
     }
     if (this.madrasCity) {
       this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
@@ -2705,7 +2773,13 @@ export class ThreeRenderer implements Renderer {
         rig.sirenBlueMat.emissive.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x000000);
         rig.sirenBlueMat.emissiveIntensity = blueOn ? 1.42 : 0;
 
-        if (activeSiren && distSq < 760 * 760) {
+        if (
+          activeSiren &&
+          distSq < 760 * 760 &&
+          Number.isFinite(vx) &&
+          Number.isFinite(vy) &&
+          Number.isFinite(elev)
+        ) {
           this.nightLights.pushDynamicLight(
             vx,
             elev + 29,
@@ -2729,7 +2803,7 @@ export class ThreeRenderer implements Renderer {
         playerVehVy = v.vy;
 
         // Real headlight illumination pool on the wet road ahead of the player's car at night!
-        if (hlOn && !spec.isBoat) {
+        if (hlOn && !spec.isBoat && Number.isFinite(vx) && Number.isFinite(vy)) {
           const hlX = vx + Math.cos(vAngle) * 76;
           const hlZ = vy + Math.sin(vAngle) * 76;
           this.nightLights.pushDynamicLight(
@@ -2966,7 +3040,8 @@ export class ThreeRenderer implements Renderer {
     for (let i = sniperIdx; i < this.sniperBeamPool.length; i++) this.sniperBeamPool[i].visible = false;
 
     // 4. Sync Articulated 3D Player Character (Kai)
-    if (state.mode !== 'TITLE_DEMO' && state.player.vehicleId === null) {
+    const onTrain = Boolean(state.player.trainMode && state.player.trainMode !== 'none');
+    if (state.mode !== 'TITLE_DEMO' && state.player.vehicleId === null && !onTrain) {
       const p = state.player;
       const pAngle = lerpAngle(p.prevAngle, p.angle, t);
       const outfit = (state.playerOutfit ?? 'kai') as CharacterSpriteVariant;
@@ -3104,8 +3179,10 @@ export class ThreeRenderer implements Renderer {
       this.lighthouseRig.beamMat.opacity = 0.18 * env.nightLightStrength;
       this.lighthouseRig.beamPivot.visible = env.nightLightStrength > 0.15;
     }
+    this.trainsTupleScratch[0] = state.train;
+    this.trainsTupleScratch[1] = state.secondaryTrain;
     this.customWorld?.updateFrame(
-      state.train,
+      this.trainsTupleScratch,
       state.worldTime,
       env.nightLightStrength,
       t,
@@ -3520,34 +3597,42 @@ export class ThreeRenderer implements Renderer {
         this.postFx?.update(state.worldTime, playerVehSpeedRatio, reducedFlashing);
         this.composer.render();
 
-        // Sample a tiny 16x16 downsample every 6 frames for 16-bin histogram Eye Adaptation
+        // Adaptive frame-time guard in Auto mode: prevent sustained frame-rate collapse on slower GPUs
         if (
-          this.eyeAdaptTarget &&
-          this.eyeAdaptMat &&
-          this.eyeAdaptQuad &&
-          (this.renderFrameIndex % 6 === 0)
+          this.appliedQualityId === 'auto' &&
+          !this.autoLagThrottled &&
+          this.renderFrameIndex > 120
         ) {
-          const srcTex = this.composer.readBuffer?.texture;
-          if (srcTex) {
-            const prevTarget = this.renderer.getRenderTarget();
-            this.eyeAdaptMat.uniforms.tDiffuse.value = srcTex;
-            this.renderer.setRenderTarget(this.eyeAdaptTarget);
-            this.eyeAdaptQuad.render(this.renderer);
-            this.renderer.readRenderTargetPixels(
-              this.eyeAdaptTarget,
-              0,
-              0,
-              16,
-              16,
-              this.eyeAdaptReadback
-            );
-            this.renderer.setRenderTarget(prevTarget);
-            this.eyeAdaptation.ingestRgba8Grid(
-              this.eyeAdaptReadback,
-              16,
-              16,
-              this.lastSkyTargetExposure
-            );
+          if (this.smoothFrameMs > 38) {
+            this.autoLagFrameStreak++;
+            if (this.autoLagFrameStreak > 45) {
+              this.autoLagThrottled = true;
+              const downPr = Math.min(this.baseDpr, 1.0);
+              this.renderer.setPixelRatio(downPr);
+              this.activeQuality = {
+                ...this.activeQuality,
+                pixelRatioCap: Math.min(this.activeQuality.pixelRatioCap, 1.0),
+                softShadowsEnabled: false,
+                ssaoEnabled: false,
+                ssrEnabled: false,
+                volumetricFogEnabled: false,
+                godRaysEnabled: false,
+                taaEnabled: false,
+                dofEnabled: false,
+                motionBlurEnabled: false,
+              };
+              const effW = Math.max(64, Math.floor(this.viewW * downPr));
+              const effH = Math.max(64, Math.floor(this.viewH * downPr));
+              if (this.sceneDepthTex?.image) {
+                this.sceneDepthTex.image.width = effW;
+                this.sceneDepthTex.image.height = effH;
+              }
+              this.sceneRenderTarget?.setSize(effW, effH);
+              this.composer.setPixelRatio(downPr);
+              this.composer.setSize(this.viewW, this.viewH);
+            }
+          } else {
+            this.autoLagFrameStreak = Math.max(0, this.autoLagFrameStreak - 1);
           }
         }
         return;
@@ -3601,16 +3686,14 @@ export class ThreeRenderer implements Renderer {
       (0.00016 + (1 - dayClarity) * 0.00016) +
       humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
 
-    // Histogram-based Eye Adaptation with sane [0.68..1.14] bounds
+    // Analytical Eye Adaptation (zero synchronous readRenderTargetPixels GPU stall)
     this.lastSkyTargetExposure = skyState.exposure;
-    if (!this.composer || this.isSoftwareGl || !this.eyeAdaptTarget) {
-      this.eyeAdaptation.ingestAnalytical(
-        skyState.solar.daylight,
-        env.wetness,
-        this.lastActiveLightCount,
-        skyState.exposure
-      );
-    }
+    this.eyeAdaptation.ingestAnalytical(
+      skyState.solar.daylight,
+      env.wetness,
+      this.lastActiveLightCount,
+      skyState.exposure
+    );
     this.renderer.toneMappingExposure = this.eyeAdaptation.step(dt);
 
     const focusX =
@@ -3788,7 +3871,21 @@ export class ThreeRenderer implements Renderer {
     }
 
     // Active PLAYING mode — Stage 2 Readable Third-Person Chase Camera
-    const inVehicle = state.player.vehicleId !== null;
+    const inTrain = Boolean(state.player.trainMode && state.player.trainMode !== 'none');
+    const inVehicle = state.player.vehicleId !== null || inTrain;
+    const boardedTrain = inTrain
+      ? state.secondaryTrain && state.player.boardedTrainId === state.secondaryTrain.id
+        ? state.secondaryTrain
+        : state.train
+      : null;
+    const boardedCar = boardedTrain
+      ? (boardedTrain.cars[boardedTrain.boardedCarIndex] ?? boardedTrain.cars[0])
+      : null;
+    const camVehAngle = boardedCar ? Math.PI * 0.5 - boardedCar.yaw : playerVehAngle;
+    const camVehSpeedRatio = boardedTrain
+      ? Math.min(1, Math.abs(boardedTrain.speedS) / 520)
+      : playerVehSpeedRatio;
+    const camVehElev = boardedCar ? boardedCar.y3 + 22 : playerVehElev;
     const preset: ViceCameraPreset = state.settings.cameraPreset ?? 'chase_close';
     const jumpedFar = Math.hypot(this.currentTarget.x - px, this.currentTarget.z - py) > 650;
     const snappedThisFrame =
@@ -3825,11 +3922,11 @@ export class ThreeRenderer implements Renderer {
     if (inVehicle) {
       const speed = Math.hypot(playerVehVx, playerVehVy);
       const forwardDot =
-        playerVehVx * Math.cos(playerVehAngle) + playerVehVy * Math.sin(playerVehAngle);
-      let desiredCarYaw = playerVehAngle;
-      if (speed > 45 && forwardDot > 20) {
+        playerVehVx * Math.cos(camVehAngle) + playerVehVy * Math.sin(camVehAngle);
+      let desiredCarYaw = camVehAngle;
+      if (!inTrain && speed > 45 && forwardDot > 20) {
         const velAngle = Math.atan2(playerVehVy, playerVehVx);
-        desiredCarYaw = lerpAngle(playerVehAngle, velAngle, 0.35);
+        desiredCarYaw = lerpAngle(camVehAngle, velAngle, 0.35);
       }
 
       if (this.userOrbitHoldTimer <= 0 && speed > 18) {
@@ -3839,7 +3936,7 @@ export class ThreeRenderer implements Renderer {
 
       const targetYaw = normalizeAngle(desiredCarYaw + this.userOrbitOffset);
       this.cameraYaw = this.cameraInitialized
-        ? dampAngle(this.cameraYaw, targetYaw, 7.2, dt)
+        ? dampAngle(this.cameraYaw, targetYaw, inTrain ? 5.6 : 7.2, dt)
         : targetYaw;
     } else {
       if (Math.abs(this.userOrbitOffset) > 1e-4) {
@@ -3869,7 +3966,7 @@ export class ThreeRenderer implements Renderer {
     this.prevCameraYaw = this.cameraYaw;
 
     const activeInterior = state.activeInterior;
-    const anchorElev = activeInterior ? 0 : inVehicle ? playerVehElev : getGroundHeight(px, py);
+    const anchorElev = activeInterior ? 0 : inVehicle ? camVehElev : getGroundHeight(px, py);
 
     // Gather nearby vehicle & tall static prop occluders into zero-GC scratch pools
     _activeVehOccluders.length = 0;
@@ -3961,7 +4058,7 @@ export class ThreeRenderer implements Renderer {
         anchorElevation: anchorElev,
         yaw: this.cameraYaw,
         inVehicle,
-        speedRatio: inVehicle ? playerVehSpeedRatio : Math.min(1, footSpeed / 210),
+        speedRatio: inVehicle ? camVehSpeedRatio : Math.min(1, footSpeed / 210),
         preset,
         pitchOffset: this.userPitchOffset,
         shoulderOffset: effectiveShoulderWu,
@@ -3970,6 +4067,13 @@ export class ThreeRenderer implements Renderer {
       },
       _chasePose
     );
+
+    if (inTrain && !activeInterior) {
+      const trainBoomScale = 2.05;
+      pose.eyeX = px + (pose.eyeX - px) * trainBoomScale;
+      pose.eyeZ = py + (pose.eyeZ - py) * trainBoomScale;
+      pose.eyeY = anchorElev + Math.max(46, (pose.eyeY - anchorElev) * 1.65);
+    }
 
     // Movement look-ahead vector so the view anticipates player travel direction
     const moveVx = inVehicle ? playerVehVx : state.player.vx;
@@ -4242,6 +4346,10 @@ export class ThreeRenderer implements Renderer {
       this.stage2Pass?.dispose();
       this.stage3Pass?.dispose();
       this.stage5Pass?.dispose();
+      this.sceneRenderTarget?.dispose();
+      this.sceneDepthTex?.dispose();
+      this.sceneBlitMat?.dispose();
+      this.sceneBlitQuad?.dispose();
       this.eyeAdaptTarget?.dispose();
       this.eyeAdaptMat?.dispose();
       this.eyeAdaptQuad?.dispose();

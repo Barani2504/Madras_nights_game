@@ -5,6 +5,7 @@ import { DebugOverlay } from './components/DebugOverlay';
 import { GameHud } from './components/GameHud';
 import { LoadingScreen } from './components/LoadingScreen';
 import { PauseModal, PauseTab } from './components/PauseModal';
+import { OfflineIndicator } from './components/PWAInstallModal';
 import {
   FinaleOverlay,
   MissionPassedOverlay,
@@ -668,7 +669,7 @@ export default function App() {
   }, [debugOpen]);
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#060d14]">
+    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#060d14]">
       {/* Isolated Full-Viewport 60fps 3D WebGL Canvas Container */}
       <div className="absolute inset-0">
         <canvas ref={canvasRef} className="block w-full h-full cursor-crosshair" />
@@ -881,6 +882,9 @@ export default function App() {
           onExit={() => setBenchOpen(false)}
         />
       )}
+
+      {/* Non-intrusive offline connectivity badge when PWA runs offline */}
+      <OfflineIndicator />
     </div>
   );
 }

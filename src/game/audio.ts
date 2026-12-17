@@ -745,6 +745,19 @@ export class MarinaAudio {
     this.toneAt(530, 530, 'sawtooth', 0.16, 0.12, now + 0.18, out.node);
   }
 
+  public playTrainHorn(pos?: AudioPosition): void {
+    if (!this.ctx || !this.masterGain || this.muted) return;
+    const out = this.createSpatialOut(pos, 1450);
+    if (!out) return;
+    const now = this.ctx.currentTime;
+    // Authentic dual-tone Indian Railways EMU / WDM-2 air-horn blast
+    this.toneAt(277.18, 274.0, 'sawtooth', 0.42, 0.16, now, out.node);
+    this.toneAt(349.23, 346.0, 'sawtooth', 0.42, 0.14, now, out.node);
+    this.toneAt(554.37, 550.0, 'triangle', 0.42, 0.08, now, out.node);
+    this.toneAt(277.18, 274.0, 'sawtooth', 0.55, 0.17, now + 0.52, out.node);
+    this.toneAt(349.23, 346.0, 'sawtooth', 0.55, 0.15, now + 0.52, out.node);
+  }
+
   public playSirenChirp(pos?: AudioPosition): void {
     if (this.playOggBuffer('sfx_siren', 0.5, pos)) return;
     this.tone(620, 1080, 'sine', 0.22, 0.11, pos);

@@ -540,10 +540,35 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           )}
 
+          {/* Compact Mobile Vehicle / Train Speed Chip (visible on < md phones) */}
+          {(hud.trainStatus || hud.inVehicle) && (
+            <div className="md:hidden flex items-center gap-2 rounded-md bg-[#070b12]/88 border border-cyan-400/35 px-2.5 py-1 text-right">
+              {hud.trainStatus ? (
+                <>
+                  <span className="text-[10px] font-mono-num uppercase text-sky-300">
+                    {hud.trainStatus.nextStationCode}
+                  </span>
+                  <span className="font-mono-num text-sm font-bold text-white tabular-nums">
+                    {hud.trainStatus.speedKmh} km/h
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className="text-[10px] font-mono-num uppercase text-amber-300 max-w-[96px] truncate">
+                    {hud.vehicleName}
+                  </span>
+                  <span className="font-mono-num text-sm font-bold text-white tabular-nums">
+                    {hud.vehicleSpeedKmh} km/h
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
           {/* Compact Modern Vitals & Active Weapon (on foot) */}
           {!hud.inVehicle && (
             <div className="flex flex-col items-end gap-1.5">
-              <div className="flex flex-wrap justify-end items-center gap-1 max-w-xs pointer-events-auto rounded-lg bg-[#070b12]/78 border border-white/10 p-1">
+              <div className="hidden sm:flex flex-wrap justify-end items-center gap-1 max-w-xs pointer-events-auto rounded-lg bg-[#070b12]/78 border border-white/10 p-1">
                 {hud.unlockedWeapons.map((wid, idx) => {
                   const active = hud.weapon === wid;
                   return (
@@ -563,7 +588,7 @@ export const GameHud: React.FC<GameHudProps> = ({
                 })}
               </div>
 
-              <div className="flex items-center gap-2 text-[11px] font-mono-num text-slate-400 pr-0.5">
+              <div className="hidden sm:flex items-center gap-2 text-[11px] font-mono-num text-slate-400 pr-0.5">
                 <span>Roll [{dodgeKeyLabel}]</span>
                 <div className="w-16 h-1.5 rounded-full bg-white/15 overflow-hidden">
                   <div
@@ -618,9 +643,58 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
         </div>
 
-        {/* Bottom-Right: Animated 1987 Car Cockpit Cluster when driving OR Clean Status Readout on foot */}
+        {/* Bottom-Right: Madras Railways Console / Car Cockpit Cluster / Status Readout */}
         <div className="hidden md:flex flex-col items-end justify-end min-w-[256px] text-right">
-          {hud.inVehicle ? (
+          {hud.trainStatus ? (
+            <div
+              className={`rounded-lg bg-[#070d16]/90 border px-4 py-3 min-w-[268px] space-y-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.6)] ${
+                hud.trainStatus.overspeed || hud.trainStatus.derailed
+                  ? 'border-rose-500/80'
+                  : 'border-sky-400/45'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[10px] font-mono-num uppercase tracking-wider text-sky-300 font-semibold">
+                  {hud.trainStatus.mode === 'driver' ? 'LOCOMOTIVE CAB' : 'PASSENGER COACH'}
+                </span>
+                <span className="text-[11px] font-mono-num text-amber-300 font-bold">
+                  {hud.trainStatus.nextStationCode}
+                </span>
+              </div>
+              <div className="font-display text-sm uppercase tracking-wide text-white truncate">
+                {hud.trainStatus.lineName}
+              </div>
+              <div className="flex items-baseline justify-between gap-3 pt-0.5 border-t border-white/10">
+                <div className="text-left">
+                  <div className="text-[10px] uppercase tracking-wider text-slate-400">
+                    {hud.trainStatus.stationName ? 'At Platform' : 'Next Station'}
+                  </div>
+                  <div className="text-xs font-medium text-emerald-300 truncate max-w-[165px]">
+                    {hud.trainStatus.stationName ?? hud.trainStatus.nextStationName}
+                  </div>
+                </div>
+                <div className="font-mono-num text-2xl font-bold tabular-nums text-white">
+                  {hud.trainStatus.speedKmh}
+                  <span className="text-[10px] font-normal text-slate-400 ml-1">km/h</span>
+                </div>
+              </div>
+              {hud.trainStatus.overspeed && (
+                <div className="text-[10px] font-mono-num font-bold uppercase tracking-wider text-rose-300 bg-rose-950/80 border border-rose-500/50 px-2 py-0.5 text-center">
+                  OVERSPEED — CURVE AHEAD!
+                </div>
+              )}
+              {hud.trainStatus.derailed && (
+                <div className="text-[10px] font-mono-num font-bold uppercase tracking-wider text-rose-200 bg-rose-950 border border-rose-400 px-2 py-0.5 text-center">
+                  DERAILED
+                </div>
+              )}
+              <div className="text-[10px] text-slate-400 pt-0.5">
+                {hud.trainStatus.mode === 'driver'
+                  ? 'W/S Throttle · SPACE E-Brake · H Horn · F Exit'
+                  : 'SPACE Skip Next Station · E / F Exit'}
+              </div>
+            </div>
+          ) : hud.inVehicle ? (
             <VehicleClusterHud
               hud={hud}
               reducedMotion={settings?.screenShake === false}

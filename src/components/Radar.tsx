@@ -8,6 +8,11 @@ import {
   getCooumCenterY,
   getCooumHalfWidth,
 } from '../game/world/terrainHeight';
+import {
+  ALL_RAIL_LOOP_IDS,
+  RAIL_LOOPS,
+  RAIL_STATIONS,
+} from '../game/world/madrasRailNetwork';
 import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../game/worldData';
 
 interface RadarProps {
@@ -202,6 +207,74 @@ export const Radar: React.FC<RadarProps> = ({ hud, palette }) => {
                   strokeWidth="0.7"
                 />
               ))}
+
+              {/* Madras Suburban Railway Twin Closed Loops */}
+              {ALL_RAIL_LOOP_IDS.map((lid) => {
+                const lp = RAIL_LOOPS[lid];
+                return (
+                  <rect
+                    key={lp.id}
+                    x={cx + (lp.minX - hud.playerX) * scale}
+                    y={cy + (lp.minZ - hud.playerY) * scale}
+                    width={(lp.maxX - lp.minX) * scale}
+                    height={(lp.maxZ - lp.minZ) * scale}
+                    rx={lp.cornerRadius * scale}
+                    ry={lp.cornerRadius * scale}
+                    fill="none"
+                    stroke={lp.colorHex}
+                    strokeOpacity="0.72"
+                    strokeWidth="1.7"
+                    strokeDasharray="3 1.5"
+                  />
+                );
+              })}
+
+              {/* Railway Station Badges */}
+              {RAIL_STATIONS.map((st) => {
+                const sx = cx + (st.platformX - hud.playerX) * scale;
+                const sy = cy + (st.platformZ - hud.playerY) * scale;
+                const color = RAIL_LOOPS[st.loopId].colorHex;
+                return (
+                  <g key={st.id}>
+                    <rect
+                      x={sx - 3.2}
+                      y={sy - 3.2}
+                      width="6.4"
+                      height="6.4"
+                      rx="1"
+                      fill="#07111a"
+                      stroke={color}
+                      strokeWidth="1"
+                    />
+                    <circle cx={sx} cy={sy} r="1.4" fill={color} />
+                  </g>
+                );
+              })}
+
+              {/* Live Moving 4-Car Suburban Trains */}
+              {hud.trainsMini?.map((tr) =>
+                tr.cars.map((car, ci) => {
+                  const rx = cx + (car.x - hud.playerX) * scale;
+                  const ry = cy + (car.y - hud.playerY) * scale;
+                  const deg = (-car.yaw * 180) / Math.PI;
+                  const carLen = Math.max(4.5, 220 * scale);
+                  const carWid = Math.max(2.6, 52 * scale);
+                  return (
+                    <rect
+                      key={`${tr.id}-${ci}`}
+                      x={rx - carWid * 0.5}
+                      y={ry - carLen * 0.5}
+                      width={carWid}
+                      height={carLen}
+                      rx="1"
+                      transform={`rotate(${deg} ${rx} ${ry})`}
+                      fill={ci === 0 ? '#ffffff' : tr.colorHex}
+                      stroke="#04101a"
+                      strokeWidth="0.6"
+                    />
+                  );
+                })
+              )}
             </g>
 
             {/* GTA V-style Last-Known-Position Police Search Perimeter Ring */}

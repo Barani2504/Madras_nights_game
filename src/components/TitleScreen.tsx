@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Compass, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { PWAInstallButton } from './PWAInstallModal';
 import { t } from '../game/i18n';
 import {
   LocaleId,
@@ -79,7 +80,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   const activeMeta = saveSlots.find((s) => s.slotId === activeSlotId && !s.isEmpty);
 
   return (
-    <div className="fixed inset-0 z-20 flex flex-col justify-between p-8 md:p-14 bg-gradient-to-r from-[#05080f]/92 via-[#05080f]/48 to-transparent">
+    <div className="fixed inset-0 z-20 flex flex-col justify-between p-4 sm:p-8 md:p-14 bg-gradient-to-r from-[#05080f]/92 via-[#05080f]/48 to-transparent overflow-y-auto">
       {/* Top quiet utility row */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3 text-xs tracking-[0.24em] text-slate-300/80 uppercase font-medium">
@@ -159,14 +160,16 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <HardDrive className="w-4 h-4 text-slate-400" />
             <span>Save Slots</span>
           </button>
+
+          <PWAInstallButton />
         </div>
       </div>
 
       {/* Bottom control hints + live renderer diagnostic line */}
       <div className="space-y-1.5 pt-4 border-t border-white/10">
-        <div className="flex flex-wrap items-center justify-between gap-4 text-xs text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-4 text-[11px] sm:text-xs text-slate-400">
           <div className="font-mono-num">
-            WASD Move · Mouse / Q·E Look · F Enter Car · V Camera · Tab Weapon Wheel · F3 Telemetry
+            WASD / Touch Stick Move · Drag Screen Look · F / USE Enter Car · V Camera · Tab Wheel
           </div>
           <div className="font-medium text-amber-300/95 tracking-wide">
             {t(locale, 'title.pressEnter')}

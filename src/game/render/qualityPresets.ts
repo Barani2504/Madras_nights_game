@@ -392,11 +392,22 @@ export const QUALITY_PRESET_SPECS: Record<Exclude<QualityPreset, 'auto'>, Qualit
   },
 };
 
+export function detectMobileDevice(): boolean {
+  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const uaMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const coarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const narrowViewport = window.innerWidth > 0 && window.innerWidth <= 900;
+  return uaMobile || (coarsePointer && narrowViewport) || (coarsePointer && (navigator.maxTouchPoints ?? 0) > 0);
+}
+
 export function resolveQualityPreset(
   requested: QualityPreset | undefined,
   isSoftwareGl: boolean,
   hardwareConcurrency = 4,
-  overrides?: GraphicsEffectToggles
+  overrides?: GraphicsEffectToggles,
+  isMobile = false
 ): QualityPresetSpec {
   if (isSoftwareGl) {
     return {
@@ -462,9 +473,77 @@ export function resolveQualityPreset(
 
   let base: QualityPresetSpec;
   if (!requested || requested === 'auto') {
-    const autoTier: Exclude<QualityPreset, 'auto'> =
-      hardwareConcurrency >= 8 ? 'high' : hardwareConcurrency >= 4 ? 'medium' : 'low';
-    base = QUALITY_PRESET_SPECS[autoTier];
+    if (isMobile) {
+      // Mobile GPUs (Mali/Adreno/Apple mobile) cannot sustain desktop 3x2048 PCSS + SSR + VolFog + DoF at 60fps.
+      // Use a fast mobile profile that keeps crisp PBR lighting, 3D models, and smooth frame pacing.
+      base = {
+        ...QUALITY_PRESET_SPECS.low,
+        id: 'low',
+        label: 'Mobile Auto',
+        pixelRatioCap: 1.25,
+        shadowsEnabled: false,
+        shadowMapSize: 0,
+        cascadedShadowsEnabled: false,
+        csmCascades: 0,
+        softShadowsEnabled: false,
+        nightCityLightsEnabled: hardwareConcurrency >= 6,
+        irradianceProbesEnabled: true,
+        ssaoEnabled: false,
+        ssaoResolutionScale: 0,
+        ssaoSteps: 0,
+        ssrEnabled: false,
+        ssrResolutionScale: 0,
+        ssrSteps: 0,
+        volumetricFogEnabled: false,
+        godRaysEnabled: false,
+        volumetricResolutionScale: 0,
+        godRaySteps: 0,
+        windFoliageEnabled: true,
+        interiorParallaxEnabled: false,
+        surfaceMicroDetailEnabled: false,
+        worldDecalsEnabled: false,
+        maxStaticDecals: 0,
+        maxDynamicDecals: 0,
+        taaEnabled: false,
+        motionBlurEnabled: false,
+        motionBlurSamples: 0,
+        dofEnabled: false,
+        dofSamples: 0,
+        colorLutEnabled: false,
+        bloomEnabled: hardwareConcurrency >= 6,
+        bloomStrengthScale: 0.48,
+        dynamicSkyIbl: false,
+        chunkLoadRadius: 1,
+        terrainSegmentsPerChunk: 12,
+        slopePitchRollEnabled: true,
+        entityLodScale: 0.72,
+        vehicleDamageVisualsEnabled: true,
+        seatedDriversEnabled: true,
+        modularBuildingDetailEnabled: false,
+        chunkHlodRadius: 1,
+        streetPropsDensity: 0.3,
+        terrainDetailNormalsEnabled: false,
+        textureMemoryBudgetMb: 72,
+        cloudShadowsEnabled: false,
+        rainSplashesEnabled: false,
+        maxRainSplashes: 0,
+        coastalMistEnabled: false,
+        lightningBoltsEnabled: true,
+        maxAmbientPedestrians: 28,
+        maxAmbientTraffic: 16,
+        socialSchedulesEnabled: true,
+        smartTrafficEnabled: true,
+        emergencyRespondersEnabled: true,
+        cameraOcclusionFadeEnabled: false,
+        footIkEnabled: false,
+        layeredCharAnimEnabled: true,
+        drawCallBudget: 360,
+      };
+    } else {
+      const autoTier: Exclude<QualityPreset, 'auto'> =
+        hardwareConcurrency >= 8 ? 'high' : hardwareConcurrency >= 4 ? 'medium' : 'low';
+      base = QUALITY_PRESET_SPECS[autoTier];
+    }
   } else {
     base = QUALITY_PRESET_SPECS[requested] ?? QUALITY_PRESET_SPECS.medium;
   }

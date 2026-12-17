@@ -4,7 +4,7 @@ import type { Stage2AoParams, Stage2SsrParams } from './stage2Params';
 import { computeFrameJitterR2, getSharedBlueNoiseTexture } from './postFxUtils';
 
 const FULLSCREEN_VERT = /* glsl */ `
-  varying vec2 vUv;
+  out vec2 vUv;
   void main() {
     vUv = uv;
     gl_Position = vec4(position.xy, 0.0, 1.0);
@@ -30,7 +30,8 @@ const GTAO_FRAG = /* glsl */ `
   uniform float uSteps;
   uniform float uFadeStart;
   uniform float uFadeEnd;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -44,10 +45,10 @@ const GTAO_FRAG = /* glsl */ `
   }
 
   vec3 reconstructNormal(vec2 uv, vec3 centerPos, vec2 texel) {
-    float dR = texture2D(tDepth, uv + vec2(texel.x, 0.0)).r;
-    float dL = texture2D(tDepth, uv - vec2(texel.x, 0.0)).r;
-    float dU = texture2D(tDepth, uv + vec2(0.0, texel.y)).r;
-    float dD = texture2D(tDepth, uv - vec2(0.0, texel.y)).r;
+    float dR = textureLod(tDepth, uv + vec2(texel.x, 0.0), 0.0).r;
+    float dL = textureLod(tDepth, uv - vec2(texel.x, 0.0), 0.0).r;
+    float dU = textureLod(tDepth, uv + vec2(0.0, texel.y), 0.0).r;
+    float dD = textureLod(tDepth, uv - vec2(0.0, texel.y), 0.0).r;
     vec3 pR = viewPosFromDepth(uv + vec2(texel.x, 0.0), dR);
     vec3 pL = viewPosFromDepth(uv - vec2(texel.x, 0.0), dL);
     vec3 pU = viewPosFromDepth(uv + vec2(0.0, texel.y), dU);
@@ -60,16 +61,16 @@ const GTAO_FRAG = /* glsl */ `
   }
 
   void main() {
-    float depth = texture2D(tDepth, vUv).r;
+    float depth = textureLod(tDepth, vUv, 0.0).r;
     if (depth >= 0.99985) {
-      gl_FragColor = vec4(1.0, 1.0, 0.0, 1.0);
+      fragColor = vec4(1.0, 1.0, 0.0, 1.0);
       return;
     }
 
     float viewDepth = linearizeDepth(depth);
     float distFade = 1.0 - smoothstep(uFadeStart, uFadeEnd, viewDepth);
     if (distFade <= 0.005 || uIntensity <= 0.005) {
-      gl_FragColor = vec4(1.0, clamp(viewDepth / 2000.0, 0.0, 1.0), 0.0, 1.0);
+      fragColor = vec4(1.0, clamp(viewDepth / 2000.0, 0.0, 1.0), 0.0, 1.0);
       return;
     }
 
@@ -83,7 +84,7 @@ const GTAO_FRAG = /* glsl */ `
     vec2 aspect = vec2(uResolution.y / max(1.0, uResolution.x), 1.0);
 
     // 64x64 RGBA Blue-Noise + golden-ratio R2 temporal rotation (eliminates screen-locked grid)
-    vec4 bn = texture2D(tBlueNoise, (gl_FragCoord.xy + uFrameJitter * 64.0) / 64.0);
+    vec4 bn = textureLod(tBlueNoise, (gl_FragCoord.xy + uFrameJitter * 64.0) / 64.0, 0.0);
     float baseAngle = bn.r * 3.14159265;
     float stepJitter = bn.g;
 
@@ -106,7 +107,7 @@ const GTAO_FRAG = /* glsl */ `
         // Positive horizon march
         vec2 uvPos = vUv + dirUv * frac;
         if (uvPos.x > 0.0 && uvPos.x < 1.0 && uvPos.y > 0.0 && uvPos.y < 1.0) {
-          float sd = texture2D(tDepth, uvPos).r;
+          float sd = textureLod(tDepth, uvPos, 0.0).r;
           if (sd < 0.99985) {
             vec3 sp = viewPosFromDepth(uvPos, sd);
             vec3 diff = sp - viewPos;
@@ -122,7 +123,7 @@ const GTAO_FRAG = /* glsl */ `
         // Negative horizon march
         vec2 uvNeg = vUv - dirUv * frac;
         if (uvNeg.x > 0.0 && uvNeg.x < 1.0 && uvNeg.y > 0.0 && uvNeg.y < 1.0) {
-          float sd = texture2D(tDepth, uvNeg).r;
+          float sd = textureLod(tDepth, uvNeg, 0.0).r;
           if (sd < 0.99985) {
             vec3 sp = viewPosFromDepth(uvNeg, sd);
             vec3 diff = sp - viewPos;
@@ -145,7 +146,7 @@ const GTAO_FRAG = /* glsl */ `
 
     float rawOcc = clamp((occSum / dirCount) * uIntensity * distFade, 0.0, 0.72);
     float ao = 1.0 - rawOcc;
-    gl_FragColor = vec4(ao, clamp(viewDepth / 2000.0, 0.0, 1.0), 0.0, 1.0);
+    fragColor = vec4(ao, clamp(viewDepth / 2000.0, 0.0, 1.0), 0.0, 1.0);
   }
 `;
 
@@ -156,14 +157,15 @@ const BILATERAL_BLUR_FRAG = /* glsl */ `
   precision highp float;
   uniform sampler2D tAo;
   uniform vec2 uDirection;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   void main() {
-    vec2 center = texture2D(tAo, vUv).rg;
+    vec2 center = textureLod(tAo, vUv, 0.0).rg;
     float centerAo = center.r;
     float centerDepth = center.g;
     if (centerDepth >= 0.995) {
-      gl_FragColor = vec4(1.0, centerDepth, 0.0, 1.0);
+      fragColor = vec4(1.0, centerDepth, 0.0, 1.0);
       return;
     }
 
@@ -185,20 +187,20 @@ const BILATERAL_BLUR_FRAG = /* glsl */ `
     for (int i = 0; i < 3; i++) {
       vec2 off = uDirection * offsets[i];
 
-      vec2 sA = texture2D(tAo, vUv + off).rg;
+      vec2 sA = textureLod(tAo, vUv + off, 0.0).rg;
       float dDiffA = abs(sA.g - centerDepth) / depthTol;
       float wA = weights[i] * exp(-dDiffA * dDiffA * 1.45);
       sum += sA.r * wA;
       weightSum += wA;
 
-      vec2 sB = texture2D(tAo, vUv - off).rg;
+      vec2 sB = textureLod(tAo, vUv - off, 0.0).rg;
       float dDiffB = abs(sB.g - centerDepth) / depthTol;
       float wB = weights[i] * exp(-dDiffB * dDiffB * 1.45);
       sum += sB.r * wB;
       weightSum += wB;
     }
 
-    gl_FragColor = vec4(sum / max(0.0001, weightSum), centerDepth, 0.0, 1.0);
+    fragColor = vec4(sum / max(0.0001, weightSum), centerDepth, 0.0, 1.0);
   }
 `;
 
@@ -223,7 +225,8 @@ const WET_SSR_FRAG = /* glsl */ `
   uniform float uPuddleThreshold;
   uniform float uRainRippleAmp;
   uniform float uTime;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -251,20 +254,20 @@ const WET_SSR_FRAG = /* glsl */ `
 
   void main() {
     if (uStrength <= 0.01) {
-      gl_FragColor = vec4(0.0);
+      fragColor = vec4(0.0);
       return;
     }
 
-    float depth = texture2D(tDepth, vUv).r;
+    float depth = textureLod(tDepth, vUv, 0.0).r;
     if (depth >= 0.99985) {
-      gl_FragColor = vec4(0.0);
+      fragColor = vec4(0.0);
       return;
     }
 
     vec3 viewPos = viewPosFromDepth(vUv, depth);
     float viewDist = -viewPos.z;
     if (viewDist > 1250.0) {
-      gl_FragColor = vec4(0.0);
+      fragColor = vec4(0.0);
       return;
     }
 
@@ -272,20 +275,32 @@ const WET_SSR_FRAG = /* glsl */ `
     vec3 worldPos = (uCamWorld * vec4(viewPos, 1.0)).xyz;
     // Only apply road SSR on horizontal ground-level surfaces (avoid elevated walls/cars/sky)
     if (worldPos.y < -3.0 || worldPos.y > 46.0) {
-      gl_FragColor = vec4(0.0);
+      fragColor = vec4(0.0);
       return;
     }
 
-    // Reconstruct view-space normal via screen-space derivatives
+    // Reconstruct view-space normal via screen-space derivatives (guarded against zero cross product)
     vec3 dPdx = dFdx(viewPos);
     vec3 dPdy = dFdy(viewPos);
-    vec3 viewNormal = normalize(cross(dPdx, dPdy));
-    vec3 worldNormal = normalize((uCamWorld * vec4(viewNormal, 0.0)).xyz);
+    vec3 crossN = cross(dPdx, dPdy);
+    float crossLen = length(crossN);
+    if (crossLen < 1e-6) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    vec3 viewNormal = crossN / crossLen;
+    vec3 worldRaw = (uCamWorld * vec4(viewNormal, 0.0)).xyz;
+    float worldLen = length(worldRaw);
+    if (worldLen < 1e-6) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    vec3 worldNormal = worldRaw / worldLen;
 
     // Strictly restrict SSR to upward-facing road/puddle planes (normal.y > 0.84)
     float upMask = smoothstep(0.84, 0.96, worldNormal.y);
     if (upMask <= 0.01) {
-      gl_FragColor = vec4(0.0);
+      fragColor = vec4(0.0);
       return;
     }
 
@@ -294,7 +309,7 @@ const WET_SSR_FRAG = /* glsl */ `
     float puddleMask = smoothstep(uPuddleThreshold - 0.14, uPuddleThreshold + 0.14, pField);
     float surfaceMask = upMask * mix(0.24, 1.0, puddleMask);
     if (surfaceMask <= 0.02) {
-      gl_FragColor = vec4(0.0);
+      fragColor = vec4(0.0);
       return;
     }
 
@@ -312,22 +327,29 @@ const WET_SSR_FRAG = /* glsl */ `
       uCamWorld[0].y, uCamWorld[1].y, uCamWorld[2].y,
       uCamWorld[0].z, uCamWorld[1].z, uCamWorld[2].z
     );
-    vec3 nView = normalize(worldToViewRot * rippleWorldN);
-    vec3 vDir = normalize(viewPos);
+    vec3 nViewRaw = worldToViewRot * rippleWorldN;
+    float nViewLen = length(nViewRaw);
+    vec3 nView = nViewLen > 1e-6 ? (nViewRaw / nViewLen) : vec3(0.0, 1.0, 0.0);
+    float vPosLen = length(viewPos);
+    if (vPosLen < 1e-5) {
+      fragColor = vec4(0.0);
+      return;
+    }
+    vec3 vDir = viewPos / vPosLen;
     vec3 reflDir = reflect(vDir, nView);
 
     // Reject rays pointing back toward camera
     if (reflDir.z >= -0.02) {
-      gl_FragColor = vec4(0.0);
+      fragColor = vec4(0.0);
       return;
     }
 
     // Schlick Fresnel grazing reflectance (tamed so daytime shallow views do not turn milk-white)
     float ndv = clamp(dot(-vDir, nView), 0.0, 1.0);
-    float fresnel = 0.05 + 0.78 * pow(1.0 - ndv, 3.6);
+    float fresnel = 0.05 + 0.78 * pow(max(1e-4, 1.0 - ndv), 3.6);
 
     float stepCount = max(4.0, uSteps);
-    vec4 bn = texture2D(tBlueNoise, (gl_FragCoord.xy + uFrameJitter * 64.0) / 64.0);
+    vec4 bn = textureLod(tBlueNoise, (gl_FragCoord.xy + uFrameJitter * 64.0) / 64.0, 0.0);
     float jitter = bn.b;
     float baseStep = uMaxDist / stepCount;
 
@@ -349,7 +371,7 @@ const WET_SSR_FRAG = /* glsl */ `
         break;
       }
 
-      float sceneDepth = texture2D(tDepth, rayUv).r;
+      float sceneDepth = textureLod(tDepth, rayUv, 0.0).r;
       if (sceneDepth < 0.9998) {
         float sceneLinearZ = linearizeDepth(sceneDepth);
         float rayLinearZ = -rayPos.z;
@@ -365,7 +387,7 @@ const WET_SSR_FRAG = /* glsl */ `
             vec3 mid = 0.5 * (lo + hi);
             vec4 mClip = uProj * vec4(mid, 1.0);
             vec2 mUv = (mClip.xy / max(0.0001, mClip.w)) * 0.5 + 0.5;
-            float mDepth = linearizeDepth(texture2D(tDepth, clamp(mUv, vec2(0.002), vec2(0.998))).r);
+            float mDepth = linearizeDepth(textureLod(tDepth, clamp(mUv, vec2(0.002), vec2(0.998)), 0.0).r);
             if (-mid.z > mDepth) {
               hi = mid;
               bestUv = mUv;
@@ -378,7 +400,7 @@ const WET_SSR_FRAG = /* glsl */ `
           vec2 edge = min(bestUv, 1.0 - bestUv);
           float edgeFade = smoothstep(0.0, 0.14, min(edge.x, edge.y));
           float marchFade = 1.0 - smoothstep(0.68, 1.0, float(i) / stepCount);
-          hitColor = softCapHdr(texture2D(tColor, clamp(bestUv, vec2(0.002), vec2(0.998))).rgb);
+          hitColor = softCapHdr(textureLod(tColor, clamp(bestUv, vec2(0.002), vec2(0.998)), 0.0).rgb);
           hitConfidence = edgeFade * marchFade;
           break;
         }
@@ -386,15 +408,15 @@ const WET_SSR_FRAG = /* glsl */ `
       prevRayPos = rayPos;
     }
 
-    if (hitConfidence <= 0.01) {
-      gl_FragColor = vec4(0.0);
+    if (hitConfidence <= 0.01 || any(isnan(hitColor)) || any(isinf(hitColor))) {
+      fragColor = vec4(0.0);
       return;
     }
 
     // Distance fade + dark-asphalt-preserving reflection alpha cap
     float distFade = 1.0 - smoothstep(640.0, 1180.0, viewDist);
     float alpha = clamp(hitConfidence * fresnel * surfaceMask * uStrength * distFade, 0.0, 0.56);
-    gl_FragColor = vec4(hitColor, alpha);
+    fragColor = vec4(clamp(hitColor, vec3(0.0), vec3(16.0)), alpha);
   }
 `;
 
@@ -408,7 +430,8 @@ const SSR_BLUR_FRAG = /* glsl */ `
   uniform vec2 uTexel;
   uniform float uCameraNear;
   uniform float uCameraFar;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -416,8 +439,9 @@ const SSR_BLUR_FRAG = /* glsl */ `
   }
 
   void main() {
-    vec4 center = texture2D(tSsr, vUv);
-    float dC = linearizeDepth(texture2D(tDepth, vUv).r);
+    vec4 center = textureLod(tSsr, vUv, 0.0);
+    if (any(isnan(center)) || any(isinf(center))) center = vec4(0.0);
+    float dC = linearizeDepth(textureLod(tDepth, vUv, 0.0).r);
     float tol = max(3.5, dC * 0.07);
 
     vec4 accum = center * 0.34;
@@ -431,15 +455,17 @@ const SSR_BLUR_FRAG = /* glsl */ `
 
     for (int i = 0; i < 4; i++) {
       vec2 uvN = clamp(vUv + offs[i], vec2(0.002), vec2(0.998));
-      vec4 s = texture2D(tSsr, uvN);
-      float dN = linearizeDepth(texture2D(tDepth, uvN).r);
+      vec4 s = textureLod(tSsr, uvN, 0.0);
+      if (any(isnan(s)) || any(isinf(s))) continue;
+      float dN = linearizeDepth(textureLod(tDepth, uvN, 0.0).r);
       float diff = abs(dN - dC) / tol;
       float w = 0.165 * exp(-diff * diff * 1.6);
       accum += s * w;
       wSum += w;
     }
 
-    gl_FragColor = accum / max(0.0001, wSum);
+    vec4 res = accum / max(0.0001, wSum);
+    fragColor = (any(isnan(res)) || any(isinf(res))) ? vec4(0.0) : res;
   }
 `;
 
@@ -458,7 +484,8 @@ const COMPOSITE_FRAG = /* glsl */ `
   uniform float uCameraFar;
   uniform float uAoEnabled;
   uniform float uSsrEnabled;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -479,13 +506,13 @@ const COMPOSITE_FRAG = /* glsl */ `
     float wSum = 0.0;
     for (int i = 0; i < 4; i++) {
       vec2 suv = clamp(uv + offsets[i], vec2(0.001), vec2(0.999));
-      vec2 s = texture2D(tAo, suv).rg;
+      vec2 s = textureLod(tAo, suv, 0.0).rg;
       float diff = abs(s.g - centerDepthNorm) / tol;
       float w = exp(-diff * diff * 1.5);
       aoSum += s.r * w;
       wSum += w;
     }
-    return wSum > 0.0001 ? (aoSum / wSum) : texture2D(tAo, uv).r;
+    return wSum > 0.0001 ? (aoSum / wSum) : textureLod(tAo, uv, 0.0).r;
   }
 
   vec4 sampleSsrBilateral(vec2 uv, float centerLinearD) {
@@ -501,37 +528,43 @@ const COMPOSITE_FRAG = /* glsl */ `
     float wSum = 0.0;
     for (int i = 0; i < 4; i++) {
       vec2 suv = clamp(uv + offsets[i], vec2(0.001), vec2(0.999));
-      vec4 s = texture2D(tSsr, suv);
-      float sd = linearizeDepth(texture2D(tDepth, suv).r);
+      vec4 s = textureLod(tSsr, suv, 0.0);
+      float sd = linearizeDepth(textureLod(tDepth, suv, 0.0).r);
       float diff = abs(sd - centerLinearD) / tol;
       float w = exp(-diff * diff * 1.6);
       ssrSum += s * w;
       wSum += w;
     }
-    return wSum > 0.0001 ? (ssrSum / wSum) : texture2D(tSsr, uv);
+    return wSum > 0.0001 ? (ssrSum / wSum) : textureLod(tSsr, uv, 0.0);
   }
 
   void main() {
-    vec4 scene = texture2D(tDiffuse, vUv);
-    vec3 col = scene.rgb;
-    float rawDepth = texture2D(tDepth, vUv).r;
+    vec4 scene = texture(tDiffuse, vUv);
+    vec3 col = (any(isnan(scene.rgb)) || any(isinf(scene.rgb))) ? vec3(0.0) : scene.rgb;
+    float rawDepth = textureLod(tDepth, vUv, 0.0).r;
     float linearD = rawDepth < 0.99985 ? linearizeDepth(rawDepth) : 2000.0;
 
     if (uAoEnabled > 0.5 && rawDepth < 0.99985) {
       float ao = sampleAoBilateral(vUv, clamp(linearD / 2000.0, 0.0, 1.0));
-      // Colored indirect shadow preservation (subtle cool indigo bounce inside AO crevices)
-      vec3 aoTint = mix(vec3(0.84, 0.89, 0.98) * ao, vec3(1.0), ao);
-      col *= aoTint;
+      if (!isnan(ao) && !isinf(ao)) {
+        ao = clamp(ao, 0.25, 1.0);
+        // Colored indirect shadow preservation (subtle cool indigo bounce inside AO crevices)
+        vec3 aoTint = mix(vec3(0.84, 0.89, 0.98) * ao, vec3(1.0), ao);
+        col *= aoTint;
+      }
     }
 
     if (uSsrEnabled > 0.5 && rawDepth < 0.99985) {
       vec4 ssr = sampleSsrBilateral(vUv, linearD);
-      float a = clamp(ssr.a, 0.0, 0.54);
-      // Preserve dark charcoal wet asphalt while showing crisp colored neon/sky reflections
-      col = mix(col, col * 0.50 + ssr.rgb * 0.72, a);
+      if (!any(isnan(ssr)) && !any(isinf(ssr))) {
+        float a = clamp(ssr.a, 0.0, 0.54);
+        // Preserve dark charcoal wet asphalt while showing crisp colored neon/sky reflections
+        col = mix(col, col * 0.50 + ssr.rgb * 0.72, a);
+      }
     }
 
-    gl_FragColor = vec4(col, scene.a);
+    if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(24.0)), scene.a);
   }
 `;
 
@@ -543,6 +576,7 @@ const COMPOSITE_FRAG = /* glsl */ `
  */
 export class Stage2ScreenSpacePass extends Pass {
   private readonly camera: THREE.PerspectiveCamera;
+  private readonly getDepthTexture?: () => THREE.DepthTexture | null;
   private readonly fsQuad: FullScreenQuad;
 
   private readonly gtaoMat: THREE.ShaderMaterial;
@@ -569,9 +603,15 @@ export class Stage2ScreenSpacePass extends Pass {
 
   private readonly invProjScratch = new THREE.Matrix4();
 
-  constructor(camera: THREE.PerspectiveCamera, width: number, height: number) {
+  constructor(
+    camera: THREE.PerspectiveCamera,
+    width: number,
+    height: number,
+    getDepthTexture?: () => THREE.DepthTexture | null
+  ) {
     super();
     this.camera = camera;
+    this.getDepthTexture = getDepthTexture;
     this.needsSwap = true;
     this.fullW = Math.max(64, Math.floor(width));
     this.fullH = Math.max(64, Math.floor(height));
@@ -584,12 +624,15 @@ export class Stage2ScreenSpacePass extends Pass {
     this.ssrTargetB = this.createTarget(Math.max(32, Math.floor(this.fullW * 0.5)), Math.max(32, Math.floor(this.fullH * 0.5)), true);
     this.safeCompTarget = null;
     this.blitMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: `
+        precision highp float;
         uniform sampler2D tDiffuse;
-        varying vec2 vUv;
+        in vec2 vUv;
+        out vec4 fragColor;
         void main() {
-          gl_FragColor = texture2D(tDiffuse, vUv);
+          fragColor = texture(tDiffuse, vUv);
         }
       `,
       uniforms: { tDiffuse: { value: null } },
@@ -598,6 +641,7 @@ export class Stage2ScreenSpacePass extends Pass {
     });
 
     this.gtaoMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: GTAO_FRAG,
       uniforms: {
@@ -621,6 +665,7 @@ export class Stage2ScreenSpacePass extends Pass {
     });
 
     this.blurMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: BILATERAL_BLUR_FRAG,
       uniforms: {
@@ -632,6 +677,7 @@ export class Stage2ScreenSpacePass extends Pass {
     });
 
     this.ssrMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: WET_SSR_FRAG,
       uniforms: {
@@ -657,6 +703,7 @@ export class Stage2ScreenSpacePass extends Pass {
     });
 
     this.ssrBlurMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: SSR_BLUR_FRAG,
       uniforms: {
@@ -671,6 +718,7 @@ export class Stage2ScreenSpacePass extends Pass {
     });
 
     this.compositeMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: COMPOSITE_FRAG,
       uniforms: {
@@ -771,7 +819,7 @@ export class Stage2ScreenSpacePass extends Pass {
     writeBuffer: THREE.WebGLRenderTarget,
     readBuffer: THREE.WebGLRenderTarget
   ): void {
-    const depthTex = readBuffer.depthTexture;
+    const depthTex = this.getDepthTexture?.() ?? readBuffer.depthTexture;
     if (!depthTex || (!this.aoEnabled && !this.ssrEnabled)) {
       this.needsSwap = false;
       return;
@@ -891,7 +939,8 @@ export class Stage2ScreenSpacePass extends Pass {
 export function createStage2ScreenSpacePass(
   camera: THREE.PerspectiveCamera,
   width: number,
-  height: number
+  height: number,
+  getDepthTexture?: () => THREE.DepthTexture | null
 ): Stage2ScreenSpacePass {
-  return new Stage2ScreenSpacePass(camera, width, height);
+  return new Stage2ScreenSpacePass(camera, width, height, getDepthTexture);
 }

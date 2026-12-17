@@ -4,7 +4,7 @@ import type { Stage3LightScreenPos, Stage3VolumetricParams } from './stage3Param
 import { computeFrameJitterR2, getSharedBlueNoiseTexture } from './postFxUtils';
 
 const FULLSCREEN_VERT = /* glsl */ `
-  varying vec2 vUv;
+  out vec2 vUv;
   void main() {
     vUv = uv;
     gl_Position = vec4(position.xy, 0.0, 1.0);
@@ -40,7 +40,8 @@ const VOLUMETRIC_GATHER_FRAG = /* glsl */ `
   uniform vec3 uFogColor;
   uniform vec3 uScatterColor;
   uniform float uTime;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -60,7 +61,7 @@ const VOLUMETRIC_GATHER_FRAG = /* glsl */ `
   }
 
   void main() {
-    float rawDepth = texture2D(tDepth, vUv).r;
+    float rawDepth = textureLod(tDepth, vUv, 0.0).r;
     bool isSky = rawDepth >= 0.9998;
     float clampedDepth = isSky ? 0.9995 : rawDepth;
     vec3 viewPos = viewPosFromDepth(vUv, clampedDepth);
@@ -102,7 +103,7 @@ const VOLUMETRIC_GATHER_FRAG = /* glsl */ `
     if (uGodRaysEnabled > 0.5 && uGodRayIntensity > 0.004 && uLightVisibility > 0.01) {
       float steps = max(6.0, uGodRaySteps);
       vec2 deltaUv = (uLightScreenUv - vUv) * (0.86 / steps);
-      vec4 bn = texture2D(tBlueNoise, (gl_FragCoord.xy + uFrameJitter * 64.0) / 64.0);
+      vec4 bn = textureLod(tBlueNoise, (gl_FragCoord.xy + uFrameJitter * 64.0) / 64.0, 0.0);
       float jitter = bn.b;
       vec2 sampleUv = vUv + deltaUv * jitter;
 
@@ -116,7 +117,7 @@ const VOLUMETRIC_GATHER_FRAG = /* glsl */ `
         if (sampleUv.x < 0.0 || sampleUv.x > 1.0 || sampleUv.y < 0.0 || sampleUv.y > 1.0) {
           break;
         }
-        float sd = texture2D(tDepth, sampleUv).r;
+        float sd = textureLod(tDepth, sampleUv, 0.0).r;
         // Sky or very distant horizon pixels pass light through gaps between buildings & palm fronds
         float skyMask = smoothstep(0.9962, 0.9995, sd);
         illumination += skyMask * weight;
@@ -135,7 +136,9 @@ const VOLUMETRIC_GATHER_FRAG = /* glsl */ `
     }
 
     vec3 totalScatter = min(vec3(0.75), fogScatter + shaftScatter);
-    gl_FragColor = vec4(totalScatter, clamp(fogAlpha, 0.0, 0.58));
+    if (any(isnan(totalScatter)) || any(isinf(totalScatter))) totalScatter = vec3(0.0);
+    if (isnan(fogAlpha) || isinf(fogAlpha)) fogAlpha = 0.0;
+    fragColor = vec4(max(vec3(0.0), totalScatter), clamp(fogAlpha, 0.0, 0.58));
   }
 `;
 
@@ -149,7 +152,8 @@ const VOLUMETRIC_SOFTEN_FRAG = /* glsl */ `
   uniform vec2 uTexel;
   uniform float uCameraNear;
   uniform float uCameraFar;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -157,8 +161,9 @@ const VOLUMETRIC_SOFTEN_FRAG = /* glsl */ `
   }
 
   void main() {
-    vec4 center = texture2D(tVol, vUv);
-    float dC = linearizeDepth(texture2D(tDepth, vUv).r);
+    vec4 center = textureLod(tVol, vUv, 0.0);
+    if (any(isnan(center)) || any(isinf(center))) center = vec4(0.0);
+    float dC = linearizeDepth(textureLod(tDepth, vUv, 0.0).r);
     float tol = max(18.0, dC * 0.16);
 
     vec4 accum = center * 0.34;
@@ -172,15 +177,17 @@ const VOLUMETRIC_SOFTEN_FRAG = /* glsl */ `
 
     for (int i = 0; i < 4; i++) {
       vec2 suv = clamp(vUv + offs[i], vec2(0.002), vec2(0.998));
-      vec4 s = texture2D(tVol, suv);
-      float dN = linearizeDepth(texture2D(tDepth, suv).r);
+      vec4 s = textureLod(tVol, suv, 0.0);
+      if (any(isnan(s)) || any(isinf(s))) continue;
+      float dN = linearizeDepth(textureLod(tDepth, suv, 0.0).r);
       float diff = abs(dN - dC) / tol;
       float w = 0.165 * exp(-diff * diff * 1.25);
       accum += s * w;
       wSum += w;
     }
 
-    gl_FragColor = accum / max(0.0001, wSum);
+    vec4 res = accum / max(0.0001, wSum);
+    fragColor = (any(isnan(res)) || any(isinf(res))) ? vec4(0.0) : res;
   }
 `;
 
@@ -195,7 +202,8 @@ const VOLUMETRIC_COMPOSITE_FRAG = /* glsl */ `
   uniform vec2 uVolTexel;
   uniform float uCameraNear;
   uniform float uCameraFar;
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -203,7 +211,7 @@ const VOLUMETRIC_COMPOSITE_FRAG = /* glsl */ `
   }
 
   vec4 sampleVolBilateral(vec2 uv) {
-    float dC = linearizeDepth(texture2D(tDepth, uv).r);
+    float dC = linearizeDepth(textureLod(tDepth, uv, 0.0).r);
     float tol = max(16.0, dC * 0.15);
     vec2 halfPx = uVolTexel * 0.5;
 
@@ -217,25 +225,29 @@ const VOLUMETRIC_COMPOSITE_FRAG = /* glsl */ `
     float wSum = 0.0;
     for (int i = 0; i < 4; i++) {
       vec2 suv = clamp(uv + offs[i], vec2(0.001), vec2(0.999));
-      vec4 s = texture2D(tVol, suv);
-      float dN = linearizeDepth(texture2D(tDepth, suv).r);
+      vec4 s = textureLod(tVol, suv, 0.0);
+      if (any(isnan(s)) || any(isinf(s))) continue;
+      float dN = linearizeDepth(textureLod(tDepth, suv, 0.0).r);
       float diff = abs(dN - dC) / tol;
       float w = exp(-diff * diff * 1.35);
       sum += s * w;
       wSum += w;
     }
-    return wSum > 0.0001 ? (sum / wSum) : texture2D(tVol, uv);
+    return wSum > 0.0001 ? (sum / wSum) : textureLod(tVol, uv, 0.0);
   }
 
   void main() {
-    vec4 scene = texture2D(tDiffuse, vUv);
+    vec4 scene = texture(tDiffuse, vUv);
+    vec3 safeScene = (any(isnan(scene.rgb)) || any(isinf(scene.rgb))) ? vec3(0.0) : scene.rgb;
     vec4 vol = sampleVolBilateral(vUv);
+    if (any(isnan(vol)) || any(isinf(vol))) vol = vec4(0.0);
     // Gentle atmospheric contrast extinction + highlight-safe scattering (never blows ground white)
-    vec3 col = scene.rgb * (1.0 - vol.a * 0.28);
+    vec3 col = safeScene * (1.0 - clamp(vol.a, 0.0, 0.58) * 0.28);
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    float highlightDamp = 1.0 / (1.0 + lum * 0.55);
-    col += vol.rgb * highlightDamp;
-    gl_FragColor = vec4(col, scene.a);
+    float highlightDamp = 1.0 / (1.0 + max(0.0, lum) * 0.55);
+    col += max(vec3(0.0), vol.rgb) * highlightDamp;
+    if (any(isnan(col)) || any(isinf(col))) col = safeScene;
+    fragColor = vec4(clamp(col, vec3(0.0), vec3(24.0)), scene.a);
   }
 `;
 
@@ -287,12 +299,15 @@ export class Stage3VolumetricPass extends Pass {
     this.volTargetB = this.createTarget(vw, vh);
     this.safeCompTarget = null;
     this.blitMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: `
+        precision highp float;
         uniform sampler2D tDiffuse;
-        varying vec2 vUv;
+        in vec2 vUv;
+        out vec4 fragColor;
         void main() {
-          gl_FragColor = texture2D(tDiffuse, vUv);
+          fragColor = texture(tDiffuse, vUv);
         }
       `,
       uniforms: { tDiffuse: { value: null } },
@@ -301,6 +316,7 @@ export class Stage3VolumetricPass extends Pass {
     });
 
     this.gatherMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: VOLUMETRIC_GATHER_FRAG,
       uniforms: {
@@ -333,6 +349,7 @@ export class Stage3VolumetricPass extends Pass {
     });
 
     this.softenMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: VOLUMETRIC_SOFTEN_FRAG,
       uniforms: {
@@ -347,6 +364,7 @@ export class Stage3VolumetricPass extends Pass {
     });
 
     this.compositeMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       vertexShader: FULLSCREEN_VERT,
       fragmentShader: VOLUMETRIC_COMPOSITE_FRAG,
       uniforms: {

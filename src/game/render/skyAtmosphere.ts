@@ -236,6 +236,7 @@ export class SkyAtmosphere {
     const iblBucket = Math.floor(clockHours * 4) * 10 + (heavyStorm ? 2 : overcast ? 1 : 0);
     if (enableDynamicIbl && iblBucket !== this.lastIblBucket) {
       this.lastIblBucket = iblBucket;
+      const prevRT = renderer.getRenderTarget();
       try {
         applySkyUniforms(this.pmremSky, true);
         const pmrem = new THREE.PMREMGenerator(renderer);
@@ -246,6 +247,8 @@ export class SkyAtmosphere {
         scene.environment = nextRT.texture;
       } catch (err) {
         console.warn('[SkyAtmosphere] Dynamic PMREM refresh skipped:', err);
+      } finally {
+        renderer.setRenderTarget(prevRT);
       }
     }
 

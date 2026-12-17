@@ -28,7 +28,7 @@ import {
  */
 
 const FULLSCREEN_VERT = /* glsl */ `
-  varying vec2 vUv;
+  out vec2 vUv;
   void main() {
     vUv = uv;
     gl_Position = vec4(position.xy, 0.0, 1.0);
@@ -36,6 +36,7 @@ const FULLSCREEN_VERT = /* glsl */ `
 `;
 
 const OPTICS_FRAG = /* glsl */ `
+  precision highp float;
   uniform sampler2D tDiffuse;
   uniform sampler2D tDepth;
   uniform mat4 uInvViewProj;
@@ -47,7 +48,8 @@ const OPTICS_FRAG = /* glsl */ `
   uniform int uMbSamples;
   uniform int uDofSamples;
 
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   float linearizeDepth(float d) {
     float z = d * 2.0 - 1.0;
@@ -67,18 +69,18 @@ const OPTICS_FRAG = /* glsl */ `
   }
 
   void main() {
-    vec4 baseSample = texture2D(tDiffuse, vUv);
+    vec4 baseSample = textureLod(tDiffuse, vUv, 0.0);
     vec3 col = baseSample.rgb;
 
     bool mbOn = uMotionParams.z > 0.5 && uMbSamples > 0;
     bool dofOn = uDofParams.w > 0.5 && uDofSamples > 0;
 
     if (!mbOn && !dofOn) {
-      gl_FragColor = baseSample;
+      fragColor = baseSample;
       return;
     }
 
-    float rawDepth = texture2D(tDepth, vUv).r;
+    float rawDepth = textureLod(tDepth, vUv, 0.0).r;
     bool isSky = rawDepth >= 0.99982;
     float linDepth = isSky ? uCameraClips.y : linearizeDepth(rawDepth);
 
@@ -113,12 +115,12 @@ const OPTICS_FRAG = /* glsl */ `
           if (i >= uMbSamples) break;
           float t = (float(i) * invN - 0.5) * 1.5;
           vec2 suv = clamp(vUv + vel * t, vec2(0.002), vec2(0.998));
-          float sDepth = texture2D(tDepth, suv).r;
+          float sDepth = textureLod(tDepth, suv, 0.0).r;
           float sLin = sDepth >= 0.99982 ? uCameraClips.y : linearizeDepth(sDepth);
           // Prevent distant sky/background blur from bleeding over sharp foreground subject
           float depthWeight = smoothstep(-55.0, 22.0, sLin - linDepth + 32.0);
           float w = (1.0 - abs(t) * 0.5) * max(0.25, depthWeight);
-          accum += texture2D(tDiffuse, suv).rgb * w;
+          accum += textureLod(tDiffuse, suv, 0.0).rgb * w;
           wSum += w;
         }
         col = accum / wSum;
@@ -147,7 +149,7 @@ const OPTICS_FRAG = /* glsl */ `
           float theta = float(i) * GOLDEN_ANGLE;
           vec2 offset = vec2(cos(theta), sin(theta)) * (r * radiusPx) * uTexel;
           vec2 suv = clamp(vUv + offset, vec2(0.002), vec2(0.998));
-          float sDepth = texture2D(tDepth, suv).r;
+          float sDepth = textureLod(tDepth, suv, 0.0).r;
           float sLin = sDepth >= 0.99982 ? uCameraClips.y : linearizeDepth(sDepth);
           float sCoc = smoothstep(
             focusRange * 0.35,
@@ -157,18 +159,21 @@ const OPTICS_FRAG = /* glsl */ `
           // Allow background-to-background bokeh while blocking sharp focus objects from bleeding out
           float w = (sLin >= linDepth - 14.0) ? 1.0 : sCoc;
           w = max(0.08, w);
-          dofAccum += texture2D(tDiffuse, suv).rgb * w;
+          dofAccum += textureLod(tDiffuse, suv, 0.0).rgb * w;
           dofW += w;
         }
         col = mix(col, dofAccum / dofW, clamp(coc * 0.92, 0.0, 0.92));
       }
     }
 
-    gl_FragColor = vec4(col, baseSample.a);
+    if (any(isnan(col)) || any(isinf(col))) col = baseSample.rgb;
+    if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+    fragColor = vec4(clamp(col, 0.0, 1.0), baseSample.a);
   }
 `;
 
 const TAA_RESOLVE_FRAG = /* glsl */ `
+  precision highp float;
   uniform sampler2D tCurrent;
   uniform sampler2D tHistory;
   uniform sampler2D tDepth;
@@ -177,18 +182,19 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
   uniform vec2 uTexel;
   uniform vec2 uTaaParams; // x: baseBlend [0..0.18], y: reset (1 = copy current cleanly)
 
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   void main() {
-    vec4 currSample = texture2D(tCurrent, vUv);
-    vec3 curr = currSample.rgb;
+    vec4 currSample = texture(tCurrent, vUv);
+    vec3 curr = (any(isnan(currSample.rgb)) || any(isinf(currSample.rgb))) ? vec3(0.0) : clamp(currSample.rgb, 0.0, 1.0);
 
     if (uTaaParams.y > 0.5 || uTaaParams.x <= 0.001) {
-      gl_FragColor = currSample;
+      fragColor = vec4(curr, currSample.a);
       return;
     }
 
-    float depth = texture2D(tDepth, vUv).r;
+    float depth = texture(tDepth, vUv).r;
     vec2 prevUv = vUv;
     if (depth < 0.99985) {
       vec4 clip = vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
@@ -198,21 +204,21 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
       prevUv = (prevClip.xy / max(1e-5, prevClip.w)) * 0.5 + 0.5;
     }
 
-    // Reject off-screen history cleanly
-    if (prevUv.x <= 0.002 || prevUv.x >= 0.998 || prevUv.y <= 0.002 || prevUv.y >= 0.998) {
-      gl_FragColor = currSample;
+    // Reject off-screen or non-finite reprojected UVs cleanly
+    if (any(isnan(prevUv)) || any(isinf(prevUv)) || prevUv.x <= 0.002 || prevUv.x >= 0.998 || prevUv.y <= 0.002 || prevUv.y >= 0.998) {
+      fragColor = vec4(curr, currSample.a);
       return;
     }
 
     // 3x3 neighborhood variance clipping (mu +/- 0.85 * sigma) eliminates moving-object ghosting
-    vec3 cTL = texture2D(tCurrent, vUv + vec2(-uTexel.x,  uTexel.y)).rgb;
-    vec3 cTC = texture2D(tCurrent, vUv + vec2(     0.0,   uTexel.y)).rgb;
-    vec3 cTR = texture2D(tCurrent, vUv + vec2( uTexel.x,  uTexel.y)).rgb;
-    vec3 cML = texture2D(tCurrent, vUv + vec2(-uTexel.x,       0.0)).rgb;
-    vec3 cMR = texture2D(tCurrent, vUv + vec2( uTexel.x,       0.0)).rgb;
-    vec3 cBL = texture2D(tCurrent, vUv + vec2(-uTexel.x, -uTexel.y)).rgb;
-    vec3 cBC = texture2D(tCurrent, vUv + vec2(     0.0,  -uTexel.y)).rgb;
-    vec3 cBR = texture2D(tCurrent, vUv + vec2( uTexel.x, -uTexel.y)).rgb;
+    vec3 cTL = texture(tCurrent, vUv + vec2(-uTexel.x,  uTexel.y)).rgb;
+    vec3 cTC = texture(tCurrent, vUv + vec2(     0.0,   uTexel.y)).rgb;
+    vec3 cTR = texture(tCurrent, vUv + vec2( uTexel.x,  uTexel.y)).rgb;
+    vec3 cML = texture(tCurrent, vUv + vec2(-uTexel.x,       0.0)).rgb;
+    vec3 cMR = texture(tCurrent, vUv + vec2( uTexel.x,       0.0)).rgb;
+    vec3 cBL = texture(tCurrent, vUv + vec2(-uTexel.x, -uTexel.y)).rgb;
+    vec3 cBC = texture(tCurrent, vUv + vec2(     0.0,  -uTexel.y)).rgb;
+    vec3 cBR = texture(tCurrent, vUv + vec2( uTexel.x, -uTexel.y)).rgb;
 
     vec3 m1 = curr + cTL + cTC + cTR + cML + cMR + cBL + cBC + cBR;
     vec3 m2 = curr*curr + cTL*cTL + cTC*cTC + cTR*cTR + cML*cML + cMR*cMR + cBL*cBL + cBC*cBC + cBR*cBR;
@@ -222,10 +228,10 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
     vec3 maxC = mu + sigma * 0.85;
 
     // Depth discontinuity check: reject history along silhouette edges of Kai, NPCs, and vehicles
-    float dL = texture2D(tDepth, vUv + vec2(-uTexel.x, 0.0)).r;
-    float dR = texture2D(tDepth, vUv + vec2( uTexel.x, 0.0)).r;
-    float dU = texture2D(tDepth, vUv + vec2(0.0,  uTexel.y)).r;
-    float dD = texture2D(tDepth, vUv + vec2(0.0, -uTexel.y)).r;
+    float dL = texture(tDepth, vUv + vec2(-uTexel.x, 0.0)).r;
+    float dR = texture(tDepth, vUv + vec2( uTexel.x, 0.0)).r;
+    float dU = texture(tDepth, vUv + vec2(0.0,  uTexel.y)).r;
+    float dD = texture(tDepth, vUv + vec2(0.0, -uTexel.y)).r;
     float depthEdge = max(max(abs(depth - dL), abs(depth - dR)), max(abs(depth - dU), abs(depth - dD)));
     float edgeAtten = 1.0 - smoothstep(0.0006, 0.0028, depthEdge);
 
@@ -234,7 +240,8 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
     float motionAtten = 1.0 - smoothstep(0.20, 1.60, motionPx);
     float histWeight = clamp(1.0 - uTaaParams.x, 0.70, 0.92) * motionAtten * edgeAtten * 0.38;
 
-    vec3 hist = texture2D(tHistory, prevUv).rgb;
+    vec3 hist = texture(tHistory, prevUv).rgb;
+    if (any(isnan(hist)) || any(isinf(hist))) hist = curr;
     vec3 clampedHist = clamp(hist, minC, maxC);
     vec3 resolved = mix(curr, clampedHist, histWeight);
 
@@ -245,11 +252,13 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
       resolved = clamp(sharp, minC, maxC);
     }
 
-    gl_FragColor = vec4(resolved, currSample.a);
+    if (any(isnan(resolved)) || any(isinf(resolved))) resolved = curr;
+    fragColor = vec4(clamp(resolved, 0.0, 1.0), currSample.a);
   }
 `;
 
 const LUT_ANAMORPHIC_FRAG = /* glsl */ `
+  precision highp float;
   uniform sampler2D tDiffuse;
   uniform sampler2D tLutNight;
   uniform sampler2D tLutGolden;
@@ -258,7 +267,8 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
   uniform vec3 uLutWeights; // x: night, y: golden, z: day
   uniform vec3 uLutParams;  // x: lutStrength, y: anamorphicStrength, z: lutEnabled (0/1)
 
-  varying vec2 vUv;
+  in vec2 vUv;
+  out vec4 fragColor;
 
   vec3 sampleLut2D(sampler2D lut, vec3 col) {
     float size = 16.0;
@@ -270,8 +280,8 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
     float u0 = (slice0 * size + 0.5 + c.r * (size - 1.0)) / (size * size);
     float u1 = (slice1 * size + 0.5 + c.r * (size - 1.0)) / (size * size);
     float v = (0.5 + c.g * (size - 1.0)) / size;
-    vec3 s0 = texture2D(lut, vec2(u0, v)).rgb;
-    vec3 s1 = texture2D(lut, vec2(u1, v)).rgb;
+    vec3 s0 = texture(lut, vec2(u0, v)).rgb;
+    vec3 s1 = texture(lut, vec2(u1, v)).rgb;
     return mix(s0, s1, fracB);
   }
 
@@ -282,7 +292,7 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
   }
 
   void main() {
-    vec4 base = texture2D(tDiffuse, vUv);
+    vec4 base = texture(tDiffuse, vUv);
     vec3 col = base.rgb;
 
     if (uLutParams.z > 0.5) {
@@ -291,12 +301,12 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
       if (ana > 0.004) {
         vec3 streak = vec3(0.0);
         float stepX = uTexel.x * 5.0;
-        streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x - stepX * 3.0, 0.002, 0.998), vUv.y)).rgb) * 0.12;
-        streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x - stepX * 2.0, 0.002, 0.998), vUv.y)).rgb) * 0.20;
-        streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x - stepX * 1.0, 0.002, 0.998), vUv.y)).rgb) * 0.28;
-        streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x + stepX * 1.0, 0.002, 0.998), vUv.y)).rgb) * 0.28;
-        streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x + stepX * 2.0, 0.002, 0.998), vUv.y)).rgb) * 0.20;
-        streak += brightPass(texture2D(tDiffuse, vec2(clamp(vUv.x + stepX * 3.0, 0.002, 0.998), vUv.y)).rgb) * 0.12;
+        streak += brightPass(texture(tDiffuse, vec2(clamp(vUv.x - stepX * 3.0, 0.002, 0.998), vUv.y)).rgb) * 0.12;
+        streak += brightPass(texture(tDiffuse, vec2(clamp(vUv.x - stepX * 2.0, 0.002, 0.998), vUv.y)).rgb) * 0.20;
+        streak += brightPass(texture(tDiffuse, vec2(clamp(vUv.x - stepX * 1.0, 0.002, 0.998), vUv.y)).rgb) * 0.28;
+        streak += brightPass(texture(tDiffuse, vec2(clamp(vUv.x + stepX * 1.0, 0.002, 0.998), vUv.y)).rgb) * 0.28;
+        streak += brightPass(texture(tDiffuse, vec2(clamp(vUv.x + stepX * 2.0, 0.002, 0.998), vUv.y)).rgb) * 0.20;
+        streak += brightPass(texture(tDiffuse, vec2(clamp(vUv.x + stepX * 3.0, 0.002, 0.998), vUv.y)).rgb) * 0.12;
         // Cool-amber anamorphic glass tint with soft shoulder roll-off (preserves lamp color saturation)
         vec3 flareTint = mix(vec3(0.78, 0.90, 1.08), vec3(1.08, 0.94, 0.78), uLutWeights.y);
         vec3 softShoulder = vec3(1.0) - clamp(col, 0.0, 1.0) * 0.72;
@@ -320,7 +330,8 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
       }
     }
 
-    gl_FragColor = vec4(clamp(col, 0.0, 1.0), base.a);
+    if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+    fragColor = vec4(clamp(col, 0.0, 1.0), base.a);
   }
 `;
 
@@ -405,6 +416,7 @@ export class Stage5FilmicCameraPass extends Pass {
     const texel = new THREE.Vector2(1 / this.fullW, 1 / this.fullH);
 
     this.opticsMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       uniforms: {
         tDiffuse: { value: null },
         tDepth: { value: null },
@@ -424,6 +436,7 @@ export class Stage5FilmicCameraPass extends Pass {
     });
 
     this.taaMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       uniforms: {
         tCurrent: { value: null },
         tHistory: { value: null },
@@ -440,6 +453,7 @@ export class Stage5FilmicCameraPass extends Pass {
     });
 
     this.gradeLutMat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
       uniforms: {
         tDiffuse: { value: null },
         tLutNight: { value: this.lutNight },

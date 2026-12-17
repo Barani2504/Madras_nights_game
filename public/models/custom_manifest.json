@@ -12,13 +12,13 @@
       "lod1Url": "/models/custom/veh_porsche_992_lod1.glb",
       "scale": 13.5,
       "trianglesLod0": 19839,
-      "trianglesLod1": 4619,
+      "trianglesLod1": 4234,
       "dimensionsMeters": {
-        "width": 1.929,
-        "height": 1.163,
-        "length": 4.472
+        "width": 1.93,
+        "height": 1.33,
+        "length": 4.52
       },
-      "sha256": "78505419bee2779fd122e992748614d3897e52182ad0f59ee251a174c8db72ec",
+      "sha256": "e8c971b44c6245c34aa508206f69b8acd04325148c0adc33b50adf8fb32d9f97",
       "available": true
     },
     "veh_alfa_stradale": {
@@ -31,11 +31,11 @@
       "trianglesLod0": 102674,
       "trianglesLod1": 59309,
       "dimensionsMeters": {
-        "width": 1.766,
-        "height": 1.021,
-        "length": 4.073
+        "width": 1.85,
+        "height": 1.27,
+        "length": 4.28
       },
-      "sha256": "a56243ff27449eb6bf9d40895a2483a4c3f7f4abed4b6729a535ce57eea6bf85",
+      "sha256": "c9fd7a3de21dd5f82ab931e3a92725cdb58811881467f26de8214ba4a533210f",
       "available": true
     },
     "veh_police_cruiser": {
@@ -48,11 +48,11 @@
       "trianglesLod0": 17218,
       "trianglesLod1": 4003,
       "dimensionsMeters": {
-        "width": 1.766,
-        "height": 1.394,
-        "length": 4.843
+        "width": 1.85,
+        "height": 1.53,
+        "length": 4.89
       },
-      "sha256": "38cd9c0ef50abb1af047d39bfe93d6e443b1376ab612c22a78581bd195db7496",
+      "sha256": "3ff288646d8d79f10b04c09c9e2bddf4ebbac5a5ac8bf8eaa94711f394f97b24",
       "available": true
     },
     "veh_rusty_sedan": {
@@ -65,11 +65,11 @@
       "trianglesLod0": 2512,
       "trianglesLod1": 2512,
       "dimensionsMeters": {
-        "width": 1.586,
-        "height": 1.108,
+        "width": 1.78,
+        "height": 1.46,
         "length": 4.45
       },
-      "sha256": "607b322000e870190499161925672c360b46ea8ec88d569ecdf186c1a257537d",
+      "sha256": "be0648c9ff034d94a9115b7ce28ac9ea40e0cf6d81bd742078edf3f5384919e7",
       "available": true
     },
     "veh_tuktuk": {
@@ -86,7 +86,7 @@
         "height": 1.836,
         "length": 2.75
       },
-      "sha256": "cf744cf69f4c5d6ec3c29e05b7b4dd3b83c93371cdf92bf332b11b4126af7e52",
+      "sha256": "90685f3bcf8541344bdc9e20fca95ec9a2d486a1dcbd269ebbe5708c230803f1",
       "available": true
     },
     "veh_city_car_1": {
@@ -99,11 +99,11 @@
       "trianglesLod0": 1247,
       "trianglesLod1": 1247,
       "dimensionsMeters": {
-        "width": 1.683,
-        "height": 1.213,
-        "length": 4.1
+        "width": 1.77,
+        "height": 1.48,
+        "length": 4.26
       },
-      "sha256": "f42b6bc59b3028212667baac63f13af533e003f2ba05a5cdd3b3662102371ea8",
+      "sha256": "06c66d9552b98bc048b8276187311396b0d0f5e327a4306bb710db3d733eab16",
       "available": true
     },
     "veh_city_car_2": {
@@ -116,11 +116,11 @@
       "trianglesLod0": 1810,
       "trianglesLod1": 1810,
       "dimensionsMeters": {
-        "width": 1.967,
-        "height": 1.598,
-        "length": 4.45
+        "width": 1.97,
+        "height": 1.65,
+        "length": 4.49
       },
-      "sha256": "c288b143a31292c924e625b62b8aa146ecd05195e1facdba56a82b841cf01129",
+      "sha256": "080cf7a486410298d80993e4701374326cedbb06369b34e8420a100e290a1492",
       "available": true
     },
     "veh_city_car_3": {
@@ -133,11 +133,11 @@
       "trianglesLod0": 1001,
       "trianglesLod1": 1001,
       "dimensionsMeters": {
-        "width": 1.609,
-        "height": 1.194,
-        "length": 4.2
+        "width": 1.75,
+        "height": 1.48,
+        "length": 4.24
       },
-      "sha256": "64380b8a87799998e4d0763ccafb0e4da46eef3e665e0cbab306cc43b97a9a71",
+      "sha256": "91161468a8c026b59887aff83b14bc111bb02e2ceab45daa8025267ea8c72d6a",
       "available": true
     },
     "veh_city_car_4": {
@@ -150,11 +150,11 @@
       "trianglesLod0": 578,
       "trianglesLod1": 578,
       "dimensionsMeters": {
-        "width": 1.602,
-        "height": 1.286,
-        "length": 4.25
+        "width": 1.76,
+        "height": 1.49,
+        "length": 4.29
       },
-      "sha256": "545bba0d349e03d761ba5589c4e99423628806b8390531d50413f41617e323c4",
+      "sha256": "144c93c8091fc0c7a6b7e39bc964d2e249ad53f5b12b1ee222cc585b9bad0c7a",
       "available": true
     },
     "veh_police_harley": {
@@ -171,7 +171,7 @@
         "height": 1.383,
         "length": 2.318
       },
-      "sha256": "662dbf77d614e4a10984000e7f523b3fb55365d81dbc163cdd3f32b64f6653ae",
+      "sha256": "df2d91939bbadd281958390f1e945ea7e9713327adf67a9e07c7abd9c98c462b",
       "available": true
     },
     "veh_classic_motorbike": {
@@ -188,7 +188,7 @@
         "height": 1.243,
         "length": 2.15
       },
-      "sha256": "a6a02510935e46b691478fe96cabd1a0a1ef801f82719cca10df142cd813446a",
+      "sha256": "562e5b4cf05cffbe0389329fc98f64332b8a1f1d4016d87f2846de4c0ce642b9",
       "available": true
     },
     "veh_street_motorbike": {
@@ -201,11 +201,11 @@
       "trianglesLod0": 17364,
       "trianglesLod1": 5185,
       "dimensionsMeters": {
-        "width": 1.438,
+        "width": 0.905,
         "height": 1.283,
-        "length": 2.079
+        "length": 2.33
       },
-      "sha256": "62423876d2734b38f92136241f41ee63746668196f1dfcf545c37663b232caae",
+      "sha256": "8f3d9674e55ab32964f9e95a9462c57afc129e9ff06227a8fcbaf0eddcfc32d1",
       "available": true
     },
     "veh_nmax_scooter": {
@@ -222,7 +222,7 @@
         "height": 1.225,
         "length": 1.885
       },
-      "sha256": "8aa3ddc03de308a87597deb03614b7e431b505521cae0e2d305dbf99c461dc87",
+      "sha256": "3daa3f5d269e7e9fdc2005cf8e1b97e1963d0f947be952e5d5c1e0fed68d922b",
       "available": true
     },
     "veh_raider_moto": {
@@ -239,7 +239,7 @@
         "height": 1.125,
         "length": 2.276
       },
-      "sha256": "666a1368300f3a65f9808b43264c5d5d0b2bc5591d84bcde3189b398515dcb49",
+      "sha256": "3dd7f60a50b61cb6cf0c336c9dfb6ec58a1fd16e345656a83f175516a0ee203a",
       "available": true
     },
     "char_police_fuse": {
@@ -273,7 +273,7 @@
         "height": 0.225,
         "length": 0.167
       },
-      "sha256": "86bac422e60d5dbf517a13180f8f18d6f485d42470bdde170ee4ea26a7816b39",
+      "sha256": "0d433d00da973b6bd17d1d394df8c446edddb39e471cc652761ac8a481e21d38",
       "available": true
     },
     "wpn_mp40": {
@@ -290,7 +290,7 @@
         "height": 0.166,
         "length": 0.057
       },
-      "sha256": "8deae71f210752c992f8cdd3991fa2a52439e76c877061470991dd9f66f4bd93",
+      "sha256": "50705d7d48d93fb0638e440bcacf5862afc58b938e68a441dcf35f0273ebd09e",
       "available": true
     },
     "wpn_vickers_mg": {
@@ -307,7 +307,7 @@
         "height": 0.269,
         "length": 0.224
       },
-      "sha256": "7a2c7d901dffa98102b5dfc42e58a08234d8ee839f5cb9d89f3625a2bcd11cb4",
+      "sha256": "218b292b9c5efee81d685e018e7f5d5c92cdf565be2a8d627120cd865a2ab92a",
       "available": true
     },
     "wpn_persian_sword": {
@@ -341,7 +341,7 @@
         "height": 0.094,
         "length": 0.057
       },
-      "sha256": "03e379e2f6de8dcc72e66fae95bd144f880e136a27eb5dc4fa1040367c09d44b",
+      "sha256": "867478862bac7e95120987a2adb7bce00e2d1829c114ee7ae3f26c090342ed8b",
       "available": true
     },
     "wpn_pack_pistol": {
@@ -375,7 +375,7 @@
         "height": 0.183,
         "length": 0.059
       },
-      "sha256": "b95a2ecc3c7aa77c16ca2b5b15960a73dff1c6f2a04e403f1e29ed4a5c43e3b1",
+      "sha256": "66f55392160ff4f07d663c4bc0c9ac25d180b4baa490c69d3d094cf80e741fbf",
       "available": true
     },
     "wpn_pack_2": {
@@ -392,7 +392,7 @@
         "height": 0.15,
         "length": 0.033
       },
-      "sha256": "39c75b23ad1850cb35dc2f4f6ae3e2f2daa67b0acd29cbb35feacdea839556a2",
+      "sha256": "1b8b5861004a4064fdfd6935afc9ed729c5c8c643703c164bb8bd27162c0e63c",
       "available": true
     },
     "wpn_pack_3": {
@@ -409,7 +409,7 @@
         "height": 0.207,
         "length": 0.095
       },
-      "sha256": "6baa36b64254cb345acb40d25d17fad5924bfdf02f6ecac63da116f08a873448",
+      "sha256": "6f560a326c00929afd9d3da3dcc5a4a042096e5f04be961fdc53934d7e684547",
       "available": true
     },
     "wpn_pack_4": {
@@ -426,7 +426,7 @@
         "height": 0.31,
         "length": 0.061
       },
-      "sha256": "f108d2fd9a99e6b4dc66f2042f4867165e6dc6506e34ad0597882498253b7241",
+      "sha256": "20154be29d4f060c065b9550780411aaa934f12c199647d89eb0929f68375652",
       "available": true
     },
     "wpn_pack_5": {
@@ -494,7 +494,7 @@
         "height": 0.271,
         "length": 0.062
       },
-      "sha256": "962a78612fd170e221901755b21a9bceb3606fb0caa8e890d5843234610fcc4f",
+      "sha256": "aa2093ef2d73ae335a555fe63f31102d5c07326b58e33a7529c6ab8d5bff02ea",
       "available": true
     },
     "wpn_pack_9": {
@@ -528,7 +528,7 @@
         "height": 0.394,
         "length": 0.078
       },
-      "sha256": "5a904609d09effd9984b31415baed049dedb2f0e83136ae500717ae0502b7aaf",
+      "sha256": "2a7135fdf953c22bc22adee02a95c639d5fb179ab1e612404f47768f139e0067",
       "available": true
     },
     "wpn_pack_11": {
@@ -545,7 +545,7 @@
         "height": 0.363,
         "length": 0.056
       },
-      "sha256": "9c6dedf891205f8a7673b4efe68caa2f71f5026374ca160b3068bb6ba821aa35",
+      "sha256": "89b3693703e02ab6040a25d1f121f7107d34a900ee4a406f36271f7a02825319",
       "available": true
     },
     "env_hindu_temple": {
@@ -562,7 +562,7 @@
         "height": 24.689,
         "length": 21.579
       },
-      "sha256": "7e55eca40806f17b6f560b482a4af57f1f102a4116e5543d25c5e67863035f92",
+      "sha256": "e31585d03b5d473c73c5ae86933184f12c8f7787a7a3dd5ffbed95940bd8c4ad",
       "available": true
     },
     "env_old_residential": {
@@ -579,7 +579,7 @@
         "height": 14.368,
         "length": 11.464
       },
-      "sha256": "dc0c28337d48b9cdb92e831958bb77d7754d049ab95126add60e18fe9bb935e4",
+      "sha256": "424aec4576780ca74fd5df5ca867802271f4cd5ee437a66c71c2ee4e3ed08388",
       "available": true
     },
     "env_bld_0": {
@@ -766,7 +766,7 @@
         "height": 9.929,
         "length": 14.092
       },
-      "sha256": "8ded5c625b35d4f610a16f5831d46015e64da04f99b2e20f184a4488f83ee55c",
+      "sha256": "f5e2c5c1bf3080cbe58616743cb33298b771d6bc08ef1707f75379d4404042bf",
       "available": true
     },
     "env_dao_red": {
@@ -817,7 +817,7 @@
         "height": 3.793,
         "length": 5.093
       },
-      "sha256": "2b39284d86ac34ee07bd639c1e981db35bf8e93777fb9ef27e4d6a6ba8cb718b",
+      "sha256": "e608a7048ac6b5773131e2f0c0d9db4420df57565cef3307b454c2b7ba4100aa",
       "available": true
     },
     "env_dao_train_station": {
@@ -834,7 +834,7 @@
         "height": 8.123,
         "length": 15.487
       },
-      "sha256": "6edf52a64fa46812a4c854a94443b2e43223d83b8739d121201b633e3bad397c",
+      "sha256": "4227ecd6149eba9965ffda5a2d5ec6b670555de7db205e2c8c87181e66f49af9",
       "available": true
     },
     "env_dao_water_tower": {
@@ -915,11 +915,11 @@
       "trianglesLod0": 196,
       "trianglesLod1": 196,
       "dimensionsMeters": {
-        "width": 1.1,
-        "height": 3.947,
-        "length": 0.649
+        "width": 0.68,
+        "height": 2.37,
+        "length": 0.4
       },
-      "sha256": "370e52107ef77c523fda6d4ed3c806aa27381877b47da2dcaca9e79d32627df5",
+      "sha256": "d5ce21a9818a02da9529079b293f236d9f7ffa2e6df61f009bb6a1f41f18a6fe",
       "available": true
     },
     "env_dao_yellowshop": {
@@ -936,7 +936,7 @@
         "height": 10.583,
         "length": 12.303
       },
-      "sha256": "4966d40466a71c8e99053623a5aa0e237895c9fb1185296f127b7b89c9c31591",
+      "sha256": "6b0e964f02d25a31a10dac360cb2d425ea260e5cb4103c25673be94572528ade",
       "available": true
     },
     "env_dao_bankless": {
@@ -1000,11 +1000,11 @@
       "trianglesLod0": 840,
       "trianglesLod1": 840,
       "dimensionsMeters": {
-        "width": 2.4,
-        "height": 3.636,
-        "length": 0.344
+        "width": 1.56,
+        "height": 2.33,
+        "length": 0.22
       },
-      "sha256": "64fa6fe791633416ad9340819dc93ccdcb910ab4bd587b981cd341c925a06422",
+      "sha256": "3fe810e0f8a4076af1dccf4b024d4c22519786150feecedaa0b2a486cc66f5d9",
       "available": true
     },
     "env_dao_generator": {
@@ -1055,7 +1055,7 @@
         "height": 2.483,
         "length": 24.536
       },
-      "sha256": "59b77af6fb86d121ccfe18f68ed492e63b761120d7e9fe1f9674d80c75419ea6",
+      "sha256": "a4469cd596b15f79e48d70108ab2b55d6705dc76d66f1e88a8905eceb465bbb9",
       "available": true
     },
     "env_mod_bridge_straight": {
@@ -1106,7 +1106,7 @@
         "height": 2.483,
         "length": 24.9
       },
-      "sha256": "dbc4235ab6cf5b619f32c7f47c7565322f4c69d9116c2d553be912135686991a",
+      "sha256": "87e1864858d1c0fd0238a58f4dc9c7521c18ceaf99437777a0cda4d7021daf27",
       "available": true
     },
     "env_mod_bridge_ramp": {
@@ -1140,7 +1140,7 @@
         "height": 5.219,
         "length": 118.0
       },
-      "sha256": "0d06d0dd6c7e33c534665dd46e4bdb21f993692930d854108d7daf7d0d6a993f",
+      "sha256": "f011c82f3951b3be6de63e8b5e0c72b1f0cc811f481b3fe457a379bb14a43eea",
       "available": true
     },
     "env_train_track": {
@@ -1150,14 +1150,14 @@
       "url": "/models/custom/env_train_track_lod0.glb",
       "lod1Url": "/models/custom/env_train_track_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 34740,
-      "trianglesLod1": 34204,
+      "trianglesLod0": 1824,
+      "trianglesLod1": 384,
       "dimensionsMeters": {
-        "width": 0.751,
-        "height": 0.447,
-        "length": 29.664
+        "width": 3.4,
+        "height": 0.493,
+        "length": 30.0
       },
-      "sha256": "163697177b29b4a9e80f94b8b028a050285425277c9630126959c682ad82bb34",
+      "sha256": "7f4c48d2f3baf40830d3a4ac6e2c852638b160a117a11902e9a17620a99c2a48",
       "available": true
     },
     "env_train_track_yard": {
@@ -1174,7 +1174,7 @@
         "height": 0.982,
         "length": 108.101
       },
-      "sha256": "ec9b5ebf376e043c44cde0e937f55efc7272b38e83f9804fe519515be74a1568",
+      "sha256": "b65f6509c5d6a03eb41b8c7148c4fc27da1f41e3e9a3a87a7fd09398b3559826",
       "available": true
     },
     "env_electric_train": {
@@ -1191,7 +1191,41 @@
         "height": 5.304,
         "length": 71.994
       },
-      "sha256": "9771b17d63272fbd2123bd75c1dc49bad60ed1ff56582cccde2fbd97d8adb5c1",
+      "sha256": "c025162e4abe4d894dc06ea1d6f0ca1a02a5623609a3e0bbfd2f9b487b358f13",
+      "available": true
+    },
+    "env_train_loco": {
+      "id": "env_train_loco",
+      "category": "railway",
+      "sourceFile": "er-9-p_electric_train.glb",
+      "url": "/models/custom/env_train_loco_lod0.glb",
+      "lod1Url": "/models/custom/env_train_loco_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 11771,
+      "trianglesLod1": 8428,
+      "dimensionsMeters": {
+        "width": 3.257,
+        "height": 4.292,
+        "length": 18.114
+      },
+      "sha256": "eca7c6bfb6c0bdaddf5f3fb30ca7d801244ac4d6cdc0547a5998eb7fb928d843",
+      "available": true
+    },
+    "env_train_coach": {
+      "id": "env_train_coach",
+      "category": "railway",
+      "sourceFile": "er-9-p_electric_train.glb",
+      "url": "/models/custom/env_train_coach_lod0.glb",
+      "lod1Url": "/models/custom/env_train_coach_lod1.glb",
+      "scale": 13.5,
+      "trianglesLod0": 12552,
+      "trianglesLod1": 11356,
+      "dimensionsMeters": {
+        "width": 3.04,
+        "height": 5.304,
+        "length": 18.036
+      },
+      "sha256": "84e7004fe7583906134708828e0fe49d50c4d6cd61f204db0fbf09b3bba11057",
       "available": true
     }
   }

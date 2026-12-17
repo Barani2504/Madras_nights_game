@@ -13,6 +13,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { PWAInstallButton } from './PWAInstallModal';
 import {
   COLORBLIND_LABELS,
   CONTROL_ACTION_LABELS,
@@ -46,6 +47,11 @@ import {
   getCooumCenterY,
   getCooumHalfWidth,
 } from '../game/world/terrainHeight';
+import {
+  ALL_RAIL_LOOP_IDS,
+  RAIL_LOOPS,
+  RAIL_STATIONS,
+} from '../game/world/madrasRailNetwork';
 import {
   BAY_EAST_X,
   BUILDINGS,
@@ -253,7 +259,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <PWAInstallButton compact />
             <button
               type="button"
               onClick={onClose}
@@ -361,6 +368,90 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       />
                     ))}
 
+                    {/* Madras Suburban Railway Twin Closed Loops */}
+                    {ALL_RAIL_LOOP_IDS.map((lid) => {
+                      const lp = RAIL_LOOPS[lid];
+                      return (
+                        <g key={lp.id}>
+                          <rect
+                            x={lp.minX}
+                            y={lp.minZ}
+                            width={lp.maxX - lp.minX}
+                            height={lp.maxZ - lp.minZ}
+                            rx={lp.cornerRadius}
+                            ry={lp.cornerRadius}
+                            fill="none"
+                            stroke="#091521"
+                            strokeWidth={68}
+                          />
+                          <rect
+                            x={lp.minX}
+                            y={lp.minZ}
+                            width={lp.maxX - lp.minX}
+                            height={lp.maxZ - lp.minZ}
+                            rx={lp.cornerRadius}
+                            ry={lp.cornerRadius}
+                            fill="none"
+                            stroke={lp.colorHex}
+                            strokeOpacity={0.85}
+                            strokeWidth={38}
+                            strokeDasharray="110 42"
+                          />
+                        </g>
+                      );
+                    })}
+
+                    {/* Suburban Railway Stations */}
+                    {RAIL_STATIONS.map((st) => {
+                      const color = RAIL_LOOPS[st.loopId].colorHex;
+                      return (
+                        <g key={st.id}>
+                          <rect
+                            x={st.platformX - 110}
+                            y={st.platformZ - 64}
+                            width={220}
+                            height={128}
+                            rx={22}
+                            fill="#07111a"
+                            stroke={color}
+                            strokeWidth={18}
+                          />
+                          <text
+                            x={st.platformX}
+                            y={st.platformZ + 28}
+                            fill={color}
+                            fontSize="78"
+                            fontWeight="bold"
+                            fontFamily="JetBrains Mono, monospace"
+                            textAnchor="middle"
+                          >
+                            {st.shortCode}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Live 4-Car Articulated Trains */}
+                    {hud.trainsMini?.map((tr) =>
+                      tr.cars.map((car, ci) => {
+                        const deg = (-car.yaw * 180) / Math.PI;
+                        return (
+                          <rect
+                            key={`${tr.id}-${ci}`}
+                            x={car.x - 40}
+                            y={car.y - 110}
+                            width={80}
+                            height={220}
+                            rx={16}
+                            transform={`rotate(${deg} ${car.x} ${car.y})`}
+                            fill={ci === 0 ? '#ffffff' : tr.colorHex}
+                            stroke="#04101a"
+                            strokeWidth={12}
+                          />
+                        );
+                      })
+                    )}
+
                     {/* District & Waterway labels */}
                     <text x={(120 + DISTRICT_SPLIT_X) / 2} y={(140 + DISTRICT_SPLIT_Y) / 2} fill="#ff9e3d" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
                       OLD TOWN
@@ -457,6 +548,31 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: shop.accent }} />
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="font-pixel text-xs text-[#38bdf8] mb-2">MADRAS SUBURBAN RAILWAY</h3>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {RAIL_STATIONS.map((st) => {
+                      const color = RAIL_LOOPS[st.loopId].colorHex;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          onClick={() => onSetCustomWaypoint({ x: st.platformX, y: st.platformZ })}
+                          className="flex items-center justify-between px-3 py-1.5 text-xs text-left bg-[#0d1c2b] hover:bg-[#142b40] text-[#cfe4ee] transition-colors cursor-pointer"
+                        >
+                          <span className="truncate">
+                            <span className="font-mono-num font-bold mr-1.5" style={{ color }}>
+                              [{st.shortCode}]
+                            </span>
+                            {st.name}
+                          </span>
+                          <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color }} />
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

@@ -49,6 +49,9 @@ export interface PlayerState {
   vehicleInteractTimer?: number;
   /** True while concealed from police inside a hiding spot or walk-in interior refuge. */
   isHidden?: boolean;
+  /** Active Madras Suburban Railway ride/drive mode. */
+  trainMode?: 'none' | 'passenger' | 'driver';
+  boardedTrainId?: string | null;
 }
 
 export interface CameraState {
@@ -338,6 +341,7 @@ export interface RenderWorldState {
   hidingSpots?: readonly HidingSpot[];
   playerHidden?: boolean;
   train?: TrainSimState | null;
+  secondaryTrain?: TrainSimState | null;
   benchmarkPose?: {
     eyeX: number;
     eyeY: number;

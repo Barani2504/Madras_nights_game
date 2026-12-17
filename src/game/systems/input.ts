@@ -13,6 +13,8 @@ export interface InputCallbacks {
   onCycleWeapon: (dir: 1 | -1) => void;
   onSelectWeapon: (weapon: WeaponId) => void;
   onDodgeRoll?: () => void;
+  onBoardTrainPassenger?: () => boolean;
+  onTrainFastSkip?: () => void;
   onCycleCamera?: () => void;
   onCameraOrbit?: (deltaYaw: number, deltaPitch: number) => void;
 }
@@ -458,9 +460,17 @@ export class InputManager {
       this.callbacks.onHorn();
       return;
     }
+    if (key === 'e' && !e.repeat) {
+      if (this.callbacks.onBoardTrainPassenger?.()) {
+        return;
+      }
+    }
     if ((key === this.bindings.interact || (this.bindings.interact === 'f' && key === 'e')) && !e.repeat) {
       this.callbacks.onInteractOrVehicle();
       return;
+    }
+    if ((key === ' ' || key === 'enter') && !e.repeat) {
+      this.callbacks.onTrainFastSkip?.();
     }
     if (key === this.bindings.weaponNext && !e.repeat) {
       this.callbacks.onCycleWeapon(1);

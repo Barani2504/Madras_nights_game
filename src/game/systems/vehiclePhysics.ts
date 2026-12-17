@@ -20,6 +20,10 @@ import {
   type CrimeKind,
   type PoliceSteeringTarget,
 } from './policeRules';
+import {
+  isBlockedByLevelCrossing,
+  type TrainSimState,
+} from './trainSimulation';
 
 export interface VehiclePhysicsHooks {
   isKeyHeld: (key: string) => boolean;
@@ -99,11 +103,13 @@ export class VehiclePhysicsSystem {
       smartTrafficEnabled?: boolean;
       searchZone?: { x: number; y: number; radius: number; active: boolean } | null;
       rainIntensity?: number;
+      trains?: readonly TrainSimState[];
     }
   ): void {
     const smartTraffic = Boolean(simOptions?.smartTrafficEnabled);
     const searchZone = simOptions?.searchZone ?? null;
     const rainIntensity = Math.max(0, Math.min(1, simOptions?.rainIntensity ?? 0));
+    const trains = simOptions?.trains;
 
     for (const v of vehicles) {
       const spec = VEHICLE_SPECS[v.kind];
@@ -127,7 +133,18 @@ export class VehiclePhysicsSystem {
       } else if (v.isPolice && wantedLevel > 0) {
         this.stepPoliceVehicle(dt, v, spec, player, wantedLevel, worldTime, searchZone);
       } else if (v.isTraffic) {
-        this.stepTrafficVehicle(dt, v, player, cam, vehicles, npcs, hooks, worldTime, smartTraffic);
+        this.stepTrafficVehicle(
+          dt,
+          v,
+          player,
+          cam,
+          vehicles,
+          npcs,
+          hooks,
+          worldTime,
+          smartTraffic,
+          trains
+        );
       } else {
         v.vx *= Math.exp(-4.5 * dt);
         v.vy *= Math.exp(-4.5 * dt);
@@ -568,7 +585,8 @@ export class VehiclePhysicsSystem {
     npcs: readonly NpcEntity[],
     hooks: VehiclePhysicsHooks,
     worldTime: number,
-    smartTraffic: boolean
+    smartTraffic: boolean,
+    trains?: readonly TrainSimState[]
   ): void {
     const cruiseSpeed = v.kind === 'scooter' ? 140 : v.kind === 'sports_coupe' ? 158 : 128;
     const edge = this.trafficGraph?.getEdge(v.laneEdgeId);
@@ -576,6 +594,12 @@ export class VehiclePhysicsSystem {
     let desiredX = v.x + Math.cos(v.angle) * 100;
     let desiredY = v.y + Math.sin(v.angle) * 100;
     let mustYieldForSignal = false;
+
+    if (trains && trains.length > 0 && !VEHICLE_SPECS[v.kind].isBoat) {
+      if (isBlockedByLevelCrossing(v.x, v.y, Math.cos(v.angle), Math.sin(v.angle), trains)) {
+        mustYieldForSignal = true;
+      }
+    }
 
     if (edge && this.trafficGraph) {
       // Advance along lane edge & check intersection traffic signal

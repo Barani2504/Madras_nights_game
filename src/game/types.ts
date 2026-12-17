@@ -499,4 +499,20 @@ export interface HudSnapshot {
   gamepadConnected?: boolean;
   autosavePulse?: number;
   activeSlotId?: SaveSlotId;
+  trainStatus?: {
+    mode: 'passenger' | 'driver';
+    lineName: string;
+    speedKmh: number;
+    stationName: string | null;
+    nextStationName: string;
+    nextStationCode: string;
+    overspeed: boolean;
+    derailed: boolean;
+    stoppedAtStation: boolean;
+  } | null;
+  trainsMini?: Array<{
+    id: string;
+    colorHex: string;
+    cars: Array<{ x: number; y: number; yaw: number }>;
+  }>;
 }

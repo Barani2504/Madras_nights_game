@@ -44,6 +44,8 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
       onHoldAction('fire', false);
       onHoldAction('sprint', false);
       onHoldAction('handbrake', false);
+      onHoldAction('moveUp', false);
+      onHoldAction('moveDown', false);
     }
   }, [visible, onStickChange, onHoldAction]);
 
@@ -108,7 +110,10 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
   });
 
   return (
-    <div className="fixed inset-x-0 bottom-20 md:bottom-24 z-20 pointer-events-none flex items-end justify-between px-4 md:px-6 select-none">
+    <div
+      className="fixed inset-x-0 z-20 pointer-events-none flex items-end justify-between px-3 sm:px-6 select-none"
+      style={{ bottom: 'max(4.5rem, calc(env(safe-area-inset-bottom) + 3.5rem))' }}
+    >
       {/* Left Virtual Analog Thumbstick (Move / Steer) */}
       <div
         ref={stickBaseRef}
@@ -118,11 +123,11 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
         onPointerCancel={handleStickUp}
         style={{ touchAction: 'none' }}
         aria-label="Virtual movement joystick"
-        className="pointer-events-auto relative w-28 h-28 rounded-full bg-[#07111a]/75 border-2 border-[#00e5ff]/55 flex items-center justify-center"
+        className="pointer-events-auto relative w-28 h-28 sm:w-32 sm:h-32 rounded-full bg-[#07111a]/78 border-2 border-[#00e5ff]/55 flex items-center justify-center shadow-[0_8px_24px_rgba(0,0,0,0.5)]"
       >
         <div className="absolute inset-3 rounded-full border border-[#00e5ff]/20" />
         <div
-          className="w-11 h-11 rounded-full bg-[#00e5ff]/85 border-2 border-white shadow-[0_0_16px_rgba(0,229,255,0.5)]"
+          className="w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#00e5ff]/85 border-2 border-white shadow-[0_0_16px_rgba(0,229,255,0.5)]"
           style={{
             transform: `translate(${knobOffset.x}px, ${knobOffset.y}px)`,
           }}
@@ -138,7 +143,7 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               e.stopPropagation();
               onTapAction('weaponNext');
             }}
-            className="px-3 py-2 bg-[#07111a]/82 border border-[#00e5ff]/45 text-[#eef6f8] font-pixel text-[10px] active:bg-[#00e5ff] active:text-[#04101a]"
+            className="px-3 py-2 rounded-md bg-[#07111a]/85 border border-[#00e5ff]/45 text-[#eef6f8] font-pixel text-[10px] active:bg-[#00e5ff] active:text-[#04101a]"
           >
             WEAP
           </button>
@@ -148,23 +153,32 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
               e.stopPropagation();
               onTapAction(inVehicle ? 'horn' : 'dodge');
             }}
-            className="px-3 py-2 bg-[#07111a]/82 border border-[#ffd166]/55 text-[#ffd166] font-pixel text-[10px] active:bg-[#ffd166] active:text-[#04101a]"
+            className="px-3 py-2 rounded-md bg-[#07111a]/85 border border-[#ffd166]/55 text-[#ffd166] font-pixel text-[10px] active:bg-[#ffd166] active:text-[#04101a]"
           >
             {inVehicle ? 'HORN' : 'ROLL'}
           </button>
-        </div>
-
-        <div className="flex items-center gap-2.5">
           <button
             type="button"
             onPointerDown={(e) => {
               e.stopPropagation();
               onTapAction('interact');
             }}
-            className="w-14 h-14 rounded-full bg-[#0a1a29]/85 border-2 border-[#ffd166]/75 text-[#ffd166] font-pixel text-[10px] active:bg-[#ffd166] active:text-[#04101a]"
+            className="px-3 py-2 rounded-md bg-[#0a1a29]/90 border border-[#ffd166]/75 text-[#ffd166] font-pixel text-[10px] active:bg-[#ffd166] active:text-[#04101a]"
           >
             {inVehicle ? 'EXIT' : 'USE'}
           </button>
+        </div>
+
+        <div className="flex items-center gap-2 sm:gap-2.5">
+          {inVehicle && (
+            <button
+              type="button"
+              {...holdProps('moveDown')}
+              className="w-14 h-14 rounded-full bg-[#1a0d16]/88 border-2 border-amber-400/75 text-amber-300 font-pixel text-[10px] active:bg-amber-400 active:text-[#04101a]"
+            >
+              REV
+            </button>
+          )}
 
           <button
             type="button"
