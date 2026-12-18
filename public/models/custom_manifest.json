@@ -18,7 +18,7 @@
         "height": 1.33,
         "length": 4.52
       },
-      "sha256": "7d28b7e397bb1a772893f2cb527fc9e5123d838739c2831426aafd24546c49d9",
+      "sha256": "1e394ca39fd59e2aaf383fb5f8d336f00421271ea1d138fb207121f266c1b3d5",
       "available": true
     },
     "veh_alfa_stradale": {
@@ -35,7 +35,7 @@
         "height": 1.27,
         "length": 4.28
       },
-      "sha256": "b95fb7b11e1ca57b5fb463dc7f8effb909dc2405f416b9116f71d6ad661fe32a",
+      "sha256": "7c2b95cae05d75cbe510a7c407aa6d0463a932a0ed9f1a2254567d7e17c18b41",
       "available": true
     },
     "veh_police_cruiser": {
@@ -52,7 +52,7 @@
         "height": 1.53,
         "length": 4.89
       },
-      "sha256": "d4964a7b391fe3e0659d719932b81d7cf6400c63e4994ca93d007c6402281feb",
+      "sha256": "d24324372e4a6176f8841aad9a6a6144347cb675adb0bf71bca109fc19ec7955",
       "available": true
     },
     "veh_rusty_sedan": {
@@ -69,7 +69,7 @@
         "height": 1.46,
         "length": 4.45
       },
-      "sha256": "b11a2771ec35b4c7f31c8e04303917c4799082c07d4d60f7c4bc440c40e1cf2c",
+      "sha256": "3467af9cfd3561107b547ca1f1f48b7270ceb4bc6e0ce601cd949328a9504d7f",
       "available": true
     },
     "veh_tuktuk": {
@@ -86,7 +86,7 @@
         "height": 1.836,
         "length": 2.75
       },
-      "sha256": "7ce313e7ac8367b55e2c96279451a2daa9f9d95ab9a269e6e1460ce150692c34",
+      "sha256": "8582f96c69f941384ee3236d6162ab3e484147efe9623c45d8dd7bab570be126",
       "available": true
     },
     "veh_city_car_1": {
@@ -103,7 +103,7 @@
         "height": 1.48,
         "length": 4.26
       },
-      "sha256": "2d5aedcaf56b0657d338a0a5317f1bc945a2f7800a32f4d153edde89908472be",
+      "sha256": "4826901685f90f4e80a66d3a5d12828dba8e584da13d1aed70ad5e7b764d91be",
       "available": true
     },
     "veh_city_car_2": {
@@ -120,7 +120,7 @@
         "height": 1.65,
         "length": 4.49
       },
-      "sha256": "42d53b683c13df4d69fdb85679dbbebb64fab042f09a5404dde9a73fbc5efb60",
+      "sha256": "5cef4185fbcc0176bf3dfdb8b3f0e7237b581c242797413cd2ee663caf206288",
       "available": true
     },
     "veh_city_car_3": {
@@ -137,7 +137,7 @@
         "height": 1.48,
         "length": 4.24
       },
-      "sha256": "7f7d1f01dae6e9579154321f14d20f6b381ab9a54e61a2e4963379fd657d2b8d",
+      "sha256": "3d3ec485cb5df764cf30f0109542e8c39b25fb5f3eef23d4adf265d3d7f2944f",
       "available": true
     },
     "veh_city_car_4": {
@@ -154,7 +154,7 @@
         "height": 1.49,
         "length": 4.29
       },
-      "sha256": "638a215464485c71a6d376be45a3def5a32be4b674609e05a921322632d05147",
+      "sha256": "51a9e5c0dd15a3a93426472d836866e416936930d7f30c131917ee2bb89307b2",
       "available": true
     },
     "veh_police_harley": {
@@ -171,7 +171,7 @@
         "height": 1.383,
         "length": 2.318
       },
-      "sha256": "df2d91939bbadd281958390f1e945ea7e9713327adf67a9e07c7abd9c98c462b",
+      "sha256": "e8369e633a69af74ca0206fe57624d836ce4a0559493758b23f899edfa848f57",
       "available": true
     },
     "veh_classic_motorbike": {
@@ -188,7 +188,7 @@
         "height": 1.243,
         "length": 2.15
       },
-      "sha256": "9941f90bbd0260ea9c45d60511dd2c3587f0697d1256d513cbf4e67128fcfc63",
+      "sha256": "d51efb619b6768f0f964457ab74a766c50cfed01cffcc660ffec0d1e0119515e",
       "available": true
     },
     "veh_street_motorbike": {
@@ -205,7 +205,7 @@
         "height": 1.283,
         "length": 2.33
       },
-      "sha256": "4514735a47861fba5f4d47cf51a9d3ecd885d793acb2fa2282bb275f2a1db70b",
+      "sha256": "343a92922b99b82b4d6becd9e466400c4c85ce079ee61e66dd8b6fa1b83ad5a9",
       "available": true
     },
     "veh_nmax_scooter": {
@@ -222,7 +222,7 @@
         "height": 1.225,
         "length": 1.885
       },
-      "sha256": "a059ab243d91910da95203fe905dae9c5f6aa99bccc02a561bd17b99483379b8",
+      "sha256": "f17c3fc54ed7eed3d520e9903a2f234714363d3b44e918ba8d6118747a470fcd",
       "available": true
     },
     "veh_raider_moto": {
@@ -375,7 +375,7 @@
         "height": 0.183,
         "length": 0.059
       },
-      "sha256": "66f55392160ff4f07d663c4bc0c9ac25d180b4baa490c69d3d094cf80e741fbf",
+      "sha256": "a5d7bcc5ed841c359dc22c67e04c86b8f7e9b19cd4c1710cfeea5bfcee43648b",
       "available": true
     },
     "wpn_pack_2": {
@@ -426,7 +426,7 @@
         "height": 0.31,
         "length": 0.061
       },
-      "sha256": "20154be29d4f060c065b9550780411aaa934f12c199647d89eb0929f68375652",
+      "sha256": "7c1305fd75b781533cba62da502438df8fffc7e47b15f1b3d6a9eb02d961051b",
       "available": true
     },
     "wpn_pack_5": {
@@ -545,7 +545,7 @@
         "height": 0.363,
         "length": 0.056
       },
-      "sha256": "89b3693703e02ab6040a25d1f121f7107d34a900ee4a406f36271f7a02825319",
+      "sha256": "19904b5d3d4c484d81e6317dcb5785835c2bc6edadbe2dabb1027d41ecfbfff3",
       "available": true
     },
     "env_hindu_temple": {
@@ -562,7 +562,7 @@
         "height": 24.689,
         "length": 21.579
       },
-      "sha256": "db5449eab0b17182eb67628e257726ea6add2a961039fddb693578e8f860afca",
+      "sha256": "1859c4040716912f6be580cb56b8b6e21c074cf6a4db4b1c63f8595e025c1c18",
       "available": true
     },
     "env_old_residential": {
@@ -579,7 +579,7 @@
         "height": 14.368,
         "length": 11.464
       },
-      "sha256": "3911ee2f025e0c4538b6b5d34effed846a43b0aba1f3419b5c2f8e1447ee05d3",
+      "sha256": "595f58c564c511b0efa0e404e627298300c8a56e392a7b1752d9755ca9e30b15",
       "available": true
     },
     "env_bld_0": {
@@ -766,7 +766,7 @@
         "height": 9.929,
         "length": 14.092
       },
-      "sha256": "571c9a4d793b70d0c31447b6b27852a9c5f35418872bfdf5c08731f4842b42ea",
+      "sha256": "a9df0a5d2157d16aab4122cd43e150eeb5398efd3c3abbb6f208b3768ec27497",
       "available": true
     },
     "env_dao_red": {
@@ -783,7 +783,7 @@
         "height": 10.503,
         "length": 13.514
       },
-      "sha256": "166362d2c0c9c2500cdee9e8e9b5e0b332b9727aa330b4db1e1c90e478d4e339",
+      "sha256": "45f99d87fd07c87db598f5ddd0f2e16a29ee2f911f3e62e89e2c8b0c086af757",
       "available": true
     },
     "env_dao_apothecary": {
@@ -800,7 +800,7 @@
         "height": 8.529,
         "length": 8.807
       },
-      "sha256": "da15ac420103855cc30f4e8843fa0b72583bc9948a5a5f47c1c7e201c59b8c44",
+      "sha256": "2184259f690b138b7ab4b41bda3b78797836647e730b11f48f4f6157d8a59b03",
       "available": true
     },
     "env_dao_coffeeshop": {
@@ -817,7 +817,7 @@
         "height": 3.793,
         "length": 5.093
       },
-      "sha256": "9ad5f7349a9221d5b727ef138dcd6749a00a090ba3d19ff8795ebc310a85fc17",
+      "sha256": "5417464885c16824bede91fab5010ed926bac6764ced6e272e352f1f5d5ad8c4",
       "available": true
     },
     "env_dao_train_station": {
@@ -834,7 +834,7 @@
         "height": 8.123,
         "length": 15.487
       },
-      "sha256": "b935ca591b2645a8d8837e4ab6bbd626a02572b9e9ad2f13f3e62a44db4026d7",
+      "sha256": "5b716fa423f06e9afbdca4ccbe4ad178c1f73f94198a5ba8a76f7e30452a03e2",
       "available": true
     },
     "env_dao_water_tower": {
@@ -851,7 +851,7 @@
         "height": 19.514,
         "length": 5.837
       },
-      "sha256": "3083fa2f1450a43f7a5312a3d7da8e021e6ab676c729d00cf18c21ded572d9a0",
+      "sha256": "9df5b17a85001b305b3bb36e39f17a41a53ef7ac9295b283fc6d1910327a3a3f",
       "available": true
     },
     "env_dao_abandoned": {
@@ -868,7 +868,7 @@
         "height": 5.8,
         "length": 15.026
       },
-      "sha256": "54ba159881537cf8ffe266d7f0c87065d0055de3ea5f73294d41caa4a73cf658",
+      "sha256": "e4099939906373b7856b77a2b9fd05cafb0d79e6f7ab38a18dd89f2dc7860ad2",
       "available": true
     },
     "env_dao_shop": {
@@ -885,7 +885,7 @@
         "height": 5.727,
         "length": 10.587
       },
-      "sha256": "04e46ade4694f23c24086c169ffecaa9d819185bae5abeeb3df3c129a2fa3df9",
+      "sha256": "38dc62403e26933967f0701bef08dc88bf2abd9bfbf54f310f0a9581bbf6d65f",
       "available": true
     },
     "env_dao_garage": {
@@ -902,7 +902,7 @@
         "height": 7.791,
         "length": 8.732
       },
-      "sha256": "4880a1edfa85d7cc4668f5ed836256148ec9dbbfcaaad8bba5117b784b55c2cc",
+      "sha256": "2ed46b33c95c58492bfed603da87a2575467b7de701ccfe15d03312780d06908",
       "available": true
     },
     "env_dao_phonebox": {
@@ -919,7 +919,7 @@
         "height": 2.37,
         "length": 0.4
       },
-      "sha256": "597be19871254dc5cdf8c7ce4a8edf315398d1243890f86bffc26bec5cd983ed",
+      "sha256": "17ba55d9d2910abb48a903fb977454eb7804b9db9e6c53a15c73954ead02126e",
       "available": true
     },
     "env_dao_yellowshop": {
@@ -936,7 +936,7 @@
         "height": 10.583,
         "length": 12.303
       },
-      "sha256": "1ddafa87714b8db2f0c3fab3a349e8992fb5bedfaebe57bcc2138fadd0cd0f0f",
+      "sha256": "64e518b1fd76522b6130688eb265d3022b810cee552e6a6ae1e3f6ec0ac89966",
       "available": true
     },
     "env_dao_bankless": {
@@ -953,7 +953,7 @@
         "height": 10.001,
         "length": 12.873
       },
-      "sha256": "13561eb4757b7275dd2e05dc26c6140da061694fc6431c3da595e33421ae651f",
+      "sha256": "2b8eb559c9f88d705a9685f8ef983f840e2a0212475463880d01056fcf0291a5",
       "available": true
     },
     "env_dao_factory": {
@@ -970,7 +970,7 @@
         "height": 13.384,
         "length": 14.147
       },
-      "sha256": "b71b1e639c93b8d2e502af270c08a813baf1bd7b2f4c43912b682f8999f76e21",
+      "sha256": "22ce6a717e82c2c2dc2f05fd3be14825b04dcc3f125e02121c967b7b250fe859",
       "available": true
     },
     "env_dao_gas_station": {
@@ -987,7 +987,7 @@
         "height": 11.094,
         "length": 14.2
       },
-      "sha256": "748bb861b70927858006601c91fa0bdc360df925e1b31f862bc987745ff000cb",
+      "sha256": "25c9f5136cc7b3514a13a3f7cd76464de6836c2ecf547970dc7c5501b800f8a1",
       "available": true
     },
     "env_dao_bountyboard": {
@@ -1004,7 +1004,7 @@
         "height": 2.33,
         "length": 0.22
       },
-      "sha256": "bfb39de360cb7865cb517f9ed7974a47eb127604926fb47c87f5d7c42b19c8bc",
+      "sha256": "d7fd2ce70cfb547f42bf467c45d32b3b2eb1baf61da1274b0fb62c9fafb82b37",
       "available": true
     },
     "env_dao_generator": {
@@ -1038,7 +1038,7 @@
         "height": 23.893,
         "length": 12.738
       },
-      "sha256": "9e2fa75dc3beb10f4b160c5061929fba59ddc69219b29cde3e68f8e3d50f3fac",
+      "sha256": "747034a69f8fa4222a0bae0e10199c43e37b9109894022cdc0ea85cfd882b0e5",
       "available": true
     },
     "env_mod_bridge_corner": {
@@ -1055,7 +1055,7 @@
         "height": 2.483,
         "length": 24.536
       },
-      "sha256": "e7cfe3173c08ae30b8a30d69b45d9a1d983530148465484e6a62e7a6a6925801",
+      "sha256": "7fa38116fbeaa9a03fb9061484eb190ea4ae11b3104ec5e1bc483aec314fedb6",
       "available": true
     },
     "env_mod_bridge_straight": {
@@ -1072,7 +1072,7 @@
         "height": 2.483,
         "length": 4.687
       },
-      "sha256": "ea19b6bfaf232c2f976a73d38333bb1d0e54de5f2433a07bcf7b910bee0f45a8",
+      "sha256": "951d50d1666e3d6d1dffa170b15a953edff37d942c88469e6fe838225ae5119f",
       "available": true
     },
     "env_mod_bridge_short": {
@@ -1089,7 +1089,7 @@
         "height": 2.483,
         "length": 4.687
       },
-      "sha256": "b7523c43022bce7f439f18970dd484bddc1346bad7cf2c3e5f7cb9dc6066f57a",
+      "sha256": "8a68de03dbf2badea772eb9faf2799b07fe15f61a82deebe385ab4029cb7045c",
       "available": true
     },
     "env_mod_bridge_junction": {
@@ -1106,7 +1106,7 @@
         "height": 2.483,
         "length": 24.9
       },
-      "sha256": "5e24ccf372ac6da5b4933170d82bb4a78f10da2ded3c5413f88ad405b30f1518",
+      "sha256": "9a2b6e6d7bbf5b912ef4e625e6daf8a24803ecda7963e36870de98f3a9a1ca3e",
       "available": true
     },
     "env_mod_bridge_ramp": {
@@ -1123,7 +1123,7 @@
         "height": 2.755,
         "length": 4.687
       },
-      "sha256": "b269faa9072f2a309f655eb9792cee09936b7adcfd8d555b9b6d706906c2ed03",
+      "sha256": "9ed40560bb9b903ec0ea716dce804a7e7b84d984115fbc50814ac59438d6e96d",
       "available": true
     },
     "env_road_tunnel": {
@@ -1140,7 +1140,7 @@
         "height": 5.219,
         "length": 118.0
       },
-      "sha256": "c57d47447d0c1f8b0d5ee909ffc97c2c75b00898b41c8330dcb5b7726b49b566",
+      "sha256": "d351488ede969cab51309e09218484ddce210c09478d3e0572bc3c70fd1e2c4b",
       "available": true
     },
     "env_train_track": {
@@ -1174,7 +1174,7 @@
         "height": 0.982,
         "length": 108.101
       },
-      "sha256": "cd0a7efcc5f57991bba402bbffdbbf0cd4672560a88915bcbf7998596a2b80e1",
+      "sha256": "11dbc595fee199231b6c406bd60f1a7dd1114f242b33262168c7fd3d59770ae6",
       "available": true
     },
     "env_electric_train": {
@@ -1191,7 +1191,7 @@
         "height": 5.304,
         "length": 71.994
       },
-      "sha256": "79dd11f3d4ee1aaebacee3a09d7b2625c4c4cd661d132f1aca2771726793eadb",
+      "sha256": "d10bf247b7f0a236a696402540934168b353c7aa42ebd8ac4c65bef17fd0c252",
       "available": true
     },
     "env_train_loco": {
@@ -1208,7 +1208,7 @@
         "height": 4.292,
         "length": 18.114
       },
-      "sha256": "b2a88173ccad538dfdad308fa5669739c2483532af71f8c8a1ddbdc94448a331",
+      "sha256": "4850b32f323ac247827d790b096fb424a2dd9827bee0957bf0c1ddcd8fabf6b4",
       "available": true
     },
     "env_train_coach": {
@@ -1225,7 +1225,7 @@
         "height": 5.304,
         "length": 18.036
       },
-      "sha256": "052aeecb587285556e3bfec9ab1afaa6a0bcc17f14e1544e0db423633a2ea069",
+      "sha256": "2182c06191099df885f879393294571824ec82fa90ae3869632fd418d4efe4c7",
       "available": true
     }
   }

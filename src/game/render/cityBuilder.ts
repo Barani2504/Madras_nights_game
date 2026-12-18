@@ -9,7 +9,7 @@ import {
   WORLD_WIDTH,
 } from '../worldData';
 import { getGroundHeight } from '../world/terrainHeight';
-import { CORE_CITY_BOUNDS, legacyToWorldX } from '../world/worldCoords';
+import { legacyToWorldX } from '../world/worldCoords';
 import type { ThreeMaterialLibrary } from './threeMaterials';
 
 export type MadrasBuildingTypology =
@@ -439,63 +439,113 @@ export function buildMadrasArchitecturalDetails(
     }
   });
 
-  // Harbour Port Dockyard Portal Cranes (3 dramatic steel silhouettes along Harbour Row)
+  // Harbour Port Dockyard Portal Gantry Cranes (composite truss silhouettes along Harbour Row quay)
   const craneMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xb8522e, roughness: 0.58, metalness: 0.55 })
+    new THREE.MeshStandardMaterial({ color: 0xb8522e, roughness: 0.56, metalness: 0.58 })
+  );
+  const craneTrimMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xd9cbb2, roughness: 0.65, metalness: 0.25 })
+  );
+  const craneGlassMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x162b3a,
+      roughness: 0.12,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.58,
+      depthWrite: false,
+    })
+  );
+  const craneCableMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x1f252c, roughness: 0.45, metalness: 0.82 })
   );
   const craneLocations = [
     { x: legacyToWorldX(460), z: SEA_START_Y - 38 },
     { x: legacyToWorldX(960), z: SEA_START_Y - 38 },
     { x: legacyToWorldX(1480), z: SEA_START_Y - 38 },
   ];
-  const legGeo = trackGeo(new THREE.BoxGeometry(5, 86, 5));
-  const boomGeo = trackGeo(new THREE.BoxGeometry(92, 6, 7));
-  const cabGeo = trackGeo(new THREE.BoxGeometry(16, 14, 14));
+  const legGeo = trackGeo(new THREE.BoxGeometry(4.2, 86, 4.2));
+  const sillBeamGeo = trackGeo(new THREE.BoxGeometry(36, 4.5, 4.8));
+  const crossTieGeo = trackGeo(new THREE.BoxGeometry(32, 3.2, 3.2));
+  const portalBeamGeo = trackGeo(new THREE.BoxGeometry(4.2, 3.6, 26));
+  const boomGeo = trackGeo(new THREE.BoxGeometry(108, 4.6, 5.2));
+  const apexGeo = trackGeo(new THREE.CylinderGeometry(1.1, 2.2, 34, 6));
+  const guyGeo = trackGeo(new THREE.CylinderGeometry(0.45, 0.45, 62, 5));
+  const hoistCableGeo = trackGeo(new THREE.CylinderGeometry(0.35, 0.35, 46, 5));
+  const spreaderGeo = trackGeo(new THREE.BoxGeometry(12, 2.2, 24));
+  const cabGeo = trackGeo(new THREE.BoxGeometry(15, 11, 13));
+  const cabWinGeo = trackGeo(new THREE.BoxGeometry(13, 6.2, 1.2));
+  const craneBeaconGeo = trackGeo(new THREE.SphereGeometry(2.0, 8, 6));
+
   for (const loc of craneLocations) {
     const cg = new THREE.Group();
     cg.position.set(loc.x, getGroundHeight(loc.x, loc.z), loc.z);
+
     for (const lx of [-14, 14]) {
-      for (const lz of [-10, 10]) {
+      for (const lz of [-11, 11]) {
         const leg = new THREE.Mesh(legGeo, craneMat);
         leg.position.set(lx, 43, lz);
+        leg.castShadow = castShadow;
         cg.add(leg);
       }
+      const pBeam = new THREE.Mesh(portalBeamGeo, craneMat);
+      pBeam.position.set(lx, 24, 0);
+      const pBeamTop = new THREE.Mesh(portalBeamGeo, craneMat);
+      pBeamTop.position.set(lx, 62, 0);
+      cg.add(pBeam, pBeamTop);
     }
-    const cab = new THREE.Mesh(cabGeo, indoCreamMat);
-    cab.position.set(0, 88, 0);
+
+    for (const lz of [-11, 11]) {
+      const sill = new THREE.Mesh(sillBeamGeo, craneMat);
+      sill.position.set(0, 2.5, lz);
+      const midTie = new THREE.Mesh(crossTieGeo, craneTrimMat);
+      midTie.position.set(0, 44, lz);
+      const topTie = new THREE.Mesh(crossTieGeo, craneTrimMat);
+      topTie.position.set(0, 82, lz);
+      cg.add(sill, midTie, topTie);
+    }
+
+    // Operator cabin with glazed bay-facing viewport
+    const cab = new THREE.Mesh(cabGeo, craneTrimMat);
+    cab.position.set(0, 88, 4);
+    const cabWin = new THREE.Mesh(cabWinGeo, craneGlassMat);
+    cabWin.position.set(0, 89, 10.6);
+    cg.add(cab, cabWin);
+
+    // Cantilevered steel jib boom extending out over Harbour Bay + apex mast & guy cables
     const boom = new THREE.Mesh(boomGeo, craneMat);
-    boom.position.set(16, 98, 22);
-    boom.rotation.set(0, -Math.PI / 2, 0.24);
-    cg.add(cab, boom);
+    boom.position.set(0, 98, 22);
+    boom.rotation.set(0, -Math.PI / 2, 0.14);
+    boom.castShadow = castShadow;
+    cg.add(boom);
+
+    const apex = new THREE.Mesh(apexGeo, craneMat);
+    apex.position.set(0, 104, -6);
+    cg.add(apex);
+
+    const guy = new THREE.Mesh(guyGeo, craneCableMat);
+    guy.position.set(0, 112, 24);
+    guy.rotation.x = 1.24;
+    cg.add(guy);
+
+    // Hoist cables & container spreader suspended out over quay apron
+    for (const hx of [-3.8, 3.8]) {
+      const hCable = new THREE.Mesh(hoistCableGeo, craneCableMat);
+      hCable.position.set(hx, 79, 48);
+      cg.add(hCable);
+    }
+    const spreader = new THREE.Mesh(spreaderGeo, craneTrimMat);
+    spreader.position.set(0, 56, 48);
+    cg.add(spreader);
+
+    const cBeacon = new THREE.Mesh(craneBeaconGeo, beaconLightMat);
+    cBeacon.position.set(0, 122, -6);
+    cg.add(cBeacon);
+
     scene.add(cg);
   }
 
-  // Wooden Fishing Catamarans (Kattumaram) resting along core Marina Beach sand
-  const woodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x6e4f34, roughness: 0.88, metalness: 0.03 })
-  );
-  const boatGeo = trackGeo(new THREE.CylinderGeometry(2.6, 3.2, 34, 7));
-  boatGeo.rotateZ(Math.PI / 2);
-  const kattumaramSpots: Array<{ x: number; z: number; rotY: number }> = [];
-  for (let x = CORE_CITY_BOUNDS.minX + 320; x < BAY_EAST_X - 240; x += 290) {
-    kattumaramSpots.push({ x, z: SEA_START_Y - 68 + ((x * 13) % 18), rotY: 0.22 - ((x % 7) * 0.07) });
-  }
-  for (let z = CORE_CITY_BOUNDS.minY + 440; z < SEA_START_Y - 260; z += 310) {
-    kattumaramSpots.push({ x: BAY_EAST_X - 68 + ((z * 11) % 16), z, rotY: Math.PI / 2 + 0.18 });
-  }
-  if (kattumaramSpots.length > 0) {
-    const kInst = new THREE.InstancedMesh(boatGeo, woodMat, kattumaramSpots.length);
-    kattumaramSpots.forEach((k, i) => {
-      _dummy.position.set(k.x, getGroundHeight(k.x, k.z) + 1.4, k.z);
-      _dummy.rotation.set(0, k.rotY, 0);
-      _dummy.scale.set(1, 0.55, 1.35);
-      _dummy.updateMatrix();
-      kInst.setMatrixAt(i, _dummy.matrix);
-    });
-    kInst.instanceMatrix.needsUpdate = true;
-    kInst.computeBoundingSphere();
-    scene.add(kInst);
-  }
+  // Note: Crude single-cylinder legacy kattumaram logs removed; Marina Beach slice provides detailed boats.
 
   // Sagging Catenary Overhead Electric Wires between neighboring core Streetlamps (1 LineSegments draw call)
   if (CORE_STREET_LAMPS.length > 1) {
@@ -545,55 +595,183 @@ export function buildMadrasArchitecturalDetails(
     }
   }
 
-  // Far-Horizon City Perimeter Silhouette (prevents open world from ending in an empty void)
+  // Organic Chennai City Perimeter: Rolling St. Thomas Mount / Pallavaram Foothills,
+  // Curved Suburban Skyline Clusters & Dense Tropical Treeline Belt (replaces boxy walls)
   const farHorizonGroup = new THREE.Group();
+  farHorizonGroup.name = 'chennai_organic_perimeter';
+
+  // 1) Rolling upland hill mounds arcing smoothly around West & North inland borders
+  const hillGeo = trackGeo(new THREE.IcosahedronGeometry(1, 2));
+  const hillMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.94,
+      metalness: 0.02,
+      flatShading: false,
+    })
+  );
+  const hillSpecs: Array<{ x: number; z: number; sx: number; sy: number; sz: number; hex: number }> = [];
+  for (let i = 0; i < 24; i++) {
+    const t = i / 23;
+    const zPos = -400 + t * (WORLD_HEIGHT + 400);
+    const wave = Math.sin(t * Math.PI * 3.1) * 420 + Math.cos(t * Math.PI * 5.7) * 180;
+    hillSpecs.push({
+      x: -1150 - ((i * 211) % 720) + wave * 0.45,
+      z: zPos,
+      sx: 980 + ((i * 193) % 640),
+      sy: 145 + ((i * 67) % 195),
+      sz: 920 + ((i * 157) % 580),
+      hex: i % 3 === 0 ? 0x263b30 : i % 3 === 1 ? 0x2d4234 : 0x22342c,
+    });
+  }
+  for (let i = 0; i < 22; i++) {
+    const t = i / 21;
+    const xPos = -600 + t * (BAY_EAST_X + 600);
+    const wave = Math.cos(t * Math.PI * 2.8) * 340 + Math.sin(t * Math.PI * 6.3) * 160;
+    // Taper hill height gently down as northern shore approaches the Bay of Bengal
+    const coastFade = Math.max(0.28, 1 - Math.max(0, (xPos - BAY_EAST_X * 0.72) / (BAY_EAST_X * 0.45)));
+    hillSpecs.push({
+      x: xPos,
+      z: -1120 - ((i * 179) % 680) + wave * 0.45,
+      sx: 920 + ((i * 149) % 620),
+      sy: (110 + ((i * 59) % 175)) * coastFade,
+      sz: 860 + ((i * 137) % 540),
+      hex: i % 3 === 0 ? 0x273c32 : i % 3 === 1 ? 0x2e4135 : 0x20322b,
+    });
+  }
+  const hillInst = new THREE.InstancedMesh(hillGeo, hillMat, hillSpecs.length);
+  hillSpecs.forEach((h, i) => {
+    _dummy.position.set(h.x, -26 + h.sy * 0.12, h.z);
+    _dummy.rotation.set(0, i * 0.87, 0);
+    _dummy.scale.set(h.sx, h.sy, h.sz);
+    _dummy.updateMatrix();
+    hillInst.setMatrixAt(i, _dummy.matrix);
+    _color.setHex(h.hex);
+    hillInst.setColorAt(i, _color);
+  });
+  hillInst.instanceMatrix.needsUpdate = true;
+  if (hillInst.instanceColor) hillInst.instanceColor.needsUpdate = true;
+  hillInst.computeBoundingSphere();
+  farHorizonGroup.add(hillInst);
+
+  // 2) Organic scattered low-rise distant suburban skyline pockets (NOT a straight monolith wall)
   const farMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x24303d, roughness: 0.92, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88, metalness: 0.05 })
   );
   const farBoxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const farBlocks: Array<{ x: number; z: number; w: number; h: number; d: number }> = [];
-  // Western inland skyline (beyond x=0 along the full 1.54 km height)
-  for (let i = 0; i < 36; i++) {
-    farBlocks.push({
-      x: -280 - ((i * 97) % 620),
-      z: 220 + i * 520,
-      w: 140 + ((i * 37) % 160),
-      h: 75 + ((i * 43) % 135),
-      d: 140 + ((i * 29) % 150),
-    });
+  const farBlocks: Array<{ x: number; z: number; w: number; h: number; d: number; yaw: number; hex: number }> = [];
+  const subColors = [0x313d4a, 0x3b444f, 0x2d3743, 0x424349, 0x35424c];
+  // Clustered western Ambattur / Porur / Guindy pockets with breathing green gaps
+  for (let c = 0; c < 9; c++) {
+    const cz = 1100 + c * 1850 + ((c * 173) % 420);
+    if (cz > WORLD_HEIGHT - 1200) continue;
+    const cx = -340 - ((c * 241) % 520) - Math.sin(c * 1.1) * 180;
+    const count = 4 + (c % 3);
+    for (let j = 0; j < count; j++) {
+      farBlocks.push({
+        x: cx + ((j * 137) % 340) - 170,
+        z: cz + ((j * 199) % 520) - 260,
+        w: 75 + ((j * 43 + c * 17) % 95),
+        h: 36 + ((j * 31 + c * 23) % 72),
+        d: 75 + ((j * 53 + c * 13) % 88),
+        yaw: ((c * 0.4 + j * 0.25) % 0.6) - 0.3,
+        hex: subColors[(c + j) % subColors.length],
+      });
+    }
   }
-  // Northern George Town / North Madras horizon (beyond z=0 along the full 1.54 km width)
-  for (let i = 0; i < 36; i++) {
-    farBlocks.push({
-      x: 220 + i * 510,
-      z: -280 - ((i * 83) % 580),
-      w: 150 + ((i * 41) % 160),
-      h: 80 + ((i * 53) % 125),
-      d: 140 + ((i * 31) % 140),
-    });
+  // Clustered northern Ennore / Royapuram / North Madras pockets
+  for (let c = 0; c < 9; c++) {
+    const cx = 1100 + c * 1780 + ((c * 149) % 380);
+    if (cx > BAY_EAST_X - 900) continue;
+    const cz = -340 - ((c * 223) % 480) - Math.cos(c * 1.2) * 160;
+    const count = 4 + (c % 3);
+    for (let j = 0; j < count; j++) {
+      farBlocks.push({
+        x: cx + ((j * 197) % 520) - 260,
+        z: cz + ((j * 131) % 320) - 160,
+        w: 80 + ((j * 47 + c * 19) % 95),
+        h: 38 + ((j * 37 + c * 29) % 78),
+        d: 72 + ((j * 41 + c * 11) % 88),
+        yaw: ((c * 0.35 - j * 0.22) % 0.55) - 0.25,
+        hex: subColors[(c * 2 + j) % subColors.length],
+      });
+    }
   }
-  const farInst = new THREE.InstancedMesh(farBoxGeo, farMat, farBlocks.length);
-  farBlocks.forEach((fb, i) => {
-    _dummy.position.set(fb.x, fb.h / 2 - 4, fb.z);
-    _dummy.rotation.set(0, 0, 0);
-    _dummy.scale.set(fb.w, fb.h, fb.d);
-    _dummy.updateMatrix();
-    farInst.setMatrixAt(i, _dummy.matrix);
-  });
-  farInst.instanceMatrix.needsUpdate = true;
-  farInst.computeBoundingSphere();
-  farHorizonGroup.add(farInst);
-  scene.add(farHorizonGroup);
+  if (farBlocks.length > 0) {
+    const farInst = new THREE.InstancedMesh(farBoxGeo, farMat, farBlocks.length);
+    farBlocks.forEach((fb, i) => {
+      _dummy.position.set(fb.x, fb.h / 2 - 4, fb.z);
+      _dummy.rotation.set(0, fb.yaw, 0);
+      _dummy.scale.set(fb.w, fb.h, fb.d);
+      _dummy.updateMatrix();
+      farInst.setMatrixAt(i, _dummy.matrix);
+      _color.setHex(fb.hex);
+      farInst.setColorAt(i, _color);
+    });
+    farInst.instanceMatrix.needsUpdate = true;
+    if (farInst.instanceColor) farInst.instanceColor.needsUpdate = true;
+    farInst.computeBoundingSphere();
+    farHorizonGroup.add(farInst);
+  }
 
-  // Extended deep skirt below seabed so far horizon never shows empty void
-  const skirtGeo = trackGeo(new THREE.PlaneGeometry(WORLD_WIDTH + 9600, WORLD_HEIGHT + 9600));
+  // 3) Lush tropical perimeter canopy treeline belt blending city grid into hills
+  const canopyGeo = trackGeo(new THREE.DodecahedronGeometry(1, 1));
+  const canopyMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.90, metalness: 0.02 })
+  );
+  const canopySpots: Array<{ x: number; z: number; sx: number; sy: number; sz: number; hex: number }> = [];
+  const treeHexes = [0x1f4529, 0x285432, 0x1a3b24, 0x2e5c34, 0x224b2e];
+  for (let i = 0; i < 64; i++) {
+    const t = i / 63;
+    const z = -120 + t * (WORLD_HEIGHT - 120);
+    const wave = Math.sin(t * 14.5) * 140;
+    canopySpots.push({
+      x: -110 - ((i * 73) % 280) + wave,
+      z,
+      sx: 72 + ((i * 31) % 68),
+      sy: 44 + ((i * 19) % 42),
+      sz: 72 + ((i * 29) % 64),
+      hex: treeHexes[i % treeHexes.length],
+    });
+  }
+  for (let i = 0; i < 64; i++) {
+    const t = i / 63;
+    const x = -120 + t * (BAY_EAST_X + 180);
+    const wave = Math.cos(t * 13.8) * 130;
+    canopySpots.push({
+      x,
+      z: -110 - ((i * 67) % 260) + wave,
+      sx: 74 + ((i * 37) % 66),
+      sy: 42 + ((i * 23) % 40),
+      sz: 70 + ((i * 31) % 60),
+      hex: treeHexes[(i + 2) % treeHexes.length],
+    });
+  }
+  const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyMat, canopySpots.length);
+  canopySpots.forEach((tr, i) => {
+    _dummy.position.set(tr.x, tr.sy * 0.42 - 2, tr.z);
+    _dummy.rotation.set(0, i * 1.13, 0);
+    _dummy.scale.set(tr.sx, tr.sy, tr.sz);
+    _dummy.updateMatrix();
+    canopyInst.setMatrixAt(i, _dummy.matrix);
+    _color.setHex(tr.hex);
+    canopyInst.setColorAt(i, _color);
+  });
+  canopyInst.instanceMatrix.needsUpdate = true;
+  if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
+  canopyInst.computeBoundingSphere();
+  farHorizonGroup.add(canopyInst);
+
+  // Extended inland coastal basin floor plane so far horizon blends smoothly under fog
+  const skirtGeo = trackGeo(new THREE.PlaneGeometry(WORLD_WIDTH + 14000, WORLD_HEIGHT + 14000));
   skirtGeo.rotateX(-Math.PI / 2);
   const skirtMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x16202a, roughness: 0.96, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ color: 0x1b2926, roughness: 0.96, metalness: 0.02 })
   );
   const skirtMesh = new THREE.Mesh(skirtGeo, skirtMat);
-  skirtMesh.position.set(WORLD_WIDTH * 0.45, -28, WORLD_HEIGHT * 0.45);
+  skirtMesh.position.set(WORLD_WIDTH * 0.40, -26, WORLD_HEIGHT * 0.40);
   farHorizonGroup.add(skirtMesh);
+  scene.add(farHorizonGroup);
 
   // Ambient Circling Madras Coastal Crows (1 InstancedMesh, 28 animated birds over harbour & beach)
   const crowShape = new THREE.Shape();

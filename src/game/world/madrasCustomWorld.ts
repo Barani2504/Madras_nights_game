@@ -121,8 +121,8 @@ export const CUSTOM_RESERVED_ZONES: readonly ReservedZoneRect[] = [
   { id: 'royapettah_custom_block', x: 5900, y: 9600, w: 2180, h: 1480 },
   // Harbour North Industrial Works
   { id: 'harbour_industrial_block', x: 14840, y: 9600, w: 1700, h: 1480 },
-  // Harbour North Elevated Modular Flyover plaza (flat dry urban ground)
-  { id: 'harbour_overpass_zone', x: 13200, y: 7600, w: 1200, h: 1700 },
+  // Harbour North Elevated Modular Flyover plaza (flat dry urban ground, clear of Cathedral Link Rd overhead)
+  { id: 'harbour_overpass_zone', x: 13620, y: 7640, w: 1620, h: 1700 },
   // Chintadripet Road Tunnel clearance
   {
     id: 'road_tunnel_zone',
@@ -717,11 +717,41 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
     district: 'film_street',
   },
   {
+    // Port A (IN north, local 12.21, -9.93 @ +90° Y) snaps flush to (13800.0, 8608.0);
+    // sweeps 90° smoothly to Port B (OUT east) at (14393.7, 9205.8).
+    id: 'mod_bridge_corner_turn',
+    assetId: 'env_mod_bridge_corner',
+    label: 'Harbour Flyover Curved East Turn',
+    x: 14068.1,
+    z: 8937.7,
+    absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
+    rotY: Math.PI / 2,
+    scaleX: 2.0,
+    scaleY: 2.0,
+    scaleZ: 2.0,
+    district: 'film_street',
+  },
+  {
+    // Auxiliary curved slip-apron junction tucked cleanly inside the inner curve corner
     id: 'mod_bridge_junction',
     assetId: 'env_mod_bridge_junction',
-    label: 'Harbour Flyover Junction',
-    x: 13800,
-    z: 8920,
+    label: 'Harbour Flyover Slip Junction',
+    x: 14258,
+    z: 8790,
+    absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
+    rotY: Math.PI / 2,
+    scaleX: 2.0,
+    scaleY: 2.0,
+    scaleZ: 2.0,
+    district: 'film_street',
+  },
+  {
+    // Continues straight EAST from corner Port B (14393.7, 9205.8) overhead across Cathedral Link Rd (x=14680)
+    id: 'flyover_harbour_east_straight',
+    assetId: 'env_mod_bridge_straight',
+    label: 'Harbour Flyover Cathedral Overpass',
+    x: 14663.7,
+    z: 9205.8,
     absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
     rotY: 0,
     scaleX: 2.0,
@@ -730,13 +760,14 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
     district: 'film_street',
   },
   {
-    id: 'mod_bridge_corner_turn',
-    assetId: 'env_mod_bridge_corner',
-    label: 'Harbour Flyover East Turn',
-    x: 14120,
-    z: 8920,
+    // Descends smoothly back down to ground level at x=15173.7 (high end flush with east span)
+    id: 'flyover_harbour_east_ramp',
+    assetId: 'env_mod_bridge_ramp',
+    label: 'Harbour Flyover East Ramp',
+    x: 15053.7,
+    z: 9205.8,
     absoluteY: Math.round(getBaseTerrainHeight(13800, 8400) * 10) / 10,
-    rotY: Math.PI,
+    rotY: 0,
     scaleX: 2.0,
     scaleY: 2.0,
     scaleZ: 2.0,

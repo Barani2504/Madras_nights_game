@@ -20,6 +20,7 @@ import {
   getNetworkRailElevation,
   sampleRailLoopAtDistance,
 } from '../world/madrasRailNetwork';
+import { CUSTOM_WORLD_PLACEMENTS } from '../world/madrasCustomWorld';
 
 function makeMockPlayer(x = 500, y = 500): PlayerState {
   return {
@@ -231,5 +232,55 @@ describe('Madras Suburban Railway Network (Twin Loops, Viaducts, Crossings & Gam
     expect(impactCount).toBe(1);
     expect(parkedCar.hp).toBeLessThan(120);
     expect(Math.hypot(parkedCar.x - coach3.x, parkedCar.y - coach3.z)).toBeGreaterThan(20);
+  });
+
+  it('snaps modular Harbour Flyover decks flush through the 90° corner and keeps curved rail arcs C1 continuous', () => {
+    const byId = new Map(CUSTOM_WORLD_PLACEMENTS.map((p) => [p.id, p]));
+    const rampN = byId.get('mod_bridge_ramp_n')!;
+    const mainS = byId.get('mod_bridge_straight_1')!;
+    const shortL = byId.get('mod_bridge_short_spur')!;
+    const corner = byId.get('mod_bridge_corner_turn')!;
+    const eastS = byId.get('flyover_harbour_east_straight')!;
+    const eastR = byId.get('flyover_harbour_east_ramp')!;
+    expect(rampN && mainS && shortL && corner && eastS && eastR).toBeTruthy();
+
+    const wuPerM = 13.5 * 2.0; // 27.0 wu/m at scale 2.0
+    const rotY = (x: number, z: number, a: number) => ({
+      x: x * Math.cos(a) + z * Math.sin(a),
+      z: -x * Math.sin(a) + z * Math.cos(a),
+    });
+
+    // North ramp HIGH edge -> main straight NORTH edge
+    const rampNHigh = rotY(-4.445, 0, rampN.rotY);
+    expect(Math.hypot(rampN.x + rampNHigh.x * wuPerM - mainS.x, rampN.z + rampNHigh.z * wuPerM - (mainS.z - 10 * wuPerM))).toBeLessThan(1.0);
+    // Main straight SOUTH edge -> short link NORTH edge
+    expect(Math.abs(mainS.z + 10 * wuPerM - (shortL.z - 2 * wuPerM))).toBeLessThan(1.0);
+    // Short link SOUTH edge -> curved corner Port A (IN north)
+    const cPortA = rotY(12.21, -9.93, corner.rotY);
+    expect(Math.hypot(corner.x + cPortA.x * wuPerM - shortL.x, corner.z + cPortA.z * wuPerM - (shortL.z + 2 * wuPerM))).toBeLessThan(1.0);
+    // Curved corner Port B (OUT east) -> east straight overpass WEST edge
+    const cPortB = rotY(-9.93, 12.06, corner.rotY);
+    expect(Math.hypot(corner.x + cPortB.x * wuPerM - (eastS.x - 10 * wuPerM), corner.z + cPortB.z * wuPerM - eastS.z)).toBeLessThan(1.0);
+    // East straight overpass EAST edge -> east ramp HIGH edge
+    const eastRHigh = rotY(-4.445, 0, eastR.rotY);
+    expect(Math.hypot(eastR.x + eastRHigh.x * wuPerM - (eastS.x + 10 * wuPerM), eastR.z + eastRHigh.z * wuPerM - eastS.z)).toBeLessThan(1.0);
+    // Overpass spans cleanly across Cathedral Link Rd (x=14680)
+    expect(eastS.x - 10 * wuPerM).toBeLessThan(14680);
+    expect(eastS.x + 10 * wuPerM).toBeGreaterThan(14680);
+
+    // Every curve arc on both railway loops has valid radius and matches adjacent straight tangents
+    for (const loopId of ALL_RAIL_LOOP_IDS) {
+      const segs = RAIL_LOOPS[loopId].segments;
+      const arcs = segs.filter((s) => s.kind === 'arc');
+      expect(arcs.length).toBeGreaterThanOrEqual(6);
+      for (const arc of arcs) {
+        if (arc.kind !== 'arc') continue;
+        expect(arc.r).toBeGreaterThanOrEqual(400);
+        const startPt = sampleRailLoopAtDistance(loopId, arc.sStart + 0.01);
+        const prevPt = sampleRailLoopAtDistance(loopId, arc.sStart - 0.01);
+        expect(Math.hypot(startPt.x - prevPt.x, startPt.z - prevPt.z)).toBeLessThan(0.1);
+        expect(Math.hypot(startPt.tx - prevPt.tx, startPt.tz - prevPt.tz)).toBeLessThan(0.01);
+      }
+    }
   });
 });

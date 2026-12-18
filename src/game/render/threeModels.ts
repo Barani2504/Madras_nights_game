@@ -854,8 +854,8 @@ export class ThreeModelFactory {
     this.rimHubGeo = g(new THREE.CylinderGeometry(1.5, 1.5, 4.9, 10));
     this.wheelArchGeo = g(new THREE.TorusGeometry(6.6, 0.85, 6, 14, Math.PI));
 
-    this.headlightConeGeo = g(new THREE.ConeGeometry(23, 122, 14, 1, true));
-    this.headlightConeGeo.translate(0, -61, 0);
+    this.headlightConeGeo = g(new THREE.ConeGeometry(16, 94, 16, 1, true));
+    this.headlightConeGeo.translate(0, -47, 0);
     this.headlightConeGeo.rotateZ(Math.PI / 2);
 
     this.tireMat = m(
@@ -909,14 +909,38 @@ export class ThreeModelFactory {
         metalness: 0.1,
       })
     );
+    let headlightBeamTex: THREE.CanvasTexture | null = null;
+    if (typeof document !== 'undefined') {
+      const canvas = document.createElement('canvas');
+      canvas.width = 16;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        // v=1 (top of canvas) sits at the lamp apex; v=0 (bottom) fades seamlessly to pure black at the far tip
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0.0, 'rgba(255, 244, 210, 0.0)');
+        grad.addColorStop(0.06, 'rgba(255, 244, 208, 0.85)');
+        grad.addColorStop(0.24, 'rgba(255, 236, 188, 0.42)');
+        grad.addColorStop(0.55, 'rgba(255, 226, 168, 0.14)');
+        grad.addColorStop(0.85, 'rgba(255, 218, 150, 0.03)');
+        grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        headlightBeamTex = new THREE.CanvasTexture(canvas);
+        headlightBeamTex.colorSpace = THREE.SRGBColorSpace;
+        headlightBeamTex.needsUpdate = true;
+        this.textures.push(headlightBeamTex);
+      }
+    }
     this.headlightBeamMat = m(
       new THREE.MeshBasicMaterial({
-        color: 0xfff0c2,
+        color: 0xfff0c4,
+        map: headlightBeamTex,
         transparent: true,
-        opacity: 0.13,
+        opacity: headlightBeamTex ? 0.22 : 0.06,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
+        side: THREE.FrontSide,
       })
     );
     this.licensePlateFallbackMat = m(

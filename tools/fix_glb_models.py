@@ -202,6 +202,12 @@ def fix_pbr_materials(gltf: dict[str, Any], asset_id: str) -> bool:
                 pbr["metallicFactor"] = 0.35
                 pbr["roughnessFactor"] = 0.25
                 changed = True
+            elif "roof_lights" in name:
+                mat["alphaMode"] = "OPAQUE"
+                pbr["baseColorFactor"] = [0.74, 0.80, 0.90, 1.0]
+                pbr["metallicFactor"] = 0.12
+                pbr["roughnessFactor"] = 0.16
+                changed = True
             elif "wheel" in name:
                 pbr["metallicFactor"] = 0.78
                 pbr["roughnessFactor"] = 0.42
@@ -231,10 +237,107 @@ def fix_pbr_materials(gltf: dict[str, Any], asset_id: str) -> bool:
                 pbr["metallicFactor"] = 0.72
                 pbr["roughnessFactor"] = 0.24
                 changed = True
+            elif name == "white_glass":
+                mat["alphaMode"] = "BLEND"
+                pbr["baseColorFactor"] = [0.92, 0.94, 0.98, 0.55]
+                pbr["metallicFactor"] = 0.05
+                pbr["roughnessFactor"] = 0.08
+                changed = True
+            elif name in ("red_glass", "orange_glass"):
+                mat["alphaMode"] = "BLEND"
+                pbr["metallicFactor"] = 0.08
+                pbr["roughnessFactor"] = 0.12
+                changed = True
             elif "21_-_default" in name or name == "material":
                 mat["alphaMode"] = "OPAQUE"
+                pbr["metallicFactor"] = 0.18
+                pbr["roughnessFactor"] = 0.22
+                changed = True
+
+        # 1967 Alfa Romeo 33 Stradale rich PBR palette (replaces chalk-white untextured Maya exports)
+        if asset_id == "veh_alfa_stradale" and not has_bc_tex:
+            if "car_paint" in name:
+                pbr["baseColorFactor"] = [0.64, 0.045, 0.055, 1.0]
+                pbr["metallicFactor"] = 0.38
                 pbr["roughnessFactor"] = 0.18
                 changed = True
+            elif "chrome" in name:
+                pbr["baseColorFactor"] = [0.88, 0.90, 0.93, 1.0]
+                pbr["metallicFactor"] = 0.90
+                pbr["roughnessFactor"] = 0.16
+                changed = True
+            elif "miror" in name:
+                pbr["baseColorFactor"] = [0.82, 0.85, 0.89, 1.0]
+                pbr["metallicFactor"] = 0.92
+                pbr["roughnessFactor"] = 0.10
+                changed = True
+            elif "grill" in name:
+                pbr["baseColorFactor"] = [0.14, 0.15, 0.17, 1.0]
+                pbr["metallicFactor"] = 0.72
+                pbr["roughnessFactor"] = 0.38
+                changed = True
+            elif "frontlights" in name or name == "lamp1":
+                mat["alphaMode"] = "BLEND"
+                pbr["baseColorFactor"] = [0.98, 0.95, 0.86, 0.76]
+                pbr["metallicFactor"] = 0.05
+                pbr["roughnessFactor"] = 0.08
+                mat["emissiveFactor"] = [0.45, 0.41, 0.32]
+                changed = True
+            elif "rear_lights" in name:
+                pbr["baseColorFactor"] = [0.78, 0.05, 0.06, 1.0]
+                pbr["metallicFactor"] = 0.12
+                pbr["roughnessFactor"] = 0.14
+                mat["emissiveFactor"] = [0.42, 0.02, 0.02]
+                changed = True
+            elif "rezin" in name:
+                pbr["baseColorFactor"] = [0.06, 0.062, 0.068, 1.0]
+                pbr["metallicFactor"] = 0.04
+                pbr["roughnessFactor"] = 0.86
+                changed = True
+            elif "number" in name:
+                pbr["baseColorFactor"] = [0.88, 0.84, 0.74, 1.0]
+                pbr["metallicFactor"] = 0.05
+                pbr["roughnessFactor"] = 0.42
+                changed = True
+            elif "logo" in name:
+                pbr["baseColorFactor"] = [0.82, 0.65, 0.24, 1.0]
+                pbr["metallicFactor"] = 0.80
+                pbr["roughnessFactor"] = 0.25
+                changed = True
+            elif "blinn10" in name or "phong2" in name:
+                mat["alphaMode"] = "BLEND"
+                pbr["baseColorFactor"] = [0.09, 0.14, 0.19, 0.42]
+                pbr["metallicFactor"] = 0.12
+                pbr["roughnessFactor"] = 0.08
+                changed = True
+            elif "lambert15" in name or "lambert16" in name or "mafina2hdri" in name:
+                pbr["baseColorFactor"] = [0.16, 0.11, 0.08, 1.0]
+                pbr["metallicFactor"] = 0.06
+                pbr["roughnessFactor"] = 0.66
+                changed = True
+            elif "blinn" in name or "phong" in name or "lambert" in name or "alpha" in name:
+                pbr["baseColorFactor"] = [0.14, 0.15, 0.17, 1.0]
+                pbr["metallicFactor"] = 0.22
+                pbr["roughnessFactor"] = 0.56
+                changed = True
+
+        # Tuk-tuk soft canvas roof roughness calibration
+        if asset_id == "veh_tuktuk" and "cloth" in name and not has_mr_tex and rgh >= 0.96:
+            pbr["metallicFactor"] = 0.02
+            pbr["roughnessFactor"] = 0.88
+            changed = True
+
+        # Arch bridge masonry/asphalt roughness calibration (no flat chalk 1.00)
+        if asset_id == "env_bridge_arch" and not has_mr_tex and rgh >= 0.96:
+            pbr["metallicFactor"] = 0.04
+            pbr["roughnessFactor"] = 0.68 if "road" in name else 0.78
+            changed = True
+
+        # Untextured weapon pack dark polymer / blued gunmetal calibration
+        if is_weapon and not has_mr_tex and not has_bc_tex and rgh >= 0.96:
+            pbr["metallicFactor"] = 0.58
+            pbr["roughnessFactor"] = 0.44
+            changed = True
 
         # Old residential window alpha Z-sorting fix & masonry calibration
         if asset_id == "env_old_residential":
@@ -293,6 +396,26 @@ def fix_pbr_materials(gltf: dict[str, Any], asset_id: str) -> bool:
                 pbr["metallicFactor"] = 0.62
                 pbr["roughnessFactor"] = 0.42
                 changed = True
+
+        # City cars 1..4 textured paint satin automotive finish (avoid flat chalk roughness=1.0)
+        if asset_id.startswith("veh_city_car_") and not has_mr_tex and rgh >= 0.96:
+            pbr["metallicFactor"] = 0.22
+            pbr["roughnessFactor"] = 0.36
+            changed = True
+
+        # Generic safe fallback: avoid pure chalky roughness=1.0 on untextured PBR materials
+        if not has_mr_tex and pbr.get("roughnessFactor", 0.5) >= 0.99:
+            if is_rubber:
+                pbr["roughnessFactor"] = 0.86
+            elif is_glass:
+                pbr["roughnessFactor"] = 0.10
+            elif is_metal:
+                pbr["roughnessFactor"] = 0.34
+            elif "board" in name or "menu" in name or "paint" in name or "body" in name:
+                pbr["roughnessFactor"] = 0.45
+            else:
+                pbr["roughnessFactor"] = 0.74
+            changed = True
 
         # Lift pitch-black untextured PBR paints/plastics so silhouettes stay readable
         if not has_bc_tex and not is_glass:

@@ -22,7 +22,6 @@ import {
   RAIL_STATIONS,
   RAIL_TRESTLE_Z_MAX,
   RAIL_TRESTLE_Z_MIN,
-  buildLoopTrackPlacements,
   computeArticulatedCarPoses,
   getMarinaMrtsFactor,
   getNetworkRailElevation,
@@ -199,40 +198,118 @@ export function createCustomWorldController(
     new THREE.MeshBasicMaterial({ color: 0x5c6873, transparent: true, opacity: 0.72 })
   );
 
-  // 1a. Four Cooum River Steel Rail Viaducts (`2300`, `9066`, `9140`, `15820`)
-  const deckSegGeo = trackGeo(new THREE.BoxGeometry(58, 6.5, 118));
+  // Geometry ribbon builder helper: right = (-tz, 0, tx), so top quad (A,B,C,D) has exact +Y normal
+  const pushRibbonQuad = (
+    pos: number[],
+    idx: number[],
+    ax: number, ay: number, az: number,
+    bx: number, by: number, bz: number,
+    cx: number, cy: number, cz: number,
+    dx: number, dy: number, dz: number
+  ): void => {
+    const base = pos.length / 3;
+    pos.push(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz);
+    idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  };
+
+  const buildSweptBoxStrip = (
+    samples: Array<{ x: number; y: number; z: number; rx: number; rz: number }>,
+    halfWidth: number,
+    yTopOffset: number,
+    yBotOffset: number,
+    centerOffset: number
+  ): THREE.BufferGeometry => {
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const lOff = centerOffset - halfWidth;
+    const rOff = centerOffset + halfWidth;
+    for (let i = 0; i < samples.length - 1; i++) {
+      const a = samples[i];
+      const b = samples[i + 1];
+      const alx = a.x + a.rx * lOff, alz = a.z + a.rz * lOff;
+      const arx = a.x + a.rx * rOff, arz = a.z + a.rz * rOff;
+      const blx = b.x + b.rx * lOff, blz = b.z + b.rz * lOff;
+      const brx = b.x + b.rx * rOff, brz = b.z + b.rz * rOff;
+      const ayT = a.y + yTopOffset, ayB = a.y + yBotOffset;
+      const byT = b.y + yTopOffset, byB = b.y + yBotOffset;
+      // Top
+      pushRibbonQuad(pos, idx, alx, ayT, alz, arx, ayT, arz, brx, byT, brz, blx, byT, blz);
+      // Bottom soffit
+      pushRibbonQuad(pos, idx, arx, ayB, arz, alx, ayB, alz, blx, byB, blz, brx, byB, brz);
+      // Left wall (-R)
+      pushRibbonQuad(pos, idx, alx, ayB, alz, alx, ayT, alz, blx, byT, blz, blx, byB, blz);
+      // Right wall (+R)
+      pushRibbonQuad(pos, idx, arx, ayT, arz, arx, ayB, arz, brx, byB, brz, brx, byT, brz);
+    }
+    const geo = trackGeo(new THREE.BufferGeometry());
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    return geo;
+  };
+
+  // 1a. Four Cooum River Steel Rail Viaducts (`2300`, `9066`, `9140`, `15820`) — Continuous swept deck + Warren trusses
   const railPierGeo = trackGeo(new THREE.BoxGeometry(44, 78, 22));
+  const railPierCapGeo = trackGeo(new THREE.BoxGeometry(66, 8, 28));
   const trussChordGeo = trackGeo(new THREE.BoxGeometry(4.5, 4.5, 860));
   const trussPillarGeo = trackGeo(new THREE.BoxGeometry(4.5, 42, 4.5));
+  const trussDiagGeo = trackGeo(new THREE.BoxGeometry(3.2, 56, 3.2));
 
   for (const span of RAIL_RIVER_VIADUCT_XS) {
     const trestleGroup = new THREE.Group();
     trestleGroup.name = `viaduct_${span.id}`;
-    for (let z = span.zMin + 40; z <= span.zMax - 40; z += 112) {
-      const zNext = z + 112;
-      const h0 = getNetworkRailElevation(span.x, z);
-      const h1 = getNetworkRailElevation(span.x, zNext);
-      const midH = (h0 + h1) * 0.5;
-      const pitch = Math.atan2(h1 - h0, 112);
-      const deck = new THREE.Mesh(
-        deckSegGeo,
-        z > 5800 && z < 6720 ? steelMat : sleeperBallastMat
-      );
-      deck.position.set(span.x, midH - 3.6, (z + zNext) * 0.5);
-      deck.rotation.x = -pitch;
-      deck.castShadow = castShadow;
-      deck.receiveShadow = true;
-      trestleGroup.add(deck);
+    const approachPts: Array<{ x: number; y: number; z: number; rx: number; rz: number }> = [];
+    const steelSpanPts: Array<{ x: number; y: number; z: number; rx: number; rz: number }> = [];
+    const fullPts: Array<{ x: number; y: number; z: number; rx: number; rz: number }> = [];
+
+    for (let z = span.zMin; z <= span.zMax; z += 48) {
+      const h = getNetworkRailElevation(span.x, z);
+      const pt = { x: span.x, y: h, z, rx: -1, rz: 0 };
+      fullPts.push(pt);
+      if (z >= 5790 && z <= 6730) {
+        steelSpanPts.push(pt);
+      } else {
+        approachPts.push(pt);
+      }
     }
+    if (fullPts.length > 1) {
+      // Smooth continuous ballast-bed viaduct deck + concrete side curbs spanning the entire approach & river
+      const deckMesh = new THREE.Mesh(buildSweptBoxStrip(fullPts, 32, -0.35, -7.8, 0), sleeperBallastMat);
+      deckMesh.castShadow = castShadow;
+      deckMesh.receiveShadow = true;
+      trestleGroup.add(deckMesh);
+
+      for (const side of [-1, 1]) {
+        const curbMesh = new THREE.Mesh(buildSweptBoxStrip(fullPts, 2.4, 3.6, -2.5, side * 31.2), pierMat);
+        curbMesh.receiveShadow = true;
+        trestleGroup.add(curbMesh);
+      }
+    }
+    if (steelSpanPts.length > 1) {
+      for (const side of [-1, 1]) {
+        const girderMesh = new THREE.Mesh(buildSweptBoxStrip(steelSpanPts, 2.8, 1.5, -10.2, side * 29.5), steelMat);
+        girderMesh.castShadow = castShadow;
+        girderMesh.receiveShadow = true;
+        trestleGroup.add(girderMesh);
+      }
+    }
+    void approachPts;
+
     for (let pz = 5880; pz <= 6640; pz += 190) {
       const deckH = getNetworkRailElevation(span.x, pz);
+      const cap = new THREE.Mesh(railPierCapGeo, pierMat);
+      cap.position.set(span.x, deckH - 9.8, pz);
+      cap.castShadow = castShadow;
+      cap.receiveShadow = true;
+      trestleGroup.add(cap);
+
       const pier = new THREE.Mesh(railPierGeo, pierMat);
-      pier.position.set(span.x, deckH - 41, pz);
+      pier.position.set(span.x, deckH - 50, pz);
       pier.castShadow = castShadow;
       pier.receiveShadow = true;
       trestleGroup.add(pier);
     }
-    // Overhead steel Warren through-truss framing over the main Cooum channel
+    // Overhead steel Warren through-truss framing with diagonal web members over the main Cooum channel
     if (span.x !== 9066) {
       const spanCenterZ = 6260;
       const trussX = span.x === 9140 ? 9103 : span.x;
@@ -242,10 +319,18 @@ export function createCustomWorldController(
         const topChord = new THREE.Mesh(trussChordGeo, darkSteelMat);
         topChord.position.set(trussX + side * halfSpanW, trussBaseY + 46, spanCenterZ);
         trestleGroup.add(topChord);
+        let bayIdx = 0;
         for (let tz = spanCenterZ - 380; tz <= spanCenterZ + 380; tz += 152) {
           const post = new THREE.Mesh(trussPillarGeo, darkSteelMat);
           post.position.set(trussX + side * halfSpanW, trussBaseY + 23, tz);
           trestleGroup.add(post);
+          if (tz + 152 <= spanCenterZ + 380) {
+            const diag = new THREE.Mesh(trussDiagGeo, darkSteelMat);
+            diag.position.set(trussX + side * halfSpanW, trussBaseY + 23, tz + 76);
+            diag.rotation.x = bayIdx % 2 === 0 ? 1.12 : -1.12;
+            trestleGroup.add(diag);
+            bayIdx++;
+          }
         }
       }
       const braceGeo = trackGeo(new THREE.BoxGeometry(halfSpanW * 2 + 4, 3.8, 3.8));
@@ -258,56 +343,73 @@ export function createCustomWorldController(
     rootGroup.add(trestleGroup);
   }
 
-  // 1a-ii. Elevated Concrete Marina Beach & Harbour Row MRTS Viaduct + Straddling Road Portal-Bents
+  // 1a-ii. Continuous Curved Concrete Marina Beach & Harbour Row MRTS Viaduct + Straddling Portal-Bents
   const mrtsGroup = new THREE.Group();
   mrtsGroup.name = 'marina_mrts_elevated_viaduct';
-  const mrtsDeckGeo = trackGeo(new THREE.BoxGeometry(62, 8.5, 128));
-  const mrtsParapetGeo = trackGeo(new THREE.BoxGeometry(4, 5.5, 128));
   const mrtsPierColGeo = trackGeo(new THREE.BoxGeometry(14, 1, 14));
   const mrtsCrossheadGeo = trackGeo(new THREE.BoxGeometry(156, 10, 16));
-  const mrtsSamples = buildLoopTrackPlacements('east_express', 122);
+  const mrtsLoopLen = RAIL_LOOPS.east_express.totalLength;
+  const mrtsFineStep = 36;
+  const mrtsSampleCount = Math.ceil(mrtsLoopLen / mrtsFineStep);
+  const mrtsActiveRuns: Array<Array<{ x: number; y: number; z: number; rx: number; rz: number; yaw: number; factor: number }>> = [];
+  let currentMrtsRun: Array<{ x: number; y: number; z: number; rx: number; rz: number; yaw: number; factor: number }> | null = null;
+  const _mrtsScratch = { ..._catenarySample };
 
-  for (let i = 0; i < mrtsSamples.length; i++) {
-    const pt = mrtsSamples[i];
+  for (let i = 0; i <= mrtsSampleCount; i++) {
+    const s = Math.min(mrtsLoopLen, i * mrtsFineStep);
+    const pt = sampleRailLoopAtDistance('east_express', s, _mrtsScratch);
     const mrtsFactor = getMarinaMrtsFactor(pt.x, pt.z);
-    if (mrtsFactor <= 0.04) continue;
     const terrainY = getBaseTerrainHeight(pt.x, pt.z);
-    if (pt.y3 <= terrainY + 8) continue;
+    const elevated = mrtsFactor > 0.04 && pt.y3 > terrainY + 5.5;
+    if (elevated) {
+      if (!currentMrtsRun) {
+        currentMrtsRun = [];
+        mrtsActiveRuns.push(currentMrtsRun);
+      }
+      currentMrtsRun.push({
+        x: pt.x,
+        y: pt.y3,
+        z: pt.z,
+        rx: -pt.tz,
+        rz: pt.tx,
+        yaw: pt.yaw,
+        factor: mrtsFactor,
+      });
+    } else {
+      currentMrtsRun = null;
+    }
+  }
 
-    const spanGrp = new THREE.Group();
-    spanGrp.position.set(pt.x, pt.y3 - 4.4, pt.z);
-    spanGrp.rotation.order = 'YXZ';
-    spanGrp.rotation.set(-pt.pitch, pt.yaw, 0);
+  for (const run of mrtsActiveRuns) {
+    if (run.length < 2) continue;
+    // Continuous curved concrete box-girder spine + wider upper tray deck + twin swept parapet walls
+    const deckTray = new THREE.Mesh(buildSweptBoxStrip(run, 34, -0.35, -5.6, 0), pierMat);
+    deckTray.castShadow = castShadow;
+    deckTray.receiveShadow = true;
+    mrtsGroup.add(deckTray);
 
-    const deck = new THREE.Mesh(mrtsDeckGeo, pierMat);
-    deck.castShadow = castShadow;
-    deck.receiveShadow = true;
-    spanGrp.add(deck);
+    const boxSoffit = new THREE.Mesh(buildSweptBoxStrip(run, 21, -5.4, -13.5, 0), sleeperBallastMat);
+    boxSoffit.castShadow = castShadow;
+    boxSoffit.receiveShadow = true;
+    mrtsGroup.add(boxSoffit);
 
     for (const side of [-1, 1]) {
-      const parapet = new THREE.Mesh(mrtsParapetGeo, sleeperBallastMat);
-      parapet.position.set(side * 29, 5.5, 0);
+      const parapet = new THREE.Mesh(buildSweptBoxStrip(run, 2.4, 5.2, -0.6, side * 31.8), pierMat);
       parapet.receiveShadow = true;
-      spanGrp.add(parapet);
+      mrtsGroup.add(parapet);
     }
 
-    spanGrp.updateMatrixWorld(true);
-    spanGrp.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        o.matrixAutoUpdate = false;
-        o.updateMatrix();
-      }
-    });
-    mrtsGroup.add(spanGrp);
-
-    // Every ~488 wu along elevated corridor, place a wide concrete portal-bent straddling road lanes
-    if (i % 4 === 0 && mrtsFactor > 0.38) {
+    // Place straddling concrete portal-bents every ~432 wu along elevated corridor (smoothly rotated on curves!)
+    const bentStride = 12;
+    for (let i = 6; i < run.length - 4; i += bentStride) {
+      const pt = run[i];
+      if (pt.factor <= 0.36) continue;
       const portalGrp = new THREE.Group();
       portalGrp.position.set(pt.x, 0, pt.z);
       portalGrp.rotation.y = pt.yaw;
 
       const crosshead = new THREE.Mesh(mrtsCrossheadGeo, pierMat);
-      crosshead.position.set(0, pt.y3 - 12.5, 0);
+      crosshead.position.set(0, pt.y - 16.5, 0);
       crosshead.castShadow = castShadow;
       crosshead.receiveShadow = true;
       portalGrp.add(crosshead);
@@ -318,7 +420,7 @@ export function createCustomWorldController(
         const legX = pt.x + cosY * side * 72;
         const legZ = pt.z - sinY * side * 72;
         const legGroundY = getGroundHeight(legX, legZ) - 6;
-        const colH = Math.max(12, pt.y3 - 11 - legGroundY);
+        const colH = Math.max(12, pt.y - 14 - legGroundY);
         const col = new THREE.Mesh(mrtsPierColGeo, pierMat);
         col.scale.set(1, colH, 1);
         col.position.set(side * 72, legGroundY + colH * 0.5, 0);
@@ -705,37 +807,220 @@ export function createCustomWorldController(
     mountedTracks = true;
 
     const widthScale = 1.38;
-    for (const loopId of ALL_RAIL_LOOP_IDS) {
-      const placements = buildLoopTrackPlacements(loopId, 392);
-      for (let i = 0; i < placements.length; i++) {
-        const pt = placements[i];
-        const seg = modelRegistry.instantiateStaticObject('env_train_track', {
-          keepNativeAxis: true,
-          castShadow: false,
-          receiveShadow: true,
-        });
-        if (!seg) break;
+    const heightScale = 1.25;
+    const glbSegLenWu = 30.0 * 13.5; // env_train_track is authored 30.0m long = 405 wu @ 13.5 wu/m
+    const xMeterToWu = 13.5 * widthScale; // 18.63 wu/m
+    const yMeterToWu = 13.5 * heightScale; // 16.875 wu/m
 
-        // Track GLB is centered at (0, 0, 0) with minY=0 — mount directly onto spline centerline
-        seg.position.set(pt.x, pt.y3 + 0.15, pt.z);
-        seg.rotation.order = 'YXZ';
-        seg.rotation.set(-pt.pitch, pt.yaw, 0);
-        seg.scale.set(
-          seg.scale.x * widthScale,
-          seg.scale.y * 1.25,
-          seg.scale.z * 1.02
-        );
-        seg.updateMatrixWorld(true);
-        seg.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) {
-            o.matrixAutoUpdate = false;
-            o.updateMatrix();
+    // Extract real PBR materials directly from env_train_track so curved arcs match straightaways seamlessly
+    let ballastMat: THREE.Material = sleeperBallastMat;
+    let sleeperMat: THREE.Material = pierMat;
+    let railMat: THREE.Material = steelMat;
+    let fastenerMat: THREE.Material = darkSteelMat;
+    const sampleSeg = modelRegistry.instantiateStaticObject('env_train_track', {
+      keepNativeAxis: true,
+    });
+    if (sampleSeg) {
+      sampleSeg.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = (obj as THREE.Mesh).material;
+        const mats = Array.isArray(m) ? m : [m];
+        for (const mat of mats) {
+          const n = (mat?.name || '').toLowerCase();
+          if (n.includes('ballast')) ballastMat = mat;
+          else if (n.includes('sleeper')) sleeperMat = mat;
+          else if (n.includes('rail')) railMat = mat;
+          else if (n.includes('pandrol') || n.includes('fastener')) fastenerMat = mat;
+        }
+      });
+    }
+
+    const sleeperMatrices: THREE.Matrix4[] = [];
+    const fastenerMatrices: THREE.Matrix4[] = [];
+    const _dummyMat = new THREE.Matrix4();
+    const _dummyQuat = new THREE.Quaternion();
+    const _dummyEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    const _dummyPos = new THREE.Vector3();
+    const _dummyScale = new THREE.Vector3(1, 1, 1);
+    const _arcScratch = { ..._catenarySample };
+
+    const railHalfGaugeWu = 0.855 * xMeterToWu; // ~15.93 wu matching env_train_track top rails
+    const ballastTopHalfW = 1.38 * xMeterToWu;
+    const ballastBotHalfW = 1.82 * xMeterToWu;
+    const ballastTopY = 0.22 * yMeterToWu + 0.15;
+    const ballastBotY = 0.05;
+    const railTopY = 0.493 * yMeterToWu + 0.15;
+    const railBotY = 0.325 * yMeterToWu + 0.15;
+    const railHalfW = 0.056 * xMeterToWu; // crisp railhead profile
+
+    const curvedGroup = new THREE.Group();
+    curvedGroup.name = 'curved_modular_rail_tracks';
+
+    for (const loopId of ALL_RAIL_LOOP_IDS) {
+      const segs = RAIL_LOOPS[loopId].segments;
+      for (let si = 0; si < segs.length; si++) {
+        const seg = segs[si];
+
+        if (seg.kind === 'straight') {
+          // Fit straight env_train_track GLB modules EXACTLY between curve tangent points (zero overhang!)
+          const count = Math.max(1, Math.round(seg.length / 392));
+          const subLen = seg.length / count;
+          const zScale = (subLen / glbSegLenWu) * 1.006;
+          for (let i = 0; i < count; i++) {
+            const sMid = seg.sStart + (i + 0.5) * subLen;
+            const pt = sampleRailLoopAtDistance(loopId, sMid, _arcScratch);
+            const segObj = modelRegistry.instantiateStaticObject('env_train_track', {
+              keepNativeAxis: true,
+              castShadow: false,
+              receiveShadow: true,
+            });
+            if (!segObj) break;
+            segObj.position.set(pt.x, pt.y3 + 0.15, pt.z);
+            segObj.rotation.order = 'YXZ';
+            segObj.rotation.set(-pt.pitch, pt.yaw, 0);
+            segObj.scale.set(
+              segObj.scale.x * widthScale,
+              segObj.scale.y * heightScale,
+              segObj.scale.z * zScale
+            );
+            segObj.updateMatrixWorld(true);
+            segObj.traverse((o) => {
+              if ((o as THREE.Mesh).isMesh) {
+                o.matrixAutoUpdate = false;
+                o.updateMatrix();
+              }
+            });
+            csmRig.setupObjectMaterials(segObj);
+            rootGroup.add(segObj);
           }
-        });
-        csmRig.setupObjectMaterials(seg);
-        rootGroup.add(seg);
+        } else {
+          // True C1 continuous curved track arc: smooth trapezoidal ballast prism + twin curved steel rails + radial sleepers!
+          const arcSteps = Math.max(12, Math.ceil(seg.length / 22));
+          const ballastPos: number[] = [];
+          const ballastIdx: number[] = [];
+          const railPos: number[] = [];
+          const railIdx: number[] = [];
+          const arcPts: Array<{ x: number; y: number; z: number; rx: number; rz: number }> = [];
+
+          for (let k = 0; k <= arcSteps; k++) {
+            const s = seg.sStart + (k / arcSteps) * seg.length;
+            const pt = sampleRailLoopAtDistance(loopId, s, _arcScratch);
+            arcPts.push({ x: pt.x, y: pt.y3, z: pt.z, rx: -pt.tz, rz: pt.tx });
+          }
+
+          for (let k = 0; k < arcPts.length - 1; k++) {
+            const a = arcPts[k];
+            const b = arcPts[k + 1];
+            // Trapezoidal granite ballast prism
+            const atlx = a.x - a.rx * ballastTopHalfW, atlz = a.z - a.rz * ballastTopHalfW;
+            const atrx = a.x + a.rx * ballastTopHalfW, atrz = a.z + a.rz * ballastTopHalfW;
+            const ablx = a.x - a.rx * ballastBotHalfW, ablz = a.z - a.rz * ballastBotHalfW;
+            const abrx = a.x + a.rx * ballastBotHalfW, abrz = a.z + a.rz * ballastBotHalfW;
+            const btlx = b.x - b.rx * ballastTopHalfW, btlz = b.z - b.rz * ballastTopHalfW;
+            const btrx = b.x + b.rx * ballastTopHalfW, btrz = b.z + b.rz * ballastTopHalfW;
+            const bblx = b.x - b.rx * ballastBotHalfW, bblz = b.z - b.rz * ballastBotHalfW;
+            const bbrx = b.x + b.rx * ballastBotHalfW, bbrz = b.z + b.rz * ballastBotHalfW;
+            // Top
+            pushRibbonQuad(ballastPos, ballastIdx, atlx, a.y + ballastTopY, atlz, atrx, a.y + ballastTopY, atrz, btrx, b.y + ballastTopY, btrz, btlx, b.y + ballastTopY, btlz);
+            // Left sloped shoulder
+            pushRibbonQuad(ballastPos, ballastIdx, ablx, a.y + ballastBotY, ablz, atlx, a.y + ballastTopY, atlz, btlx, b.y + ballastTopY, btlz, bblx, b.y + ballastBotY, bblz);
+            // Right sloped shoulder
+            pushRibbonQuad(ballastPos, ballastIdx, atrx, a.y + ballastTopY, atrz, abrx, a.y + ballastBotY, abrz, bbrx, b.y + ballastBotY, bbrz, btrx, b.y + ballastTopY, btrz);
+
+            // Twin continuous curved steel rails
+            for (const railSide of [-1, 1]) {
+              const rOff = railSide * railHalfGaugeWu;
+              const lOff = rOff - railHalfW;
+              const hiOff = rOff + railHalfW;
+              const alx = a.x + a.rx * lOff, alz = a.z + a.rz * lOff;
+              const arx = a.x + a.rx * hiOff, arz = a.z + a.rz * hiOff;
+              const blx = b.x + b.rx * lOff, blz = b.z + b.rz * lOff;
+              const brx = b.x + b.rx * hiOff, brz = b.z + b.rz * hiOff;
+              pushRibbonQuad(railPos, railIdx, alx, a.y + railTopY, alz, arx, a.y + railTopY, arz, brx, b.y + railTopY, brz, blx, b.y + railTopY, blz);
+              pushRibbonQuad(railPos, railIdx, alx, a.y + railBotY, alz, alx, a.y + railTopY, alz, blx, b.y + railTopY, blz, blx, b.y + railBotY, blz);
+              pushRibbonQuad(railPos, railIdx, arx, a.y + railTopY, arz, arx, a.y + railBotY, arz, brx, b.y + railBotY, brz, brx, b.y + railTopY, brz);
+            }
+          }
+
+          const ballastGeo = trackGeo(new THREE.BufferGeometry());
+          ballastGeo.setAttribute('position', new THREE.Float32BufferAttribute(ballastPos, 3));
+          ballastGeo.setIndex(ballastIdx);
+          ballastGeo.computeVertexNormals();
+          const ballastMesh = new THREE.Mesh(ballastGeo, ballastMat);
+          ballastMesh.receiveShadow = true;
+          curvedGroup.add(ballastMesh);
+
+          const railGeo = trackGeo(new THREE.BufferGeometry());
+          railGeo.setAttribute('position', new THREE.Float32BufferAttribute(railPos, 3));
+          railGeo.setIndex(railIdx);
+          railGeo.computeVertexNormals();
+          const railMesh = new THREE.Mesh(railGeo, railMat);
+          railMesh.receiveShadow = true;
+          curvedGroup.add(railMesh);
+
+          // Radially aligned concrete sleepers & Pandrol rail fasteners along the arc
+          const sleeperSpacing = 13.5;
+          const sleeperCount = Math.max(4, Math.floor(seg.length / sleeperSpacing));
+          const sleeperStep = seg.length / sleeperCount;
+          for (let k = 0; k < sleeperCount; k++) {
+            const s = seg.sStart + (k + 0.5) * sleeperStep;
+            const pt = sampleRailLoopAtDistance(loopId, s, _arcScratch);
+            _dummyEuler.set(-pt.pitch, pt.yaw, 0);
+            _dummyQuat.setFromEuler(_dummyEuler);
+            _dummyPos.set(pt.x, pt.y3 + 0.25 * yMeterToWu + 0.15, pt.z);
+            _dummyMat.compose(_dummyPos, _dummyQuat, _dummyScale);
+            sleeperMatrices.push(_dummyMat.clone());
+
+            const rx = -pt.tz;
+            const rz = pt.tx;
+            for (const railSide of [-1, 1]) {
+              _dummyPos.set(
+                pt.x + rx * railSide * railHalfGaugeWu,
+                pt.y3 + 0.325 * yMeterToWu + 0.15,
+                pt.z + rz * railSide * railHalfGaugeWu
+              );
+              _dummyMat.compose(_dummyPos, _dummyQuat, _dummyScale);
+              fastenerMatrices.push(_dummyMat.clone());
+            }
+          }
+        }
       }
     }
+
+    if (sleeperMatrices.length > 0) {
+      const sleeperBox = trackGeo(
+        new THREE.BoxGeometry(2.48 * xMeterToWu, 0.12 * yMeterToWu, 4.4)
+      );
+      const sleeperInst = new THREE.InstancedMesh(
+        sleeperBox,
+        sleeperMat,
+        sleeperMatrices.length
+      );
+      sleeperInst.receiveShadow = true;
+      for (let i = 0; i < sleeperMatrices.length; i++) {
+        sleeperInst.setMatrixAt(i, sleeperMatrices[i]);
+      }
+      sleeperInst.instanceMatrix.needsUpdate = true;
+      curvedGroup.add(sleeperInst);
+    }
+    if (fastenerMatrices.length > 0) {
+      const fastenerBox = trackGeo(
+        new THREE.BoxGeometry(0.24 * xMeterToWu, 0.04 * yMeterToWu, 4.8)
+      );
+      const fastenerInst = new THREE.InstancedMesh(
+        fastenerBox,
+        fastenerMat,
+        fastenerMatrices.length
+      );
+      for (let i = 0; i < fastenerMatrices.length; i++) {
+        fastenerInst.setMatrixAt(i, fastenerMatrices[i]);
+      }
+      fastenerInst.instanceMatrix.needsUpdate = true;
+      curvedGroup.add(fastenerInst);
+    }
+
+    csmRig.setupObjectMaterials(curvedGroup);
+    rootGroup.add(curvedGroup);
   };
 
   const attachCarLights = (
@@ -838,10 +1123,17 @@ export function createCustomWorldController(
       });
       if (!obj) continue;
       mountedPlacements.add(p.id);
+      const isModBridgeRamp = assetId === 'env_mod_bridge_ramp';
+      const isModBridgeDeck =
+        assetId === 'env_mod_bridge_straight' ||
+        assetId === 'env_mod_bridge_short' ||
+        assetId === 'env_mod_bridge_corner';
+      // env_mod_bridge_ramp high deck sits 0.272m above straight/corner (2.340m vs 2.068m); sink flush!
+      const rampFlushOffset = isModBridgeRamp ? -0.272 * 13.5 * p.scaleY : 0;
       const wy =
         p.absoluteY !== undefined
-          ? p.absoluteY
-          : getGroundHeight(p.x, p.z) + (p.yOffset ?? 0);
+          ? p.absoluteY + rampFlushOffset
+          : getGroundHeight(p.x, p.z) + (p.yOffset ?? 0) + rampFlushOffset;
       obj.position.set(p.x, wy, p.z);
       obj.rotation.set(0, p.rotY, 0);
       obj.scale.set(obj.scale.x * p.scaleX, obj.scale.y * p.scaleY, obj.scale.z * p.scaleZ);
@@ -854,6 +1146,23 @@ export function createCustomWorldController(
       });
       csmRig.setupObjectMaterials(obj);
       rootGroup.add(obj);
+
+      // Anchor grounded concrete support piers under elevated modular bridge decks
+      if (isModBridgeDeck && p.absoluteY !== undefined) {
+        const deckBaseY = p.absoluteY + 12;
+        const pierGroundY = getGroundHeight(p.x, p.z) - 8;
+        if (deckBaseY > pierGroundY + 14) {
+          const pierH = deckBaseY - pierGroundY;
+          const bPierGeo = trackGeo(new THREE.CylinderGeometry(11, 13, pierH, 10));
+          const bPier = new THREE.Mesh(bPierGeo, pierMat);
+          bPier.position.set(p.x, pierGroundY + pierH * 0.5, p.z);
+          bPier.castShadow = castShadow;
+          bPier.receiveShadow = true;
+          bPier.matrixAutoUpdate = false;
+          bPier.updateMatrix();
+          rootGroup.add(bPier);
+        }
+      }
     }
   };
 

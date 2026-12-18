@@ -2756,9 +2756,10 @@ export class ThreeRenderer implements Renderer {
         this.activeQuality.vehicleDamageVisualsEnabled
       );
 
-      // Seated Indian Right-Hand-Drive (RHD) driver silhouette at LOD0 when occupied
+      // Seated Indian Right-Hand-Drive (RHD) driver silhouette at LOD0 on procedural fallback vehicles only
       const occupied = v.driverIsPlayer || v.isTraffic || v.isPolice;
-      const showDriver = this.activeQuality.seatedDriversEnabled && lod === 0 && occupied;
+      const showDriver =
+        !rig.isGlbReplaced && this.activeQuality.seatedDriversEnabled && lod === 0 && occupied;
       rig.driverGroup.visible = showDriver;
       if (showDriver) {
         if (v.driverIsPlayer) {
@@ -2782,10 +2783,10 @@ export class ThreeRenderer implements Renderer {
         const blueOn = activeSiren && (reducedFlashing || phase < 0);
         rig.sirenRedMat.color.setHex(redOn ? cbPalette.sirenPrimaryHex : 0x3b1018);
         rig.sirenRedMat.emissive.setHex(redOn ? cbPalette.sirenPrimaryHex : 0x000000);
-        rig.sirenRedMat.emissiveIntensity = redOn ? 1.42 : 0;
+        rig.sirenRedMat.emissiveIntensity = redOn ? 1.15 : 0;
         rig.sirenBlueMat.color.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x0b263b);
         rig.sirenBlueMat.emissive.setHex(blueOn ? cbPalette.sirenSecondaryHex : 0x000000);
-        rig.sirenBlueMat.emissiveIntensity = blueOn ? 1.42 : 0;
+        rig.sirenBlueMat.emissiveIntensity = blueOn ? 1.15 : 0;
 
         if (
           activeSiren &&

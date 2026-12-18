@@ -425,18 +425,31 @@ export function isNavigableRiverWater(x: number, y: number, radius = 14): boolea
   return Math.abs(y - cy) < hw;
 }
 
+function getEastCoastWave(y: number): number {
+  const southTaper = smoothstep(EXPANDED_SEA_START_Y - 1200, EXPANDED_SEA_START_Y - 160, y);
+  // Gentle Marina Beach outward bow + subtle Mylapore/Triplicane coastal sweep (bounded well below +200 wu)
+  const marinaSweep = Math.sin(clamp01(y / EXPANDED_SEA_START_Y) * Math.PI) * 52;
+  const microWave = Math.sin(y * 0.00046 + 0.3) * 34 + Math.sin(y * 0.0012 + 1.2) * 14;
+  return (1 - southTaper) * (marinaSweep + microWave - 18);
+}
+
+function getSouthCoastWave(x: number): number {
+  // Keep Harbour Quay straight in the port district; curve gently along Santhome / Adyar bayfront east of it
+  const eastOfPort = smoothstep(LEGACY_OFFSET_X + 2400, LEGACY_OFFSET_X + 3800, x);
+  const headland = Math.sin(x * 0.00038 + 0.7) * 58 + Math.cos(x * 0.00095 - 0.4) * 24;
+  return eastOfPort * headland;
+}
+
 /**
  * Evaluates natural ground terrain heightfield (hills, Marina Beach sand slope,
  * Harbour Quay terrace, Cooum River basin & Bay of Bengal estuary) WITHOUT elevated bridge overrides.
  */
 export function getBaseTerrainHeight(x: number, y: number): number {
   // 1. Bay of Bengal (East) & South Sea bathymetry + continuous organic Marina Beach coastal curve
-  const southTaper = smoothstep(EXPANDED_SEA_START_Y - 1200, EXPANDED_SEA_START_Y - 160, y);
-  const eastCoastWave =
-    (1 - southTaper) *
-    (Math.sin(y * 0.00042) * 30 + Math.sin(y * 0.00115 + 1.2) * 12);
+  const eastCoastWave = getEastCoastWave(y);
+  const southCoastWave = getSouthCoastWave(x);
   const distToEastShore = EXPANDED_BAY_EAST_X + eastCoastWave - x; // >0 inland, <=0 offshore
-  const distToSouthShore = EXPANDED_SEA_START_Y - y; // >0 inland, <=0 offshore
+  const distToSouthShore = EXPANDED_SEA_START_Y + southCoastWave - y; // >0 inland, <=0 offshore
   const shoreDist = Math.min(distToEastShore, distToSouthShore);
 
   // Offshore seabed: smoothly descends from -2 wu at waterline to -24 wu offshore
@@ -487,13 +500,24 @@ export function getBaseTerrainHeight(x: number, y: number): number {
     smoothstep(380, 920, shoreDist);
   const seHillHeight = seHillMask * (13 + hillNoiseA * 22) * (1 - corePlazaFactor * 0.55);
 
+  // Natural Western & Northern Chennai perimeter upland shoulders (Porur/Pallavaram/Ambattur rim)
+  const westRimMask =
+    smoothstep(1800, 0, x) *
+    smoothstep(220, 900, shoreDist);
+  const westRimHeight = westRimMask * (18 + hillNoiseA * 32 + hillNoiseB * 18);
+
+  const northRimMask =
+    smoothstep(1550, 0, y) *
+    smoothstep(320, 1200, distToEastShore);
+  const northRimHeight = northRimMask * (14 + hillNoiseA * 24 + hillNoiseB * 12);
+
   // Subtle citywide macro-undulation outside flat core plazas
   const macroRoll =
     (1 - corePlazaFactor * 0.84) *
     smoothstep(360, 1100, shoreDist) *
     ((hillNoiseA - 0.35) * 14 + (hillNoiseB - 0.4) * 8);
 
-  baseH += nwHillHeight + seHillHeight + Math.max(0, macroRoll);
+  baseH += nwHillHeight + seHillHeight + westRimHeight + northRimHeight + Math.max(0, macroRoll);
 
   // 3. Cooum River & Bay of Bengal Estuary (flows continuously all the way East into the sea!)
   if (x >= COOUM_CANAL.minX && x <= COOUM_CANAL.maxX) {
@@ -598,12 +622,10 @@ export function getGroundPitchRoll(
  * Classifies the ground material at `(x, y)` for vertex-colored terrain chunks & surface response.
  */
 export function getTerrainSurfaceKind(x: number, y: number): TerrainSurfaceKind {
-  const southTaper = smoothstep(EXPANDED_SEA_START_Y - 1200, EXPANDED_SEA_START_Y - 160, y);
-  const eastCoastWave =
-    (1 - southTaper) *
-    (Math.sin(y * 0.00042) * 30 + Math.sin(y * 0.00115 + 1.2) * 12);
+  const eastCoastWave = getEastCoastWave(y);
+  const southCoastWave = getSouthCoastWave(x);
   const distToEast = EXPANDED_BAY_EAST_X + eastCoastWave - x;
-  const distToSouth = EXPANDED_SEA_START_Y - y;
+  const distToSouth = EXPANDED_SEA_START_Y + southCoastWave - y;
   const shoreDist = Math.min(distToEast, distToSouth);
 
   if (shoreDist <= 4) return 'water';

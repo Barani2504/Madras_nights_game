@@ -59,6 +59,7 @@ export interface GlbVehicleBindings {
   sirenBlueMats: THREE.MeshStandardMaterial[];
   glassMats: THREE.MeshPhysicalMaterial[];
   chassisMats: THREE.MeshPhysicalMaterial[];
+  bounds?: THREE.Box3;
 }
 
 export interface GlbCharacterVariantOptions {
@@ -204,7 +205,6 @@ export function hideProceduralMeshesOnRig(rig: {
   if (rig.proceduralRoot) {
     rig.proceduralRoot.visible = false;
     rig.proceduralRoot.parent?.remove(rig.proceduralRoot);
-    return;
   }
 
   const hideSubtree = (container: THREE.Object3D) => {
@@ -220,7 +220,24 @@ export function hideProceduralMeshesOnRig(rig: {
 
   if (rig.bodyPivot) {
     hideSubtree(rig.bodyPivot);
-    // Also remove procedural wheels directly mounted under root group
+    // Explicitly strip old procedural wheel steerPivots even when proceduralRoot was removed
+    if (Array.isArray(rig.wheels)) {
+      for (let i = 0; i < rig.wheels.length; i++) {
+        const w = rig.wheels[i];
+        const steerPivot = w.parent;
+        if (
+          steerPivot &&
+          steerPivot !== rig.group &&
+          steerPivot !== rig.bodyPivot &&
+          !steerPivot.name.startsWith('glb_') &&
+          !steerPivot.userData?.keepOnGlbReplace
+        ) {
+          steerPivot.visible = false;
+          steerPivot.parent?.remove(steerPivot);
+        }
+      }
+    }
+    // Also remove any remaining procedural wheels/attachments directly mounted under root group
     for (let i = rig.group.children.length - 1; i >= 0; i--) {
       const child = rig.group.children[i];
       if (child === rig.bodyPivot || PRESERVED_ATTACHMENT_NAMES.has(child.name)) continue;
@@ -228,10 +245,12 @@ export function hideProceduralMeshesOnRig(rig: {
       child.visible = false;
       rig.group.remove(child);
     }
-  } else if (rig.bodyGroup) {
-    hideSubtree(rig.bodyGroup);
-  } else {
-    hideSubtree(rig.group);
+  } else if (!rig.proceduralRoot) {
+    if (rig.bodyGroup) {
+      hideSubtree(rig.bodyGroup);
+    } else {
+      hideSubtree(rig.group);
+    }
   }
 }
 
@@ -307,14 +326,42 @@ export function extractVehicleGlbBindings(
       if (mats.length === 0 || !mats[0]) return;
 
       if (lower.includes('headlight')) {
-        if (!sharedHeadlightMat) {
-          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
-          cloned.emissive = new THREE.Color(0xfff0c4);
-          cloned.emissiveIntensity = 1.9;
-          sharedHeadlightMat = cloned;
-          headlightMats.push(cloned);
+        // Guard against GLBs (e.g. Harley fairing) that bundle a tall clear windshield inside headlight_C
+        const geo = mesh.geometry;
+        if (geo && !geo.boundingBox) geo.computeBoundingBox();
+        const gb = geo?.boundingBox;
+        const localMaxDim = gb
+          ? Math.max(gb.max.x - gb.min.x, gb.max.y - gb.min.y, gb.max.z - gb.min.z)
+          : 0;
+        const isBundledWindshield = localMaxDim > 0.28 && lower.includes('headlight_c');
+        if (isBundledWindshield) {
+          if (!sharedGlassMat) {
+            sharedGlassMat = new THREE.MeshPhysicalMaterial({
+              color: 0x0f1f2c,
+              roughness: 0.08,
+              metalness: 0.10,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.06,
+              transparent: true,
+              opacity: 0.36,
+              reflectivity: 0.92,
+              envMapIntensity: 1.35,
+              depthWrite: false,
+            });
+            glassMats.push(sharedGlassMat);
+          }
+          mesh.material = sharedGlassMat;
+          mesh.renderOrder = 2;
+        } else {
+          if (!sharedHeadlightMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xfff0c4);
+            cloned.emissiveIntensity = 1.45;
+            sharedHeadlightMat = cloned;
+            headlightMats.push(cloned);
+          }
+          mesh.material = sharedHeadlightMat;
         }
-        mesh.material = sharedHeadlightMat;
       } else if (lower.includes('brakelight') || lower.includes('taillight')) {
         if (!sharedBrakeMat) {
           const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
@@ -347,9 +394,9 @@ export function extractVehicleGlbBindings(
         if (!sharedSirenRedMat) {
           const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
           cloned.emissive = new THREE.Color(0xff1e33);
-          cloned.emissiveIntensity = 1.25;
-          cloned.roughness = Math.max(0.16, cloned.roughness ?? 0.22);
-          cloned.metalness = Math.min(0.4, cloned.metalness ?? 0.15);
+          cloned.emissiveIntensity = 1.1;
+          cloned.roughness = Math.max(0.18, cloned.roughness ?? 0.24);
+          cloned.metalness = Math.min(0.35, cloned.metalness ?? 0.15);
           cloned.transparent = false;
           cloned.opacity = 1.0;
           cloned.depthWrite = true;
@@ -361,9 +408,9 @@ export function extractVehicleGlbBindings(
         if (!sharedSirenBlueMat) {
           const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
           cloned.emissive = new THREE.Color(0x1e88ff);
-          cloned.emissiveIntensity = 1.25;
-          cloned.roughness = Math.max(0.16, cloned.roughness ?? 0.22);
-          cloned.metalness = Math.min(0.4, cloned.metalness ?? 0.15);
+          cloned.emissiveIntensity = 1.1;
+          cloned.roughness = Math.max(0.18, cloned.roughness ?? 0.24);
+          cloned.metalness = Math.min(0.35, cloned.metalness ?? 0.15);
           cloned.transparent = false;
           cloned.opacity = 1.0;
           cloned.depthWrite = true;
@@ -479,33 +526,59 @@ export function extractVehicleGlbBindings(
     duplicateLodWheels[i].parent?.remove(duplicateLodWheels[i]);
   }
 
+  // Temporarily zero suspension target pitch/roll/heave and refresh vehicleRoot.matrixWorld
+  // so reparented GLB wheel pivots land cleanly in their true wheel arches even mid-corner!
+  const savedSuspPos = suspensionTarget.position.clone();
+  const savedSuspRot = suspensionTarget.rotation.clone();
+  suspensionTarget.position.set(0, 0, 0);
+  suspensionTarget.rotation.set(0, 0, 0);
+
   // Mount GLB chassis under suspension bodyPivot so vehicleRig.ts pitch/roll/heave drives it
   suspensionTarget.add(glbRoot);
 
   // Reparent LOD0 wheel nodes onto vehicleRoot (outside bodyPivot) so tires stay planted on asphalt,
   // spin cleanly around local Z axle (`wheel.rotation.z -= deltaSpin`), and front wheels steer cleanly around Y!
-  glbRoot.updateMatrixWorld(true);
+  vehicleRoot.updateMatrixWorld(true);
   const invRootMat = new THREE.Matrix4().copy(vehicleRoot.matrixWorld).invert();
   const relPos = new THREE.Vector3();
-  const boxCenterWorld = new THREE.Vector3();
   const boxCenterRel = new THREE.Vector3();
   const wheelBox = new THREE.Box3();
+  const tempChildBox = new THREE.Box3();
+  const relMat = new THREE.Matrix4();
   const worldScale = new THREE.Vector3();
+
+  const computeRelativeBox = (
+    obj: THREE.Object3D,
+    invMat: THREE.Matrix4,
+    target: THREE.Box3
+  ): boolean => {
+    target.makeEmpty();
+    obj.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh && child.visible && child.name !== 'contact_shadow') {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) {
+          relMat.multiplyMatrices(invMat, mesh.matrixWorld);
+          tempChildBox.copy(mesh.geometry.boundingBox).applyMatrix4(relMat);
+          target.union(tempChildBox);
+        }
+      }
+    });
+    return !target.isEmpty();
+  };
 
   for (const { node, isFront } of wheelNodes) {
     node.updateMatrixWorld(true);
     node.getWorldPosition(relPos).applyMatrix4(invRootMat);
     node.getWorldScale(worldScale);
-    wheelBox.setFromObject(node);
-    const hasValidBox = !wheelBox.isEmpty();
+    const hasValidBox = computeRelativeBox(node, invRootMat, wheelBox);
     if (hasValidBox) {
-      wheelBox.getCenter(boxCenterWorld);
-      boxCenterRel.copy(boxCenterWorld).applyMatrix4(invRootMat);
+      wheelBox.getCenter(boxCenterRel);
     } else {
       boxCenterRel.copy(relPos);
     }
 
-    // Measure wheel radius in vehicleRoot world units (or use grounded center height Y)
+    // Measure wheel radius in vehicleRoot space (or use grounded center height Y)
     let wheelRadius = Math.max(2.6, boxCenterRel.y);
     if (hasValidBox) {
       const halfH = (wheelBox.max.y - wheelBox.min.y) * 0.5;
@@ -545,19 +618,9 @@ export function extractVehicleGlbBindings(
   const minRelYBox = new THREE.Box3();
   let lowestY = Infinity;
   const checkObjectMinY = (obj: THREE.Object3D): void => {
-    obj.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh && child.visible && child.name !== 'contact_shadow') {
-        const mesh = child as THREE.Mesh;
-        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-        if (mesh.geometry.boundingBox) {
-          minRelYBox
-            .copy(mesh.geometry.boundingBox)
-            .applyMatrix4(mesh.matrixWorld)
-            .applyMatrix4(invVehRoot);
-          if (minRelYBox.min.y < lowestY) lowestY = minRelYBox.min.y;
-        }
-      }
-    });
+    if (computeRelativeBox(obj, invVehRoot, minRelYBox)) {
+      if (minRelYBox.min.y < lowestY) lowestY = minRelYBox.min.y;
+    }
   };
   checkObjectMinY(glbRoot);
   for (let i = 0; i < wheels.length; i++) {
@@ -577,6 +640,26 @@ export function extractVehicleGlbBindings(
     }
   }
 
+  // Compute rest-pose bounds directly in vehicleRoot space for contact shadow, headlights & fallback beacons
+  vehicleRoot.updateMatrixWorld(true);
+  const finalInvVehRoot = new THREE.Matrix4().copy(vehicleRoot.matrixWorld).invert();
+  const bounds = new THREE.Box3();
+  const partBounds = new THREE.Box3();
+  if (computeRelativeBox(glbRoot, finalInvVehRoot, partBounds)) {
+    bounds.union(partBounds);
+  }
+  for (let i = 0; i < wheels.length; i++) {
+    const steerPivot = wheels[i].parent;
+    if (steerPivot && computeRelativeBox(steerPivot, finalInvVehRoot, partBounds)) {
+      bounds.union(partBounds);
+    }
+  }
+
+  // Restore saved mid-frame suspension offset after rest-pose wheel & ground calibration
+  suspensionTarget.position.copy(savedSuspPos);
+  suspensionTarget.rotation.copy(savedSuspRot);
+  vehicleRoot.updateMatrixWorld(true);
+
   return {
     wheels,
     frontWheelPivots,
@@ -587,6 +670,7 @@ export function extractVehicleGlbBindings(
     sirenBlueMats,
     glassMats,
     chassisMats,
+    bounds: bounds.isEmpty() ? undefined : bounds,
   };
 }
 
@@ -810,6 +894,10 @@ export type RigHotSwapTarget = {
   indicatorRightMat?: THREE.MeshStandardMaterial;
   sirenRedMat?: THREE.MeshStandardMaterial;
   sirenBlueMat?: THREE.MeshStandardMaterial;
+  lightbarRed?: THREE.Mesh;
+  lightbarBlue?: THREE.Mesh;
+  headlightCones?: THREE.Mesh[];
+  driverGroup?: THREE.Group;
   weaponGroup?: THREE.Group;
   glbMixer?: THREE.AnimationMixer | null;
   glbClips?: THREE.AnimationClip[];
@@ -1034,6 +1122,23 @@ export class ModelRegistry {
 
     // 3. Rebind gameplay hooks depending on vehicle vs character rig
     if (rig.bodyPivot) {
+      // Remove oversized procedural siren lightbar so GLB roofs/motorcycles never get floating neon blocks
+      const oldSirenBar = rig.bodyPivot.getObjectByName('siren_lightbar');
+      if (oldSirenBar) {
+        oldSirenBar.visible = false;
+        oldSirenBar.parent?.remove(oldSirenBar);
+      }
+      rig.lightbarRed = undefined;
+      rig.lightbarBlue = undefined;
+      rig.sirenRedMat = undefined;
+      rig.sirenBlueMat = undefined;
+
+      // Hide blocky procedural driver silhouette on GLB vehicles (keep node for rig/test invariants)
+      const procDriver = rig.driverGroup ?? rig.bodyPivot.getObjectByName('driver_silhouette');
+      if (procDriver) {
+        procDriver.visible = false;
+      }
+
       const bindings = extractVehicleGlbBindings(glbInstance, rig.bodyPivot, rig.group);
       // Always replace rig.wheels / rig.frontWheelPivots (including emptying them to 0 for speedboats!)
       if (Array.isArray(rig.wheels)) {
@@ -1073,12 +1178,93 @@ export class ModelRegistry {
       if (bindings.sirenBlueMats.length > 0) {
         rig.sirenBlueMat = bindings.sirenBlueMats[0];
       }
-      // Attach compact visible red/blue strobe domes for custom police cruisers & Harley bikes if GLB lacks one
+
+      const bounds = bindings.bounds;
+      const isSingleLamp =
+        isCustomTwoWheelerAsset(canonicalId) || canonicalId === 'veh_tuktuk';
+
+      if (bounds && !bounds.isEmpty()) {
+        const size = bounds.getSize(new THREE.Vector3());
+        const center = bounds.getCenter(new THREE.Vector3());
+
+        // Fit contact shadow strictly to actual GLB footprint (narrow shadow for bikes, full for cars)
+        const shadowDisc = rig.group.getObjectByName('contact_shadow');
+        if (shadowDisc) {
+          shadowDisc.position.set(center.x, 0.28, center.z);
+          shadowDisc.scale.set(
+            Math.max(12, size.x * 1.16),
+            1,
+            Math.max(6, size.z * 1.24)
+          );
+        }
+
+        // Refit headlight cones to the GLB nose, height, and lamp layout (1 centered cone for bikes/tuk-tuk)
+        const conesGroup = rig.bodyPivot.getObjectByName('headlight_cones');
+        if (conesGroup) {
+          const templateCone = conesGroup.children.find(
+            (c): c is THREE.Mesh => (c as THREE.Mesh).isMesh
+          );
+          if (templateCone) {
+            const lampX = bounds.max.x - Math.min(2.5, size.x * 0.05);
+            const lampY = Math.max(
+              5.6,
+              bounds.min.y + size.y * (isSingleLamp ? 0.56 : 0.36)
+            );
+            const offsets = isSingleLamp
+              ? [center.z]
+              : [center.z + size.z * 0.30, center.z - size.z * 0.30];
+            const coneGeo = templateCone.geometry;
+            const coneMat = templateCone.material;
+            for (let i = conesGroup.children.length - 1; i >= 0; i--) {
+              conesGroup.remove(conesGroup.children[i]);
+            }
+            const nextCones: THREE.Mesh[] = [];
+            for (const cz of offsets) {
+              const cone = new THREE.Mesh(coneGeo, coneMat);
+              cone.position.set(lampX, lampY, cz);
+              if (isSingleLamp) {
+                cone.scale.set(0.76, 0.22, 0.68);
+              } else {
+                cone.scale.set(0.88, 0.24, 0.78);
+              }
+              conesGroup.add(cone);
+              nextCones.push(cone);
+            }
+            if (Array.isArray(rig.headlightCones)) {
+              rig.headlightCones.length = 0;
+              rig.headlightCones.push(...nextCones);
+            }
+          }
+        }
+      }
+
+      // Attach compact flush strobe beacons ONLY when a police GLB genuinely lacks red/blue meshes
       if (canonicalId === 'veh_police_cruiser' || canonicalId === 'veh_police_harley') {
         const isBike = canonicalId === 'veh_police_harley';
-        const beaconY = isBike ? 17.5 : 19.6;
-        const beaconX = isBike ? -10.5 : -2.5;
-        const beaconGeo = new THREE.BoxGeometry(isBike ? 2.6 : 4.2, isBike ? 2.4 : 2.1, isBike ? 2.6 : 5.8);
+        const glbSize = bounds && !bounds.isEmpty() ? bounds.getSize(new THREE.Vector3()) : null;
+        const glbCenter = bounds && !bounds.isEmpty() ? bounds.getCenter(new THREE.Vector3()) : null;
+        const beaconY =
+          bounds && glbSize
+            ? isBike
+              ? bounds.min.y + glbSize.y * 0.72
+              : bounds.max.y + 1.0
+            : isBike
+              ? 13.5
+              : 20.5;
+        const beaconX =
+          bounds && glbSize && glbCenter
+            ? isBike
+              ? bounds.min.x + glbSize.x * 0.14
+              : glbCenter.x - glbSize.x * 0.06
+            : isBike
+              ? -10.5
+              : -2.5;
+        const beaconCenterZ = glbCenter ? glbCenter.z : 0;
+        const beaconGeo = new THREE.BoxGeometry(
+          isBike ? 1.8 : 3.2,
+          isBike ? 1.8 : 1.7,
+          isBike ? 1.8 : 4.6
+        );
         if (bindings.sirenRedMats.length === 0) {
           const redMat = new THREE.MeshStandardMaterial({
             color: 0xff1e33,
@@ -1088,7 +1274,7 @@ export class ModelRegistry {
           });
           const redMesh = new THREE.Mesh(beaconGeo, redMat);
           redMesh.name = 'glb_police_siren_red';
-          redMesh.position.set(beaconX, beaconY, isBike ? -2.2 : -3.4);
+          redMesh.position.set(beaconX, beaconY, beaconCenterZ + (isBike ? -1.4 : -2.6));
           rig.bodyPivot.add(redMesh);
           rig.sirenRedMat = redMat;
         }
@@ -1101,7 +1287,7 @@ export class ModelRegistry {
           });
           const blueMesh = new THREE.Mesh(beaconGeo, blueMat);
           blueMesh.name = 'glb_police_siren_blue';
-          blueMesh.position.set(beaconX, beaconY, isBike ? 2.2 : 3.4);
+          blueMesh.position.set(beaconX, beaconY, beaconCenterZ + (isBike ? 1.4 : 2.6));
           rig.bodyPivot.add(blueMesh);
           rig.sirenBlueMat = blueMat;
         }
