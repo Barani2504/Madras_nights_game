@@ -24,6 +24,7 @@ import {
   RAIL_TRESTLE_Z_MIN,
   buildLoopTrackPlacements,
   computeArticulatedCarPoses,
+  getMarinaMrtsFactor,
   getNetworkRailElevation,
   sampleRailLoopAtDistance,
   signedShortestArcDelta,
@@ -31,7 +32,7 @@ import {
   type ArticulatedCarPose,
   type RailLoopId,
 } from '../world/madrasRailNetwork';
-import { getGroundHeight } from '../world/terrainHeight';
+import { getBaseTerrainHeight, getGroundHeight } from '../world/terrainHeight';
 
 export interface CustomWorldController {
   readonly rootGroup: THREE.Group;
@@ -257,7 +258,87 @@ export function createCustomWorldController(
     rootGroup.add(trestleGroup);
   }
 
-  // 1b. Six Suburban Railway Stations with Platforms, Tactile Strip, Canopy & Sodium Lighting
+  // 1a-ii. Elevated Concrete Marina Beach & Harbour Row MRTS Viaduct + Straddling Road Portal-Bents
+  const mrtsGroup = new THREE.Group();
+  mrtsGroup.name = 'marina_mrts_elevated_viaduct';
+  const mrtsDeckGeo = trackGeo(new THREE.BoxGeometry(62, 8.5, 128));
+  const mrtsParapetGeo = trackGeo(new THREE.BoxGeometry(4, 5.5, 128));
+  const mrtsPierColGeo = trackGeo(new THREE.BoxGeometry(14, 1, 14));
+  const mrtsCrossheadGeo = trackGeo(new THREE.BoxGeometry(156, 10, 16));
+  const mrtsSamples = buildLoopTrackPlacements('east_express', 122);
+
+  for (let i = 0; i < mrtsSamples.length; i++) {
+    const pt = mrtsSamples[i];
+    const mrtsFactor = getMarinaMrtsFactor(pt.x, pt.z);
+    if (mrtsFactor <= 0.04) continue;
+    const terrainY = getBaseTerrainHeight(pt.x, pt.z);
+    if (pt.y3 <= terrainY + 8) continue;
+
+    const spanGrp = new THREE.Group();
+    spanGrp.position.set(pt.x, pt.y3 - 4.4, pt.z);
+    spanGrp.rotation.order = 'YXZ';
+    spanGrp.rotation.set(-pt.pitch, pt.yaw, 0);
+
+    const deck = new THREE.Mesh(mrtsDeckGeo, pierMat);
+    deck.castShadow = castShadow;
+    deck.receiveShadow = true;
+    spanGrp.add(deck);
+
+    for (const side of [-1, 1]) {
+      const parapet = new THREE.Mesh(mrtsParapetGeo, sleeperBallastMat);
+      parapet.position.set(side * 29, 5.5, 0);
+      parapet.receiveShadow = true;
+      spanGrp.add(parapet);
+    }
+
+    spanGrp.updateMatrixWorld(true);
+    spanGrp.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) {
+        o.matrixAutoUpdate = false;
+        o.updateMatrix();
+      }
+    });
+    mrtsGroup.add(spanGrp);
+
+    // Every ~488 wu along elevated corridor, place a wide concrete portal-bent straddling road lanes
+    if (i % 4 === 0 && mrtsFactor > 0.38) {
+      const portalGrp = new THREE.Group();
+      portalGrp.position.set(pt.x, 0, pt.z);
+      portalGrp.rotation.y = pt.yaw;
+
+      const crosshead = new THREE.Mesh(mrtsCrossheadGeo, pierMat);
+      crosshead.position.set(0, pt.y3 - 12.5, 0);
+      crosshead.castShadow = castShadow;
+      crosshead.receiveShadow = true;
+      portalGrp.add(crosshead);
+
+      const cosY = Math.cos(pt.yaw);
+      const sinY = Math.sin(pt.yaw);
+      for (const side of [-1, 1]) {
+        const legX = pt.x + cosY * side * 72;
+        const legZ = pt.z - sinY * side * 72;
+        const legGroundY = getGroundHeight(legX, legZ) - 6;
+        const colH = Math.max(12, pt.y3 - 11 - legGroundY);
+        const col = new THREE.Mesh(mrtsPierColGeo, pierMat);
+        col.scale.set(1, colH, 1);
+        col.position.set(side * 72, legGroundY + colH * 0.5, 0);
+        col.castShadow = castShadow;
+        col.receiveShadow = true;
+        portalGrp.add(col);
+      }
+      portalGrp.updateMatrixWorld(true);
+      portalGrp.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) {
+          o.matrixAutoUpdate = false;
+          o.updateMatrix();
+        }
+      });
+      mrtsGroup.add(portalGrp);
+    }
+  }
+  rootGroup.add(mrtsGroup);
+
+  // 1b. Suburban & Elevated MRTS Railway Stations with Platforms, Tactile Strip, Canopy & Lighting
   const platformConcreteMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x867e72, roughness: 0.88, metalness: 0.06 })
   );
@@ -279,10 +360,13 @@ export function createCustomWorldController(
     const lenAlongTrack = isEW ? st.platformW : st.platformL;
     const widthAcrossTrack = isEW ? st.platformL : st.platformW;
     const gy = getGroundHeight(st.platformX, st.platformZ);
+    const stElev = st.isElevatedMrts
+      ? getNetworkRailElevation(st.trackX, st.trackZ) - 5.5
+      : gy;
 
     const stGroup = new THREE.Group();
     stGroup.name = `station_${st.id}`;
-    stGroup.position.set(st.platformX, gy, st.platformZ);
+    stGroup.position.set(st.platformX, stElev, st.platformZ);
     stGroup.rotation.y = st.platformYaw;
 
     const slabGeo = trackGeo(new THREE.BoxGeometry(widthAcrossTrack, 9.5, lenAlongTrack));
@@ -291,6 +375,25 @@ export function createCustomWorldController(
     slab.castShadow = castShadow;
     slab.receiveShadow = true;
     stGroup.add(slab);
+
+    if (st.isElevatedMrts && stElev > gy + 12) {
+      // Concrete concourse stilts + enclosed pedestrian stair tower down to street level
+      const dropH = stElev - gy + 8;
+      const stiltGeo = trackGeo(new THREE.BoxGeometry(22, dropH, 22));
+      for (const zOff of [-lenAlongTrack * 0.32, 0, lenAlongTrack * 0.32]) {
+        const stilt = new THREE.Mesh(stiltGeo, pierMat);
+        stilt.position.set(0, -dropH * 0.5 + 2, zOff);
+        stilt.castShadow = castShadow;
+        stilt.receiveShadow = true;
+        stGroup.add(stilt);
+      }
+      const stairCoreGeo = trackGeo(new THREE.BoxGeometry(36, dropH + 14, 58));
+      const stairCore = new THREE.Mesh(stairCoreGeo, platformConcreteMat);
+      stairCore.position.set(-widthAcrossTrack * 0.25, -dropH * 0.5 + 6, 0);
+      stairCore.castShadow = castShadow;
+      stairCore.receiveShadow = true;
+      stGroup.add(stairCore);
+    }
 
     // Yellow safety tactile strip facing the track edge
     const edgeSign = st.platformX < st.trackX || st.platformZ < st.trackZ ? 1 : -1;
@@ -458,13 +561,13 @@ export function createCustomWorldController(
           }
         }
         if (nearCrossing) continue;
-        // On Egmore inner west track (9066), place mast outside left (-32) instead of between the tracks
+        const isElevated = nearRiver || getMarinaMrtsFactor(p0.x, p0.z) > 0.05;
         const sideSign = loopId === 'west_suburban' ? -1 : 1;
         const sideX = Math.cos(p0.yaw) * sideSign;
         const sideZ = -Math.sin(p0.yaw) * sideSign;
-        const mx = p0.x + sideX * 32;
-        const mz = p0.z + sideZ * 32;
-        const my = nearRiver ? p0.y3 : getGroundHeight(mx, mz);
+        const mx = p0.x + sideX * 30;
+        const mz = p0.z + sideZ * 30;
+        const my = isElevated ? p0.y3 - 2 : getGroundHeight(mx, mz);
 
         const mast = new THREE.Mesh(oheMastGeo, canopyColMat);
         mast.position.set(mx, my + 41, mz);
@@ -603,7 +706,7 @@ export function createCustomWorldController(
 
     const widthScale = 1.38;
     for (const loopId of ALL_RAIL_LOOP_IDS) {
-      const placements = buildLoopTrackPlacements(loopId, 396);
+      const placements = buildLoopTrackPlacements(loopId, 392);
       for (let i = 0; i < placements.length; i++) {
         const pt = placements[i];
         const seg = modelRegistry.instantiateStaticObject('env_train_track', {
@@ -613,22 +716,13 @@ export function createCustomWorldController(
         });
         if (!seg) break;
 
-        // Compensate native sleeper pivot offset along local right (+X) and forward (+Z)
-        const cosY = Math.cos(pt.yaw);
-        const sinY = Math.sin(pt.yaw);
-        const sideOff = 0.247 * 13.5 * widthScale;
-        const fwdOff = 1.284 * 13.5;
-
-        seg.position.set(
-          pt.x + cosY * sideOff + sinY * fwdOff,
-          pt.y3 + 0.35,
-          pt.z - sinY * sideOff + cosY * fwdOff
-        );
+        // Track GLB is centered at (0, 0, 0) with minY=0 — mount directly onto spline centerline
+        seg.position.set(pt.x, pt.y3 + 0.15, pt.z);
         seg.rotation.order = 'YXZ';
         seg.rotation.set(-pt.pitch, pt.yaw, 0);
         seg.scale.set(
           seg.scale.x * widthScale,
-          seg.scale.y * 1.35,
+          seg.scale.y * 1.25,
           seg.scale.z * 1.02
         );
         seg.updateMatrixWorld(true);

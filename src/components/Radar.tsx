@@ -12,6 +12,7 @@ import {
   ALL_RAIL_LOOP_IDS,
   RAIL_LOOPS,
   RAIL_STATIONS,
+  sampleRailLoopPolyline,
 } from '../game/world/madrasRailNetwork';
 import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../game/worldData';
 
@@ -208,21 +209,19 @@ export const Radar: React.FC<RadarProps> = ({ hud, palette }) => {
                 />
               ))}
 
-              {/* Madras Suburban Railway Twin Closed Loops */}
+              {/* Madras Suburban & Marina MRTS Railway Polyline Corridors */}
               {ALL_RAIL_LOOP_IDS.map((lid) => {
                 const lp = RAIL_LOOPS[lid];
+                const pts = sampleRailLoopPolyline(lid, 260)
+                  .map((p) => `${(cx + (p.x - hud.playerX) * scale).toFixed(1)},${(cy + (p.z - hud.playerY) * scale).toFixed(1)}`)
+                  .join(' ');
                 return (
-                  <rect
+                  <polygon
                     key={lp.id}
-                    x={cx + (lp.minX - hud.playerX) * scale}
-                    y={cy + (lp.minZ - hud.playerY) * scale}
-                    width={(lp.maxX - lp.minX) * scale}
-                    height={(lp.maxZ - lp.minZ) * scale}
-                    rx={lp.cornerRadius * scale}
-                    ry={lp.cornerRadius * scale}
+                    points={pts}
                     fill="none"
                     stroke={lp.colorHex}
-                    strokeOpacity="0.72"
+                    strokeOpacity="0.78"
                     strokeWidth="1.7"
                     strokeDasharray="3 1.5"
                   />

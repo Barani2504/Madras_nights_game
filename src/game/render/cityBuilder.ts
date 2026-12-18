@@ -174,6 +174,8 @@ export function buildMadrasArchitecturalDetails(
       else gopuramBuilt = true;
     }
     typologyCounts[typo]++;
+    // Core buildings (except lighthouse) render with full 3D GLB models — skip box overlays
+    if (b.id !== 'lighthouse') return;
 
     const cx = b.x + b.w / 2;
     const cz = b.y + b.h / 2;
@@ -354,20 +356,6 @@ export function buildMadrasArchitecturalDetails(
       }
     }
   });
-
-  // Ensure the LIC Skyline Anchor & Mylapore Gopuram exist visually even if map labels differ
-  if (!licBuilt && CORE_BUILDINGS.length > 0) {
-    const anchor = CORE_BUILDINGS.find((b) => b.district === 'film_street') ?? CORE_BUILDINGS[0];
-    const ax = anchor.x + anchor.w / 2;
-    const az = anchor.y + anchor.h / 2;
-    const h = getGroundHeight(ax, az) + 82 + anchor.heightOffset * 4.6;
-    const shaftGeo = trackGeo(new THREE.BoxGeometry(118, 152, 58));
-    const shaft = new THREE.Mesh(shaftGeo, licConcreteMat);
-    shaft.position.set(ax, h + 76, az);
-    shaft.castShadow = castShadow;
-    scene.add(shaft);
-    typologyCounts.lic_tower++;
-  }
 
   // Instanced Chajja concrete sunshades (1 draw call for entire city!)
   if (chajjaMatrices.length > 0) {

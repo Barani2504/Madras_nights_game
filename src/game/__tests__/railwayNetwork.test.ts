@@ -86,18 +86,21 @@ describe('Madras Suburban Railway Network (Twin Loops, Viaducts, Crossings & Gam
     }
   });
 
-  it('defines 6 stations and 4 Cooum River viaducts with elevated deck clearance', () => {
-    expect(RAIL_STATIONS.length).toBe(6);
+  it('defines 9 stations (including Elevated Marina MRTS) and 4 Cooum River viaducts with elevated deck clearance', () => {
+    expect(RAIL_STATIONS.length).toBe(9);
     for (const st of RAIL_STATIONS) {
       expect(st.shortCode.length).toBeGreaterThanOrEqual(2);
       expect(st.platformW).toBeGreaterThan(0);
-      expect(st.platformL).toBeGreaterThan(100);
+      expect(st.platformL).toBeGreaterThan(80);
     }
     expect(RAIL_RIVER_VIADUCT_XS.length).toBe(4);
     for (const viaduct of RAIL_RIVER_VIADUCT_XS) {
       const midZ = (viaduct.zMin + viaduct.zMax) * 0.5;
       expect(getNetworkRailElevation(viaduct.x, midZ)).toBeGreaterThan(45);
     }
+    // Elevated Marina MRTS Viaduct clears Core City streets high overhead
+    expect(getNetworkRailElevation(15820, 15120)).toBeGreaterThan(95);
+    expect(getNetworkRailElevation(14600, 16540)).toBeGreaterThan(95);
   });
 
   it('excludes Anna Salai Flyover overpass from surface gates and blocks AI traffic cleanly when gates lower', () => {
@@ -175,9 +178,10 @@ describe('Madras Suburban Railway Network (Twin Loops, Viaducts, Crossings & Gam
     eastTrain.dwellTimer = 0;
     eastTrain.stationStoppedAt = false;
 
-    // Place locomotive just entering SW curve on east_express at overspeed
+    // Place locomotive just entering first curve on east_express at overspeed
     const loop = RAIL_LOOPS.east_express;
-    const cornerEnterS = loop.maxZ - loop.minZ - 2 * loop.cornerRadius + 80;
+    const firstArc = loop.segments.find((seg) => seg.kind === 'arc');
+    const cornerEnterS = firstArc ? firstArc.sStart + 25 : 10880;
     eastTrain.s = cornerEnterS;
     eastTrain.speedS = 540;
     let derailed = false;

@@ -1,5 +1,6 @@
 import type { PlayerState, VehicleEntity } from '../simTypes';
 import { VEHICLE_SPECS } from '../worldData';
+import { getBaseTerrainHeight } from '../world/terrainHeight';
 import {
   RAIL_CORRIDOR_MAX_Y,
   RAIL_CORRIDOR_MIN_Y,
@@ -134,6 +135,10 @@ function getShortCode(stationId: string): string {
       return 'MS';
     case 'mylapore_junction':
       return 'MYL';
+    case 'harbour_row_mrts':
+      return 'HRB';
+    case 'marina_mrts':
+      return 'MRT';
     case 'marina_film_street':
       return 'MBH';
     case 'perambur_yard':
@@ -142,6 +147,8 @@ function getShortCode(stationId: string): string {
       return 'NBK';
     case 'kilpauk_west':
       return 'KLP';
+    case 'guindy_junction':
+      return 'GDY';
     default:
       return 'MR';
   }
@@ -724,6 +731,8 @@ export function resolveTrainCollisions(
       const v = vehicles[i];
       const spec = VEHICLE_SPECS[v.kind];
       if (spec.isBoat) continue;
+      // Skip vehicles driving safely underneath an elevated railway viaduct (e.g. Marina MRTS at 108 wu)
+      if (car.y3 - getBaseTerrainHeight(v.x, v.y) > 42) continue;
       const hitW = RAIL_CAR_HALF_WIDTH_WU + spec.width * 0.45;
       const hitL = RAIL_CAR_HALF_LEN_WU + spec.length * 0.42;
 
@@ -750,7 +759,11 @@ export function resolveTrainCollisions(
       }
     }
 
-    if (player.vehicleId === null && (player.trainMode === undefined || player.trainMode === 'none')) {
+    if (
+      player.vehicleId === null &&
+      (player.trainMode === undefined || player.trainMode === 'none') &&
+      car.y3 - getBaseTerrainHeight(player.x, player.y) <= 42
+    ) {
       const pHitW = RAIL_TRAIN_HALF_WIDTH_WU + 12;
       const pHitL = RAIL_CAR_HALF_LEN_WU + 12;
       const pdx = player.x - car.x;

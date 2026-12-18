@@ -1408,6 +1408,7 @@ export class ThreeRenderer implements Renderer {
 
     for (let i = 0; i < CORE_BUILDINGS.length && placed < 10; i++) {
       const b = CORE_BUILDINGS[i];
+      if (b.id !== 'lighthouse') continue;
       if (b.district !== 'old_town' && b.district !== 'marina_hills') continue;
       if (b.w < 105 || b.h < 105) continue;
 
@@ -1457,16 +1458,30 @@ export class ThreeRenderer implements Renderer {
       receiveShadow: true,
     });
     if (!obj) return null;
+
     const gy = getGroundHeight(assign.cx, assign.cz);
-    obj.position.set(assign.cx, gy + assign.yOffset, assign.cz);
+    const wrapper = new THREE.Group();
+    wrapper.name = `core_glb_${b.id}`;
+    wrapper.position.set(assign.cx, gy + assign.yOffset, assign.cz);
+
+    obj.position.set(0, 0, 0);
     obj.rotation.set(0, assign.rotY, 0);
     obj.scale.set(
       obj.scale.x * assign.scaleX,
       obj.scale.y * assign.scaleY,
       obj.scale.z * assign.scaleZ
     );
-    obj.updateMatrixWorld(true);
-    return obj;
+    wrapper.add(obj);
+
+    // Grounded masonry plinth skirt eliminates air gaps on coastal slopes & hilly lots
+    const plinthGeo = this.trackGeo(new THREE.BoxGeometry(b.w * 0.96, 16, b.h * 0.96));
+    const plinth = new THREE.Mesh(plinthGeo, this.materials.podiumMat);
+    plinth.position.set(0, -7.2, 0);
+    plinth.receiveShadow = true;
+    wrapper.add(plinth);
+
+    wrapper.updateMatrixWorld(true);
+    return wrapper;
   }
 
   private upgradeCoreBuildingsForAsset(assetId: string): void {
@@ -1774,9 +1789,7 @@ export class ThreeRenderer implements Renderer {
           pUv.setXY(i, pUv.getX(i) * Math.max(1, Math.round(spanW / 54)), pUv.getY(i));
         }
       }
-      const hasHeritageDomeCrown =
-        (b.district === 'old_town' || b.district === 'marina_hills') && b.w >= 105 && b.h >= 105;
-      const canUpgradeCoreWithGlb = !b.isLandmark && !b.neonSign && !hasHeritageDomeCrown;
+      const canUpgradeCoreWithGlb = b.id !== 'lighthouse';
       const buildingTarget: THREE.Object3D = canUpgradeCoreWithGlb ? new THREE.Group() : this.scene;
 
       const podMesh = new THREE.Mesh(podGeo, this.materials.podiumMat);
@@ -1838,8 +1851,8 @@ export class ThreeRenderer implements Renderer {
         });
       }
 
-      // Rooftop mechanicals (stairwell penthouse, chiller AC units, coastal water tanks)
-      if (b.w >= 110 && b.h >= 72) {
+      // Rooftop mechanicals & shop awnings only for non-GLB buildings so nothing floats on 3D roofs
+      if (!canUpgradeCoreWithGlb && b.w >= 110 && b.h >= 72) {
         acPositions.push({ x: b.x + 28, y: groundY + h + 8.5, z: b.y + 28 });
         tankPositions.push({ x: b.x + b.w - 30, y: groundY + h + 12, z: b.y + 30 });
         if (b.w >= 150 && b.h >= 100) {
@@ -1853,8 +1866,7 @@ export class ThreeRenderer implements Renderer {
         }
       }
 
-      // Ground-floor shop awnings & sidewalk planters along Madras streets
-      if (b.isTeaStall || b.neonSign || bIdx % 2 === 0) {
+      if (!canUpgradeCoreWithGlb && (b.isTeaStall || b.neonSign || bIdx % 2 === 0)) {
         const awColor = b.isTeaStall
           ? 0xa63c2e
           : b.district === 'film_street'
@@ -1904,8 +1916,10 @@ export class ThreeRenderer implements Renderer {
         const faceMesh = new THREE.Mesh(faceGeo, signMat);
         signGroup.add(boxMesh, faceMesh);
 
-        const sy = groundY + Math.min(h - 18, Math.max(38, h * 0.52));
-        const pad = 4.6;
+        const sy = canUpgradeCoreWithGlb
+          ? groundY + Math.min(48, Math.max(24, Math.min(b.w, b.h) * 0.25))
+          : groundY + Math.min(h - 18, Math.max(38, h * 0.52));
+        const pad = canUpgradeCoreWithGlb ? 5.5 : 4.6;
         if (sign.side === 'top') {
           signGroup.position.set(cx, sy, b.y - pad);
           signGroup.rotation.y = Math.PI;

@@ -2,11 +2,13 @@ import type { PalmTreeSpot, RoadHierarchyClass, RoadSegment } from '../mapLoader
 import { SeededRng } from '../rng';
 import type { BuildingRect, DistrictId, MadrasBuildingTypology, StreetLamp } from '../types';
 import {
+  CHENNAI_PARKS,
   COOUM_CANAL,
   ELEVATED_DECKS,
   getBaseTerrainHeight,
   getCooumCenterY,
   getCooumHalfWidth,
+  isInChennaiPark,
   isInCooumRiverWater,
 } from './terrainHeight';
 import {
@@ -565,8 +567,11 @@ export function generateExpandedMadrasCity(
       }
 
       const midX = (xLeft + xRight) * 0.5;
+      // Preserve Island Grounds, Nageswara Rao Park & Guindy Reserve as unbroken green maidans
+      if (isInChennaiPark(midX, midY, 120)) continue;
+
       const styleRoll = rng.next();
-      if (styleRoll < 0.55) {
+      if (styleRoll < 0.46) {
         if (!overlapsReservedCustomZone(xLeft - 12, midY - collectorW * 0.5, blockW + 24, collectorW, 18)) {
           pushRoad(
             xLeft - 12,
@@ -578,15 +583,33 @@ export function generateExpandedMadrasCity(
             'collector'
           );
         }
-      } else if (styleRoll < 0.85) {
-        if (!overlapsReservedCustomZone(midX - alleyW * 0.5, yTop - 12, alleyW, blockH + 24, 18)) {
+      } else if (styleRoll < 0.80) {
+        // Staggered off-center bazaar lane so blocks read organically instead of a rigid checkerboard
+        const laneOff = ((yi * 37 + xi * 53) % 3 - 1) * Math.min(180, blockW * 0.14);
+        const laneX = Math.round(midX + laneOff);
+        if (!overlapsReservedCustomZone(laneX - alleyW * 0.5, yTop - 12, alleyW, blockH + 24, 18)) {
           pushRoad(
-            midX - alleyW * 0.5,
+            laneX - alleyW * 0.5,
             yTop - 12,
             alleyW,
             blockH + 24,
             'v',
             `Bazaar Lane ${yi + 1}-${xi + 1}`,
+            'alley'
+          );
+        }
+      } else if (styleRoll < 0.94 && blockW > 1300) {
+        // Asymmetric T-spur street creating L-shaped neighborhood courtyards
+        const spurW = Math.round(blockW * 0.58);
+        const spurX = (yi + xi) % 2 === 0 ? xLeft - 12 : xRight - spurW + 12;
+        if (!overlapsReservedCustomZone(spurX, midY - alleyW * 0.5, spurW, alleyW, 18)) {
+          pushRoad(
+            spurX,
+            midY - alleyW * 0.5,
+            spurW,
+            alleyW,
+            'h',
+            `Mansion Spur ${yi + 1}-${xi + 1}`,
             'alley'
           );
         }
@@ -645,8 +668,22 @@ export function generateExpandedMadrasCity(
         continue;
       }
 
-      const cols = xRight - xLeft > 1650 ? 3 : 2;
-      const rows = yBot - yTop > 1350 ? 3 : 2;
+      const blockPattern = (yi * 19 + xi * 31) % 4;
+      const isWarehouseSector = (xLeft < 4200 && yTop > 10000) || (yTop < 2500 && xLeft > 11000);
+      const cols = isWarehouseSector && blockPattern % 2 === 0
+        ? 2
+        : xRight - xLeft > 1220
+          ? 3
+          : blockPattern === 1 && xRight - xLeft > 980
+            ? 3
+            : 2;
+      const rows = isWarehouseSector && blockPattern === 2
+        ? 2
+        : yBot - yTop > 1060
+          ? 3
+          : blockPattern === 3 && yBot - yTop > 880
+            ? 3
+            : 2;
       const cellW = (xRight - xLeft) / cols;
       const cellH = (yBot - yTop) / rows;
 
@@ -654,12 +691,18 @@ export function generateExpandedMadrasCity(
         for (let c = 0; c < cols; c++) {
           const lotX0 = xLeft + c * cellW;
           const lotY0 = yTop + r * cellH;
-          const padX = rng.range(36, 68);
-          const padY = rng.range(36, 68);
-          const bw = Math.round(Math.min(340, Math.max(118, cellW - padX * 2)));
-          const bh = Math.round(Math.min(280, Math.max(108, cellH - padY * 2)));
-          const bx = Math.round(lotX0 + (cellW - bw) * 0.5 + rng.range(-14, 14));
-          const by = Math.round(lotY0 + (cellH - bh) * 0.5 + rng.range(-14, 14));
+          const padX = rng.range(16, 40);
+          const padY = rng.range(16, 40);
+          // Vary building footprints organically by district (large industrial sheds vs compact bazaars)
+          const wBias = isWarehouseSector ? rng.range(0.84, 1.04) : rng.range(0.72, 0.96);
+          const hBias = isWarehouseSector ? rng.range(0.78, 1.02) : rng.range(0.72, 0.96);
+          const bw = Math.round(Math.min(340, Math.max(104, (cellW - padX * 2) * wBias)));
+          const bh = Math.round(Math.min(280, Math.max(98, (cellH - padY * 2) * hBias)));
+          // Stagger street-facing setback so rooflines & block edges break up organically
+          const jitterX = Math.max(-20, Math.min(20, (cellW - bw) * 0.25));
+          const jitterY = Math.max(-20, Math.min(20, (cellH - bh) * 0.25));
+          const bx = Math.round(lotX0 + (cellW - bw) * 0.5 + rng.range(-jitterX, jitterX));
+          const by = Math.round(lotY0 + (cellH - bh) * 0.5 + rng.range(-jitterY, jitterY));
 
           const cx = bx + bw * 0.5;
           const cy = by + bh * 0.5;
@@ -668,10 +711,11 @@ export function generateExpandedMadrasCity(
           if (bx + bw > EXPANDED_BAY_EAST_X - 490) continue;
           if (by + bh > EXPANDED_SEA_START_Y - 460) continue;
           if (isInCooumRiverWater(cx, cy, bh * 0.5 + 115)) continue;
+          if (isInChennaiPark(cx, cy, 55)) continue;
           if (getBaseTerrainHeight(cx, cy) < 3.5) continue;
 
-          // Leave occasional open courtyards / maidans (14% chance)
-          if (rng.next() < 0.14) continue;
+          // Leave occasional open courtyards / corner plazas (3% chance)
+          if (rng.next() < 0.03) continue;
 
           if (overlapsReservedCustomZone(bx, by, bw, bh, 24)) continue;
           if (overlapsAnyRoad(bx, by, bw, bh, 24)) continue;
@@ -829,6 +873,29 @@ export function generateExpandedMadrasCity(
       isProcedural: true,
       chunkKey: chunkKeyAtWorldPos(px, py),
     });
+  }
+
+  // Lush shaded tropical palm groves inside Island Grounds, Nageswara Rao Park & Guindy Reserve
+  for (const park of CHENNAI_PARKS) {
+    const pCx = park.x + park.w * 0.5;
+    const pCy = park.y + park.h * 0.5;
+    const ringCount = 16;
+    const ringRx = park.w * 0.34;
+    const ringRy = park.h * 0.34;
+    for (let k = 0; k < ringCount; k++) {
+      const ang = (k / ringCount) * Math.PI * 2;
+      const gx = Math.round(pCx + Math.cos(ang) * ringRx + rng.range(-48, 48));
+      const gy = Math.round(pCy + Math.sin(ang) * ringRy + rng.range(-48, 48));
+      if (overlapsReservedCustomZone(gx - 20, gy - 20, 40, 40, 18)) continue;
+      if (overlapsAnyRoad(gx - 18, gy - 18, 36, 36, 14)) continue;
+      palmTrees.push({
+        x: gx,
+        y: gy,
+        r: Math.round(rng.range(20, 29)),
+        isProcedural: true,
+        chunkKey: chunkKeyAtWorldPos(gx, gy),
+      });
+    }
   }
 
   // 8. Marina Beach + Surrounding Streets Vertical Slice

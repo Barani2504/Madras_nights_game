@@ -10,6 +10,7 @@ import json
 import math
 import os
 import struct
+import zlib
 from collections import defaultdict, deque
 from typing import Any
 
@@ -235,6 +236,64 @@ def fix_pbr_materials(gltf: dict[str, Any], asset_id: str) -> bool:
                 pbr["roughnessFactor"] = 0.18
                 changed = True
 
+        # Old residential window alpha Z-sorting fix & masonry calibration
+        if asset_id == "env_old_residential":
+            if "window" in name:
+                mat["alphaMode"] = "OPAQUE"
+                bc = list(pbr.get("baseColorFactor", [0.16, 0.22, 0.28, 1.0]))
+                if len(bc) == 4:
+                    bc[3] = 1.0
+                    pbr["baseColorFactor"] = bc
+                pbr["metallicFactor"] = 0.18
+                pbr["roughnessFactor"] = 0.14
+                changed = True
+            elif not has_mr_tex:
+                pbr["metallicFactor"] = 0.04
+                pbr["roughnessFactor"] = 0.78
+                changed = True
+
+        # Central railway station glass & masonry calibration
+        if asset_id == "env_dao_train_station":
+            if "vitre" in name or is_glass:
+                mat["alphaMode"] = "OPAQUE"
+                pbr["metallicFactor"] = 0.15
+                pbr["roughnessFactor"] = 0.14
+                changed = True
+            elif not has_mr_tex and rgh >= 0.90:
+                pbr["metallicFactor"] = 0.05
+                pbr["roughnessFactor"] = 0.72
+                changed = True
+
+        # Modular building blocks & road tunnel: calibrate flat chalk roughness=1.0 defaults
+        if asset_id.startswith("env_bld_") or asset_id == "env_road_tunnel":
+            if not has_mr_tex and rgh >= 0.92:
+                if is_glass or "vitre" in name or "shopfront" in name:
+                    pbr["metallicFactor"] = 0.14
+                    pbr["roughnessFactor"] = 0.18
+                elif is_metal or "roof" in name or "trim" in name or "door" in name:
+                    pbr["metallicFactor"] = 0.28
+                    pbr["roughnessFactor"] = 0.48
+                else:
+                    pbr["metallicFactor"] = 0.04
+                    pbr["roughnessFactor"] = 0.76
+                changed = True
+
+        # Electric train & articulated locomotive/coach polish
+        if is_rail and asset_id != "env_train_track":
+            if "base_colour" in name or "paint" in name or "body" in name:
+                pbr["metallicFactor"] = 0.22
+                pbr["roughnessFactor"] = 0.36
+                changed = True
+            elif is_glass or "vitre" in name:
+                mat["alphaMode"] = "OPAQUE"
+                pbr["metallicFactor"] = 0.16
+                pbr["roughnessFactor"] = 0.10
+                changed = True
+            elif "033" in name or "bogie" in name or "chassis" in name:
+                pbr["metallicFactor"] = 0.62
+                pbr["roughnessFactor"] = 0.42
+                changed = True
+
         # Lift pitch-black untextured PBR paints/plastics so silhouettes stay readable
         if not has_bc_tex and not is_glass:
             bc = list(pbr.get("baseColorFactor", [1.0, 1.0, 1.0, 1.0]))
@@ -430,11 +489,14 @@ def repack_primitives_glb(
         new_bvs.append(bv)
         return idx
 
-    # Copy any embedded texture images cleanly
+    # Copy any embedded or freshly generated texture images cleanly
     new_images = []
     for img in orig_gltf.get("images", []):
         img_copy = dict(img)
-        if "bufferView" in img:
+        if "_raw_bytes" in img_copy:
+            raw = img_copy.pop("_raw_bytes")
+            img_copy["bufferView"] = add_bv(raw, None)
+        elif "bufferView" in img:
             obv = orig_gltf["bufferViews"][img["bufferView"]]
             raw = orig_bin[obv.get("byteOffset", 0) : obv.get("byteOffset", 0) + obv["byteLength"]]
             img_copy["bufferView"] = add_bv(raw, None)
@@ -1002,58 +1064,239 @@ def rescale_and_ground_existing_rigged(
     return repack_primitives_glb(gltf, bin_chunk, node_specs, root_name)
 
 
-def make_box_prim(cx: float, cy: float, cz: float, w: float, h: float, l: float, mat_idx: int) -> dict[str, Any]:
+def _png_chunk(tag: bytes, data: bytes) -> bytes:
+    crc = zlib.crc32(tag + data) & 0xFFFFFFFF
+    return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", crc)
+
+
+def encode_rgba_png(w: int, h: int, rows: list[bytes]) -> bytes:
+    sig = b"\x89PNG\r\n\x1a\n"
+    ihdr = struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)
+    raw = b"".join(b"\x00" + r for r in rows)
+    idat = zlib.compress(raw, 6)
+    return sig + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
+
+
+def _hash_noise(x: int, y: int, seed: int) -> float:
+    n = (x * 374761393 + y * 668265263 + seed * 1442695041) & 0xFFFFFFFF
+    n = ((n ^ (n >> 13)) * 1274126177) & 0xFFFFFFFF
+    return ((n ^ (n >> 16)) & 0xFFFF) / 65535.0
+
+
+def make_granite_ballast_png(size: int = 64) -> bytes:
+    rows: list[bytes] = []
+    for y in range(size):
+        row = bytearray()
+        for x in range(size):
+            n1 = _hash_noise(x, y, 11)
+            n2 = _hash_noise(x // 2, y // 2, 29)
+            n3 = _hash_noise(x // 4, y // 4, 53)
+            v = 0.24 + 0.16 * n1 + 0.14 * n2 + 0.08 * n3
+            # Occasional darker slate or warm Madras laterite chip
+            if n1 > 0.84:
+                r, g, b = int(v * 255 * 1.15), int(v * 255 * 0.96), int(v * 255 * 0.86)
+            elif n1 < 0.18:
+                r, g, b = int(v * 255 * 0.68), int(v * 255 * 0.70), int(v * 255 * 0.74)
+            else:
+                r, g, b = int(v * 255 * 0.98), int(v * 255 * 0.94), int(v * 255 * 0.89)
+            row.extend((max(24, min(255, r)), max(24, min(255, g)), max(24, min(255, b)), 255))
+        rows.append(bytes(row))
+    return encode_rgba_png(size, size, rows)
+
+
+def make_concrete_sleeper_png(size: int = 64) -> bytes:
+    rows: list[bytes] = []
+    for y in range(size):
+        row = bytearray()
+        for x in range(size):
+            grain = _hash_noise(x, y, 71) * 0.10 + _hash_noise(x // 3, y // 3, 97) * 0.08
+            streak = 0.04 * math.sin((y / size) * math.pi * 6.0)
+            v = 0.56 + grain + streak
+            r = max(40, min(255, int(v * 255 * 1.00)))
+            g = max(40, min(255, int(v * 255 * 0.96)))
+            b = max(40, min(255, int(v * 255 * 0.91)))
+            row.extend((r, g, b, 255))
+        rows.append(bytes(row))
+    return encode_rgba_png(size, size, rows)
+
+
+def make_brushed_rail_png(size: int = 64) -> bytes:
+    rows: list[bytes] = []
+    for y in range(size):
+        row = bytearray()
+        for x in range(size):
+            brush = _hash_noise(x // 2, y, 131) * 0.12
+            edge = abs((x / (size - 1)) - 0.5) * 2.0
+            rust = max(0.0, (edge - 0.62) / 0.38)
+            base = 0.72 + brush - rust * 0.30
+            r = max(35, min(255, int((base + rust * 0.18) * 255)))
+            g = max(35, min(255, int((base - rust * 0.05) * 255)))
+            b = max(35, min(255, int((base - rust * 0.14) * 255)))
+            row.extend((r, g, b, 255))
+        rows.append(bytes(row))
+    return encode_rgba_png(size, size, rows)
+
+
+def make_yard_gravel_png(size: int = 64) -> bytes:
+    rows: list[bytes] = []
+    for y in range(size):
+        row = bytearray()
+        for x in range(size):
+            n1 = _hash_noise(x, y, 173)
+            n2 = _hash_noise(x // 2, y // 2, 199)
+            lane = 0.06 if (x % 16) in (4, 11) else 0.0
+            v = 0.28 + 0.14 * n1 + 0.10 * n2 - lane
+            r = max(25, min(255, int(v * 255 * 1.12)))
+            g = max(25, min(255, int(v * 255 * 0.94)))
+            b = max(25, min(255, int(v * 255 * 0.80)))
+            row.extend((r, g, b, 255))
+        rows.append(bytes(row))
+    return encode_rgba_png(size, size, rows)
+
+
+def make_box_prim(
+    cx: float,
+    cy: float,
+    cz: float,
+    w: float,
+    h: float,
+    l: float,
+    mat_idx: int,
+    uv_scale: float = 0.5,
+) -> dict[str, Any]:
     hw, hh, hl = w * 0.5, h * 0.5, l * 0.5
     x0, x1 = cx - hw, cx + hw
     y0, y1 = cy - hh, cy + hh
     z0, z1 = cz - hl, cz + hl
     faces = [
         # +Y top
-        (((x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (x1, y1, z0)), (0.0, 1.0, 0.0)),
+        (((x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (x1, y1, z0)), (0.0, 1.0, 0.0), ((0.0, 0.0), (0.0, l * uv_scale), (w * uv_scale, l * uv_scale), (w * uv_scale, 0.0))),
         # -Y bottom
-        (((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)), (0.0, -1.0, 0.0)),
+        (((x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)), (0.0, -1.0, 0.0), ((0.0, 0.0), (w * uv_scale, 0.0), (w * uv_scale, l * uv_scale), (0.0, l * uv_scale))),
         # +X right
-        (((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)), (1.0, 0.0, 0.0)),
+        (((x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)), (1.0, 0.0, 0.0), ((0.0, 0.0), (0.0, h * uv_scale), (l * uv_scale, h * uv_scale), (l * uv_scale, 0.0))),
         # -X left
-        (((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)), (-1.0, 0.0, 0.0)),
+        (((x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)), (-1.0, 0.0, 0.0), ((0.0, 0.0), (l * uv_scale, 0.0), (l * uv_scale, h * uv_scale), (0.0, h * uv_scale))),
         # +Z front
-        (((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)), (0.0, 0.0, 1.0)),
+        (((x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)), (0.0, 0.0, 1.0), ((0.0, 0.0), (w * uv_scale, 0.0), (w * uv_scale, h * uv_scale), (0.0, h * uv_scale))),
         # -Z back
-        (((x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (x1, y0, z0)), (0.0, 0.0, -1.0)),
+        (((x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (x1, y0, z0)), (0.0, 0.0, -1.0), ((0.0, 0.0), (0.0, h * uv_scale), (w * uv_scale, h * uv_scale), (w * uv_scale, 0.0))),
     ]
-    pos, nrm, idx = [], [], []
-    for quad, nvec in faces:
+    pos, nrm, uv0, idx = [], [], [], []
+    for quad, nvec, uvs in faces:
         base = len(pos)
-        for v in quad:
+        for v, uv in zip(quad, uvs):
             pos.append(v)
             nrm.append(nvec)
+            uv0.append(uv)
         idx.extend([base, base + 1, base + 2, base, base + 2, base + 3])
-    return {"pos": pos, "nrm": nrm, "uv0": None, "col0": None, "idx": idx, "material": mat_idx, "mode": 4}
+    return {"pos": pos, "nrm": nrm, "uv0": uv0, "col0": None, "idx": idx, "material": mat_idx, "mode": 4}
+
+
+def make_tapered_ballast_prim(w_bot: float, w_top: float, h: float, l: float, mat_idx: int, uv_scale: float = 0.5) -> dict[str, Any]:
+    hb, ht, hl = w_bot * 0.5, w_top * 0.5, l * 0.5
+    slope = math.atan2(h, max(0.01, hb - ht))
+    ny = math.cos(slope)
+    nx = math.sin(slope)
+    faces = [
+        # Top
+        (((-ht, h, -hl), (-ht, h, hl), (ht, h, hl), (ht, h, -hl)), (0.0, 1.0, 0.0), ((0.0, 0.0), (0.0, l * uv_scale), (w_top * uv_scale, l * uv_scale), (w_top * uv_scale, 0.0))),
+        # Bottom
+        (((-hb, 0.0, -hl), (hb, 0.0, -hl), (hb, 0.0, hl), (-hb, 0.0, hl)), (0.0, -1.0, 0.0), ((0.0, 0.0), (w_bot * uv_scale, 0.0), (w_bot * uv_scale, l * uv_scale), (0.0, l * uv_scale))),
+        # +X shoulder
+        (((hb, 0.0, -hl), (ht, h, -hl), (ht, h, hl), (hb, 0.0, hl)), (nx, ny, 0.0), ((0.0, 0.0), (0.0, h * 2.0 * uv_scale), (l * uv_scale, h * 2.0 * uv_scale), (l * uv_scale, 0.0))),
+        # -X shoulder
+        (((-hb, 0.0, -hl), (-hb, 0.0, hl), (-ht, h, hl), (-ht, h, -hl)), (-nx, ny, 0.0), ((0.0, 0.0), (l * uv_scale, 0.0), (l * uv_scale, h * 2.0 * uv_scale), (0.0, h * 2.0 * uv_scale))),
+        # +Z end
+        (((-hb, 0.0, hl), (hb, 0.0, hl), (ht, h, hl), (-ht, h, hl)), (0.0, 0.0, 1.0), ((0.0, 0.0), (w_bot * uv_scale, 0.0), (w_top * uv_scale, h * uv_scale), (0.0, h * uv_scale))),
+        # -Z end
+        (((-hb, 0.0, -hl), (-ht, h, -hl), (ht, h, -hl), (hb, 0.0, -hl)), (0.0, 0.0, -1.0), ((0.0, 0.0), (0.0, h * uv_scale), (w_top * uv_scale, h * uv_scale), (w_bot * uv_scale, 0.0))),
+    ]
+    pos, nrm, uv0, idx = [], [], [], []
+    for quad, nvec, uvs in faces:
+        base = len(pos)
+        for v, uv in zip(quad, uvs):
+            pos.append(v)
+            nrm.append(nvec)
+            uv0.append(uv)
+        idx.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+    return {"pos": pos, "nrm": nrm, "uv0": uv0, "col0": None, "idx": idx, "material": mat_idx, "mode": 4}
 
 
 def merge_prims_same_mat(prims: list[dict[str, Any]], mat_idx: int) -> dict[str, Any]:
-    pos, nrm, idx = [], [], []
+    pos, nrm, uv0, idx = [], [], [], []
+    has_uv = all(p.get("uv0") is not None for p in prims)
     for p in prims:
         base = len(pos)
         pos.extend(p["pos"])
         nrm.extend(p["nrm"])
+        if has_uv and p["uv0"] is not None:
+            uv0.extend(p["uv0"])
         idx.extend([v + base for v in p["idx"]])
-    return {"pos": pos, "nrm": nrm, "uv0": None, "col0": None, "idx": idx, "material": mat_idx, "mode": 4}
+    return {
+        "pos": pos,
+        "nrm": nrm,
+        "uv0": uv0 if has_uv else None,
+        "col0": None,
+        "idx": idx,
+        "material": mat_idx,
+        "mode": 4,
+    }
 
 
 def build_broad_gauge_track_glb(is_lod1: bool) -> tuple[dict[str, Any], bytes]:
-    """Builds a clean Indian Broad Gauge (1.676m rails, 3.4m ballast, 30.0m symmetric Z) track GLB."""
+    """Builds a textured, tapered Indian Broad Gauge (1.676m rails, 3.6m shoulder, 30.0m symmetric Z) track GLB."""
     length = 30.0
-    # Material 0: crushed granite ballast, 1: weathered concrete sleepers, 2: burnished steel rails, 3: rail clips
+    images = [
+        {"mimeType": "image/png", "_raw_bytes": make_granite_ballast_png()},
+        {"mimeType": "image/png", "_raw_bytes": make_concrete_sleeper_png()},
+        {"mimeType": "image/png", "_raw_bytes": make_brushed_rail_png()},
+    ]
+    samplers = [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}]
+    textures = [
+        {"sampler": 0, "source": 0},
+        {"sampler": 0, "source": 1},
+        {"sampler": 0, "source": 2},
+    ]
     materials = [
-        {"name": "ballast_granite", "pbrMetallicRoughness": {"baseColorFactor": [0.32, 0.30, 0.28, 1.0], "metallicFactor": 0.04, "roughnessFactor": 0.92}},
-        {"name": "concrete_sleeper", "pbrMetallicRoughness": {"baseColorFactor": [0.54, 0.52, 0.49, 1.0], "metallicFactor": 0.05, "roughnessFactor": 0.85}},
-        {"name": "steel_rail", "pbrMetallicRoughness": {"baseColorFactor": [0.68, 0.72, 0.77, 1.0], "metallicFactor": 0.82, "roughnessFactor": 0.28}},
-        {"name": "pandrol_fastener", "pbrMetallicRoughness": {"baseColorFactor": [0.28, 0.22, 0.18, 1.0], "metallicFactor": 0.45, "roughnessFactor": 0.55}},
+        {
+            "name": "ballast_granite",
+            "pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 0},
+                "baseColorFactor": [0.92, 0.88, 0.84, 1.0],
+                "metallicFactor": 0.04,
+                "roughnessFactor": 0.90,
+            },
+        },
+        {
+            "name": "concrete_sleeper",
+            "pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 1},
+                "baseColorFactor": [0.95, 0.94, 0.91, 1.0],
+                "metallicFactor": 0.05,
+                "roughnessFactor": 0.84,
+            },
+        },
+        {
+            "name": "steel_rail",
+            "pbrMetallicRoughness": {
+                "baseColorTexture": {"index": 2},
+                "baseColorFactor": [0.88, 0.91, 0.96, 1.0],
+                "metallicFactor": 0.82,
+                "roughnessFactor": 0.28,
+            },
+        },
+        {
+            "name": "pandrol_fastener",
+            "pbrMetallicRoughness": {
+                "baseColorFactor": [0.28, 0.22, 0.18, 1.0],
+                "metallicFactor": 0.48,
+                "roughnessFactor": 0.52,
+            },
+        },
     ]
     ballast_prims = [
-        make_box_prim(0.0, 0.08, 0.0, 3.40, 0.16, length, 0),
-        make_box_prim(0.0, 0.19, 0.0, 2.86, 0.06, length, 0),
+        make_tapered_ballast_prim(3.64, 2.86, 0.22, length, 0, uv_scale=0.55),
     ]
     sleeper_count = 24 if is_lod1 else 48
     step = length / sleeper_count
@@ -1061,16 +1304,15 @@ def build_broad_gauge_track_glb(is_lod1: bool) -> tuple[dict[str, Any], bytes]:
     clip_prims = []
     for i in range(sleeper_count):
         sz = -length * 0.5 + (i + 0.5) * step
-        sleeper_prims.append(make_box_prim(0.0, 0.25, sz, 2.48, 0.12, 0.26, 1))
+        sleeper_prims.append(make_box_prim(0.0, 0.25, sz, 2.48, 0.12, 0.26, 1, uv_scale=0.6))
         if not is_lod1:
-            clip_prims.append(make_box_prim(-0.838, 0.325, sz, 0.20, 0.03, 0.24, 3))
-            clip_prims.append(make_box_prim(0.838, 0.325, sz, 0.20, 0.03, 0.24, 3))
-    # Twin broad-gauge steel rails at X = ±0.838m (1.676m Indian Broad Gauge)
+            clip_prims.append(make_box_prim(-0.838, 0.325, sz, 0.20, 0.03, 0.24, 3, uv_scale=1.0))
+            clip_prims.append(make_box_prim(0.838, 0.325, sz, 0.20, 0.03, 0.24, 3, uv_scale=1.0))
     rail_prims = []
     for rx in (-0.838, 0.838):
-        rail_prims.append(make_box_prim(rx, 0.34, 0.0, 0.13, 0.03, length, 2))
-        rail_prims.append(make_box_prim(rx, 0.40, 0.0, 0.05, 0.10, length, 2))
-        rail_prims.append(make_box_prim(rx, 0.47, 0.0, 0.085, 0.045, length, 2))
+        rail_prims.append(make_box_prim(rx, 0.34, 0.0, 0.13, 0.03, length, 2, uv_scale=0.6))
+        rail_prims.append(make_box_prim(rx, 0.40, 0.0, 0.05, 0.10, length, 2, uv_scale=0.6))
+        rail_prims.append(make_box_prim(rx, 0.47, 0.0, 0.085, 0.045, length, 2, uv_scale=0.6))
 
     prims = [
         merge_prims_same_mat(ballast_prims, 0),
@@ -1080,8 +1322,54 @@ def build_broad_gauge_track_glb(is_lod1: bool) -> tuple[dict[str, Any], bytes]:
     if clip_prims:
         prims.append(merge_prims_same_mat(clip_prims, 3))
 
-    stub = {"materials": materials}
+    stub = {"materials": materials, "textures": textures, "samplers": samplers, "images": images}
     return repack_primitives_glb(stub, b"", [{"name": "body_track_bed", "translation": None, "prims": prims}], "env_train_track_root")
+
+
+def polish_track_yard_glb(gltf: dict[str, Any], bin_chunk: bytes) -> tuple[dict[str, Any], bytes]:
+    """Attaches a Madras laterite gravel & tie-lane PNG texture, planar UVs, and centers/grounds yard GLB."""
+    offsets = compute_node_world_offsets(gltf)
+    raw_by_node: list[tuple[str, list[dict[str, Any]]]] = []
+    all_prims: list[dict[str, Any]] = []
+    for ni, n in enumerate(gltf.get("nodes", [])):
+        if "mesh" not in n:
+            continue
+        name = n.get("name", "yard_bed")
+        ox, oy, oz = offsets[ni]
+        plist = []
+        for pr in gltf["meshes"][n["mesh"]].get("primitives", []):
+            p = extract_prim_data(gltf, bin_chunk, pr)
+            transform_prim(p, translate=(ox, oy, oz))
+            if p["uv0"] is None:
+                p["uv0"] = [(v[0] * 0.35, v[2] * 0.35) for v in p["pos"]]
+            p["material"] = 0
+            plist.append(p)
+            all_prims.append(p)
+        raw_by_node.append((name, plist))
+    mn = [min(v[k] for p in all_prims for v in p["pos"]) for k in range(3)]
+    mx = [max(v[k] for p in all_prims for v in p["pos"]) for k in range(3)]
+    cx = (mn[0] + mx[0]) * 0.5
+    cz = (mn[2] + mx[2]) * 0.5
+    for p in all_prims:
+        transform_prim(p, translate=(-cx, -mn[1], -cz))
+    stub = {
+        "images": [{"mimeType": "image/png", "_raw_bytes": make_yard_gravel_png()}],
+        "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
+        "textures": [{"sampler": 0, "source": 0}],
+        "materials": [
+            {
+                "name": "yard_gravel_ballast",
+                "pbrMetallicRoughness": {
+                    "baseColorTexture": {"index": 0},
+                    "baseColorFactor": [0.92, 0.88, 0.82, 1.0],
+                    "metallicFactor": 0.05,
+                    "roughnessFactor": 0.86,
+                },
+            }
+        ],
+    }
+    node_specs = [{"name": n, "translation": None, "prims": pl} for n, pl in raw_by_node]
+    return repack_primitives_glb(stub, b"", node_specs, "env_train_track_yard_root")
 
 
 def extract_train_cars(train_path: str, is_lod1: bool) -> tuple[tuple[dict[str, Any], bytes], tuple[dict[str, Any], bytes]]:
@@ -1120,7 +1408,7 @@ def extract_train_cars(train_path: str, is_lod1: bool) -> tuple[tuple[dict[str, 
     return finalize_car(loco_prims, "env_train_loco"), finalize_car(coach_prims, "env_train_coach")
 
 
-def ground_static_glb(gltf: dict[str, Any], bin_chunk: bytes, asset_id: str) -> tuple[dict[str, Any], bytes]:
+def ground_static_glb(gltf: dict[str, Any], bin_chunk: bytes, asset_id: str, ground_y: bool = True) -> tuple[dict[str, Any], bytes]:
     offsets = compute_node_world_offsets(gltf)
     raw_by_node: list[tuple[str, list[dict[str, Any]]]] = []
     all_prims: list[dict[str, Any]] = []
@@ -1141,9 +1429,10 @@ def ground_static_glb(gltf: dict[str, Any], bin_chunk: bytes, asset_id: str) -> 
     mx = [max(v[k] for p in all_prims for v in p["pos"]) for k in range(3)]
     cx = (mn[0] + mx[0]) * 0.5
     cz = (mn[2] + mx[2]) * 0.5
+    ty = -mn[1] if ground_y else 0.0
     sx, sy, sz = compute_scale_for_target(asset_id, mn, mx)
     for p in all_prims:
-        transform_prim(p, translate=(-cx, -mn[1], -cz), scale=(sx, sy, sz))
+        transform_prim(p, translate=(-cx, ty, -cz), scale=(sx, sy, sz))
     node_specs = [{"name": n, "translation": None, "prims": pl} for n, pl in raw_by_node]
     return repack_primitives_glb(gltf, bin_chunk, node_specs, f"{asset_id}_root")
 
@@ -1255,6 +1544,30 @@ def main() -> None:
             bchunk, nrm_fixed = fix_zero_normals_in_glb(gltf, bchunk)
             total_nrm_fixed += nrm_fixed
 
+            static_grounded_ids = {
+                "env_hindu_temple",
+                "env_old_residential",
+                "env_road_tunnel",
+                "env_mod_bridge_corner",
+                "env_mod_bridge_junction",
+                "env_mod_bridge_ramp",
+                "env_mod_bridge_short",
+                "env_mod_bridge_straight",
+                "env_dao_train_station",
+                "env_dao_gas_station",
+                "env_dao_factory",
+                "env_dao_garage",
+                "env_dao_coffeeshop",
+                "env_dao_shop",
+                "env_dao_yellowshop",
+                "env_dao_apothecary",
+                "env_dao_bankless",
+                "env_dao_abandoned",
+                "env_dao_generator",
+                "env_dao_m3tv",
+                "env_dao_red",
+                "env_dao_water_tower",
+            }
             if asset_id == "veh_alfa_stradale":
                 gltf, bchunk = fix_alfa_stradale(gltf, bchunk, is_lod1)
             elif asset_id == "veh_porsche_992":
@@ -1263,10 +1576,12 @@ def main() -> None:
                 gltf, bchunk = split_wheels_by_islands(gltf, bchunk, asset_id, wheel_island_modes[asset_id], is_lod1)
             elif asset_id == "veh_police_cruiser":
                 gltf, bchunk = rescale_and_ground_existing_rigged(gltf, bchunk, asset_id, is_lod1)
-            elif asset_id in TARGET_DIMS_METERS:
-                gltf, bchunk = ground_static_glb(gltf, bchunk, asset_id)
-            elif asset_id == "env_hindu_temple":
-                gltf, bchunk = ground_static_glb(gltf, bchunk, asset_id)
+            elif asset_id == "env_train_track_yard":
+                gltf, bchunk = polish_track_yard_glb(gltf, bchunk)
+            elif asset_id == "env_bridge_arch":
+                gltf, bchunk = ground_static_glb(gltf, bchunk, asset_id, ground_y=False)
+            elif asset_id in TARGET_DIMS_METERS or asset_id in static_grounded_ids or asset_id.startswith("env_bld_"):
+                gltf, bchunk = ground_static_glb(gltf, bchunk, asset_id, ground_y=True)
             elif pbr_changed or nrm_fixed > 0:
                 pass
             bchunk, post_nrm_fixed = fix_zero_normals_in_glb(gltf, bchunk)

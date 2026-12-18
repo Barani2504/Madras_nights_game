@@ -95,15 +95,20 @@ export const ROAD_TUNNEL_ZONE = {
 export const CUSTOM_RESERVED_ZONES: readonly ReservedZoneRect[] = [
   // Continuous Egmore double-track railway corridor (x=9066 & x=9140)
   { id: 'rail_corridor', x: RAIL_CORRIDOR_X - 155, y: 1320, w: 300, h: 12360 },
-  // Citywide Madras Suburban Railway Loop corridors (West x=2300, East x=15820, North z=1720, South z=13520)
-  { id: 'rail_loop_west', x: 2100, y: 1560, w: 360, h: 12120 },
+  // Citywide Madras Suburban Railway Loop corridors (West x=2300, East x=15820, North z=1720, South z=13520/15640)
+  { id: 'rail_loop_west', x: 2100, y: 1560, w: 360, h: 14300 },
   { id: 'rail_loop_east', x: 15660, y: 1560, w: 380, h: 12120 },
   { id: 'rail_loop_north', x: 2160, y: 1500, w: 13800, h: 360 },
   { id: 'rail_loop_south', x: 2160, y: 13300, w: 13800, h: 360 },
+  { id: 'rail_loop_guindy_south', x: 2160, y: 15460, w: 6200, h: 360 },
   // North rail marshalling yard & water tower plaza
   { id: 'rail_north_yard', x: 9280, y: 1860, w: 1580, h: 520 },
   // Egmore Central Train Station plaza
   { id: 'egmore_station_plaza', x: 8420, y: 7620, w: 620, h: 1680 },
+  // Mylapore Junction Depot plaza (south of Lloyds Rd, north of South Trunk rail)
+  { id: 'mylapore_station_plaza', x: 11220, y: 13040, w: 940, h: 460 },
+  // Guindy Industrial Station plaza
+  { id: 'guindy_station_plaza', x: 4280, y: 15040, w: 920, h: 520 },
   // Mylapore Kapaleeshwarar Hindu Temple courtyard
   { id: 'temple_precinct', x: 11460, y: 9960, w: 720, h: 760 },
   // Anna Salai Petrol Bunk, Garage & Armory
@@ -197,6 +202,46 @@ export const CUSTOM_WORLD_PLACEMENTS: readonly CustomWorldPropPlacement[] = [
     nightLightHex: 0xffe4a8,
     nightLightRadius: 320,
     nightLightHeight: 70,
+  },
+  {
+    id: 'dao_train_station_mylapore',
+    assetId: 'env_dao_train_station',
+    label: 'Mylapore Junction Station House',
+    x: 11680,
+    z: 13270,
+    rotY: 0,
+    scaleX: 0.9,
+    scaleY: 0.9,
+    scaleZ: 0.9,
+    colliderW: 290,
+    colliderH: 185,
+    district: 'marina_hills',
+    wallColor: '#b94436',
+    roofColor: '#3a424d',
+    heightOffset: 16,
+    nightLightHex: 0xffe4a8,
+    nightLightRadius: 280,
+    nightLightHeight: 65,
+  },
+  {
+    id: 'dao_train_station_guindy',
+    assetId: 'env_dao_train_station',
+    label: 'Guindy Industrial Station House',
+    x: 4720,
+    z: 15280,
+    rotY: 0,
+    scaleX: 0.9,
+    scaleY: 0.9,
+    scaleZ: 0.9,
+    colliderW: 290,
+    colliderH: 185,
+    district: 'harbour_row',
+    wallColor: '#b94436',
+    roofColor: '#3a424d',
+    heightOffset: 16,
+    nightLightHex: 0xffe4a8,
+    nightLightRadius: 280,
+    nightLightHeight: 65,
   },
   {
     id: 'train_yard_north',
@@ -848,27 +893,63 @@ function hashRect(x: number, y: number, idx: number): number {
   return (h >>> 0) & 0x7fffffff;
 }
 
+function inferBuildingTypologyAndPool(b: BuildingRect): {
+  typology: MadrasBuildingTypology;
+  pool: readonly string[];
+} {
+  if (b.typology) {
+    return {
+      typology: b.typology,
+      pool: TYPOLOGY_BUILDING_POOLS[b.typology] ?? TYPOLOGY_BUILDING_POOLS.shophouse,
+    };
+  }
+  const lbl = `${b.id} ${b.label ?? ''} ${b.neonSign?.text ?? ''}`.toLowerCase();
+  if (lbl.includes('temple') || lbl.includes('kovil')) {
+    return { typology: 'temple_gopuram', pool: ['env_hindu_temple'] };
+  }
+  if (lbl.includes('garage') || lbl.includes('motors')) {
+    return { typology: 'warehouse', pool: ['env_dao_garage', 'env_dao_factory'] };
+  }
+  if (lbl.includes('cinema') || lbl.includes('regal') || lbl.includes('studio') || lbl.includes('theatre')) {
+    return { typology: 'cinema_hall', pool: ['env_dao_m3tv', 'env_dao_red', 'env_bld_4'] };
+  }
+  if (lbl.includes('villa') || lbl.includes('court') || lbl.includes('fort') || lbl.includes('bank') || lbl.includes('prison')) {
+    return { typology: 'indo_saracenic', pool: ['env_old_residential', 'env_dao_bankless', 'env_bld_1', 'env_bld_3'] };
+  }
+  if (lbl.includes('dock') || lbl.includes('warehouse') || lbl.includes('godown') || lbl.includes('shed')) {
+    return { typology: 'warehouse', pool: ['env_dao_factory', 'env_dao_abandoned', 'env_dao_garage'] };
+  }
+  if (b.isTeaStall || lbl.includes('coffee') || lbl.includes('tea') || lbl.includes('chai')) {
+    return { typology: 'tea_stall', pool: ['env_dao_coffeeshop', 'env_dao_shop'] };
+  }
+  if (b.district === 'harbour_row' && b.w * b.h > 22000) {
+    return { typology: 'warehouse', pool: ['env_dao_factory', 'env_dao_abandoned', 'env_bld_7'] };
+  }
+  if (b.heightOffset >= 18 || b.w * b.h > 28000) {
+    return { typology: 'apartment', pool: TYPOLOGY_BUILDING_POOLS.apartment };
+  }
+  return { typology: 'shophouse', pool: TYPOLOGY_BUILDING_POOLS.shophouse };
+}
+
 /**
- * Deterministically assigns a typology-matched 3D GLB building to any map `BuildingRect`,
- * facing the nearest street and scaling cleanly within `94%` of its exact lot footprint
- * so it sits flush on terrain with zero street overhang or neighbor collision.
+ * Deterministically assigns an aspect-matched, typology-accurate 3D GLB building to ANY
+ * map `BuildingRect` (both hand-authored Core City buildings and expanded procedural lots),
+ * orienting the facade toward the nearest street and capping distortion so every building
+ * grounds flush on terrain without stretching or overhanging sidewalks.
  */
 export function resolveBuildingCustomAssignment(
   b: BuildingRect,
   roads: readonly RoadSegment[],
   index: number
 ): CustomBuildingAssignment {
-  const typology: MadrasBuildingTypology = b.typology ?? (b.isTeaStall ? 'tea_stall' : 'shophouse');
-  const pool = TYPOLOGY_BUILDING_POOLS[typology] ?? TYPOLOGY_BUILDING_POOLS.shophouse;
+  const { pool } = inferBuildingTypologyAndPool(b);
   const h = hashRect(b.x, b.y, index);
-  const assetId = pool[h % pool.length];
-  const dims = CUSTOM_BUILDING_NATIVE_DIMS[assetId] ?? CUSTOM_BUILDING_NATIVE_DIMS.env_dao_shop;
 
   const cx = b.x + b.w * 0.5;
   const cz = b.y + b.h * 0.5;
 
   // Determine nearest road frontage direction to orient the facade toward the street
-  let bestDistSq = 380 * 380;
+  let bestDistSq = 420 * 420;
   let faceNorth = false;
   let faceEast = false;
   let faceWest = false;
@@ -894,20 +975,52 @@ export function resolveBuildingCustomAssignment(
     }
   }
 
+  // Score candidates in the typology pool by footprint + aspect-ratio fit to minimize warping
+  const lotAspect = Math.max(b.w, b.h) / Math.max(1, Math.min(b.w, b.h));
+  const lotArea = b.w * b.h;
+  const ranked = pool
+    .map((candidateId) => {
+      const d = CUSTOM_BUILDING_NATIVE_DIMS[candidateId] ?? CUSTOM_BUILDING_NATIVE_DIMS.env_dao_shop;
+      const glbAspect = Math.max(d.w, d.d) / Math.max(1, Math.min(d.w, d.d));
+      const aspectErr = Math.abs(Math.log(lotAspect / glbAspect));
+      const areaRatio = Math.abs(Math.log(Math.max(1, lotArea) / Math.max(1, d.w * d.d)));
+      return { candidateId, score: aspectErr * 2.2 + areaRatio * 0.45 };
+    })
+    .sort((a, c) => a.score - c.score);
+
+  const pickBand = Math.min(ranked.length, Math.max(2, Math.ceil(ranked.length * 0.6)));
+  const assetId = ranked[h % pickBand].candidateId;
+  const dims = CUSTOM_BUILDING_NATIVE_DIMS[assetId] ?? CUSTOM_BUILDING_NATIVE_DIMS.env_dao_shop;
+
   // Align longer horizontal model dimension with longer world lot axis to avoid distortion
-  const rotateQuarter = b.h > b.w * 1.15 || (foundAxis === 'v' && b.w <= b.h * 1.1);
+  const lotTallerThanWide = b.h > b.w * 1.1;
+  const glbWiderThanDeep = dims.w >= dims.d;
+  const rotateQuarter =
+    (lotTallerThanWide && glbWiderThanDeep) ||
+    (!lotTallerThanWide && !glbWiderThanDeep) ||
+    (foundAxis === 'v' && Math.abs(b.w - b.h) < 35);
+
   let rotY = 0;
   if (rotateQuarter) {
-    rotY = faceWest ? -Math.PI * 0.5 : faceEast ? Math.PI * 0.5 : (h % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5);
+    rotY = faceWest ? -Math.PI * 0.5 : faceEast ? Math.PI * 0.5 : h % 2 === 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
   } else {
     rotY = faceNorth ? Math.PI : 0;
   }
 
-  const targetX = rotateQuarter ? b.h * 0.94 : b.w * 0.94;
-  const targetZ = rotateQuarter ? b.w * 0.94 : b.h * 0.94;
-  const scaleX = Math.max(0.35, Math.min(1.65, targetX / dims.w));
-  const scaleZ = Math.max(0.35, Math.min(1.65, targetZ / dims.d));
-  const scaleY = Math.max(0.55, Math.min(1.45, (scaleX + scaleZ) * 0.5));
+  const targetX = rotateQuarter ? b.h * 0.93 : b.w * 0.93;
+  const targetZ = rotateQuarter ? b.w * 0.93 : b.h * 0.93;
+  let scaleX = Math.max(0.28, Math.min(1.65, targetX / dims.w));
+  let scaleZ = Math.max(0.28, Math.min(1.65, targetZ / dims.d));
+
+  // Cap non-uniform horizontal stretch ratio <= 1.48x to keep doorways, roofs & windows undistorted
+  const maxAspectWarp = 1.48;
+  if (scaleX > scaleZ * maxAspectWarp) {
+    scaleX = scaleZ * maxAspectWarp;
+  } else if (scaleZ > scaleX * maxAspectWarp) {
+    scaleZ = scaleX * maxAspectWarp;
+  }
+
+  const scaleY = Math.max(0.46, Math.min(1.38, (scaleX + scaleZ) * 0.5));
 
   return {
     assetId,

@@ -51,6 +51,7 @@ import {
   ALL_RAIL_LOOP_IDS,
   RAIL_LOOPS,
   RAIL_STATIONS,
+  sampleRailLoopPolyline,
 } from '../game/world/madrasRailNetwork';
 import {
   BAY_EAST_X,
@@ -368,34 +369,29 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       />
                     ))}
 
-                    {/* Madras Suburban Railway Twin Closed Loops */}
+                    {/* Madras Suburban & Marina MRTS Railway Polyline Corridors */}
                     {ALL_RAIL_LOOP_IDS.map((lid) => {
                       const lp = RAIL_LOOPS[lid];
+                      const pts = sampleRailLoopPolyline(lid, 220)
+                        .map((p) => `${p.x.toFixed(0)},${p.z.toFixed(0)}`)
+                        .join(' ');
                       return (
                         <g key={lp.id}>
-                          <rect
-                            x={lp.minX}
-                            y={lp.minZ}
-                            width={lp.maxX - lp.minX}
-                            height={lp.maxZ - lp.minZ}
-                            rx={lp.cornerRadius}
-                            ry={lp.cornerRadius}
+                          <polygon
+                            points={pts}
                             fill="none"
                             stroke="#091521"
                             strokeWidth={68}
+                            strokeLinejoin="round"
                           />
-                          <rect
-                            x={lp.minX}
-                            y={lp.minZ}
-                            width={lp.maxX - lp.minX}
-                            height={lp.maxZ - lp.minZ}
-                            rx={lp.cornerRadius}
-                            ry={lp.cornerRadius}
+                          <polygon
+                            points={pts}
                             fill="none"
                             stroke={lp.colorHex}
                             strokeOpacity={0.85}
                             strokeWidth={38}
                             strokeDasharray="110 42"
+                            strokeLinejoin="round"
                           />
                         </g>
                       );

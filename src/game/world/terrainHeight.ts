@@ -81,6 +81,61 @@ export const COOUM_CANAL = {
   bedDepth: -18,
 } as const;
 
+export interface ChennaiParkZone {
+  readonly id: string;
+  readonly name: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * Curated open-air Chennai green parks & maidans replacing dense grid blocks
+ * with shaded walking groves and breathable civic spaces (GTA VC / SA style).
+ */
+export const CHENNAI_PARKS: readonly ChennaiParkZone[] = [
+  {
+    id: 'island_grounds',
+    name: 'Island Grounds Maidan',
+    x: 11100,
+    y: 7580,
+    w: 1440,
+    h: 1760,
+  },
+  {
+    id: 'nageswara_park',
+    name: 'Nageswara Rao Park',
+    x: 11100,
+    y: 11340,
+    w: 1440,
+    h: 1420,
+  },
+  {
+    id: 'guindy_reserve',
+    name: 'Guindy Botanical Reserve',
+    x: 1340,
+    y: 11340,
+    w: 1920,
+    h: 1420,
+  },
+];
+
+export function isInChennaiPark(x: number, y: number, pad = 0): boolean {
+  for (let i = 0; i < CHENNAI_PARKS.length; i++) {
+    const p = CHENNAI_PARKS[i];
+    if (
+      x >= p.x - pad &&
+      x <= p.x + p.w + pad &&
+      y >= p.y - pad &&
+      y <= p.y + p.h + pad
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function clamp01(v: number): number {
   return v <= 0 ? 0 : v >= 1 ? 1 : v;
 }
@@ -375,9 +430,11 @@ export function isNavigableRiverWater(x: number, y: number, radius = 14): boolea
  * Harbour Quay terrace, Cooum River basin & Bay of Bengal estuary) WITHOUT elevated bridge overrides.
  */
 export function getBaseTerrainHeight(x: number, y: number): number {
-  // 1. Bay of Bengal (East) & South Sea bathymetry + subtle organic coastal contour outside core seawall
-  const inCoreBandY = smoothstep(CORE_CITY_BOUNDS.minY - 400, CORE_CITY_BOUNDS.minY + 180, y);
-  const eastCoastWave = (1 - inCoreBandY) * (Math.sin(y * 0.00055) * 28 + Math.sin(y * 0.0014 + 1.2) * 14);
+  // 1. Bay of Bengal (East) & South Sea bathymetry + continuous organic Marina Beach coastal curve
+  const southTaper = smoothstep(EXPANDED_SEA_START_Y - 1200, EXPANDED_SEA_START_Y - 160, y);
+  const eastCoastWave =
+    (1 - southTaper) *
+    (Math.sin(y * 0.00042) * 30 + Math.sin(y * 0.00115 + 1.2) * 12);
   const distToEastShore = EXPANDED_BAY_EAST_X + eastCoastWave - x; // >0 inland, <=0 offshore
   const distToSouthShore = EXPANDED_SEA_START_Y - y; // >0 inland, <=0 offshore
   const shoreDist = Math.min(distToEastShore, distToSouthShore);
@@ -406,9 +463,9 @@ export function getBaseTerrainHeight(x: number, y: number): number {
     baseH = 9.0;
   }
 
-  // 2. Smooth Marina Hills & Western Madras gentle topography
-  const inCoreX = smoothstep(CORE_CITY_BOUNDS.minX - 650, CORE_CITY_BOUNDS.minX + 320, x);
-  const inCoreY = smoothstep(CORE_CITY_BOUNDS.minY - 650, CORE_CITY_BOUNDS.minY + 320, y);
+  // 2. Smooth Marina Hills & Western Madras gentle topography (wide seam-free blend into core streets)
+  const inCoreX = smoothstep(CORE_CITY_BOUNDS.minX - 1100, CORE_CITY_BOUNDS.minX + 600, x);
+  const inCoreY = smoothstep(CORE_CITY_BOUNDS.minY - 1100, CORE_CITY_BOUNDS.minY + 600, y);
   const corePlazaFactor = inCoreX * inCoreY;
 
   const hillNoiseA =
@@ -425,14 +482,14 @@ export function getBaseTerrainHeight(x: number, y: number): number {
 
   // Marina Hills gentle coastal terrace (east-central & SE upland)
   const seHillMask =
-    smoothstep(12600, 15600, x) *
-    smoothstep(10600, 15200, y) *
+    smoothstep(12200, 15600, x) *
+    smoothstep(10400, 15200, y) *
     smoothstep(380, 920, shoreDist);
-  const seHillHeight = seHillMask * (12 + hillNoiseA * 22) * (1 - corePlazaFactor * 0.48);
+  const seHillHeight = seHillMask * (13 + hillNoiseA * 22) * (1 - corePlazaFactor * 0.55);
 
   // Subtle citywide macro-undulation outside flat core plazas
   const macroRoll =
-    (1 - corePlazaFactor * 0.82) *
+    (1 - corePlazaFactor * 0.84) *
     smoothstep(360, 1100, shoreDist) *
     ((hillNoiseA - 0.35) * 14 + (hillNoiseB - 0.4) * 8);
 
@@ -541,8 +598,10 @@ export function getGroundPitchRoll(
  * Classifies the ground material at `(x, y)` for vertex-colored terrain chunks & surface response.
  */
 export function getTerrainSurfaceKind(x: number, y: number): TerrainSurfaceKind {
-  const inCoreBandY = smoothstep(CORE_CITY_BOUNDS.minY - 400, CORE_CITY_BOUNDS.minY + 180, y);
-  const eastCoastWave = (1 - inCoreBandY) * (Math.sin(y * 0.00055) * 28 + Math.sin(y * 0.0014 + 1.2) * 14);
+  const southTaper = smoothstep(EXPANDED_SEA_START_Y - 1200, EXPANDED_SEA_START_Y - 160, y);
+  const eastCoastWave =
+    (1 - southTaper) *
+    (Math.sin(y * 0.00042) * 30 + Math.sin(y * 0.00115 + 1.2) * 12);
   const distToEast = EXPANDED_BAY_EAST_X + eastCoastWave - x;
   const distToSouth = EXPANDED_SEA_START_Y - y;
   const shoreDist = Math.min(distToEast, distToSouth);

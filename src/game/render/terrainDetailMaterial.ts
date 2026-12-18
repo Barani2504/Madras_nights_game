@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { TerrainSurfaceKind } from '../world/terrainHeight';
+import { isInChennaiPark, type TerrainSurfaceKind } from '../world/terrainHeight';
 
 /**
  * terrainDetailMaterial.ts — Stage 3 Blended Terrain Splat Colors & Procedural Detail Normal Maps
@@ -124,6 +124,17 @@ export function computeTerrainVertexSplatColor(
     r = 0.12;
     g = 0.24;
     b = 0.30;
+  } else if (isInChennaiPark(wx, wz)) {
+    // Lush tropical Chennai maidan lawn with dappled red-laterite walking trail ribbons
+    const trailPattern = Math.abs(Math.sin(wx * 0.0065) * Math.cos(wz * 0.0065));
+    const pathT = clamp01((0.18 - trailPattern) * 5.0);
+    const lawnShade = 0.88 + macro * 0.10 + grit * 0.4;
+    const grR = 0.18 * lawnShade;
+    const grG = 0.36 * lawnShade;
+    const grB = 0.17 * lawnShade;
+    r = grR * (1 - pathT) + 0.48 * pathT;
+    g = grG * (1 - pathT) + 0.35 * pathT;
+    b = grB * (1 - pathT) + 0.25 * pathT;
   } else {
     // Urban Madras mix: asphalt apron blended with ochre-red dust & grey stone courtyard
     const dustT = clamp01(0.28 + macro * 0.22);

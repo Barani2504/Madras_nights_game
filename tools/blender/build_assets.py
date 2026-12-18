@@ -722,6 +722,14 @@ BUILDERS = {
 
 
 def main():
+    if "--polish-custom" in sys.argv:
+        custom_dir = os.path.join(OUTPUT_DIR, "custom")
+        if os.path.isdir(custom_dir):
+            for fname in sorted(os.listdir(custom_dir)):
+                if fname.endswith(".glb"):
+                    polish_custom_glb_in_blender(os.path.join(custom_dir, fname))
+        return
+
     only_id = None
     if "--only" in sys.argv:
         idx = sys.argv.index("--only")

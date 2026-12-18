@@ -181,6 +181,9 @@ export function normalizeGlbMaterials(root: THREE.Object3D, isSecondaryLod = fal
           std.opacity = 1.0;
           std.depthWrite = true;
         }
+        if (typeof std.envMapIntensity === 'number') {
+          std.envMapIntensity = isGlass ? 1.15 : isMatteTrim ? 0.55 : 0.78;
+        }
       }
     }
   });
