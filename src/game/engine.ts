@@ -184,6 +184,7 @@ export class MarinaEngine {
   private osmTrafficGraph: TrafficGraph | null = null;
   private osmRailNetwork: OsmRailNetworkData | null = null;
   private chennaiGeoLoaded = false;
+  private chennaiGeoPromise: Promise<boolean> | null = null;
   private readonly wanted: WantedSystem;
   private readonly missionRunner: MissionRunner;
   private readonly environment: EnvironmentSystem;
@@ -1180,9 +1181,12 @@ export class MarinaEngine {
    * runtime systems: OSM pedestrian flow field (`ai.ts`), OSM `TrafficGraph`, and OSM rail
    * routes + 128 station dwell points + real `rail ∩ road` level crossings.
    */
-  public async enableRealChennaiGeoData(baseUrl = './geo'): Promise<boolean> {
-    if (typeof fetch !== 'function') return false;
-    try {
+  public enableRealChennaiGeoData(baseUrl = './geo'): Promise<boolean> {
+    if (this.chennaiGeoLoaded) return Promise.resolve(true);
+    if (this.chennaiGeoPromise) return this.chennaiGeoPromise;
+    if (typeof fetch !== 'function') return Promise.resolve(false);
+    this.chennaiGeoPromise = (async () => {
+      try {
       const [meta, roadsRaw, footpathsRaw, waterRaw, railRaw, popRes, osmRail] = await Promise.all([
         fetchChennaiGeoMeta(baseUrl),
         fetchMng1Layer(`${baseUrl}/roads.bin`),
@@ -1223,11 +1227,14 @@ export class MarinaEngine {
         rail: railRaw ? decodeRailLayer(railRaw).tracks : [],
         wardPopulation: popRes as WardPopulationData | null,
       });
-      this.chennaiGeoLoaded = true;
-      return true;
-    } catch {
-      return false;
-    }
+        this.chennaiGeoLoaded = true;
+        return true;
+      } catch {
+        this.chennaiGeoPromise = null;
+        return false;
+      }
+    })();
+    return this.chennaiGeoPromise;
   }
 
   public getChennaiGeoStatus(): {
@@ -1255,11 +1262,29 @@ export class MarinaEngine {
   public setChennaiMacroMode(enabled: boolean): void {
     this.renderer.setChennaiMacroMode?.(enabled);
     if (enabled) {
+      void this.enableRealChennaiGeoData('./geo');
+      void this.ensureChennaiMacroLoaded();
       this.cam.x = 0;
       this.cam.y = 0;
       this.cam.prevX = 0;
       this.cam.prevY = 0;
     }
+  }
+
+  public getChennaiMacroMode(): boolean {
+    return this.renderer.getChennaiMacroMode?.() ?? false;
+  }
+
+  public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
+    this.renderer.setChennaiMacroFocus?.(x, z, distance);
+  }
+
+  public panChennaiMacro(dx: number, dz: number): void {
+    this.renderer.panChennaiMacro?.(dx, dz);
+  }
+
+  public zoomChennaiMacro(factor: number): void {
+    this.renderer.zoomChennaiMacro?.(factor);
   }
 
   /**

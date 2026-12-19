@@ -14,6 +14,7 @@ import {
   type WardPopulationData,
   decodeBuildingsLayer,
   decodeFootpathsLayer,
+  decodeLanduseLayer,
   decodeRailLayer,
   decodeRoadsLayer,
   decodeWaterLayer,
@@ -179,8 +180,15 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     for (const b of extruded) {
       if (!b.isCore) {
         expect(b.levels).toBeLessThanOrEqual(15);
+        expect(b.useReservedCustomLandmark).toBe(false);
+        expect(b.groundY).toBe(0);
       }
     }
+
+    const landuse = decodeLanduseLayer(readMng1('landuse.bin'));
+    expect(landuse.polygons.some((p) => p.kind === 'park')).toBe(true);
+    expect(landuse.pois.length).toBeGreaterThan(50);
+    expect(water.some((w) => w.kind === 'water_poly')).toBe(true);
 
     const field = buildChennaiFlowField({
       minX: -15_000,

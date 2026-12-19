@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crosshair, Gamepad2, Map, Pause, Radio, Save, Video, Volume2, VolumeX } from 'lucide-react';
+import { Crosshair, Gamepad2, Globe, Map, Pause, Radio, Save, Video, Volume2, VolumeX } from 'lucide-react';
 import {
   DEFAULT_KEY_BINDINGS,
   formatKeyLabel,
@@ -35,6 +35,8 @@ interface GameHudProps {
   onToggleMute: () => void;
   onSelectWeapon: (w: WeaponId) => void;
   onWeaponWheelToggle?: (open: boolean) => void;
+  realChennaiActive?: boolean;
+  onToggleRealChennai?: () => void;
 }
 
 export const GameHud: React.FC<GameHudProps> = ({
@@ -48,6 +50,8 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onSelectWeapon,
   onWeaponWheelToggle,
+  realChennaiActive = false,
+  onToggleRealChennai,
 }) => {
   const locale = settings?.locale ?? 'en';
   const subtitlesEnabled = settings?.subtitlesEnabled !== false;
@@ -387,6 +391,20 @@ export const GameHud: React.FC<GameHudProps> = ({
               >
                 <Radio className="w-4 h-4" />
               </button>
+              {onToggleRealChennai && (
+                <button
+                  type="button"
+                  onClick={onToggleRealChennai}
+                  title={realChennaiActive ? 'Switch to Street Mode' : 'Switch to Real Chennai (444 km²)'}
+                  className={`p-2 rounded-md transition-colors cursor-pointer ${
+                    realChennaiActive
+                      ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400/50'
+                      : 'hover:bg-white/10 text-cyan-300'
+                  }`}
+                >
+                  <Globe className="w-4 h-4" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onToggleMap}

@@ -38,4 +38,10 @@ export interface Renderer {
   getChennaiMacroMode?(): boolean;
   /** Awaits loading of public/geo/ binary layers for macro benchmark/screenshot views. */
   ensureChennaiMacroLoaded?(): Promise<boolean>;
+  /** Moves the Real Chennai macro camera target to world coordinates (optionally setting orbit distance). */
+  setChennaiMacroFocus?(x: number, z: number, distance?: number): void;
+  /** Pans the Real Chennai macro camera target by camera-relative delta (wu). */
+  panChennaiMacro?(dx: number, dz: number): void;
+  /** Scales the Real Chennai macro camera orbit distance by a multiplier. */
+  zoomChennaiMacro?(factor: number): void;
 }

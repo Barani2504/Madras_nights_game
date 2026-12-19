@@ -66,13 +66,15 @@ export function buildExtrudedOsmBuildings(
       id: `osm_bld_${i}`,
       cx,
       cz,
-      groundY: getGroundHeight(cx, cz),
+      groundY: fp.isCore ? getGroundHeight(cx, cz) : 0,
       w,
       d,
       heightWu: heightM * wuPerMeter,
       levels: clampedLevels,
       isCore: fp.isCore,
-      useReservedCustomLandmark: overlapsReservedCustomZone(cx - w * 0.5, cz - d * 0.5, w, d),
+      useReservedCustomLandmark: fp.isCore
+        ? overlapsReservedCustomZone(cx - w * 0.5, cz - d * 0.5, w, d)
+        : false,
     });
   }
   return out;

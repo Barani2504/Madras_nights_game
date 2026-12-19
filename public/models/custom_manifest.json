@@ -24,7 +24,7 @@
         "height": 1.2,
         "length": 4.52
       },
-      "sha256": "78fc92bbf6658745adf1b658d31cedc714c961480d0051bf13e8d9192cb9a19f",
+      "sha256": "1e394ca39fd59e2aaf383fb5f8d336f00421271ea1d138fb207121f266c1b3d5",
       "available": true
     },
     "veh_alfa_stradale": {
@@ -189,7 +189,7 @@
         "height": 1.408,
         "length": 2.35
       },
-      "sha256": "4762f781ee295d774b45bdfe1c820d1c98dfc70b93c98ae28536d3bcab774dac",
+      "sha256": "e8369e633a69af74ca0206fe57624d836ce4a0559493758b23f899edfa848f57",
       "available": true
     },
     "veh_classic_motorbike": {
@@ -592,7 +592,7 @@
         "height": 24.691,
         "length": 21.396
       },
-      "sha256": "ccda2d7a5a25273859d61e37bc64c40dc4b6a21880f6c983214fa69693335cf5",
+      "sha256": "1859c4040716912f6be580cb56b8b6e21c074cf6a4db4b1c63f8595e025c1c18",
       "available": true
     },
     "env_old_residential": {
@@ -792,7 +792,7 @@
       "trianglesLod0": 232,
       "trianglesLod1": 232,
       "dimensionsMeters": {
-        "width": 14.0,
+        "width": 14,
         "height": 9.929,
         "length": 14.092
       },
@@ -826,7 +826,7 @@
       "trianglesLod0": 6993,
       "trianglesLod1": 6993,
       "dimensionsMeters": {
-        "width": 11.0,
+        "width": 11,
         "height": 8.529,
         "length": 8.807
       },
@@ -843,7 +843,7 @@
       "trianglesLod0": 11691,
       "trianglesLod1": 11691,
       "dimensionsMeters": {
-        "width": 8.0,
+        "width": 8,
         "height": 3.793,
         "length": 5.093
       },
@@ -860,7 +860,7 @@
       "trianglesLod0": 3313,
       "trianglesLod1": 3313,
       "dimensionsMeters": {
-        "width": 26.0,
+        "width": 26,
         "height": 8.123,
         "length": 15.487
       },
@@ -894,7 +894,7 @@
       "trianglesLod0": 3362,
       "trianglesLod1": 3362,
       "dimensionsMeters": {
-        "width": 16.0,
+        "width": 16,
         "height": 5.8,
         "length": 15.026
       },
@@ -928,7 +928,7 @@
       "trianglesLod0": 13307,
       "trianglesLod1": 13307,
       "dimensionsMeters": {
-        "width": 15.0,
+        "width": 15,
         "height": 7.791,
         "length": 8.732
       },
@@ -962,7 +962,7 @@
       "trianglesLod0": 13316,
       "trianglesLod1": 13316,
       "dimensionsMeters": {
-        "width": 9.0,
+        "width": 9,
         "height": 10.583,
         "length": 12.303
       },
@@ -979,7 +979,7 @@
       "trianglesLod0": 4647,
       "trianglesLod1": 4647,
       "dimensionsMeters": {
-        "width": 10.0,
+        "width": 10,
         "height": 10.001,
         "length": 12.873
       },
@@ -996,7 +996,7 @@
       "trianglesLod0": 4078,
       "trianglesLod1": 4078,
       "dimensionsMeters": {
-        "width": 22.0,
+        "width": 22,
         "height": 13.384,
         "length": 14.147
       },
@@ -1013,7 +1013,7 @@
       "trianglesLod0": 3337,
       "trianglesLod1": 3337,
       "dimensionsMeters": {
-        "width": 18.0,
+        "width": 18,
         "height": 11.094,
         "length": 14.2
       },
@@ -1064,7 +1064,7 @@
       "trianglesLod0": 2947,
       "trianglesLod1": 2947,
       "dimensionsMeters": {
-        "width": 110.0,
+        "width": 110,
         "height": 23.893,
         "length": 12.738
       },
@@ -1098,7 +1098,7 @@
       "trianglesLod0": 7085,
       "trianglesLod1": 7085,
       "dimensionsMeters": {
-        "width": 20.0,
+        "width": 20,
         "height": 2.483,
         "length": 4.687
       },
@@ -1115,7 +1115,7 @@
       "trianglesLod0": 1477,
       "trianglesLod1": 1477,
       "dimensionsMeters": {
-        "width": 4.0,
+        "width": 4,
         "height": 2.483,
         "length": 4.687
       },
@@ -1168,7 +1168,7 @@
       "dimensionsMeters": {
         "width": 41.515,
         "height": 5.219,
-        "length": 118.0
+        "length": 118
       },
       "sha256": "d351488ede969cab51309e09218484ddce210c09478d3e0572bc3c70fd1e2c4b",
       "available": true
@@ -1185,7 +1185,7 @@
       "dimensionsMeters": {
         "width": 3.64,
         "height": 0.493,
-        "length": 30.0
+        "length": 30
       },
       "sha256": "8a536c0b00e917316de763dc35406d8a37379fb5a6d095e4fe3db7f08d053255",
       "available": true
@@ -1200,7 +1200,7 @@
       "trianglesLod0": 19281,
       "trianglesLod1": 7043,
       "dimensionsMeters": {
-        "width": 96.0,
+        "width": 96,
         "height": 0.982,
         "length": 108.101
       },

@@ -339,6 +339,9 @@ export class ThreeRenderer implements Renderer {
   private chennaiMacro: ChennaiMacroLayerController | null = null;
   private chennaiMacroLoadPromise: Promise<boolean> | null = null;
   private chennaiMacroMode = false;
+  private chennaiMacroTargetX = 0;
+  private chennaiMacroTargetZ = 0;
+  private chennaiMacroDistance = 5800;
   private lastSceneDrawCalls = 0;
   private lastSceneTriangles = 0;
   private readonly coreStaticChildren: THREE.Object3D[] = [];
@@ -2633,7 +2636,8 @@ export class ThreeRenderer implements Renderer {
     this.updateAtmosphereAndLights(state, t, dt);
     this.textureBudget.advanceFrame();
     if (this.chennaiMacroMode) {
-      this.chennaiMacro?.updateFocus(this.lastFocusX, this.lastFocusZ);
+      this.chennaiMacro?.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
+      this.chennaiMacro?.updateAnimation(state.worldTime, env.nightLightStrength);
     } else {
       this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, env.nightLightStrength);
       this.chennaiMacro?.updateFocus(this.lastFocusX, this.lastFocusZ);
@@ -3763,8 +3767,8 @@ export class ThreeRenderer implements Renderer {
       state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
         ? lerp(state.cam.prevY, state.cam.y, alpha)
         : lerp(state.player.prevY, state.player.y, alpha);
-    this.lastFocusX = this.chennaiMacroMode && !state.benchmarkPose && Math.abs(focusX) > 10_000 ? 0 : focusX;
-    this.lastFocusZ = this.chennaiMacroMode && !state.benchmarkPose && Math.abs(focusZ) > 10_000 ? 0 : focusZ;
+    this.lastFocusX = this.chennaiMacroMode && !state.benchmarkPose ? this.chennaiMacroTargetX : focusX;
+    this.lastFocusZ = this.chennaiMacroMode && !state.benchmarkPose ? this.chennaiMacroTargetZ : focusZ;
 
     // Stage 4: Rolling cumulus/monsoon cloud-shadow sun modulation (Med/High/Ultra only)
     const cloudShadow =
@@ -3903,13 +3907,13 @@ export class ThreeRenderer implements Renderer {
     if (this.chennaiMacroMode && !state.benchmarkPose) {
       const foX = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
       const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
-      // Anchor free-roam macro orbit over Chennai's centroid (0,0) instead of legacy core coords
-      const centerX = Math.abs(this.lastFocusX) > 10_000 ? 0 : this.lastFocusX;
-      const centerZ = Math.abs(this.lastFocusZ) > 10_000 ? 0 : this.lastFocusZ;
-      const angle = state.worldTime * 0.045 + this.userOrbitOffset;
-      const radius = 5800;
+      const centerX = this.chennaiMacroTargetX;
+      const centerZ = this.chennaiMacroTargetZ;
+      const angle = state.worldTime * 0.025 + this.userOrbitOffset;
+      const radius = this.chennaiMacroDistance;
+      const pitchRatio = Math.max(0.22, Math.min(1.15, 0.52 + this.userPitchOffset * 0.45));
       const eyeX = centerX - foX + Math.cos(angle) * radius;
-      const eyeY = Math.max(1200, 3200 + this.userPitchOffset * 1800);
+      const eyeY = Math.max(360, radius * pitchRatio);
       const eyeZ = centerZ - foZ + Math.sin(angle) * radius;
       const tgtX = centerX - foX;
       const tgtZ = centerZ - foZ;
@@ -3918,7 +3922,7 @@ export class ThreeRenderer implements Renderer {
       this.camera.position.set(eyeX, eyeY, eyeZ);
       this.currentEye.set(eyeX, eyeY, eyeZ);
       this.currentTarget.set(tgtX, 24, tgtZ);
-      this.camera.fov = 60;
+      this.camera.fov = 58;
       this.camera.updateProjectionMatrix();
       this.camera.lookAt(this.currentTarget);
       this.cameraInitialized = true;
@@ -4462,12 +4466,38 @@ export class ThreeRenderer implements Renderer {
     this.camera.far = enabled ? 140_000 : 5_200;
     this.camera.updateProjectionMatrix();
     if (enabled) {
-      this.lastFocusX = 0;
-      this.lastFocusZ = 0;
+      this.lastFocusX = this.chennaiMacroTargetX;
+      this.lastFocusZ = this.chennaiMacroTargetZ;
       if (this.chennaiMacro) {
-        this.chennaiMacro.updateFocus(0, 0);
+        this.chennaiMacro.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
       }
     }
+  }
+
+  public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
+    this.chennaiMacroTargetX = Math.max(-18_000, Math.min(18_000, x));
+    this.chennaiMacroTargetZ = Math.max(-28_000, Math.min(28_000, z));
+    if (typeof distance === 'number' && Number.isFinite(distance)) {
+      this.chennaiMacroDistance = Math.max(850, Math.min(18_000, distance));
+    }
+    if (this.chennaiMacro) {
+      this.chennaiMacro.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
+    }
+  }
+
+  public panChennaiMacro(dx: number, dz: number): void {
+    const scale = Math.max(0.4, this.chennaiMacroDistance / 4200);
+    this.setChennaiMacroFocus(
+      this.chennaiMacroTargetX + dx * scale,
+      this.chennaiMacroTargetZ + dz * scale
+    );
+  }
+
+  public zoomChennaiMacro(factor: number): void {
+    this.chennaiMacroDistance = Math.max(
+      850,
+      Math.min(18_000, this.chennaiMacroDistance * factor)
+    );
   }
 
   public dispose(): void {

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Compass, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Compass, Globe, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallModal';
 import { t } from '../game/i18n';
 import {
@@ -23,6 +23,7 @@ interface TitleScreenProps {
   onLoadSlot: (slotId: SaveSlotId) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
   onFreeRoam: () => void;
+  onOpenRealChennai?: () => void;
   onToggleMute: () => void;
 }
 
@@ -54,6 +55,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onLoadSlot,
   onDeleteSlot,
   onFreeRoam,
+  onOpenRealChennai,
   onToggleMute,
 }) => {
   const [showSlots, setShowSlots] = useState(false);
@@ -151,6 +153,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <Compass className="w-4 h-4 text-cyan-300" />
             <span>{t(locale, 'title.freeRoam')}</span>
           </button>
+
+          {onOpenRealChennai && (
+            <button
+              type="button"
+              onClick={onOpenRealChennai}
+              className="flex items-center gap-2 px-5 py-3.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/32 border border-cyan-400/50 text-cyan-200 font-display text-base uppercase tracking-[0.08em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Globe className="w-4 h-4 text-cyan-300" />
+              <span>Real Chennai</span>
+            </button>
+          )}
 
           <button
             type="button"

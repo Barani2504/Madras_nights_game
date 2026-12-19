@@ -9,6 +9,16 @@
 export type OsmRoadClass = 'arterial' | 'collector' | 'local' | 'pedestrian';
 export type OsmRailRouteId = 'beach_tambaram' | 'central_arakkonam' | 'mrts' | 'suburban';
 export type OsmWaterKind = 'coastline' | 'river' | 'canal' | 'water_poly';
+export type OsmLanduseKind =
+  | 'park'
+  | 'residential'
+  | 'commercial'
+  | 'industrial'
+  | 'retail'
+  | 'forest'
+  | 'grass'
+  | 'recreation_ground'
+  | 'amenity';
 
 export interface Mng1Header {
   layer: string;
@@ -91,6 +101,12 @@ export interface OsmCivicPoi {
   z: number;
 }
 
+export interface OsmLandusePolygon {
+  points: Float32Array;
+  pointCount: number;
+  kind: OsmLanduseKind;
+}
+
 export interface WardPopulationData {
   source: string;
   license: string;
@@ -124,6 +140,17 @@ export interface ChennaiGeoMeta {
 const ROAD_CLASSES: readonly OsmRoadClass[] = ['arterial', 'collector', 'local', 'pedestrian'];
 const RAIL_ROUTES: readonly OsmRailRouteId[] = ['beach_tambaram', 'central_arakkonam', 'mrts', 'suburban'];
 const WATER_KINDS: readonly OsmWaterKind[] = ['coastline', 'river', 'canal', 'water_poly'];
+const LANDUSE_KINDS: readonly OsmLanduseKind[] = [
+  'park',
+  'residential',
+  'commercial',
+  'industrial',
+  'retail',
+  'forest',
+  'grass',
+  'recreation_ground',
+  'amenity',
+];
 
 const textDecoder = new TextDecoder('utf-8');
 
@@ -261,6 +288,24 @@ export function decodeRailLayer(layer: Mng1BinaryLayer): {
     });
   }
   return { tracks, stations: header.stations ?? [] };
+}
+
+export function decodeLanduseLayer(layer: Mng1BinaryLayer): {
+  polygons: OsmLandusePolygon[];
+  pois: OsmCivicPoi[];
+} {
+  const polygons: OsmLandusePolygon[] = [];
+  const { meta, coords, header } = layer;
+  for (let i = 0; i + 2 < meta.length; i += 3) {
+    const pOff = meta[i];
+    const pCount = meta[i + 1];
+    polygons.push({
+      points: coords.subarray(pOff * 2, (pOff + pCount) * 2),
+      pointCount: pCount,
+      kind: LANDUSE_KINDS[meta[i + 2]] ?? 'amenity',
+    });
+  }
+  return { polygons, pois: header.pois ?? [] };
 }
 
 const _metaCache = new Map<string, Promise<ChennaiGeoMeta | null>>();
