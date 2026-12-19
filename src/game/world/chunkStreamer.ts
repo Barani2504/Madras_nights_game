@@ -22,6 +22,8 @@ import {
   type ChunkLodTier,
   computeChunkLodPlan,
   createChunkLodPlanScratch,
+  type QuadtreeStreamingPlan,
+  WorldQuadtree,
 } from './chunkLod';
 import { generateChunkEnvironmentProps } from './chunkProps';
 import type {
@@ -51,6 +53,7 @@ import {
   parseChunkKey,
   WORLD_CHUNKS_X,
   WORLD_CHUNKS_Y,
+  WU_PER_METER,
   worldToChunkCoord,
 } from './worldCoords';
 
@@ -287,6 +290,20 @@ export class WorldChunkRenderer {
   private readonly loadedKeys = new Set<string>();
   private readonly loadedDecks = new Map<string, LoadedDeckVisual>();
   private readonly lodPlanScratch = createChunkLodPlanScratch();
+  private readonly quadtree = new WorldQuadtree(
+    0,
+    0,
+    WORLD_CHUNKS_X * CHUNK_SIZE_WU,
+    WORLD_CHUNKS_Y * CHUNK_SIZE_WU,
+    WU_PER_METER,
+    4
+  );
+  private readonly quadtreePlan: QuadtreeStreamingPlan = {
+    tier0: [],
+    tier1: [],
+    tier2: [],
+    tier3: [],
+  };
 
   private readonly sharedGeos: THREE.BufferGeometry[] = [];
   private readonly sharedMats: THREE.Material[] = [];
@@ -781,6 +798,7 @@ export class WorldChunkRenderer {
       this.loadedKeys,
       this.lodPlanScratch
     );
+    this.quadtree.evaluate(focusX, focusZ, this.quadtreePlan);
 
     for (let i = 0; i < plan.toUnload.length; i++) {
       this.unloadChunk(plan.toUnload[i]);
@@ -794,6 +812,19 @@ export class WorldChunkRenderer {
     for (let i = 0; i < plan.hlodKeys.length; i++) {
       this.ensureChunkAtTier(plan.hlodKeys[i], 2);
     }
+  }
+
+  public setVisible(visible: boolean): void {
+    this.root.visible = visible;
+  }
+
+  public get quadtreeStats(): { tier0: number; tier1: number; tier2: number; tier3: number } {
+    return {
+      tier0: this.quadtreePlan.tier0.length,
+      tier1: this.quadtreePlan.tier1.length,
+      tier2: this.quadtreePlan.tier2.length,
+      tier3: this.quadtreePlan.tier3.length,
+    };
   }
 
   private ensureChunkAtTier(key: string, tier: ChunkLodTier): void {

@@ -11,7 +11,7 @@ import {
 } from '../world/chennaiGeoLoader';
 import { buildExtrudedOsmBuildings } from '../world/chennaiBuildings';
 import { CHENNAI_RAIL_ROUTE_META, evaluateRailLodTier } from '../world/chennaiRailAndWater';
-import { WorldQuadtree } from '../world/quadtreeStreaming';
+import { WorldQuadtree, type QuadtreeStreamingPlan } from '../world/quadtreeStreaming';
 import {
   createFloatingOriginState,
   type FloatingOriginState,
@@ -22,21 +22,40 @@ import {
  * chennaiGeoRenderer.ts — Real Greater Chennai Macro Layer Renderer (Swept Ribbons + Rail LOD)
  *
  * Streams and renders the full Chennai Corporation open geodata (`public/geo/*.bin`):
+ *   - Grounded GCC landmass polygon + Bay of Bengal ocean plane
  *   - Boundary silhouette perimeter line (Tier 3 visible across 42 × 21 km)
  *   - Cooum River, Adyar River, Buckingham Canal & Bay of Bengal coastline water ribbons
  *   - OSM highway hierarchy ribbons (`arterial` 18–24 m, `collector` 12–14 m, `local` 6–8 m)
  *   - OSM railway tracks with `evaluateRailLodTier` (full / ribbon / hairline)
  *   - Instanced OSM building extrusions (capped at 15 floors outside core, terrain-snapped)
+ *   - OSM-matched landmark plinths & beacons (Kapaleeshwarar, Marina Beach, Egmore, Guindy, OMR, George Town)
  *   - Floating-origin offset rebasing every ~10,000 wu to preserve GPU float32 precision.
  *
- * Budget target: < 20 additional draw calls for the entire macro city overlay.
+ * Budget target: < 25 additional draw calls for the entire macro city overlay.
  */
+
+export interface ChennaiMacroTelemetry {
+  macroMode: boolean;
+  rebaseCount: number;
+  offsetX: number;
+  offsetZ: number;
+  tier0: number;
+  tier1: number;
+  tier2: number;
+  tier3: number;
+  roadCount: number;
+  buildingCount: number;
+  stationCount: number;
+  landmarkCount: number;
+}
 
 export interface ChennaiMacroLayerController {
   readonly rootGroup: THREE.Group;
   readonly floatingOrigin: FloatingOriginState;
   readonly quadtree: WorldQuadtree;
   readonly meta: ChennaiGeoMeta;
+  setMacroMode: (enabled: boolean) => void;
+  getTelemetry: () => ChennaiMacroTelemetry;
   updateFocus: (focusX: number, focusZ: number) => void;
   dispose: () => void;
 }
@@ -67,7 +86,8 @@ function buildSweptPolylineRibbon(
       positions.push(x + rx * hw, yOffset, z + rz * hw);
       if (i < n - 1) {
         const v0 = base + i * 2;
-        indices.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+        // Counter-clockwise +Y upward winding so ribbons are never back-face culled from above
+        indices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
       }
     }
   }
@@ -111,9 +131,10 @@ export async function loadChennaiMacroLayer(
     return m;
   };
 
-  // 1. Greater Chennai Corporation boundary silhouette (Tier 3 always legible)
+  // 1. Greater Chennai Corporation landmass, Bay of Bengal ocean & boundary silhouette
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   const bPts: number[] = [];
+  const landShape = new THREE.Shape();
   for (let i = 0; i < meta.boundaryPolygonWu.length; i++) {
     const [bx, bz] = meta.boundaryPolygonWu[i];
     if (bx < minX) minX = bx;
@@ -121,13 +142,47 @@ export async function loadChennaiMacroLayer(
     if (bx > maxX) maxX = bx;
     if (bz > maxZ) maxZ = bz;
     bPts.push(bx, 6, bz);
+    if (i === 0) landShape.moveTo(bx, -bz);
+    else landShape.lineTo(bx, -bz);
   }
+  if (meta.boundaryPolygonWu.length >= 3) {
+    landShape.closePath();
+    const landGeo = trackGeo(new THREE.ShapeGeometry(landShape));
+    landGeo.rotateX(-Math.PI / 2);
+    const landMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x242e3a,
+        roughness: 0.95,
+        metalness: 0.03,
+        side: THREE.DoubleSide,
+      })
+    );
+    const landMesh = new THREE.Mesh(landGeo, landMat);
+    landMesh.position.y = -1.2;
+    // Macro landmass skips per-pixel CSM shadow receiving to avoid grazing-angle dawn banding
+    landMesh.receiveShadow = false;
+    rootGroup.add(landMesh);
+  }
+  // Bay of Bengal ocean plane extending far beyond Chennai's eastern coastline
+  const seaGeo = trackGeo(new THREE.PlaneGeometry(160_000, 160_000));
+  seaGeo.rotateX(-Math.PI / 2);
+  const seaMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x072b42, roughness: 0.28, metalness: 0.45 })
+  );
+  const seaMesh = new THREE.Mesh(seaGeo, seaMat);
+  seaMesh.position.set(22_000, -2.8, 0);
+  rootGroup.add(seaMesh);
+
   if (bPts.length >= 6) {
     const bGeo = trackGeo(new THREE.BufferGeometry());
     bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPts, 3));
-    const bMat = trackMat(new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.65 }));
+    const bMat = trackMat(new THREE.LineBasicMaterial({ color: 0x00e5ff, transparent: true, opacity: 0.72 }));
     rootGroup.add(new THREE.Line(bGeo, bMat));
   }
+
+  let roadCount = 0;
+  let buildingCount = 0;
+  let stationCount = 0;
 
   // 2. Water bodies (Cooum, Adyar, Buckingham Canal, Bay of Bengal coastline)
   if (waterRaw) {
@@ -140,9 +195,16 @@ export async function loadChennaiMacroLayer(
         halfWidthWu: (w.kind === 'river' ? 28 : 12) * wuPerM,
       }));
     if (riverLines.length > 0) {
-      const rGeo = trackGeo(buildSweptPolylineRibbon(riverLines, -1.5));
+      const rGeo = trackGeo(buildSweptPolylineRibbon(riverLines, 0.9));
       const rMat = trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x0b4b6e, roughness: 0.18, metalness: 0.45 })
+        new THREE.MeshStandardMaterial({
+          color: 0x1b7ea8,
+          emissive: 0x083344,
+          emissiveIntensity: 0.35,
+          roughness: 0.22,
+          metalness: 0.4,
+          side: THREE.DoubleSide,
+        })
       );
       rootGroup.add(new THREE.Mesh(rGeo, rMat));
     }
@@ -151,11 +213,13 @@ export async function loadChennaiMacroLayer(
       .map((w) => ({
         points: w.points,
         pointCount: w.pointCount,
-        halfWidthWu: 6 * wuPerM,
+        halfWidthWu: 10 * wuPerM,
       }));
     if (coastLines.length > 0) {
-      const cGeo = trackGeo(buildSweptPolylineRibbon(coastLines, 0.5));
-      const cMat = trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+      const cGeo = trackGeo(buildSweptPolylineRibbon(coastLines, 1.3));
+      const cMat = trackMat(
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8, side: THREE.DoubleSide })
+      );
       rootGroup.add(new THREE.Mesh(cGeo, cMat));
     }
   }
@@ -163,6 +227,7 @@ export async function loadChennaiMacroLayer(
   // 3. Road hierarchy ribbons (3 batched draw calls: arterial, collector, local)
   if (roadsRaw) {
     const roads = decodeRoadsLayer(roadsRaw);
+    roadCount = roads.length;
     const byClass: Record<'arterial' | 'collector' | 'local', OsmRoadPolyline[]> = {
       arterial: [],
       collector: [],
@@ -174,9 +239,9 @@ export async function loadChennaiMacroLayer(
       }
     }
     const classStyles = {
-      arterial: { color: 0x38414e, y: 1.6 },
-      collector: { color: 0x2c3440, y: 1.2 },
-      local: { color: 0x222832, y: 0.8 },
+      arterial: { color: 0x7a8899, emissive: 0x222933, y: 3.2 },
+      collector: { color: 0x566272, emissive: 0x161b22, y: 2.2 },
+      local: { color: 0x3f4a58, emissive: 0x0f1419, y: 1.4 },
     } as const;
     for (const cls of ['arterial', 'collector', 'local'] as const) {
       const list = byClass[cls];
@@ -186,13 +251,20 @@ export async function loadChennaiMacroLayer(
           list.map((r) => ({
             points: r.points,
             pointCount: r.pointCount,
-            halfWidthWu: r.widthMeters * 0.5 * wuPerM,
+            halfWidthWu: Math.max(r.widthMeters * 0.55, cls === 'arterial' ? 12 : cls === 'collector' ? 8 : 4.5) * wuPerM,
           })),
           classStyles[cls].y
         )
       );
       const mat = trackMat(
-        new THREE.MeshStandardMaterial({ color: classStyles[cls].color, roughness: 0.86, metalness: 0.05 })
+        new THREE.MeshStandardMaterial({
+          color: classStyles[cls].color,
+          emissive: classStyles[cls].emissive,
+          emissiveIntensity: 0.35,
+          roughness: 0.84,
+          metalness: 0.05,
+          side: THREE.DoubleSide,
+        })
       );
       rootGroup.add(new THREE.Mesh(geo, mat));
     }
@@ -201,7 +273,8 @@ export async function loadChennaiMacroLayer(
   // 4. Railway ribbons with route colors & Rail LOD toggle
   const railGroups: Array<{ group: THREE.Group; cx: number; cz: number }> = [];
   if (railRaw) {
-    const { tracks } = decodeRailLayer(railRaw);
+    const { tracks, stations } = decodeRailLayer(railRaw);
+    stationCount = stations.length;
     const byRoute = new Map<string, typeof tracks>();
     for (const tr of tracks) {
       const arr = byRoute.get(tr.route) ?? [];
@@ -213,11 +286,13 @@ export async function loadChennaiMacroLayer(
       const rg = new THREE.Group();
       const geo = trackGeo(
         buildSweptPolylineRibbon(
-          list.map((t) => ({ points: t.points, pointCount: t.pointCount, halfWidthWu: 2.5 * wuPerM })),
-          route === 'mrts' ? 9 * wuPerM : 2.2
+          list.map((t) => ({ points: t.points, pointCount: t.pointCount, halfWidthWu: 4.5 * wuPerM })),
+          route === 'mrts' ? 14 * wuPerM : 4.8
         )
       );
-      const mat = trackMat(new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex) }));
+      const mat = trackMat(
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex), side: THREE.DoubleSide })
+      );
       rg.add(new THREE.Mesh(geo, mat));
       const p0 = list[0]?.points;
       railGroups.push({
@@ -234,6 +309,7 @@ export async function loadChennaiMacroLayer(
     const extruded = buildExtrudedOsmBuildings(decodeBuildingsLayer(bldRaw), wuPerM);
     const nonReserved = extruded.filter((b) => !b.useReservedCustomLandmark);
     if (nonReserved.length > 0) {
+      buildingCount = nonReserved.length;
       const boxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
       const boxMat = trackMat(
         new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.85, metalness: 0.08 })
@@ -249,7 +325,33 @@ export async function loadChennaiMacroLayer(
         inst.setMatrixAt(i, dummy.matrix);
       }
       inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingSphere();
       rootGroup.add(inst);
+    }
+  }
+
+  // 6. Real OSM-matched landmark plinths & beacons (Kapaleeshwarar, Marina Beach, Egmore, Guindy, OMR, George Town)
+  const landmarkEntries = Object.entries(meta.landmarks ?? {});
+  if (landmarkEntries.length > 0) {
+    const plinthGeo = trackGeo(new THREE.CylinderGeometry(42, 54, 18, 12));
+    const spireGeo = trackGeo(new THREE.CylinderGeometry(6, 16, 180, 8));
+    const plinthMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd9a13b, roughness: 0.45, metalness: 0.45 })
+    );
+    const spireMat = trackMat(
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.78 })
+    );
+    for (let i = 0; i < landmarkEntries.length; i++) {
+      const [id, lm] = landmarkEntries[i];
+      const grp = new THREE.Group();
+      grp.name = `chennai_landmark_${id}`;
+      grp.position.set(lm.x, 0, lm.z);
+      const plinth = new THREE.Mesh(plinthGeo, plinthMat);
+      plinth.position.y = 9;
+      const spire = new THREE.Mesh(spireGeo, spireMat);
+      spire.position.y = 108;
+      grp.add(plinth, spire);
+      rootGroup.add(grp);
     }
   }
 
@@ -261,13 +363,37 @@ export async function loadChennaiMacroLayer(
     Number.isFinite(maxZ) ? maxZ : 30_000,
     wuPerM
   );
+  const qtPlan: QuadtreeStreamingPlan = {
+    tier0: [],
+    tier1: [],
+    tier2: [],
+    tier3: [],
+  };
+  let macroMode = false;
+  let lastFocusX = Number.NaN;
+  let lastFocusZ = Number.NaN;
+  rootGroup.visible = false;
 
   scene.add(rootGroup);
+
+  const setMacroMode = (enabled: boolean): void => {
+    macroMode = enabled;
+    rootGroup.visible = enabled;
+  };
 
   const updateFocus = (focusX: number, focusZ: number): void => {
     if (rebaseFloatingOrigin(floatingOrigin, focusX, focusZ)) {
       rootGroup.position.set(-floatingOrigin.offsetX, 0, -floatingOrigin.offsetZ);
     }
+    if (
+      !Number.isFinite(lastFocusX) ||
+      Math.hypot(focusX - lastFocusX, focusZ - lastFocusZ) >= 250
+    ) {
+      lastFocusX = focusX;
+      lastFocusZ = focusZ;
+      quadtree.evaluate(focusX, focusZ, qtPlan);
+    }
+    if (!macroMode) return;
     for (let i = 0; i < railGroups.length; i++) {
       const rg = railGroups[i];
       const distM = Math.hypot(rg.cx - focusX, rg.cz - focusZ) / wuPerM;
@@ -277,11 +403,26 @@ export async function loadChennaiMacroLayer(
     }
   };
 
+  const getTelemetry = (): ChennaiMacroTelemetry => ({
+    macroMode,
+    rebaseCount: floatingOrigin.rebaseCount,
+    offsetX: floatingOrigin.offsetX,
+    offsetZ: floatingOrigin.offsetZ,
+    tier0: qtPlan.tier0.length,
+    tier1: qtPlan.tier1.length,
+    tier2: qtPlan.tier2.length,
+    tier3: qtPlan.tier3.length,
+    roadCount,
+    buildingCount,
+    stationCount,
+    landmarkCount: landmarkEntries.length,
+  });
+
   const dispose = (): void => {
     scene.remove(rootGroup);
     for (const g of trackedGeos) g.dispose();
     for (const m of trackedMats) m.dispose();
   };
 
-  return { rootGroup, floatingOrigin, quadtree, meta, updateFocus, dispose };
+  return { rootGroup, floatingOrigin, quadtree, meta, setMacroMode, getTelemetry, updateFocus, dispose };
 }

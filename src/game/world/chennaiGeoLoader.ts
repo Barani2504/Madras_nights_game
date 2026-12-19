@@ -263,26 +263,41 @@ export function decodeRailLayer(layer: Mng1BinaryLayer): {
   return { tracks, stations: header.stations ?? [] };
 }
 
-/** Browser async loader (gracefully returns null if geodata hasn't been fetched yet). */
+const _metaCache = new Map<string, Promise<ChennaiGeoMeta | null>>();
+const _layerCache = new Map<string, Promise<Mng1BinaryLayer | null>>();
+
+/** Browser async loader with in-flight/response deduplication (downloads each file once). */
 export async function fetchChennaiGeoMeta(baseUrl = './geo'): Promise<ChennaiGeoMeta | null> {
   if (typeof fetch !== 'function') return null;
-  try {
-    const res = await fetch(`${baseUrl}/chennai_geo_meta.json`);
-    if (!res.ok) return null;
-    return (await res.json()) as ChennaiGeoMeta;
-  } catch {
-    return null;
-  }
+  const cached = _metaCache.get(baseUrl);
+  if (cached) return cached;
+  const p = (async () => {
+    try {
+      const res = await fetch(`${baseUrl}/chennai_geo_meta.json`);
+      if (!res.ok) return null;
+      return (await res.json()) as ChennaiGeoMeta;
+    } catch {
+      return null;
+    }
+  })();
+  _metaCache.set(baseUrl, p);
+  return p;
 }
 
 export async function fetchMng1Layer(url: string): Promise<Mng1BinaryLayer | null> {
   if (typeof fetch !== 'function') return null;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const buf = await res.arrayBuffer();
-    return parseMng1Binary(buf);
-  } catch {
-    return null;
-  }
+  const cached = _layerCache.get(url);
+  if (cached) return cached;
+  const p = (async () => {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      const buf = await res.arrayBuffer();
+      return parseMng1Binary(buf);
+    } catch {
+      return null;
+    }
+  })();
+  _layerCache.set(url, p);
+  return p;
 }

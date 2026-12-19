@@ -1,7 +1,37 @@
 import type { WeatherKind } from '../systems/environment';
 import type { QualityTierId } from '../render/qualityPresets';
 import { getGroundHeight } from '../world/terrainHeight';
-import { legacyToWorldX, legacyToWorldY } from '../world/worldCoords';
+import {
+  chennaiLatLonToMacroWorld,
+  legacyToWorldX,
+  legacyToWorldY,
+  REAL_CHENNAI_POIS,
+} from '../world/worldCoords';
+
+const MACRO_MARINA = chennaiLatLonToMacroWorld(
+  REAL_CHENNAI_POIS.marinaBeach.lat,
+  REAL_CHENNAI_POIS.marinaBeach.lon
+);
+const MACRO_KAPALEESHWARAR = chennaiLatLonToMacroWorld(
+  REAL_CHENNAI_POIS.kapaleeshwarar.lat,
+  REAL_CHENNAI_POIS.kapaleeshwarar.lon
+);
+const MACRO_EGMORE = chennaiLatLonToMacroWorld(
+  REAL_CHENNAI_POIS.egmoreStation.lat,
+  REAL_CHENNAI_POIS.egmoreStation.lon
+);
+const MACRO_GUINDY = chennaiLatLonToMacroWorld(
+  REAL_CHENNAI_POIS.guindy.lat,
+  REAL_CHENNAI_POIS.guindy.lon
+);
+const MACRO_OMR = chennaiLatLonToMacroWorld(
+  REAL_CHENNAI_POIS.omrCorridor.lat,
+  REAL_CHENNAI_POIS.omrCorridor.lon
+);
+const MACRO_GEORGE_TOWN = chennaiLatLonToMacroWorld(
+  REAL_CHENNAI_POIS.georgeTown.lat,
+  REAL_CHENNAI_POIS.georgeTown.lon
+);
 
 /**
  * benchmarkHarness.ts — Stage 0 Deterministic Benchmark Harness (?bench=1)
@@ -54,6 +84,7 @@ export interface BenchmarkScenarioSpec {
   readonly focusY: number;
   readonly clockHours: number;
   readonly weather: WeatherKind;
+  readonly mode?: 'core' | 'macro';
 }
 
 export type ScreenshotSpotId =
@@ -79,6 +110,7 @@ export interface ScreenshotSpotSpec {
   readonly wantedLevel: number;
   readonly targetNpcs: number;
   readonly targetVehicles: number;
+  readonly mode?: 'core' | 'macro';
 }
 
 export interface ScreenshotCaptureEntry {
@@ -321,10 +353,11 @@ export const BENCHMARK_SCENARIOS: readonly BenchmarkScenarioSpec[] = [
     cameraPath: 'flyover',
     targetNpcs: 500,
     targetVehicles: 60,
-    focusX: legacyToWorldX(2560),
-    focusY: legacyToWorldY(2080),
+    focusX: 0,
+    focusY: 0,
     clockHours: 16.5,
     weather: 'clear',
+    mode: 'macro',
   },
   {
     id: 'george_town_dense',
@@ -332,10 +365,11 @@ export const BENCHMARK_SCENARIOS: readonly BenchmarkScenarioSpec[] = [
     cameraPath: 'foot',
     targetNpcs: 1000,
     targetVehicles: 40,
-    focusX: FOCUS_FILM_X,
-    focusY: FOCUS_FILM_Y,
+    focusX: MACRO_GEORGE_TOWN.x,
+    focusY: MACRO_GEORGE_TOWN.z,
     clockHours: 19.5,
     weather: 'drizzle',
+    mode: 'macro',
   },
 ];
 
@@ -423,62 +457,107 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
   {
     id: 'marina_beach_real',
     label: 'Marina Beach (13.0500°N, 80.2824°E)',
-    pose: mkBenchWp(3620, 36, 3340, 4120, 14, 3680, 64),
-    focusX: legacyToWorldX(3700),
-    focusY: legacyToWorldY(3380),
+    pose: {
+      eyeX: MACRO_MARINA.x + 950,
+      eyeY: 420,
+      eyeZ: MACRO_MARINA.z + 1150,
+      targetX: MACRO_MARINA.x,
+      targetY: 16,
+      targetZ: MACRO_MARINA.z,
+      fov: 62,
+    },
+    focusX: MACRO_MARINA.x,
+    focusY: MACRO_MARINA.z,
     clockHours: 17.5,
     weather: 'clear',
     wantedLevel: 0,
     targetNpcs: 40,
     targetVehicles: 12,
+    mode: 'macro',
   },
   {
     id: 'kapaleeshwarar',
     label: 'Kapaleeshwarar Temple (13.0338°N, 80.2699°E)',
-    pose: { eyeX: 11820 - 340, eyeY: 165, eyeZ: 10340 + 420, targetX: 11820, targetY: 110, targetZ: 10340, fov: 58 },
-    focusX: 11820,
-    focusY: 10340,
+    pose: {
+      eyeX: MACRO_KAPALEESHWARAR.x - 680,
+      eyeY: 360,
+      eyeZ: MACRO_KAPALEESHWARAR.z + 820,
+      targetX: MACRO_KAPALEESHWARAR.x,
+      targetY: 20,
+      targetZ: MACRO_KAPALEESHWARAR.z,
+      fov: 58,
+    },
+    focusX: MACRO_KAPALEESHWARAR.x,
+    focusY: MACRO_KAPALEESHWARAR.z,
     clockHours: 17.2,
     weather: 'clear',
     wantedLevel: 0,
     targetNpcs: 60,
     targetVehicles: 14,
+    mode: 'macro',
   },
   {
     id: 'egmore',
     label: 'Chennai Egmore Station (13.0794°N, 80.2567°E)',
-    pose: { eyeX: 8680, eyeY: 140, eyeZ: 8820, targetX: 9066, targetY: 55, targetZ: 8420, fov: 62 },
-    focusX: 8900,
-    focusY: 8420,
+    pose: {
+      eyeX: MACRO_EGMORE.x - 950,
+      eyeY: 480,
+      eyeZ: MACRO_EGMORE.z + 1050,
+      targetX: MACRO_EGMORE.x,
+      targetY: 18,
+      targetZ: MACRO_EGMORE.z,
+      fov: 60,
+    },
+    focusX: MACRO_EGMORE.x,
+    focusY: MACRO_EGMORE.z,
     clockHours: 19.0,
     weather: 'drizzle',
     wantedLevel: 0,
     targetNpcs: 80,
     targetVehicles: 20,
+    mode: 'macro',
   },
   {
     id: 'guindy',
     label: 'Guindy Industrial Hub (13.0067°N, 80.2206°E)',
-    pose: { eyeX: 4320, eyeY: 145, eyeZ: 15860, targetX: 4720, targetY: 48, targetZ: 15280, fov: 62 },
-    focusX: 4720,
-    focusY: 15280,
+    pose: {
+      eyeX: MACRO_GUINDY.x - 1100,
+      eyeY: 540,
+      eyeZ: MACRO_GUINDY.z + 1200,
+      targetX: MACRO_GUINDY.x,
+      targetY: 18,
+      targetZ: MACRO_GUINDY.z,
+      fov: 62,
+    },
+    focusX: MACRO_GUINDY.x,
+    focusY: MACRO_GUINDY.z,
     clockHours: 14.0,
     weather: 'clear',
     wantedLevel: 0,
     targetNpcs: 50,
     targetVehicles: 28,
+    mode: 'macro',
   },
   {
     id: 'OMR_corridor',
     label: 'OMR IT Corridor (12.9500°N, 80.2420°E)',
-    pose: { eyeX: 14680, eyeY: 190, eyeZ: 16200, targetX: 14680, targetY: 40, targetZ: 14800, fov: 66 },
-    focusX: 14680,
-    focusY: 15200,
+    pose: {
+      eyeX: MACRO_OMR.x + 1250,
+      eyeY: 680,
+      eyeZ: MACRO_OMR.z + 1450,
+      targetX: MACRO_OMR.x,
+      targetY: 18,
+      targetZ: MACRO_OMR.z,
+      fov: 64,
+    },
+    focusX: MACRO_OMR.x,
+    focusY: MACRO_OMR.z,
     clockHours: 18.2,
     weather: 'clear',
     wantedLevel: 0,
     targetNpcs: 45,
     targetVehicles: 36,
+    mode: 'macro',
   },
 ];
 
@@ -543,7 +622,9 @@ export function parseBenchmarkConfig(search: string): BenchmarkUrlConfig {
   const rawBench = params.get('bench');
   const enabled = rawBench === '1' || rawBench === 'true';
 
-  const tierParam = (params.get('tier') ?? 'low,medium,high').toLowerCase().trim();
+  const tierParam = (params.get('tiers') ?? params.get('tier') ?? 'low,medium,high')
+    .toLowerCase()
+    .trim();
   let tiers: QualityTierId[];
   if (tierParam === 'all') {
     tiers = ['low', 'medium', 'high', 'ultra'];

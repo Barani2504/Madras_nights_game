@@ -50,6 +50,10 @@ import {
   WorldCollision,
 } from './simTypes';
 import { AiSystem } from './systems/ai';
+import {
+  buildChennaiFlowField,
+  type ChennaiFlowField,
+} from './systems/chennaiPedestrianFlow';
 import { CombatHooks, CombatSystem } from './systems/combat';
 import { CutsceneDirector } from './systems/cutsceneDirector';
 import { EnvironmentState, EnvironmentSystem } from './systems/environment';
@@ -58,6 +62,17 @@ import { MissionRunner, MissionStepHooks } from './systems/missionRunner';
 import { NavGrid } from './systems/navGrid';
 import { SpawnerSystem } from './systems/spawner';
 import { TrafficGraph } from './systems/trafficGraph';
+import {
+  decodeFootpathsLayer,
+  decodeRailLayer,
+  decodeRoadsLayer,
+  decodeWaterLayer,
+  fetchChennaiGeoMeta,
+  fetchMng1Layer,
+  type WardPopulationData,
+} from './world/chennaiGeoLoader';
+import { loadOsmRailNetwork, type OsmRailNetworkData } from './world/madrasRailNetwork';
+import { CHENNAI_ORIGIN_METERS } from './world/worldCoords';
 import { VehiclePhysicsSystem } from './systems/vehiclePhysics';
 import {
   findNearestHidingSpot,
@@ -165,6 +180,10 @@ export class MarinaEngine {
   private readonly vehiclePhysics: VehiclePhysicsSystem;
   private readonly combat: CombatSystem;
   private readonly ai: AiSystem;
+  private chennaiFlowField: ChennaiFlowField | null = null;
+  private osmTrafficGraph: TrafficGraph | null = null;
+  private osmRailNetwork: OsmRailNetworkData | null = null;
+  private chennaiGeoLoaded = false;
   private readonly wanted: WantedSystem;
   private readonly missionRunner: MissionRunner;
   private readonly environment: EnvironmentSystem;
@@ -331,6 +350,11 @@ export class MarinaEngine {
     this.environment = new EnvironmentSystem(this.rng);
     this.environment.syncFromSettings(this.settings);
     this.envState = this.environment.getState();
+
+    // Non-blocking real Greater Chennai geodata loader (OSM flow field, rail network, traffic graph)
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      void this.enableRealChennaiGeoData('./geo');
+    }
 
     this.input = new InputManager(
       canvas,
@@ -1044,6 +1068,7 @@ export class MarinaEngine {
   ): { spawnedNpcs: number; spawnedVehicles: number } {
     this.benchmarkActive = true;
     this.mode = 'PLAYING';
+    this.renderer.setChennaiMacroMode?.(spec.mode === 'macro');
     this.missionRunner.clear();
     this.wanted.reset();
     this.player.vehicleId = null;
@@ -1077,6 +1102,7 @@ export class MarinaEngine {
   ): { spawnedNpcs: number; spawnedVehicles: number } {
     this.benchmarkActive = true;
     this.mode = 'PLAYING';
+    this.renderer.setChennaiMacroMode?.(spot.mode === 'macro');
     this.missionRunner.clear();
     this.wanted.reset();
     if (spot.wantedLevel > 0) {
@@ -1143,9 +1169,97 @@ export class MarinaEngine {
   public clearBenchmarkMode(): void {
     this.benchmarkActive = false;
     this.benchmarkPose = null;
+    this.renderer.setChennaiMacroMode?.(false);
     this.wanted.reset();
     this.environment.clearBenchmarkOverride();
     this.envState = this.environment.getState();
+  }
+
+  /**
+   * Loads real Greater Chennai Corporation open geodata layers (`public/geo/`) into live
+   * runtime systems: OSM pedestrian flow field (`ai.ts`), OSM `TrafficGraph`, and OSM rail
+   * routes + 128 station dwell points + real `rail ∩ road` level crossings.
+   */
+  public async enableRealChennaiGeoData(baseUrl = './geo'): Promise<boolean> {
+    if (typeof fetch !== 'function') return false;
+    try {
+      const [meta, roadsRaw, footpathsRaw, waterRaw, railRaw, popRes, osmRail] = await Promise.all([
+        fetchChennaiGeoMeta(baseUrl),
+        fetchMng1Layer(`${baseUrl}/roads.bin`),
+        fetchMng1Layer(`${baseUrl}/footpaths.bin`),
+        fetchMng1Layer(`${baseUrl}/water.bin`),
+        fetchMng1Layer(`${baseUrl}/rail.bin`),
+        fetch(`${baseUrl}/ward_population.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        loadOsmRailNetwork(baseUrl),
+      ]);
+      if (!meta) return false;
+      const wuPerM = meta.worldScale.macroWuPerMeter || 1.35;
+      if (roadsRaw) {
+        this.osmTrafficGraph = TrafficGraph.fromOsmRoads(decodeRoadsLayer(roadsRaw), wuPerM);
+      }
+      if (osmRail) {
+        this.osmRailNetwork = osmRail;
+      }
+      let minX = -16_000, minZ = -30_000, maxX = 16_000, maxZ = 30_000;
+      if (meta.boundaryPolygonWu.length >= 3) {
+        minX = Infinity; minZ = Infinity; maxX = -Infinity; maxZ = -Infinity;
+        for (let i = 0; i < meta.boundaryPolygonWu.length; i++) {
+          const [bx, bz] = meta.boundaryPolygonWu[i];
+          if (bx < minX) minX = bx;
+          if (bx > maxX) maxX = bx;
+          if (bz < minZ) minZ = bz;
+          if (bz > maxZ) maxZ = bz;
+        }
+      }
+      this.chennaiFlowField = buildChennaiFlowField({
+        minX,
+        minZ,
+        maxX,
+        maxZ,
+        wuPerMeter: wuPerM,
+        originMeters: CHENNAI_ORIGIN_METERS,
+        footpaths: footpathsRaw ? decodeFootpathsLayer(footpathsRaw) : [],
+        water: waterRaw ? decodeWaterLayer(waterRaw) : [],
+        rail: railRaw ? decodeRailLayer(railRaw).tracks : [],
+        wardPopulation: popRes as WardPopulationData | null,
+      });
+      this.chennaiGeoLoaded = true;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public getChennaiGeoStatus(): {
+    loaded: boolean;
+    macroMode: boolean;
+    osmTrafficEdges: number;
+    osmRailStations: number;
+    osmLevelCrossings: number;
+    flowCells: number;
+  } {
+    return {
+      loaded: this.chennaiGeoLoaded,
+      macroMode: this.renderer.getChennaiMacroMode?.() ?? false,
+      osmTrafficEdges: this.osmTrafficGraph ? this.osmTrafficGraph.edges.length : 0,
+      osmRailStations: this.osmRailNetwork ? this.osmRailNetwork.stations.length : 0,
+      osmLevelCrossings: this.osmRailNetwork ? this.osmRailNetwork.levelCrossings.length : 0,
+      flowCells: this.chennaiFlowField ? this.chennaiFlowField.cells.length : 0,
+    };
+  }
+
+  public ensureChennaiMacroLoaded(): Promise<boolean> {
+    return this.renderer.ensureChennaiMacroLoaded?.() ?? Promise.resolve(false);
+  }
+
+  public setChennaiMacroMode(enabled: boolean): void {
+    this.renderer.setChennaiMacroMode?.(enabled);
+    if (enabled) {
+      this.cam.x = 0;
+      this.cam.y = 0;
+      this.cam.prevX = 0;
+      this.cam.prevY = 0;
+    }
   }
 
   /**
@@ -1512,6 +1626,9 @@ export class MarinaEngine {
         socialSchedulesEnabled: simQ.socialSchedulesEnabled,
         searchZone,
         wantedLevel: this.wanted.level,
+        flowField: this.chennaiFlowField,
+        streamFocusX: this.cam.x,
+        streamFocusZ: this.cam.y,
       }
     );
     this.combat.updateBullets(dt, this.player, this.cam, this.npcs, this.bullets, combatHooks);

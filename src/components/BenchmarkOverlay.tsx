@@ -99,8 +99,6 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
       setStatusText(`SHOT ${job.tier.toUpperCase()} · ${spot.id} (${idx + 1}/${totalJobs})`);
     };
 
-    beginJob(0);
-
     const tick = (now: number) => {
       if (cancelRef.current) {
         rafIdRef.current = null;
@@ -203,7 +201,21 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
       rafIdRef.current = requestAnimationFrame(tick);
     };
 
-    rafIdRef.current = requestAnimationFrame(tick);
+    const start = () => {
+      if (cancelRef.current) {
+        runningRef.current = false;
+        setRunning(false);
+        return;
+      }
+      beginJob(0);
+      rafIdRef.current = requestAnimationFrame(tick);
+    };
+    if (SCREENSHOT_SPOTS.some((s) => s.mode === 'macro')) {
+      setStatusText('Loading Greater Chennai geodata...');
+      void engine.ensureChennaiMacroLoaded().finally(start);
+    } else {
+      start();
+    }
   }, [config, engine, isSoftwareGl]);
 
   const runSuite = useCallback(() => {
@@ -249,8 +261,6 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
       prevTs = performance.now();
       setStatusText(`${job.tier.toUpperCase()} · ${spec.label} (${idx + 1}/${totalJobs})`);
     };
-
-    beginJob(0);
 
     const tick = (now: number) => {
       if (cancelRef.current) {
@@ -343,7 +353,21 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
       rafIdRef.current = requestAnimationFrame(tick);
     };
 
-    rafIdRef.current = requestAnimationFrame(tick);
+    const start = () => {
+      if (cancelRef.current) {
+        runningRef.current = false;
+        setRunning(false);
+        return;
+      }
+      beginJob(0);
+      rafIdRef.current = requestAnimationFrame(tick);
+    };
+    if (config.scenarios.some((id) => getBenchmarkScenario(id).mode === 'macro')) {
+      setStatusText('Loading Greater Chennai geodata...');
+      void engine.ensureChennaiMacroLoaded().finally(start);
+    } else {
+      start();
+    }
   }, [config, engine, isSoftwareGl, runScreenshotSuite]);
 
   useEffect(() => {

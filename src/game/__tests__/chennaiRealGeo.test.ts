@@ -23,10 +23,13 @@ import { computeOsmLevelCrossings, evaluateRailLodTier, summarizeOsmRailRoutes }
 import { classifyOsmHighway, filterProceduralInfillWithoutOsmOverlap } from '../world/cityGenerator';
 import { WorldQuadtree, classifyQuadtreeDistanceTier } from '../world/quadtreeStreaming';
 import {
+  CHENNAI_CENTROID_LAT,
+  CHENNAI_CENTROID_LON,
   DEFAULT_WORLD_SCALE,
   FLOATING_ORIGIN_CLAMP_WU,
   FLOATING_ORIGIN_REBASE_WU,
   REAL_CHENNAI_POIS,
+  chennaiLatLonToMacroWorld,
   chennaiMetersToLatLon,
   createFloatingOriginState,
   latLonToChennaiMeters,
@@ -102,12 +105,30 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(CHENNAI_PERF_BUDGETS.maxVramMb).toBe(1_536);
 
     expect(getBenchmarkScenario('full_city_overview').targetNpcs).toBeGreaterThanOrEqual(500);
+    expect(getBenchmarkScenario('full_city_overview').mode).toBe('macro');
     expect(getBenchmarkScenario('george_town_dense').targetNpcs).toBeGreaterThanOrEqual(1000);
+    expect(getBenchmarkScenario('george_town_dense').mode).toBe('macro');
 
-    const spotIds = new Set(SCREENSHOT_SPOTS.map((s) => s.id));
-    for (const req of ['marina_beach_real', 'kapaleeshwarar', 'egmore', 'guindy', 'OMR_corridor']) {
-      expect(spotIds.has(req as never)).toBe(true);
+    const spotMap = new Map(SCREENSHOT_SPOTS.map((s) => [s.id, s]));
+    const expectedRealCoords: Array<[string, { lat: number; lon: number }]> = [
+      ['marina_beach_real', REAL_CHENNAI_POIS.marinaBeach],
+      ['kapaleeshwarar', REAL_CHENNAI_POIS.kapaleeshwarar],
+      ['egmore', REAL_CHENNAI_POIS.egmoreStation],
+      ['guindy', REAL_CHENNAI_POIS.guindy],
+      ['OMR_corridor', REAL_CHENNAI_POIS.omrCorridor],
+    ];
+    for (const [id, poi] of expectedRealCoords) {
+      const spot = spotMap.get(id as never);
+      expect(spot).toBeDefined();
+      expect(spot?.mode).toBe('macro');
+      const expected = chennaiLatLonToMacroWorld(poi.lat, poi.lon);
+      expect(spot!.focusX).toBeCloseTo(expected.x, 2);
+      expect(spot!.focusY).toBeCloseTo(expected.z, 2);
+      expect(spot!.pose.targetX).toBeCloseTo(expected.x, 2);
+      expect(spot!.pose.targetZ).toBeCloseTo(expected.z, 2);
     }
+    expect(CHENNAI_CENTROID_LAT).toBeCloseTo(13.062105, 5);
+    expect(CHENNAI_CENTROID_LON).toBeCloseTo(80.230681, 5);
 
     // Attribution & LICENSES.md must exist
     expect(fs.existsSync(path.join(process.cwd(), 'LICENSES.md'))).toBe(true);

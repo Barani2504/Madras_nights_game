@@ -130,6 +130,32 @@ export const REAL_CHENNAI_POIS = {
   georgeTown: { lat: 13.0955, lon: 80.2835, name: 'George Town' },
 } as const;
 
+/** Verified Greater Chennai Corporation boundary polygon centroid (OSM relation/1766358). */
+export const CHENNAI_CENTROID_LAT = 13.062105;
+export const CHENNAI_CENTROID_LON = 80.230681;
+export const CHENNAI_ORIGIN_METERS = latLonToChennaiMeters(
+  CHENNAI_CENTROID_LAT,
+  CHENNAI_CENTROID_LON
+);
+
+/** Converts real lat/lon into Greater Chennai macro world units anchored at the GCC centroid. */
+export function chennaiLatLonToMacroWorld(
+  lat: number,
+  lon: number,
+  wuPerMeter = 1.35
+): { x: number; z: number } {
+  return latLonToWorld(lat, lon, wuPerMeter, CHENNAI_ORIGIN_METERS);
+}
+
+/** Returns true when `(x, z)` remains inside the ±50,000 wu floating-origin envelope. */
+export function isWithinFloatingOriginBounds(
+  x: number,
+  z: number,
+  limitWu = FLOATING_ORIGIN_CLAMP_WU
+): boolean {
+  return Math.abs(x) <= limitWu && Math.abs(z) <= limitWu;
+}
+
 export const DEFAULT_WORLD_SCALE: WorldScale = {
   macroWuPerMeter: 1.35,
   coreWuPerMeter: WU_PER_METER,

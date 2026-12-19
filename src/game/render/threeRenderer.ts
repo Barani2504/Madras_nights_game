@@ -82,6 +82,10 @@ import {
   type CustomWorldController,
 } from './customWorldBuilder';
 import {
+  type ChennaiMacroLayerController,
+  loadChennaiMacroLayer,
+} from './chennaiGeoRenderer';
+import {
   ALL_CUSTOM_BUILDING_ASSET_IDS,
   resolveBuildingCustomAssignment,
 } from '../world/madrasCustomWorld';
@@ -332,6 +336,12 @@ export class ThreeRenderer implements Renderer {
   private lastSkyTargetExposure = 0.94;
   private madrasCity: MadrasCityAdditions | null = null;
   private customWorld: CustomWorldController | null = null;
+  private chennaiMacro: ChennaiMacroLayerController | null = null;
+  private chennaiMacroLoadPromise: Promise<boolean> | null = null;
+  private chennaiMacroMode = false;
+  private lastSceneDrawCalls = 0;
+  private lastSceneTriangles = 0;
+  private readonly coreStaticChildren: THREE.Object3D[] = [];
   private landmarkDomeGroup: THREE.Group | null = null;
   private readonly coreBuildingUpgradeSlots: Array<{
     b: BuildingRect;
@@ -561,7 +571,11 @@ export class ThreeRenderer implements Renderer {
     this.nightLights.setEnabled(this.activeQuality.nightCityLightsEnabled);
 
     // Build detailed static 3D coastal city & Stage 5 lazy 3D interiors
+    const beforeStaticIdx = this.scene.children.length;
     this.buildStaticCity();
+    for (let i = beforeStaticIdx; i < this.scene.children.length; i++) {
+      this.coreStaticChildren.push(this.scene.children[i]);
+    }
     this.interiors = new Interior3DManager(this.scene);
 
     // Dedicated Player Rig (Kai — seamlessly upgrades to GLB if char_kai is preloaded)
@@ -719,6 +733,15 @@ export class ThreeRenderer implements Renderer {
     });
     this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, 0.5);
 
+    // Load real Greater Chennai Corporation geodata (public/geo/*.bin) asynchronously without blocking core boot
+    this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();
+    if (
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('map') === 'chennai'
+    ) {
+      this.setChennaiMacroMode(true);
+    }
+
     // Bind CSM uniforms non-destructively to all lit PBR/Lambert materials built so far
     this.csmRig.setupObjectMaterials(this.scene);
 
@@ -803,6 +826,9 @@ export class ThreeRenderer implements Renderer {
             renderer.setRenderTarget(rt);
             renderer.clear();
             renderer.render(this.owner.scene, this.owner.camera);
+            // Snapshot real scene pass stats before fullscreen post-FX blit resets renderer.info.render
+            this.owner.lastSceneDrawCalls = renderer.info.render.calls;
+            this.owner.lastSceneTriangles = renderer.info.render.triangles;
             this.owner.lastSceneDepthTex = dTex;
             blitMat.uniforms.tDiffuse.value = rt.texture;
             renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
@@ -1075,8 +1101,8 @@ export class ThreeRenderer implements Renderer {
     return {
       fps: Math.round(1000 / Math.max(1, this.smoothFrameMs)),
       frameMs: Math.round(this.smoothFrameMs * 10) / 10,
-      drawCalls: info.render.calls,
-      triangles: info.render.triangles,
+      drawCalls: this.lastSceneDrawCalls > 0 ? this.lastSceneDrawCalls : info.render.calls,
+      triangles: this.lastSceneTriangles > 0 ? this.lastSceneTriangles : info.render.triangles,
       geometries: info.memory.geometries,
       textures: info.memory.textures,
       activeLights: this.lastActiveLightCount,
@@ -1110,7 +1136,15 @@ export class ThreeRenderer implements Renderer {
       colorTempK: this.lastSolar?.colorTempK ?? 5800,
       worldXMeters: Math.round(worldToMeters(this.lastPlayerX)),
       worldZMeters: Math.round(worldToMeters(this.lastPlayerZ)),
-      worldStreamInfo: `${this.chunkStreamer.loadedChunkCount}/${this.chunkStreamer.totalChunkCount} ch (${this.chunkStreamer.hlodChunkCount} HLOD) · ${getGroundHeightMeters(this.lastPlayerX, this.lastPlayerZ).toFixed(1)}m`,
+      worldStreamInfo: (() => {
+        const q = this.chunkStreamer.quadtreeStats;
+        const qtLabel = `Q[${q.tier0}/${q.tier1}/${q.tier2}/${q.tier3}]`;
+        if (this.chennaiMacroMode && this.chennaiMacro) {
+          const t = this.chennaiMacro.getTelemetry();
+          return `GCC 443.9km² · ${t.roadCount} rd · ${t.buildingCount} bld · Q[${t.tier0}/${t.tier1}/${t.tier2}/${t.tier3}] · FO#${t.rebaseCount}`;
+        }
+        return `${this.chunkStreamer.loadedChunkCount}/${this.chunkStreamer.totalChunkCount} ch (${this.chunkStreamer.hlodChunkCount} HLOD) ${qtLabel} · ${getGroundHeightMeters(this.lastPlayerX, this.lastPlayerZ).toFixed(1)}m`;
+      })(),
       modelPipelineInfo: (() => {
         const p = this.modelRegistry.getPipelineStats();
         const c = this.entityLodCounters;
@@ -1601,7 +1635,8 @@ export class ThreeRenderer implements Renderer {
       this.postFx?.resize(this.viewW, this.viewH, pr);
     }
     if (this.madrasCity) {
-      this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
+      this.madrasCity.farHorizonGroup.visible =
+        this.activeQuality.farHorizonEnabled && !this.chennaiMacroMode;
     }
     this.textureBudget.setBudgetMb(this.activeQuality.textureMemoryBudgetMb);
     this.atmosphereFx.setConfig({
@@ -2597,7 +2632,12 @@ export class ThreeRenderer implements Renderer {
     );
     this.updateAtmosphereAndLights(state, t, dt);
     this.textureBudget.advanceFrame();
-    this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, env.nightLightStrength);
+    if (this.chennaiMacroMode) {
+      this.chennaiMacro?.updateFocus(this.lastFocusX, this.lastFocusZ);
+    } else {
+      this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, env.nightLightStrength);
+      this.chennaiMacro?.updateFocus(this.lastFocusX, this.lastFocusZ);
+    }
 
     // When 100+ NightCityLightSystem is active it renders wet-road decals for all lamps/neons;
     // keep the static lampPoolMat active on Low / Software-GL where nightCityLights is disabled.
@@ -3663,6 +3703,8 @@ export class ThreeRenderer implements Renderer {
       }
     }
     this.renderer.render(this.scene, this.camera);
+    this.lastSceneDrawCalls = this.renderer.info.render.calls;
+    this.lastSceneTriangles = this.renderer.info.render.triangles;
   }
 
   private updateAtmosphereAndLights(state: RenderWorldState, alpha: number, dt: number): void {
@@ -3698,9 +3740,10 @@ export class ThreeRenderer implements Renderer {
     this.fog.color.setHex(skyState.fogColorHex);
     const humidity = env.fogHumidity ?? (env.weather === 'heavy_monsoon' ? 0.94 : env.weather === 'drizzle' ? 0.62 : 0.28);
     const dayClarity = skyState.solar.daylight;
-    this.fog.density =
+    const baseFogDensity =
       (0.00016 + (1 - dayClarity) * 0.00016) +
       humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
+    this.fog.density = this.chennaiMacroMode ? baseFogDensity * 0.045 : baseFogDensity;
 
     // Analytical Eye Adaptation (zero synchronous readRenderTargetPixels GPU stall)
     this.lastSkyTargetExposure = skyState.exposure;
@@ -3720,8 +3763,8 @@ export class ThreeRenderer implements Renderer {
       state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
         ? lerp(state.cam.prevY, state.cam.y, alpha)
         : lerp(state.player.prevY, state.player.y, alpha);
-    this.lastFocusX = focusX;
-    this.lastFocusZ = focusZ;
+    this.lastFocusX = this.chennaiMacroMode && !state.benchmarkPose && Math.abs(focusX) > 10_000 ? 0 : focusX;
+    this.lastFocusZ = this.chennaiMacroMode && !state.benchmarkPose && Math.abs(focusZ) > 10_000 ? 0 : focusZ;
 
     // Stage 4: Rolling cumulus/monsoon cloud-shadow sun modulation (Med/High/Ultra only)
     const cloudShadow =
@@ -3834,17 +3877,49 @@ export class ThreeRenderer implements Renderer {
 
     if (state.benchmarkPose) {
       const bp = state.benchmarkPose;
+      const foX = this.chennaiMacroMode && this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
+      const foZ = this.chennaiMacroMode && this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
+      const eyeX = bp.eyeX - foX;
+      const eyeZ = bp.eyeZ - foZ;
+      const tgtX = bp.targetX - foX;
+      const tgtZ = bp.targetZ - foZ;
       updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
       this.camera.up.set(0, 1, 0);
-      this.camera.position.set(bp.eyeX, bp.eyeY, bp.eyeZ);
-      this.currentEye.set(bp.eyeX, bp.eyeY, bp.eyeZ);
-      this.currentTarget.set(bp.targetX, bp.targetY, bp.targetZ);
-      resetCameraSpring3D(this.eyeSpring, bp.eyeX, bp.eyeY, bp.eyeZ);
-      resetCameraSpring3D(this.targetSpring, bp.targetX, bp.targetY, bp.targetZ);
+      this.camera.position.set(eyeX, bp.eyeY, eyeZ);
+      this.currentEye.set(eyeX, bp.eyeY, eyeZ);
+      this.currentTarget.set(tgtX, bp.targetY, tgtZ);
+      resetCameraSpring3D(this.eyeSpring, eyeX, bp.eyeY, eyeZ);
+      resetCameraSpring3D(this.targetSpring, tgtX, bp.targetY, tgtZ);
       if (Math.abs(this.camera.fov - bp.fov) > 0.01) {
         this.camera.fov = bp.fov;
         this.camera.updateProjectionMatrix();
       }
+      this.camera.lookAt(this.currentTarget);
+      this.cameraInitialized = true;
+      this.prevMode = state.mode;
+      return;
+    }
+
+    if (this.chennaiMacroMode && !state.benchmarkPose) {
+      const foX = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
+      const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
+      // Anchor free-roam macro orbit over Chennai's centroid (0,0) instead of legacy core coords
+      const centerX = Math.abs(this.lastFocusX) > 10_000 ? 0 : this.lastFocusX;
+      const centerZ = Math.abs(this.lastFocusZ) > 10_000 ? 0 : this.lastFocusZ;
+      const angle = state.worldTime * 0.045 + this.userOrbitOffset;
+      const radius = 5800;
+      const eyeX = centerX - foX + Math.cos(angle) * radius;
+      const eyeY = Math.max(1200, 3200 + this.userPitchOffset * 1800);
+      const eyeZ = centerZ - foZ + Math.sin(angle) * radius;
+      const tgtX = centerX - foX;
+      const tgtZ = centerZ - foZ;
+      updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
+      this.camera.up.set(0, 1, 0);
+      this.camera.position.set(eyeX, eyeY, eyeZ);
+      this.currentEye.set(eyeX, eyeY, eyeZ);
+      this.currentTarget.set(tgtX, 24, tgtZ);
+      this.camera.fov = 60;
+      this.camera.updateProjectionMatrix();
       this.camera.lookAt(this.currentTarget);
       this.cameraInitialized = true;
       this.prevMode = state.mode;
@@ -4340,6 +4415,61 @@ export class ThreeRenderer implements Renderer {
     (this.rainLines.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 
+  private async initChennaiMacroLayer(): Promise<boolean> {
+    if (this.disposed || typeof fetch !== 'function') return false;
+    try {
+      const ctrl = await loadChennaiMacroLayer(this.scene, './geo');
+      if (!ctrl || this.disposed) {
+        ctrl?.dispose();
+        return false;
+      }
+      this.chennaiMacro = ctrl;
+      ctrl.setMacroMode(this.chennaiMacroMode);
+      if (this.chennaiMacroMode) {
+        ctrl.updateFocus(this.lastFocusX, this.lastFocusZ);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public ensureChennaiMacroLoaded(): Promise<boolean> {
+    return this.chennaiMacroLoadPromise ?? Promise.resolve(false);
+  }
+
+  public getChennaiMacroMode(): boolean {
+    return this.chennaiMacroMode;
+  }
+
+  public setChennaiMacroMode(enabled: boolean): void {
+    this.chennaiMacroMode = enabled;
+    for (let i = 0; i < this.coreStaticChildren.length; i++) {
+      this.coreStaticChildren[i].visible = !enabled;
+    }
+    this.chunkStreamer.setVisible(!enabled);
+    this.decals.group.visible = !enabled;
+    if (this.customWorld) {
+      this.customWorld.rootGroup.visible = !enabled;
+    }
+    if (this.madrasCity) {
+      this.madrasCity.farHorizonGroup.visible =
+        enabled ? false : this.activeQuality.farHorizonEnabled;
+    }
+    this.skyAtmosphere.group.scale.setScalar(enabled ? 12 : 1);
+    this.chennaiMacro?.setMacroMode(enabled);
+    this.camera.near = enabled ? 12.0 : 2.0;
+    this.camera.far = enabled ? 140_000 : 5_200;
+    this.camera.updateProjectionMatrix();
+    if (enabled) {
+      this.lastFocusX = 0;
+      this.lastFocusZ = 0;
+      if (this.chennaiMacro) {
+        this.chennaiMacro.updateFocus(0, 0);
+      }
+    }
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -4355,6 +4485,8 @@ export class ThreeRenderer implements Renderer {
       this.nightLights.dispose(this.scene);
       this.decals.dispose();
       this.chunkStreamer.dispose();
+      this.chennaiMacro?.dispose();
+      this.chennaiMacro = null;
       this.customWorld?.dispose();
       this.customWorld = null;
       this.interiors.dispose();

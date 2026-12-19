@@ -209,9 +209,20 @@ describe('Stage 1 Artifact Fixes — Screenshot Test Harness (?bench=1&shot=1)',
     expect(shot.tiers).toEqual(['low', 'medium', 'high']);
   });
 
-  it('defines all 5 fixed screenshot spots with valid poses and reproducible PNG filenames', () => {
+  it('defines all 10 fixed screenshot spots (5 core + 5 real Chennai) with valid poses and reproducible PNG filenames', () => {
     const ids = SCREENSHOT_SPOTS.map((s) => s.id);
-    expect(ids).toEqual(['street_night', 'street_noon', 'beach', 'alley', 'car_chase']);
+    expect(ids).toEqual([
+      'street_night',
+      'street_noon',
+      'beach',
+      'alley',
+      'car_chase',
+      'marina_beach_real',
+      'kapaleeshwarar',
+      'egmore',
+      'guindy',
+      'OMR_corridor',
+    ]);
 
     for (const spot of SCREENSHOT_SPOTS) {
       expect(Number.isFinite(spot.pose.eyeX)).toBe(true);

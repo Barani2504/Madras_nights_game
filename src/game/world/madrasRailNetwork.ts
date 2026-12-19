@@ -1,4 +1,16 @@
 import type { DistrictId } from '../types';
+import {
+  decodeRailLayer,
+  decodeRoadsLayer,
+  fetchMng1Layer,
+  type OsmRailStation,
+  type OsmRailTrack,
+} from './chennaiGeoLoader';
+import {
+  computeOsmLevelCrossings,
+  type OsmLevelCrossing,
+  summarizeOsmRailRoutes,
+} from './chennaiRailAndWater';
 import { getBaseTerrainHeight, getElevatedDeckHeight } from './terrainHeight';
 
 /**
@@ -946,4 +958,34 @@ export function buildLoopTrackPlacements(loopId: RailLoopId, segmentStepWu = 392
     pts.push(sampleRailLoopAtDistance(loopId, (i + 0.5) * step));
   }
   return pts;
+}
+
+export interface OsmRailNetworkData {
+  readonly tracks: readonly OsmRailTrack[];
+  readonly stations: readonly OsmRailStation[];
+  readonly levelCrossings: readonly OsmLevelCrossing[];
+  readonly routeSummary: ReturnType<typeof summarizeOsmRailRoutes>;
+}
+
+/**
+ * Loads real OpenStreetMap Chennai railway corridors (`rail.bin`) and road intersections
+ * (`roads.bin`) to derive Beach-Tambaram, Central-Arakkonam, MRTS, and suburban routes,
+ * station dwell points, and real `rail ∩ road` level crossings (skipping elevated MRTS).
+ * Falls back cleanly to `null` if geodata binaries are unavailable offline.
+ */
+export async function loadOsmRailNetwork(baseUrl = './geo'): Promise<OsmRailNetworkData | null> {
+  const [railRaw, roadsRaw] = await Promise.all([
+    fetchMng1Layer(`${baseUrl}/rail.bin`),
+    fetchMng1Layer(`${baseUrl}/roads.bin`),
+  ]);
+  if (!railRaw) return null;
+  const { tracks, stations } = decodeRailLayer(railRaw);
+  const roads = roadsRaw ? decodeRoadsLayer(roadsRaw) : [];
+  const levelCrossings = roads.length > 0 ? computeOsmLevelCrossings(tracks, roads) : [];
+  return {
+    tracks,
+    stations,
+    levelCrossings,
+    routeSummary: summarizeOsmRailRoutes(tracks, stations),
+  };
 }
