@@ -11,12 +11,12 @@
       "url": "/models/custom/veh_porsche_992_lod0.glb",
       "lod1Url": "/models/custom/veh_porsche_992_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 246637,
+      "trianglesLod0": 17150,
       "trianglesLod1": 160709,
       "sourceTriangles": 475384,
       "decimationRatio": 0.5182,
-      "boundaryEdges": 18282,
-      "nonManifoldEdges": 45398,
+      "boundaryEdges": 14324,
+      "nonManifoldEdges": 0,
       "isClosed": false,
       "hasTangents": true,
       "dimensionsMeters": {
@@ -24,7 +24,7 @@
         "height": 1.2,
         "length": 4.52
       },
-      "sha256": "1e394ca39fd59e2aaf383fb5f8d336f00421271ea1d138fb207121f266c1b3d5",
+      "sha256": "e124ed8e2fb6ad5e8c692bf0a2b6088dde01e2466bfd243162e0917cd480d4d4",
       "available": true
     },
     "veh_alfa_stradale": {
@@ -176,12 +176,12 @@
       "url": "/models/custom/veh_police_harley_lod0.glb",
       "lod1Url": "/models/custom/veh_police_harley_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 329935,
+      "trianglesLod0": 46851,
       "trianglesLod1": 167236,
       "sourceTriangles": 658326,
       "decimationRatio": 0.5012,
-      "boundaryEdges": 11463,
-      "nonManifoldEdges": 15395,
+      "boundaryEdges": 16163,
+      "nonManifoldEdges": 0,
       "isClosed": false,
       "hasTangents": true,
       "dimensionsMeters": {
@@ -189,7 +189,7 @@
         "height": 1.408,
         "length": 2.35
       },
-      "sha256": "e8369e633a69af74ca0206fe57624d836ce4a0559493758b23f899edfa848f57",
+      "sha256": "bd0d1e1b75145d73691a51437bcabd737f00f59a39c344929df0030d7ba3d74a",
       "available": true
     },
     "veh_classic_motorbike": {
@@ -579,12 +579,12 @@
       "url": "/models/custom/env_hindu_temple_lod0.glb",
       "lod1Url": "/models/custom/env_hindu_temple_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 490829,
+      "trianglesLod0": 22751,
       "trianglesLod1": 487992,
       "sourceTriangles": 1002500,
       "decimationRatio": 0.4896,
-      "boundaryEdges": 48,
-      "nonManifoldEdges": 23289,
+      "boundaryEdges": 20389,
+      "nonManifoldEdges": 0,
       "isClosed": false,
       "hasTangents": true,
       "dimensionsMeters": {
@@ -592,7 +592,7 @@
         "height": 24.691,
         "length": 21.396
       },
-      "sha256": "1859c4040716912f6be580cb56b8b6e21c074cf6a4db4b1c63f8595e025c1c18",
+      "sha256": "48b102d16f2cde0728dd0b37bf4f11b8af9fca1bfa945f0e97bc6b74bfc2a0dd",
       "available": true
     },
     "env_old_residential": {
