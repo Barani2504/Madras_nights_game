@@ -34,7 +34,7 @@
       "url": "/models/custom/veh_alfa_stradale_lod0.glb",
       "lod1Url": "/models/custom/veh_alfa_stradale_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 268723,
+      "trianglesLod0": 268165,
       "trianglesLod1": 161099,
       "sourceTriangles": 412692,
       "decimationRatio": 0.6511,
@@ -44,10 +44,10 @@
       "hasTangents": true,
       "dimensionsMeters": {
         "width": 1.766,
-        "height": 1.059,
+        "height": 0.944,
         "length": 4.1
       },
-      "sha256": "95a622a9591dbad7a6a9f6feff3fafd3b955afd829f6294783e0eed2e740410b",
+      "sha256": "4982aac6afbcbd0e0dac4d0e482899e9002da5fdad53b154f94fb3830b2b4b7f",
       "available": true
     },
     "veh_police_cruiser": {
