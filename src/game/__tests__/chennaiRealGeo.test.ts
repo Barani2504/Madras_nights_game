@@ -323,5 +323,28 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(pauseSrc).toContain('RealChennaiMap');
     expect(radarSrc).toContain('drawRealChennaiVectorLayer');
   });
+
+  it('uses Real Chennai exclusively in game UI with custom GLB pools and tagged Three.js stand-in slots', async () => {
+    const custom = await import('../render/chennaiCustomModels');
+    expect(custom.MISSING_CHENNAI_MODEL_SLOTS.length).toBeGreaterThanOrEqual(8);
+    expect(custom.CHENNAI_BUILDING_GLB_POOL.length).toBeGreaterThanOrEqual(15);
+    expect(custom.CHENNAI_LANDMARK_GLB_MAP.kapaleeshwarar).toBe('env_hindu_temple');
+    expect(custom.CHENNAI_LANDMARK_GLB_MAP.egmore).toBe('env_dao_train_station');
+    expect(custom.MAJOR_STATION_HUB_KEYWORDS.length).toBeGreaterThanOrEqual(10);
+
+    const appSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const titleSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'TitleScreen.tsx'), 'utf8');
+    const hudSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'GameHud.tsx'), 'utf8');
+    const rendererSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'render', 'threeRenderer.ts'), 'utf8');
+
+    expect(appSrc).not.toContain('Street Mode');
+    expect(appSrc).not.toContain('setChennaiMacroMode(false)');
+    expect(titleSrc).not.toContain('onOpenRealChennai');
+    expect(titleSrc).not.toContain('Madras 1987');
+    expect(hudSrc).not.toContain('Switch to Street Mode');
+    expect(rendererSrc).toContain('private chennaiMacroMode = true;');
+    expect(rendererSrc).toContain('loadChennaiMacroLayer(this.scene, \'./geo\', this.modelRegistry)');
+    expect(rendererSrc).toContain('this.chennaiMacro?.onAssetLoaded(assetId)');
+  });
 });
 

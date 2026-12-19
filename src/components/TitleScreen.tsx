@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Compass, Globe, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { Compass, HardDrive, Play, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallModal';
 import { t } from '../game/i18n';
 import {
@@ -23,7 +23,6 @@ interface TitleScreenProps {
   onLoadSlot: (slotId: SaveSlotId) => void;
   onDeleteSlot: (slotId: SaveSlotId) => void;
   onFreeRoam: () => void;
-  onOpenRealChennai?: () => void;
   onToggleMute: () => void;
 }
 
@@ -55,7 +54,6 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onLoadSlot,
   onDeleteSlot,
   onFreeRoam,
-  onOpenRealChennai,
   onToggleMute,
 }) => {
   const [showSlots, setShowSlots] = useState(false);
@@ -88,7 +86,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <div className="flex items-center gap-3 text-xs tracking-[0.24em] text-slate-300/80 uppercase font-medium">
           <span>{t(locale, 'title.eyebrow')}</span>
           <span aria-hidden="true" className="text-slate-500">·</span>
-          <span className="text-amber-300/90">Madras 1987</span>
+          <span className="text-amber-300/90">Chennai City · 444 km²</span>
         </div>
         <button
           type="button"
@@ -148,22 +146,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <button
             type="button"
             onClick={onFreeRoam}
-            className="flex items-center gap-2 px-5 py-3.5 rounded-md bg-[#0c131f]/88 hover:bg-[#162235] border border-white/15 text-white font-display text-base uppercase tracking-[0.08em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center gap-2 px-5 py-3.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/32 border border-cyan-400/50 text-cyan-200 font-display text-base uppercase tracking-[0.08em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Compass className="w-4 h-4 text-cyan-300" />
-            <span>{t(locale, 'title.freeRoam')}</span>
+            <span>Explore Chennai</span>
           </button>
-
-          {onOpenRealChennai && (
-            <button
-              type="button"
-              onClick={onOpenRealChennai}
-              className="flex items-center gap-2 px-5 py-3.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/32 border border-cyan-400/50 text-cyan-200 font-display text-base uppercase tracking-[0.08em] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Globe className="w-4 h-4 text-cyan-300" />
-              <span>Real Chennai</span>
-            </button>
-          )}
 
           <button
             type="button"

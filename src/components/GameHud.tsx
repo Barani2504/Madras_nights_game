@@ -36,6 +36,9 @@ interface GameHudProps {
   onSelectWeapon: (w: WeaponId) => void;
   onWeaponWheelToggle?: (open: boolean) => void;
   realChennaiActive?: boolean;
+  chennaiOverview?: boolean;
+  focusMacroX?: number;
+  focusMacroZ?: number;
   onToggleRealChennai?: () => void;
 }
 
@@ -50,7 +53,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   onToggleMute,
   onSelectWeapon,
   onWeaponWheelToggle,
-  realChennaiActive = false,
+  realChennaiActive = true,
+  chennaiOverview = false,
+  focusMacroX,
+  focusMacroZ,
   onToggleRealChennai,
 }) => {
   const locale = settings?.locale ?? 'en';
@@ -395,9 +401,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <button
                   type="button"
                   onClick={onToggleRealChennai}
-                  title={realChennaiActive ? 'Switch to Street Mode' : 'Switch to Real Chennai (444 km²)'}
+                  title={chennaiOverview ? 'Street Cam (Chennai)' : 'City Overview (444 km²)'}
                   className={`p-2 rounded-md transition-colors cursor-pointer ${
-                    realChennaiActive
+                    chennaiOverview
                       ? 'bg-cyan-500/30 text-cyan-200 border border-cyan-400/50'
                       : 'hover:bg-white/10 text-cyan-300'
                   }`}
@@ -625,7 +631,14 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* BOTTOM ROW: Rotating GTA Radar (left) + Objective & Subtitles (center) + Modern Speedo / Status (right) */}
       <div className="flex items-end justify-between gap-4">
-        <Radar hud={hud} palette={palette} realChennaiActive={realChennaiActive} />
+        <Radar
+          hud={hud}
+          palette={palette}
+          realChennaiActive={realChennaiActive}
+          chennaiOverview={chennaiOverview}
+          focusMacroX={focusMacroX}
+          focusMacroZ={focusMacroZ}
+        />
 
         {/* Bottom-Centre Live Subtitles + Mission Prompt + Objective */}
         <div className="flex-1 flex flex-col items-center gap-2 max-w-2xl mx-auto mb-1">

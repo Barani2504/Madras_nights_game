@@ -31,6 +31,22 @@ import {
 import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';
 import { createMacroMaterialPalette } from './macroMaterials';
 import { buildMacroWaterMaterial } from './waterMonsoon';
+import type { ModelRegistry } from './modelRegistry';
+import {
+  CHENNAI_BUILDING_GLB_POOL,
+  CHENNAI_LANDMARK_GLB_MAP,
+  MAJOR_STATION_HUB_KEYWORDS,
+  MISSING_CHENNAI_MODEL_SLOTS,
+  buildBroadleafTreeGeos,
+  buildCoconutPalmGeos,
+  buildItGlassTowerFallback,
+  buildMarinaLighthouseFallback,
+  buildStationCanopyParts,
+  buildStreetLampGeometrySet,
+  buildTempleTankFallback,
+  deterministicSeed,
+  instantiateGroundedGlb,
+} from './chennaiCustomModels';
 
 /**
  * chennaiGeoRenderer.ts — Realistic Offline Greater Chennai 3D City Renderer
@@ -60,6 +76,8 @@ export interface ChennaiMacroTelemetry {
   parkCount: number;
   treeCount: number;
   crosswalkCount: number;
+  missingModelSlots: number;
+  customGlbCount: number;
 }
 
 export interface ChennaiMacroLayerController {
@@ -68,6 +86,7 @@ export interface ChennaiMacroLayerController {
   readonly quadtree: WorldQuadtree;
   readonly meta: ChennaiGeoMeta;
   setMacroMode: (enabled: boolean) => void;
+  onAssetLoaded: (assetId: string) => void;
   getTelemetry: () => ChennaiMacroTelemetry;
   updateFocus: (focusX: number, focusZ: number) => void;
   updateAnimation: (worldTime: number, nightLightStrength: number) => void;
@@ -350,7 +369,8 @@ function buildLandmarkModel(
  */
 export async function loadChennaiMacroLayer(
   scene: THREE.Scene,
-  baseUrl = './geo'
+  baseUrl = './geo',
+  modelRegistry?: ModelRegistry | null
 ): Promise<ChennaiMacroLayerController | null> {
   const meta = await fetchChennaiGeoMeta(baseUrl);
   if (!meta) return null;
@@ -708,34 +728,44 @@ export async function loadChennaiMacroLayer(
       rootGroup.add(cwInst, signalInst);
     }
 
-    // Arterial sodium-vapor street lamps (1 instanced draw call)
+    // Arterial sodium-vapor street lamps (composite pole + glowing head, 2 instanced draw calls)
     const lampCount = Math.min(480, byClass.arterial.length);
     if (lampCount > 0) {
-      const lGeo = trackGeo(new THREE.CylinderGeometry(1.1, 1.5, 24, 6));
-      const lMat = trackMat(
+      const { poleGeo, headGeo } = buildStreetLampGeometrySet(trackGeo);
+      const poleMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x4b5563, roughness: 0.42, metalness: 0.72 })
+      );
+      const headMat = trackMat(
         new THREE.MeshStandardMaterial({
-          color: 0x6b7280,
+          color: 0xfff3c4,
           emissive: 0xffb347,
-          emissiveIntensity: 0.35,
-          roughness: 0.4,
-          metalness: 0.6,
+          emissiveIntensity: 0.55,
+          roughness: 0.25,
+          metalness: 0.2,
         })
       );
-      streetLampInst = new THREE.InstancedMesh(lGeo, lMat, lampCount);
+      const lampPoleInst = new THREE.InstancedMesh(poleGeo, poleMat, lampCount);
+      streetLampInst = new THREE.InstancedMesh(headGeo, headMat, lampCount);
       const dummy = new THREE.Object3D();
       for (let i = 0; i < lampCount; i++) {
         const rd = byClass.arterial[Math.floor((i * byClass.arterial.length) / lampCount)];
         const x = rd.points[0];
         const z = rd.points[1];
-        dummy.position.set(x + 18, 12, z + 18);
+        dummy.position.set(x + 18, 14, z + 18);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
+        lampPoleInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(x + 16.2, 28, z + 18);
+        dummy.updateMatrix();
         streetLampInst.setMatrixAt(i, dummy.matrix);
       }
+      lampPoleInst.instanceMatrix.needsUpdate = true;
+      lampPoleInst.computeBoundingSphere();
       streetLampInst.instanceMatrix.needsUpdate = true;
       streetLampInst.computeBoundingSphere();
-      rootGroup.add(streetLampInst);
+      rootGroup.add(lampPoleInst, streetLampInst);
     }
 
     // Populate lightweight arterial traffic pulses
@@ -824,45 +854,246 @@ export async function loadChennaiMacroLayer(
     }
 
     if (stations.length > 0) {
-      const stGeo = trackGeo(new THREE.BoxGeometry(34, 16, 68));
-      const stMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xe6edf5,
-          emissive: 0x38bdf8,
-          emissiveIntensity: 0.35,
-          roughness: 0.4,
-          metalness: 0.3,
-        })
-      );
-      const stInst = new THREE.InstancedMesh(stGeo, stMat, stations.length);
+      const parts = buildStationCanopyParts(trackGeo, trackMat);
+      const platInst = new THREE.InstancedMesh(parts.platformGeo, parts.platformMat, stations.length);
+      const roofInst = new THREE.InstancedMesh(parts.roofGeo, parts.roofMat, stations.length);
+      const signInst = new THREE.InstancedMesh(parts.signGeo, parts.signMat, stations.length);
       const dummy = new THREE.Object3D();
       for (let i = 0; i < stations.length; i++) {
         const st = stations[i];
-        dummy.position.set(st.x, st.route === 'mrts' ? 14 * wuPerM + 8 : 8, st.z);
+        const baseY = st.route === 'mrts' ? 14 * wuPerM : 0;
+        dummy.position.set(st.x, baseY + 3, st.z);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        stInst.setMatrixAt(i, dummy.matrix);
+        platInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(st.x, baseY + 18, st.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        roofInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(st.x, baseY + 22, st.z + 36);
+        dummy.updateMatrix();
+        signInst.setMatrixAt(i, dummy.matrix);
       }
-      stInst.instanceMatrix.needsUpdate = true;
-      stInst.computeBoundingSphere();
-      rootGroup.add(stInst);
+      platInst.instanceMatrix.needsUpdate = true;
+      platInst.computeBoundingSphere();
+      roofInst.instanceMatrix.needsUpdate = true;
+      roofInst.computeBoundingSphere();
+      signInst.instanceMatrix.needsUpdate = true;
+      signInst.computeBoundingSphere();
+      rootGroup.add(platInst, roofInst, signInst);
     }
   }
 
-  // 5. Landmark placement descriptors (clear OSM buildings inside courtyardRadius)
+  // Keep references to decoded rail tracks & stations for custom GLB trains and station hubs
+  const decodedRail = railRaw ? decodeRailLayer(railRaw) : { tracks: [], stations: [] };
+  const customModelsGroup = new THREE.Group();
+  customModelsGroup.name = 'chennai_custom_glb_instances';
+  rootGroup.add(customModelsGroup);
+
+  const placedLandmarkGlbs = new Set<string>();
+  const placedStationGlbs = new Set<number>();
+  const placedClusterGlbs = new Set<number>();
+  let customGlbCount = 0;
+
+  interface LiveChennaiTrain {
+    points: Float32Array;
+    pointCount: number;
+    speedWuPerSec: number;
+    dir: 1 | -1;
+    phaseOffset: number;
+    elevY: number;
+    mesh: THREE.Group;
+    assetId: string;
+  }
+  const liveTrains: LiveChennaiTrain[] = [];
+
+  // 5. Landmark placement descriptors (composite Three.js fallbacks upgraded cleanly when custom GLBs arrive)
   const landmarks = extractRealLandmarkMatches(meta);
   const beaconMeshes: THREE.Mesh[] = [];
+  const landmarkAnchorGroups = new Map<string, { holder: THREE.Group; fallback: THREE.Group; scale: number; courtyard: number; x: number; z: number; yaw: number }>();
+
   for (let i = 0; i < landmarks.length; i++) {
     const lm = landmarks[i];
-    const { group, beaconMesh } = buildLandmarkModel(lm.key, trackGeo, trackMat);
     const groundY = Math.max(0, getMacroGroundHeight(lm.x, lm.z));
-    group.position.set(lm.x, groundY, lm.z);
-    group.rotation.y = lm.yawRad;
-    group.scale.setScalar(lm.scale);
-    rootGroup.add(group);
-    if (beaconMesh) beaconMeshes.push(beaconMesh);
+    const holder = new THREE.Group();
+    holder.name = `chennai_landmark_holder_${lm.key}`;
+    holder.position.set(lm.x, groundY, lm.z);
+    holder.rotation.y = lm.yawRad;
+
+    let fallback: THREE.Group;
+    if (lm.key === 'marina_beach_real') {
+      const built = buildMarinaLighthouseFallback(trackGeo, trackMat);
+      fallback = built.group;
+      beaconMeshes.push(built.beaconMesh);
+      holder.add(fallback);
+    } else if (lm.key === 'kapaleeshwarar') {
+      const built = buildLandmarkModel(lm.key, trackGeo, trackMat);
+      fallback = built.group;
+      const tank = buildTempleTankFallback(trackGeo, trackMat);
+      tank.position.set(-155, 0, 0);
+      holder.add(fallback, tank);
+    } else if (lm.key === 'omr_corridor') {
+      fallback = buildItGlassTowerFallback(trackGeo, trackMat, 0x38bdf8, 280);
+      const t2 = buildItGlassTowerFallback(trackGeo, trackMat, 0x2dd4bf, 210);
+      t2.position.set(165, 0, -90);
+      const t3 = buildItGlassTowerFallback(trackGeo, trackMat, 0xfbbf24, 185);
+      t3.position.set(-150, 0, 105);
+      holder.add(fallback, t2, t3);
+    } else {
+      const built = buildLandmarkModel(lm.key, trackGeo, trackMat);
+      fallback = built.group;
+      holder.add(fallback);
+      if (built.beaconMesh) beaconMeshes.push(built.beaconMesh);
+    }
+
+    fallback.scale.setScalar(lm.scale);
+    rootGroup.add(holder);
+    landmarkAnchorGroups.set(lm.key, {
+      holder,
+      fallback,
+      scale: lm.scale,
+      courtyard: lm.courtyardRadius,
+      x: lm.x,
+      z: lm.z,
+      yaw: lm.yawRad,
+    });
   }
+
+  // Deterministic custom building slots along real Chennai central hubs & roads
+  interface BuildingGlbSlot {
+    x: number;
+    z: number;
+    yaw: number;
+    heightWu: number;
+    assetId: string;
+  }
+  const buildingGlbSlots: BuildingGlbSlot[] = [];
+  if (decodedRoads.length > 0) {
+    const heroCenters = landmarks.map((lm) => ({ x: lm.x, z: lm.z }));
+    const arterialRoads = decodedRoads.filter((r) => r.roadClass === 'arterial' || r.roadClass === 'collector');
+    for (let i = 0; i < arterialRoads.length && buildingGlbSlots.length < 180; i++) {
+      const rd = arterialRoads[i];
+      if (rd.pointCount < 2) continue;
+      const mx = (rd.points[0] + rd.points[2]) * 0.5;
+      const mz = (rd.points[1] + rd.points[3]) * 0.5;
+      let nearHub = false;
+      for (let h = 0; h < heroCenters.length; h++) {
+        const d = Math.hypot(mx - heroCenters[h].x, mz - heroCenters[h].z);
+        if (d > 220 && d < 2_200) {
+          nearHub = true;
+          break;
+        }
+      }
+      if (!nearHub) continue;
+      const dx = rd.points[2] - rd.points[0];
+      const dz = rd.points[3] - rd.points[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const side = i % 2 === 0 ? 1 : -1;
+      const px = mx + nx * side * (rd.widthMeters * wuPerM * 0.5 + 34);
+      const pz = mz + nz * side * (rd.widthMeters * wuPerM * 0.5 + 34);
+      const assetId = CHENNAI_BUILDING_GLB_POOL[Math.floor(deterministicSeed(i * 11.7) * CHENNAI_BUILDING_GLB_POOL.length)];
+      buildingGlbSlots.push({
+        x: px,
+        z: pz,
+        yaw: Math.atan2(dx, dz),
+        heightWu: 36 + deterministicSeed(i * 5.3) * 68,
+        assetId,
+      });
+    }
+  }
+
+  // Upgrade Chennai landmarks, major rail stations, hero street clusters & live trains with real GLBs
+  const populateCustomAssets = (filterAssetId?: string): void => {
+    if (!modelRegistry) return;
+
+    // 1. Hero landmarks
+    for (const [key, info] of landmarkAnchorGroups.entries()) {
+      const targetId = CHENNAI_LANDMARK_GLB_MAP[key];
+      if (!targetId || placedLandmarkGlbs.has(key)) continue;
+      if (filterAssetId && filterAssetId !== targetId) continue;
+      const targetH =
+        key === 'kapaleeshwarar' ? 195 : key === 'egmore' ? 120 : key === 'marina_beach_real' ? 135 : 95;
+      const glb = instantiateGroundedGlb(modelRegistry, targetId, targetH, 290);
+      if (!glb) continue;
+      if (key === 'marina_beach_real') {
+        // Keep the composite Marina Beach Lighthouse & place the broadcast tower GLB beside it
+        glb.position.set(160, 0, -60);
+      } else {
+        info.fallback.visible = false;
+      }
+      info.holder.add(glb);
+      placedLandmarkGlbs.add(key);
+      customGlbCount++;
+    }
+
+    // 2. Major Chennai railway stations -> env_dao_train_station GLB
+    if (!filterAssetId || filterAssetId === 'env_dao_train_station') {
+      for (let i = 0; i < decodedRail.stations.length; i++) {
+        if (placedStationGlbs.has(i)) continue;
+        const st = decodedRail.stations[i];
+        const lower = st.name.toLowerCase();
+        if (!MAJOR_STATION_HUB_KEYWORDS.some((kw) => lower.includes(kw))) continue;
+        const glb = instantiateGroundedGlb(modelRegistry, 'env_dao_train_station', 46, 150);
+        if (!glb) break;
+        const baseY = st.route === 'mrts' ? 14 * wuPerM : Math.max(0, getMacroGroundHeight(st.x, st.z));
+        glb.position.set(st.x, baseY, st.z);
+        customModelsGroup.add(glb);
+        placedStationGlbs.add(i);
+        customGlbCount++;
+      }
+    }
+
+    // 3. Real GLB building clusters along central Chennai arterials
+    for (let i = 0; i < buildingGlbSlots.length; i++) {
+      if (placedClusterGlbs.has(i)) continue;
+      const slot = buildingGlbSlots[i];
+      if (filterAssetId && filterAssetId !== slot.assetId) continue;
+      const glb = instantiateGroundedGlb(modelRegistry, slot.assetId, slot.heightWu, 140);
+      if (!glb) continue;
+      const groundY = Math.max(0, getMacroGroundHeight(slot.x, slot.z));
+      glb.position.set(slot.x, groundY, slot.z);
+      glb.rotation.y = slot.yaw;
+      customModelsGroup.add(glb);
+      placedClusterGlbs.add(i);
+      customGlbCount++;
+    }
+
+    // 4. Live animated Chennai suburban / MRTS trains using user's train GLBs
+    if (liveTrains.length < 16) {
+      const wantAssets = ['env_electric_train', 'env_train_loco', 'env_train_coach'];
+      const matchesFilter = !filterAssetId || wantAssets.includes(filterAssetId);
+      if (matchesFilter) {
+        const longTracks = decodedRail.tracks.filter((tr) => tr.pointCount >= 4);
+        for (let i = 0; i < longTracks.length && liveTrains.length < 16; i += Math.max(1, Math.floor(longTracks.length / 16))) {
+          const tr = longTracks[i];
+          const preferredId =
+            tr.route === 'mrts' || tr.route === 'beach_tambaram' ? 'env_electric_train' : 'env_train_loco';
+          if (liveTrains.some((lt) => lt.points === tr.points)) continue;
+          const glb = instantiateGroundedGlb(modelRegistry, preferredId, 18, 95);
+          if (!glb) continue;
+          const elevY = tr.route === 'mrts' ? 14 * wuPerM + 1.5 : 5.2;
+          customModelsGroup.add(glb);
+          liveTrains.push({
+            points: tr.points,
+            pointCount: tr.pointCount,
+            speedWuPerSec: (18 + deterministicSeed(i * 4.1) * 14) * wuPerM * 1.4,
+            dir: i % 2 === 0 ? 1 : -1,
+            phaseOffset: deterministicSeed(i * 9.3),
+            elevY,
+            mesh: glb,
+            assetId: preferredId,
+          });
+          customGlbCount++;
+        }
+      }
+    }
+  };
+  populateCustomAssets();
 
   const isInsideLandmarkCourtyard = (x: number, z: number): boolean => {
     for (let i = 0; i < landmarks.length; i++) {
@@ -930,7 +1161,7 @@ export async function loadChennaiMacroLayer(
     }
   }
 
-  // 7. Instanced Chennai vegetation (palms, banyan, gulmohar, neem — 4 draw calls)
+  // 7. Composite 2-part instanced Chennai vegetation (trunk + canopy; stand-in for missing foliage GLBs)
   const vegPlan = buildChennaiVegetationPlan({
     water: decodedWater,
     landuse: decodedLanduse,
@@ -941,56 +1172,53 @@ export async function loadChennaiMacroLayer(
   if (vegPlan.totalCount > 0) {
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
+    const palmGeos = buildCoconutPalmGeos(trackGeo);
+    const banyanGeos = buildBroadleafTreeGeos(trackGeo, 22, 46);
+    const gulmoharGeos = buildBroadleafTreeGeos(trackGeo, 18, 38);
+    const neemGeos = buildBroadleafTreeGeos(trackGeo, 16, 36);
+    const trunkMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.94, metalness: 0.0 })
+    );
     const speciesSpecs: Array<{
       list: typeof vegPlan.coconut_palm;
-      geo: THREE.BufferGeometry;
-      yBase: number;
+      trunkGeo: THREE.BufferGeometry;
+      canopyGeo: THREE.BufferGeometry;
+      doubleSide?: boolean;
     }> = [
-      {
-        list: vegPlan.coconut_palm,
-        geo: trackGeo(new THREE.ConeGeometry(16, 46, 6)),
-        yBase: 26,
-      },
-      {
-        list: vegPlan.banyan,
-        geo: trackGeo(new THREE.DodecahedronGeometry(26, 0)),
-        yBase: 22,
-      },
-      {
-        list: vegPlan.gulmohar,
-        geo: trackGeo(new THREE.SphereGeometry(20, 7, 5)),
-        yBase: 20,
-      },
-      {
-        list: vegPlan.neem,
-        geo: trackGeo(new THREE.SphereGeometry(17, 6, 5)),
-        yBase: 19,
-      },
+      { list: vegPlan.coconut_palm, trunkGeo: palmGeos.trunkGeo, canopyGeo: palmGeos.crownGeo, doubleSide: true },
+      { list: vegPlan.banyan, ...banyanGeos },
+      { list: vegPlan.gulmohar, ...gulmoharGeos },
+      { list: vegPlan.neem, ...neemGeos },
     ];
     for (const sp of speciesSpecs) {
       if (sp.list.length === 0) continue;
-      const mat = trackMat(
+      const canopyMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
-          roughness: 0.9,
+          roughness: 0.72,
           metalness: 0.0,
+          side: sp.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
         })
       );
-      const inst = new THREE.InstancedMesh(sp.geo, mat, sp.list.length);
+      const trunkInst = new THREE.InstancedMesh(sp.trunkGeo, trunkMat, sp.list.length);
+      const canopyInst = new THREE.InstancedMesh(sp.canopyGeo, canopyMat, sp.list.length);
       for (let i = 0; i < sp.list.length; i++) {
         const t = sp.list[i];
-        dummy.position.set(t.x, sp.yBase * t.scale, t.z);
+        dummy.position.set(t.x, 0, t.z);
         dummy.rotation.set(0, t.yaw, 0);
         dummy.scale.set(t.scale, t.scale, t.scale);
         dummy.updateMatrix();
-        inst.setMatrixAt(i, dummy.matrix);
+        trunkInst.setMatrixAt(i, dummy.matrix);
+        canopyInst.setMatrixAt(i, dummy.matrix);
         col.setHex(t.tintHex);
-        inst.setColorAt(i, col);
+        canopyInst.setColorAt(i, col);
       }
-      inst.instanceMatrix.needsUpdate = true;
-      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-      inst.computeBoundingSphere();
-      rootGroup.add(inst);
+      trunkInst.instanceMatrix.needsUpdate = true;
+      trunkInst.computeBoundingSphere();
+      canopyInst.instanceMatrix.needsUpdate = true;
+      if (canopyInst.instanceColor) canopyInst.instanceColor.needsUpdate = true;
+      canopyInst.computeBoundingSphere();
+      rootGroup.add(trunkInst, canopyInst);
     }
   }
 
@@ -1090,6 +1318,25 @@ export async function loadChennaiMacroLayer(
       }
       trafficInst.instanceMatrix.needsUpdate = true;
     }
+    for (let i = 0; i < liveTrains.length; i++) {
+      const tr = liveTrains[i];
+      const segCount = tr.pointCount - 1;
+      if (segCount < 1) continue;
+      const totalProg = (((tr.phaseOffset + worldTime * 0.018) % 1) + 1) % 1;
+      const uAll = (tr.dir === 1 ? totalProg : 1 - totalProg) * segCount;
+      const si = Math.min(segCount - 1, Math.max(0, Math.floor(uAll)));
+      const localT = uAll - si;
+      const p0x = tr.points[si * 2];
+      const p0z = tr.points[si * 2 + 1];
+      const p1x = tr.points[(si + 1) * 2];
+      const p1z = tr.points[(si + 1) * 2 + 1];
+      tr.mesh.position.set(p0x + (p1x - p0x) * localT, tr.elevY, p0z + (p1z - p0z) * localT);
+      tr.mesh.rotation.y = Math.atan2(p1x - p0x, p1z - p0z) + (tr.dir === 1 ? 0 : Math.PI);
+    }
+  };
+
+  const onAssetLoaded = (assetId: string): void => {
+    populateCustomAssets(assetId);
   };
 
   const getTelemetry = (): ChennaiMacroTelemetry => ({
@@ -1109,6 +1356,8 @@ export async function loadChennaiMacroLayer(
     parkCount,
     treeCount: vegPlan.totalCount,
     crosswalkCount,
+    missingModelSlots: MISSING_CHENNAI_MODEL_SLOTS.length,
+    customGlbCount,
   });
 
   const dispose = (): void => {
@@ -1125,6 +1374,7 @@ export async function loadChennaiMacroLayer(
     quadtree,
     meta,
     setMacroMode,
+    onAssetLoaded,
     getTelemetry,
     updateFocus,
     updateAnimation,

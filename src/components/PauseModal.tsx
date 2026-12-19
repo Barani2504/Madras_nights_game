@@ -302,7 +302,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9cb5c4]">
                   <span>
                     Drag to pan · Scroll to zoom · Click anywhere to pin GPS waypoint
-                    {realChennaiMode ? ' (Real Chennai 3D active)' : ''}
+                    {realChennaiMode ? ' · Greater Chennai 3D' : ''}
                   </span>
                   <div className="flex items-center gap-3">
                     {onJumpToChennaiSpot && (
@@ -315,7 +315,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                         className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#00e5ff]/15 hover:bg-[#00e5ff]/25 border border-[#00e5ff]/45 text-[#00e5ff] font-semibold cursor-pointer"
                       >
                         <Globe2 className="w-3.5 h-3.5" />
-                        View in Real Chennai 3D
+                        Jump in 3D
                       </button>
                     )}
                     {(hud.customWaypoint || pickedMacroWp) && (

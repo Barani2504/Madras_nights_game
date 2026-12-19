@@ -338,10 +338,10 @@ export class ThreeRenderer implements Renderer {
   private customWorld: CustomWorldController | null = null;
   private chennaiMacro: ChennaiMacroLayerController | null = null;
   private chennaiMacroLoadPromise: Promise<boolean> | null = null;
-  private chennaiMacroMode = false;
+  private chennaiMacroMode = true;
   private chennaiMacroTargetX = 0;
   private chennaiMacroTargetZ = 0;
-  private chennaiMacroDistance = 5800;
+  private chennaiMacroDistance = 2600;
   private lastSceneDrawCalls = 0;
   private lastSceneTriangles = 0;
   private readonly coreStaticChildren: THREE.Object3D[] = [];
@@ -736,14 +736,9 @@ export class ThreeRenderer implements Renderer {
     });
     this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, 0.5);
 
-    // Load real Greater Chennai Corporation geodata (public/geo/*.bin) asynchronously without blocking core boot
+    // Load real Greater Chennai Corporation geodata (public/geo/*.bin) as the primary 3D city world
     this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();
-    if (
-      typeof window !== 'undefined' &&
-      new URLSearchParams(window.location.search).get('map') === 'chennai'
-    ) {
-      this.setChennaiMacroMode(true);
-    }
+    this.setChennaiMacroMode(true);
 
     // Bind CSM uniforms non-destructively to all lit PBR/Lambert materials built so far
     this.csmRig.setupObjectMaterials(this.scene);
@@ -1407,6 +1402,7 @@ export class ThreeRenderer implements Renderer {
       this.mountStaticHeritageDomes();
     }
     this.customWorld?.onAssetLoaded(assetId);
+    this.chennaiMacro?.onAssetLoaded(assetId);
     if (ALL_CUSTOM_BUILDING_ASSET_IDS.includes(assetId)) {
       this.upgradeCoreBuildingsForAsset(assetId);
       this.chunkStreamer.refreshChunksForCustomBuildingAsset(assetId);
@@ -1482,6 +1478,7 @@ export class ThreeRenderer implements Renderer {
     }
 
     if (placed > 0) {
+      group.visible = !this.chennaiMacroMode;
       this.csmRig.setupObjectMaterials(group);
       this.scene.add(group);
       this.landmarkDomeGroup = group;
@@ -3253,7 +3250,14 @@ export class ThreeRenderer implements Renderer {
       reducedFlashing
     );
 
-    if (state.waypoint) {
+    if (this.chennaiMacroMode) {
+      this.playerRig.group.visible = false;
+      this.waypointGroup.visible = false;
+      this.hideoutGroup.visible = false;
+      if (this.landmarkDomeGroup) this.landmarkDomeGroup.visible = false;
+      for (const rig of this.vehicleRigs.values()) rig.group.visible = false;
+      for (const rig of this.npcRigs.values()) rig.group.visible = false;
+    } else if (state.waypoint) {
       const isCustom = !state.hasActiveMission && state.hasCustomWaypoint;
       const col = isCustom ? 0xffd166 : 0x00e5ff;
       this.waypointGroup.visible = true;
@@ -3909,11 +3913,11 @@ export class ThreeRenderer implements Renderer {
       const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
       const centerX = this.chennaiMacroTargetX;
       const centerZ = this.chennaiMacroTargetZ;
-      const angle = state.worldTime * 0.025 + this.userOrbitOffset;
+      const angle = state.worldTime * 0.02 + this.userOrbitOffset;
       const radius = this.chennaiMacroDistance;
-      const pitchRatio = Math.max(0.22, Math.min(1.15, 0.52 + this.userPitchOffset * 0.45));
+      const pitchRatio = Math.max(0.14, Math.min(1.15, 0.44 + this.userPitchOffset * 0.45));
       const eyeX = centerX - foX + Math.cos(angle) * radius;
-      const eyeY = Math.max(360, radius * pitchRatio);
+      const eyeY = Math.max(68, radius * pitchRatio);
       const eyeZ = centerZ - foZ + Math.sin(angle) * radius;
       const tgtX = centerX - foX;
       const tgtZ = centerZ - foZ;
@@ -4422,7 +4426,7 @@ export class ThreeRenderer implements Renderer {
   private async initChennaiMacroLayer(): Promise<boolean> {
     if (this.disposed || typeof fetch !== 'function') return false;
     try {
-      const ctrl = await loadChennaiMacroLayer(this.scene, './geo');
+      const ctrl = await loadChennaiMacroLayer(this.scene, './geo', this.modelRegistry);
       if (!ctrl || this.disposed) {
         ctrl?.dispose();
         return false;
@@ -4453,6 +4457,10 @@ export class ThreeRenderer implements Renderer {
     }
     this.chunkStreamer.setVisible(!enabled);
     this.decals.group.visible = !enabled;
+    this.hideoutGroup.visible = !enabled;
+    if (this.landmarkDomeGroup) {
+      this.landmarkDomeGroup.visible = !enabled;
+    }
     if (this.customWorld) {
       this.customWorld.rootGroup.visible = !enabled;
     }
@@ -4460,9 +4468,15 @@ export class ThreeRenderer implements Renderer {
       this.madrasCity.farHorizonGroup.visible =
         enabled ? false : this.activeQuality.farHorizonEnabled;
     }
+    if (enabled) {
+      this.playerRig.group.visible = false;
+      this.waypointGroup.visible = false;
+      for (const rig of this.vehicleRigs.values()) rig.group.visible = false;
+      for (const rig of this.npcRigs.values()) rig.group.visible = false;
+    }
     this.skyAtmosphere.group.scale.setScalar(enabled ? 12 : 1);
     this.chennaiMacro?.setMacroMode(enabled);
-    this.camera.near = enabled ? 12.0 : 2.0;
+    this.camera.near = enabled ? 8.0 : 2.0;
     this.camera.far = enabled ? 140_000 : 5_200;
     this.camera.updateProjectionMatrix();
     if (enabled) {
@@ -4478,7 +4492,7 @@ export class ThreeRenderer implements Renderer {
     this.chennaiMacroTargetX = Math.max(-18_000, Math.min(18_000, x));
     this.chennaiMacroTargetZ = Math.max(-28_000, Math.min(28_000, z));
     if (typeof distance === 'number' && Number.isFinite(distance)) {
-      this.chennaiMacroDistance = Math.max(850, Math.min(18_000, distance));
+      this.chennaiMacroDistance = Math.max(220, Math.min(18_000, distance));
     }
     if (this.chennaiMacro) {
       this.chennaiMacro.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
@@ -4486,7 +4500,7 @@ export class ThreeRenderer implements Renderer {
   }
 
   public panChennaiMacro(dx: number, dz: number): void {
-    const scale = Math.max(0.4, this.chennaiMacroDistance / 4200);
+    const scale = Math.max(0.2, this.chennaiMacroDistance / 4200);
     this.setChennaiMacroFocus(
       this.chennaiMacroTargetX + dx * scale,
       this.chennaiMacroTargetZ + dz * scale
@@ -4495,7 +4509,7 @@ export class ThreeRenderer implements Renderer {
 
   public zoomChennaiMacro(factor: number): void {
     this.chennaiMacroDistance = Math.max(
-      850,
+      220,
       Math.min(18_000, this.chennaiMacroDistance * factor)
     );
   }

@@ -14,6 +14,9 @@ interface RadarProps {
   hud: HudSnapshot;
   palette: AccessiblePalette;
   realChennaiActive?: boolean;
+  chennaiOverview?: boolean;
+  focusMacroX?: number;
+  focusMacroZ?: number;
 }
 
 /**
@@ -24,7 +27,14 @@ interface RadarProps {
  * - Preserves colourblind-safe shaped blips, police cones & search perimeter,
  *   edge-clamped waypoint arrow, North compass pip, and curved Health + Armour rim arcs.
  */
-export const Radar: React.FC<RadarProps> = ({ hud, palette, realChennaiActive = false }) => {
+export const Radar: React.FC<RadarProps> = ({
+  hud,
+  palette,
+  realChennaiActive = true,
+  chennaiOverview = false,
+  focusMacroX,
+  focusMacroZ,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [chennaiData, setChennaiData] = useState<RealChennaiMapData | null>(null);
 
@@ -46,20 +56,28 @@ export const Radar: React.FC<RadarProps> = ({ hud, palette, realChennaiActive = 
   // Dynamic speed zoom: tight on foot, wider when driving fast
   const speedFactor = hud.inVehicle ? Math.min(1, hud.vehicleSpeedKmh / 110) : 0;
   const scale = 0.088 - speedFactor * 0.026; // core wu -> radar logical px
-  const macroScale = realChennaiActive ? 0.028 : scale * 10; // exact 1.35 / 13.5 match in street mode
+  const macroScale = chennaiOverview ? 0.028 : 0.24;
   const cx = 80;
   const cy = 80;
 
   // In 3D mode, rotate the map so the camera's forward look vector points straight UP (-90 deg)
   const camYaw = is3d ? (hud.cameraYaw ?? hud.playerAngle) : -Math.PI / 2;
-  const mapRotateDeg = is3d ? -((camYaw * 180) / Math.PI) - 90 : 0;
+  const mapRotateDeg = chennaiOverview ? 0 : is3d ? -((camYaw * 180) / Math.PI) - 90 : 0;
   const mapRotateRad = (mapRotateDeg * Math.PI) / 180;
   const cosR = Math.cos(mapRotateRad);
   const sinR = Math.sin(mapRotateRad);
 
   const playerMacro = coreToMacroWorld(hud.playerX, hud.playerY);
-  const centerMacroX = realChennaiActive ? 0 : playerMacro.x;
-  const centerMacroZ = realChennaiActive ? 0 : playerMacro.z;
+  const centerMacroX = chennaiOverview
+    ? 0
+    : typeof focusMacroX === 'number'
+      ? focusMacroX
+      : playerMacro.x;
+  const centerMacroZ = chennaiOverview
+    ? 0
+    : typeof focusMacroZ === 'number'
+      ? focusMacroZ
+      : playerMacro.z;
 
   // Draw the live rotating real Greater Chennai vector map on the clipped circular canvas
   useEffect(() => {
@@ -92,12 +110,12 @@ export const Radar: React.FC<RadarProps> = ({ hud, palette, realChennaiActive = 
         showStationDots: true,
         showLandmarks: false,
         showBoundaryOutline: true,
-        showLocalRoads: !realChennaiActive,
+        showLocalRoads: !chennaiOverview,
         radarStyle: true,
       }
     );
     ctx.restore();
-  }, [chennaiData, centerMacroX, centerMacroZ, macroScale, mapRotateRad, realChennaiActive]);
+  }, [chennaiData, centerMacroX, centerMacroZ, macroScale, mapRotateRad, chennaiOverview, realChennaiActive]);
 
   // Project a world delta into rotated radar SVG coordinates
   const projectDelta = (wx: number, wy: number) => {
@@ -143,7 +161,9 @@ export const Radar: React.FC<RadarProps> = ({ hud, palette, realChennaiActive = 
 
   // Player arrow heading relative to rotated radar
   const playerArrowDeg = (hud.playerAngle * 180) / Math.PI + mapRotateDeg;
-  const areaLabel = realChennaiActive ? 'Greater Chennai' : getNearestRealChennaiArea(playerMacro.x, playerMacro.z);
+  const areaLabel = chennaiOverview
+    ? 'Greater Chennai'
+    : getNearestRealChennaiArea(centerMacroX, centerMacroZ);
 
   return (
     <div className="flex flex-col items-center gap-1.5 shrink-0">

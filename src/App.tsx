@@ -107,7 +107,7 @@ const INITIAL_HUD: HudSnapshot = {
   weapon: 'fists',
   unlockedWeapons: ['fists'],
   district: 'harbour_row',
-  districtLabel: 'Harbour Row',
+  districtLabel: 'Marina Beach',
   inVehicle: false,
   vehicleName: '',
   vehicleSpeedKmh: 0,
@@ -184,11 +184,17 @@ export default function App() {
   const [debugOpen, setDebugOpen] = useState(false);
   const [debugStats, setDebugStats] = useState<RenderDebugStats | null>(null);
   const [threeError, setThreeError] = useState<string | null>(null);
-  const [realChennaiMode, setRealChennaiMode] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    return new URLSearchParams(window.location.search).get('map') === 'chennai';
+  const [realChennaiMode] = useState<boolean>(true);
+  const [chennaiOverview, setChennaiOverview] = useState<boolean>(false);
+  const [chennaiDockOpen, setChennaiDockOpen] = useState<boolean>(false);
+  const [activeChennaiStop, setActiveChennaiStop] = useState<string>('marina');
+  const [focusMacro, setFocusMacro] = useState<{ x: number; z: number }>(() => {
+    const p = chennaiLatLonToMacroWorld(
+      REAL_CHENNAI_POIS.marinaBeach.lat,
+      REAL_CHENNAI_POIS.marinaBeach.lon
+    );
+    return { x: p.x, z: p.z };
   });
-  const [activeChennaiStop, setActiveChennaiStop] = useState<string>('overview');
   const [rendererStatus, setRendererStatus] = useState<{
     kind: 'webgl3d';
     isSoftwareGl: boolean;
@@ -244,7 +250,7 @@ export default function App() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       setThreeError(null);
-      setLoadingProgress({ stage: 'Building 3D 1987 Madras coastline...', percent: 65 });
+      setLoadingProgress({ stage: 'Loading Greater Chennai 3D City...', percent: 65 });
 
       let activeRenderer: ThreeRenderer;
       try {
@@ -365,10 +371,16 @@ export default function App() {
 
       engineRef.current = engine;
       engineInstance = engine;
-      // Warm real Chennai open geodata & offline PWA cache automatically in the background
+      // Always boot straight into Real Greater Chennai 3D City
+      engine.setChennaiMacroMode(true);
+      const marina = chennaiLatLonToMacroWorld(
+        REAL_CHENNAI_POIS.marinaBeach.lat,
+        REAL_CHENNAI_POIS.marinaBeach.lon
+      );
+      engine.setChennaiMacroFocus(marina.x, marina.z, 2_200);
       void engine.enableRealChennaiGeoData('./geo');
       void engine.ensureChennaiMacroLoaded();
-      setLoadingProgress({ stage: 'Welcome to Marina', percent: 100 });
+      setLoadingProgress({ stage: 'Welcome to Chennai City', percent: 100 });
       setAssetsReady(true);
     };
 
@@ -488,41 +500,40 @@ export default function App() {
   const handleFreeRoam = useCallback(() => {
     audioRef.current?.unlock();
     setLastMission(null);
-    setRealChennaiMode(false);
-    engineRef.current?.setChennaiMacroMode(false);
-    engineRef.current?.startFreeRoam();
-    engineRef.current?.setMode('PLAYING');
-    setScreen('PLAYING');
-  }, []);
-
-  const handleOpenRealChennai = useCallback(() => {
-    audioRef.current?.unlock();
-    setLastMission(null);
-    setRealChennaiMode(true);
-    setActiveChennaiStop('overview');
+    const marina = chennaiLatLonToMacroWorld(
+      REAL_CHENNAI_POIS.marinaBeach.lat,
+      REAL_CHENNAI_POIS.marinaBeach.lon
+    );
+    setChennaiOverview(false);
+    setActiveChennaiStop('marina');
+    setFocusMacro({ x: marina.x, z: marina.z });
     engineRef.current?.startFreeRoam();
     engineRef.current?.setChennaiMacroMode(true);
-    engineRef.current?.setChennaiMacroFocus(0, 0, 12_000);
+    engineRef.current?.setChennaiMacroFocus(marina.x, marina.z, 540);
     engineRef.current?.setMode('PLAYING');
     setScreen('PLAYING');
   }, []);
 
-  const handleToggleRealChennai = useCallback(() => {
-    setRealChennaiMode((prev) => {
+  const handleToggleChennaiView = useCallback(() => {
+    setChennaiOverview((prev) => {
       const next = !prev;
-      engineRef.current?.setChennaiMacroMode(next);
+      engineRef.current?.setChennaiMacroMode(true);
       if (next) {
         setActiveChennaiStop('overview');
         engineRef.current?.setChennaiMacroFocus(0, 0, 12_000);
+      } else {
+        setActiveChennaiStop('marina');
+        engineRef.current?.setChennaiMacroFocus(focusMacro.x, focusMacro.z, 540);
       }
       return next;
     });
-  }, []);
+  }, [focusMacro.x, focusMacro.z]);
 
-  const handleJumpToChennaiSpot = useCallback((x: number, z: number, dist = 2_400) => {
+  const handleJumpToChennaiSpot = useCallback((x: number, z: number, dist = 1_400) => {
     audioRef.current?.unlock();
-    setRealChennaiMode(true);
+    setChennaiOverview(dist >= 8_000);
     setActiveChennaiStop('custom');
+    setFocusMacro({ x, z });
     engineRef.current?.setChennaiMacroMode(true);
     engineRef.current?.setChennaiMacroFocus(x, z, dist);
     engineRef.current?.setMode('PLAYING');
@@ -742,21 +753,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Interactive pan & scroll-zoom controls while exploring Real Chennai (443.9 km² offline map)
+  // Interactive pan & scroll-zoom controls across Real Greater Chennai (443.9 km² offline map)
   useEffect(() => {
-    if (!realChennaiMode || screen !== 'PLAYING') return;
+    if (screen !== 'PLAYING') return;
     const onWheel = (e: WheelEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest('button, input, select')) return;
       engineRef.current?.zoomChennaiMacro(e.deltaY > 0 ? 1.14 : 0.88);
     };
     const onKey = (e: KeyboardEvent) => {
-      const step = 750;
-      if (e.code === 'KeyW' || e.code === 'ArrowUp') engineRef.current?.panChennaiMacro(0, -step);
-      else if (e.code === 'KeyS' || e.code === 'ArrowDown') engineRef.current?.panChennaiMacro(0, step);
-      else if (e.code === 'KeyA' || e.code === 'ArrowLeft') engineRef.current?.panChennaiMacro(-step, 0);
-      else if (e.code === 'KeyD' || e.code === 'ArrowRight') engineRef.current?.panChennaiMacro(step, 0);
-      else if (e.code === 'Equal' || e.code === 'NumpadAdd') engineRef.current?.zoomChennaiMacro(0.82);
-      else if (e.code === 'Minus' || e.code === 'NumpadSubtract') engineRef.current?.zoomChennaiMacro(1.22);
+      const step = 420;
+      if (e.code === 'KeyW' || e.code === 'ArrowUp') {
+        setFocusMacro((p) => ({ x: p.x, z: p.z - step }));
+        engineRef.current?.panChennaiMacro(0, -step);
+      } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
+        setFocusMacro((p) => ({ x: p.x, z: p.z + step }));
+        engineRef.current?.panChennaiMacro(0, step);
+      } else if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
+        setFocusMacro((p) => ({ x: p.x - step, z: p.z }));
+        engineRef.current?.panChennaiMacro(-step, 0);
+      } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
+        setFocusMacro((p) => ({ x: p.x + step, z: p.z }));
+        engineRef.current?.panChennaiMacro(step, 0);
+      } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
+        engineRef.current?.zoomChennaiMacro(0.82);
+      } else if (e.code === 'Minus' || e.code === 'NumpadSubtract') {
+        engineRef.current?.zoomChennaiMacro(1.22);
+      }
     };
     window.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('keydown', onKey);
@@ -764,7 +786,7 @@ export default function App() {
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKey);
     };
-  }, [realChennaiMode, screen]);
+  }, [screen]);
 
   // Poll GPU & solar telemetry at 4 Hz only when the F3 overlay is open
   useEffect(() => {
@@ -842,7 +864,6 @@ export default function App() {
           onLoadSlot={handleLoadSlot}
           onDeleteSlot={handleDeleteSlot}
           onFreeRoam={handleFreeRoam}
-          onOpenRealChennai={handleOpenRealChennai}
           onToggleMute={handleToggleMute}
         />
       )}
@@ -870,48 +891,61 @@ export default function App() {
             onSelectWeapon={handleSelectWeapon}
             onWeaponWheelToggle={handleWeaponWheelToggle}
             realChennaiActive={realChennaiMode}
-            onToggleRealChennai={handleToggleRealChennai}
+            chennaiOverview={chennaiOverview}
+            focusMacroX={focusMacro.x}
+            focusMacroZ={focusMacro.z}
+            onToggleRealChennai={handleToggleChennaiView}
           />
-          {realChennaiMode && !benchOpen && (
-            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#070b12]/88 border border-cyan-400/30 shadow-[0_12px_36px_rgba(0,0,0,0.65)] max-w-[96vw]">
-              <span className="text-[10px] font-mono-num uppercase tracking-wider text-cyan-300 px-1.5">
-                Real Chennai · 444 km²
-              </span>
-              {REAL_CHENNAI_STOPS.map((stop) => (
-                <button
-                  key={stop.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveChennaiStop(stop.id);
-                    engineRef.current?.setChennaiMacroFocus(stop.x, stop.z, stop.dist);
-                  }}
-                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-                    activeChennaiStop === stop.id
-                      ? 'bg-cyan-400 text-[#04101a] font-semibold'
-                      : 'bg-white/6 hover:bg-white/14 text-slate-200'
-                  }`}
-                >
-                  {stop.label}
-                </button>
-              ))}
+          {!benchOpen && (
+            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[96vw]">
+              {chennaiDockOpen && (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#070b12]/92 border border-cyan-400/30 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
+                  {REAL_CHENNAI_STOPS.map((stop) => (
+                    <button
+                      key={stop.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveChennaiStop(stop.id);
+                        setChennaiOverview(stop.id === 'overview');
+                        if (stop.id !== 'overview') {
+                          setFocusMacro({ x: stop.x, z: stop.z });
+                        }
+                        engineRef.current?.setChennaiMacroFocus(stop.x, stop.z, stop.dist);
+                      }}
+                      className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
+                        activeChennaiStop === stop.id
+                          ? 'bg-cyan-400 text-[#04101a] font-semibold'
+                          : 'bg-white/6 hover:bg-white/14 text-slate-200'
+                      }`}
+                    >
+                      {stop.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={handleToggleChennaiView}
+                    className="px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/40 text-amber-200 cursor-pointer whitespace-nowrap"
+                  >
+                    {chennaiOverview ? 'Street Cam' : 'City Overview'}
+                  </button>
+                </div>
+              )}
               <button
                 type="button"
-                onClick={handleToggleRealChennai}
-                className="px-2.5 py-1 rounded-md text-xs font-semibold bg-amber-400/20 hover:bg-amber-400/35 border border-amber-300/40 text-amber-200 cursor-pointer whitespace-nowrap"
+                onClick={() => setChennaiDockOpen((v) => !v)}
+                className="px-3.5 py-1.5 rounded-md bg-[#070b12]/88 hover:bg-[#101c2d] border border-cyan-400/35 text-[11px] font-mono-num uppercase tracking-wider text-cyan-200 cursor-pointer whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.55)]"
               >
-                Street Mode
+                {chennaiDockOpen ? 'Hide Chennai Spots' : 'Chennai Spots · 444 km²'}
               </button>
             </div>
           )}
-          {!realChennaiMode && (
-            <TouchControls
-              mode={settings.touchControls ?? 'auto'}
-              inVehicle={hud.inVehicle}
-              onStickChange={handleTouchStick}
-              onHoldAction={handleTouchHold}
-              onTapAction={handleTouchTap}
-            />
-          )}
+          <TouchControls
+            mode={settings.touchControls ?? 'auto'}
+            inVehicle={hud.inVehicle}
+            onStickChange={handleTouchStick}
+            onHoldAction={handleTouchHold}
+            onTapAction={handleTouchTap}
+          />
         </>
       )}
 

@@ -1170,7 +1170,7 @@ export class MarinaEngine {
   public clearBenchmarkMode(): void {
     this.benchmarkActive = false;
     this.benchmarkPose = null;
-    this.renderer.setChennaiMacroMode?.(false);
+    this.renderer.setChennaiMacroMode?.(true);
     this.wanted.reset();
     this.environment.clearBenchmarkOverride();
     this.envState = this.environment.getState();
