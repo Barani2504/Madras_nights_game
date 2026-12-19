@@ -47,7 +47,7 @@
         "height": 1.059,
         "length": 4.1
       },
-      "sha256": "57d805447aa913e54cc95378d1cd6186b9f01699a0b4b95f4c3cf89235e4bb7c",
+      "sha256": "95a622a9591dbad7a6a9f6feff3fafd3b955afd829f6294783e0eed2e740410b",
       "available": true
     },
     "veh_police_cruiser": {
@@ -246,7 +246,7 @@
         "height": 1.244,
         "length": 1.95
       },
-      "sha256": "2d722c1a050fc687157314c3ab57865a274387427d93b766b28c7c96b9fe53d8",
+      "sha256": "473e482edd95b8c6d3d72795dfbad5a0c7af2b1b878fc95258200556e6250835",
       "available": true
     },
     "veh_raider_moto": {
