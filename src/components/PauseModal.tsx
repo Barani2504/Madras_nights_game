@@ -3,17 +3,20 @@ import {
   Check,
   Download,
   Gamepad2,
+  Globe2,
   HardDrive,
   Lock,
   MapPin,
   Play,
   RotateCcw,
   Save,
+  Search,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallModal';
+import { RealChennaiMap, type RealChennaiMapFocusRequest } from './RealChennaiMap';
 import {
   COLORBLIND_LABELS,
   CONTROL_ACTION_LABELS,
@@ -22,7 +25,17 @@ import {
   formatKeyLabel,
   normalizeKeyName,
 } from '../game/accessibility';
-import { getDistrictLabel, getDistrictSubtitle, LOCALE_LABELS, t } from '../game/i18n';
+import { LOCALE_LABELS, t } from '../game/i18n';
+import {
+  CHENNAI_NEIGHBOURHOODS,
+  PRIORITY_STATION_KEYWORDS,
+  RAIL_ROUTE_COLORS,
+  RAIL_ROUTE_LABELS,
+  type RealChennaiMapData,
+  coreToMacroWorld,
+  macroToCoreWorld,
+} from '../game/render/chennaiMap2D';
+import type { OsmRailRouteId } from '../game/world/chennaiGeoLoader';
 import { MAIN_MISSIONS, SIDE_MISSIONS } from '../game/missions';
 import { VICE_CAMERA_PRESETS, VICE_CAMERA_PRESET_LABELS } from '../game/render/viceCamera';
 import { resolveQualityPreset } from '../game/render/qualityPresets';
@@ -42,50 +55,17 @@ import {
   TouchControlsMode,
 } from '../game/types';
 import {
-  COOUM_CANAL,
-  ELEVATED_DECKS,
-  getCooumCenterY,
-  getCooumHalfWidth,
-} from '../game/world/terrainHeight';
-import {
-  ALL_RAIL_LOOP_IDS,
-  RAIL_LOOPS,
-  RAIL_STATIONS,
-  sampleRailLoopPolyline,
-} from '../game/world/madrasRailNetwork';
-import {
-  BAY_EAST_X,
-  BUILDINGS,
   DISTRICT_LABELS,
-  DISTRICT_SPLIT_X,
-  DISTRICT_SPLIT_Y,
   FILM_REELS,
-  LANDMARKS,
-  ROADS,
-  SEA_START_Y,
-  SHOPS,
   STUNT_RAMPS,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
 } from '../game/worldData';
 
-const PAUSE_MAP_COOUM_POINTS = (() => {
-  const top: string[] = [];
-  const bot: string[] = [];
-  for (let x = 0; x <= COOUM_CANAL.maxX; x += 360) {
-    const cy = getCooumCenterY(x);
-    const hw = getCooumHalfWidth(x);
-    top.push(`${x},${Math.round(cy - hw)}`);
-    bot.push(`${x},${Math.round(cy + hw)}`);
-  }
-  const ex = COOUM_CANAL.maxX;
-  const ecy = getCooumCenterY(ex);
-  const ehw = getCooumHalfWidth(ex);
-  top.push(`${ex},${Math.round(ecy - ehw)}`);
-  bot.push(`${ex},${Math.round(ecy + ehw)}`);
-  bot.reverse();
-  return `${top.join(' ')} ${bot.join(' ')}`;
-})();
+const ROUTE_SHORT_CODES: Record<OsmRailRouteId, string> = {
+  beach_tambaram: 'BT',
+  central_arakkonam: 'CA',
+  mrts: 'MRTS',
+  suburban: 'SUB',
+};
 
 export type PauseTab = 'map' | 'missions' | 'controls' | 'saves' | 'settings';
 
@@ -107,6 +87,8 @@ interface PauseModalProps {
   onImportSlot: (slotId: SaveSlotId, rawJson: string) => boolean;
   onResetSave: () => void;
   onReturnTitle: () => void;
+  realChennaiMode?: boolean;
+  onJumpToChennaiSpot?: (x: number, z: number, dist?: number) => void;
 }
 
 const ACT_TITLES: Record<number, string> = {
@@ -135,6 +117,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onImportSlot,
   onResetSave,
   onReturnTitle,
+  realChennaiMode = false,
+  onJumpToChennaiSpot,
 }) => {
   const [tab, setTab] = useState<PauseTab>(initialTab);
   const [missionFilter, setMissionFilter] = useState<'main' | 'side'>('main');
@@ -142,6 +126,10 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [importText, setImportText] = useState('');
   const [importTargetSlot, setImportTargetSlot] = useState<SaveSlotId | null>(null);
+  const [chennaiData, setChennaiData] = useState<RealChennaiMapData | null>(null);
+  const [stationSearch, setStationSearch] = useState('');
+  const [mapFocusReq, setMapFocusReq] = useState<RealChennaiMapFocusRequest | null>(null);
+  const [pickedMacroWp, setPickedMacroWp] = useState<{ x: number; z: number } | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
@@ -179,14 +167,39 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [listeningAction, settings, onUpdateSettings, onClose]);
 
-  const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    const rect = e.currentTarget.getBoundingClientRect();
-    const rx = (e.clientX - rect.left) / rect.width;
-    const ry = (e.clientY - rect.top) / rect.height;
-    const wx = Math.max(150, Math.min(BAY_EAST_X - 40, rx * WORLD_WIDTH));
-    const wy = Math.max(160, Math.min(WORLD_HEIGHT - 120, ry * WORLD_HEIGHT));
-    onSetCustomWaypoint({ x: wx, y: wy });
+  const handleRealChennaiPick = (macroX: number, macroZ: number) => {
+    setPickedMacroWp({ x: macroX, z: macroZ });
+    const core = macroToCoreWorld(macroX, macroZ);
+    onSetCustomWaypoint({ x: core.x, y: core.y });
   };
+
+  const focusChennaiOnMap = (x: number, z: number, zoom = 4.2) => {
+    setPickedMacroWp({ x, z });
+    const core = macroToCoreWorld(x, z);
+    onSetCustomWaypoint({ x: core.x, y: core.y });
+    setMapFocusReq((prev) => ({ x, z, zoom, seq: (prev?.seq ?? 0) + 1 }));
+  };
+
+  const filteredStations = (() => {
+    const all = chennaiData?.railStations ?? [];
+    const q = stationSearch.trim().toLowerCase();
+    const list = q
+      ? all.filter((s) => s.name.toLowerCase().includes(q) || RAIL_ROUTE_LABELS[s.route].toLowerCase().includes(q))
+      : [...all].sort((a, b) => {
+          const ap = PRIORITY_STATION_KEYWORDS.some((kw) => a.name.toLowerCase().includes(kw)) ? 0 : 1;
+          const bp = PRIORITY_STATION_KEYWORDS.some((kw) => b.name.toLowerCase().includes(kw)) ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+          return a.name.localeCompare(b.name);
+        });
+    return q ? list.slice(0, 40) : list.slice(0, 14);
+  })();
+
+  const playerMacro = coreToMacroWorld(hud.playerX, hud.playerY);
+  const waypointMacro =
+    pickedMacroWp ??
+    (hud.waypointX !== null && hud.waypointY !== null
+      ? coreToMacroWorld(hud.waypointX, hud.waypointY)
+      : null);
 
   const locale = settings.locale ?? 'en';
   const completedCount = save.completedMissionIds.length;
@@ -282,320 +295,176 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
         {/* Modal Body */}
         <div className="flex-1 overflow-y-auto mn-scroll p-6">
-          {/* ================= FULL CITY MAP ================= */}
+          {/* ================= REAL GREATER CHENNAI CITY MAP ================= */}
           {tab === 'map' && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              <div className="lg:col-span-2 flex flex-col gap-3">
-                <div className="flex items-center justify-between text-xs text-[#9cb5c4]">
-                  <span>Click anywhere on the map to set a golden GPS waypoint</span>
-                  {hud.customWaypoint && (
-                    <button
-                      type="button"
-                      onClick={() => onSetCustomWaypoint(null)}
-                      className="text-[#ffd166] hover:underline cursor-pointer"
-                    >
-                      Clear Waypoint
-                    </button>
-                  )}
+              <div className="lg:col-span-2 flex flex-col gap-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#9cb5c4]">
+                  <span>
+                    Drag to pan · Scroll to zoom · Click anywhere to pin GPS waypoint
+                    {realChennaiMode ? ' (Real Chennai 3D active)' : ''}
+                  </span>
+                  <div className="flex items-center gap-3">
+                    {onJumpToChennaiSpot && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = pickedMacroWp ?? playerMacro;
+                          onJumpToChennaiSpot(target.x, target.z, 2_400);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#00e5ff]/15 hover:bg-[#00e5ff]/25 border border-[#00e5ff]/45 text-[#00e5ff] font-semibold cursor-pointer"
+                      >
+                        <Globe2 className="w-3.5 h-3.5" />
+                        View in Real Chennai 3D
+                      </button>
+                    )}
+                    {(hud.customWaypoint || pickedMacroWp) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPickedMacroWp(null);
+                          onSetCustomWaypoint(null);
+                        }}
+                        className="text-[#ffd166] hover:underline cursor-pointer"
+                      >
+                        Clear Waypoint
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="border border-[#00e5ff]/30 bg-[#061521] overflow-hidden">
-                  <svg
-                    viewBox={`0 0 ${WORLD_WIDTH} ${WORLD_HEIGHT}`}
-                    className="w-full h-auto cursor-crosshair block"
-                    onClick={handleMapClick}
-                  >
-                    {/* Bay of Bengal water */}
-                    <rect width={WORLD_WIDTH} height={WORLD_HEIGHT} fill="#061928" />
-                    {/* Madras Land mass */}
-                    <rect x={0} y={0} width={BAY_EAST_X} height={SEA_START_Y} fill="#10212e" />
-                    {/* Marina Beach golden sand coastline */}
-                    <rect x={BAY_EAST_X - 320} y={0} width={320} height={SEA_START_Y} fill="#3c3a2b" />
-                    <rect x={0} y={SEA_START_Y - 210} width={BAY_EAST_X} height={210} fill="#353629" />
-
-                    {/* District subtle color zones */}
-                    <rect x={0} y={0} width={DISTRICT_SPLIT_X} height={DISTRICT_SPLIT_Y} fill="#ff9e3d" fillOpacity="0.06" />
-                    <rect x={DISTRICT_SPLIT_X} y={0} width={BAY_EAST_X - DISTRICT_SPLIT_X} height={DISTRICT_SPLIT_Y} fill="#ff2e88" fillOpacity="0.07" />
-                    <rect x={0} y={DISTRICT_SPLIT_Y} width={DISTRICT_SPLIT_X} height={SEA_START_Y - DISTRICT_SPLIT_Y} fill="#00e5ff" fillOpacity="0.05" />
-                    <rect x={DISTRICT_SPLIT_X} y={DISTRICT_SPLIT_Y} width={BAY_EAST_X - DISTRICT_SPLIT_X} height={SEA_START_Y - DISTRICT_SPLIT_Y} fill="#ffd166" fillOpacity="0.05" />
-
-                    {/* Cooum River flowing all the way east into Bay of Bengal */}
-                    <polygon
-                      points={PAUSE_MAP_COOUM_POINTS}
-                      fill="#09293f"
-                      stroke="#1d5b7d"
-                      strokeWidth={32}
-                    />
-
-                    {/* Surface Roads */}
-                    {ROADS.map((r, i) => (
-                      <rect
-                        key={i}
-                        x={r.x}
-                        y={r.y}
-                        width={r.w}
-                        height={r.h}
-                        fill={r.roadClass === 'arterial' ? '#325166' : '#243a4a'}
-                      />
-                    ))}
-
-                    {/* Engineered Bridges & Flyovers */}
-                    {ELEVATED_DECKS.map((deck) => (
-                      <rect
-                        key={deck.id}
-                        x={deck.x}
-                        y={deck.y}
-                        width={deck.w}
-                        height={deck.h}
-                        fill={deck.bridgeStyle === 'bowstring_arch' ? '#6d94ab' : '#537388'}
-                        stroke="#a9d4ea"
-                        strokeOpacity={0.7}
-                        strokeWidth={22}
-                      />
-                    ))}
-
-                    {/* Buildings */}
-                    {BUILDINGS.map((b) => (
-                      <rect
-                        key={b.id}
-                        x={b.x}
-                        y={b.y}
-                        width={b.w}
-                        height={b.h}
-                        fill={b.isLandmark ? '#2b475d' : '#182b3a'}
-                        stroke={b.isLandmark ? '#00e5ff' : 'none'}
-                        strokeOpacity={0.35}
-                        strokeWidth={6}
-                      />
-                    ))}
-
-                    {/* Madras Suburban & Marina MRTS Railway Polyline Corridors */}
-                    {ALL_RAIL_LOOP_IDS.map((lid) => {
-                      const lp = RAIL_LOOPS[lid];
-                      const pts = sampleRailLoopPolyline(lid, 220)
-                        .map((p) => `${p.x.toFixed(0)},${p.z.toFixed(0)}`)
-                        .join(' ');
-                      return (
-                        <g key={lp.id}>
-                          <polygon
-                            points={pts}
-                            fill="none"
-                            stroke="#091521"
-                            strokeWidth={68}
-                            strokeLinejoin="round"
-                          />
-                          <polygon
-                            points={pts}
-                            fill="none"
-                            stroke={lp.colorHex}
-                            strokeOpacity={0.85}
-                            strokeWidth={38}
-                            strokeDasharray="110 42"
-                            strokeLinejoin="round"
-                          />
-                        </g>
-                      );
-                    })}
-
-                    {/* Suburban Railway Stations */}
-                    {RAIL_STATIONS.map((st) => {
-                      const color = RAIL_LOOPS[st.loopId].colorHex;
-                      return (
-                        <g key={st.id}>
-                          <rect
-                            x={st.platformX - 110}
-                            y={st.platformZ - 64}
-                            width={220}
-                            height={128}
-                            rx={22}
-                            fill="#07111a"
-                            stroke={color}
-                            strokeWidth={18}
-                          />
-                          <text
-                            x={st.platformX}
-                            y={st.platformZ + 28}
-                            fill={color}
-                            fontSize="78"
-                            fontWeight="bold"
-                            fontFamily="JetBrains Mono, monospace"
-                            textAnchor="middle"
-                          >
-                            {st.shortCode}
-                          </text>
-                        </g>
-                      );
-                    })}
-
-                    {/* Live 4-Car Articulated Trains */}
-                    {hud.trainsMini?.map((tr) =>
-                      tr.cars.map((car, ci) => {
-                        const deg = (-car.yaw * 180) / Math.PI;
-                        return (
-                          <rect
-                            key={`${tr.id}-${ci}`}
-                            x={car.x - 40}
-                            y={car.y - 110}
-                            width={80}
-                            height={220}
-                            rx={16}
-                            transform={`rotate(${deg} ${car.x} ${car.y})`}
-                            fill={ci === 0 ? '#ffffff' : tr.colorHex}
-                            stroke="#04101a"
-                            strokeWidth={12}
-                          />
-                        );
-                      })
-                    )}
-
-                    {/* District & Waterway labels */}
-                    <text x={(120 + DISTRICT_SPLIT_X) / 2} y={(140 + DISTRICT_SPLIT_Y) / 2} fill="#ff9e3d" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
-                      OLD TOWN
-                    </text>
-                    <text x={(DISTRICT_SPLIT_X + BAY_EAST_X) / 2} y={(140 + DISTRICT_SPLIT_Y) / 2} fill="#ff2e88" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
-                      FILM STREET
-                    </text>
-                    <text x={(120 + DISTRICT_SPLIT_X) / 2} y={(DISTRICT_SPLIT_Y + SEA_START_Y) / 2} fill="#00e5ff" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
-                      HARBOUR ROW
-                    </text>
-                    <text x={(DISTRICT_SPLIT_X + BAY_EAST_X) / 2} y={(DISTRICT_SPLIT_Y + SEA_START_Y) / 2} fill="#ffd166" fillOpacity="0.65" fontSize="128" fontFamily="Silkscreen, monospace" textAnchor="middle">
-                      MARINA HILLS
-                    </text>
-                    <text x={8200} y={COOUM_CANAL.centerY + 40} fill="#38bdf8" fillOpacity="0.72" fontSize="180" fontFamily="Silkscreen, monospace" textAnchor="middle">
-                      COOUM RIVER
-                    </text>
-                    <text x={BAY_EAST_X / 2} y={SEA_START_Y + 420} fill="#38bdf8" fillOpacity="0.55" fontSize="110" fontFamily="Silkscreen, monospace" textAnchor="middle">
-                      MARINA BAY
-                    </text>
-
-                    {/* Key Landmarks */}
-                    {Object.values(LANDMARKS)
-                      .filter((lm) => lm.icon)
-                      .map((lm) => (
-                        <g key={lm.id}>
-                          <circle cx={lm.x} cy={lm.y} r="36" fill="#07111a" stroke="#00e5ff" strokeWidth="8" />
-                          <circle cx={lm.x} cy={lm.y} r="14" fill="#eef6f8" />
-                        </g>
-                      ))}
-
-                    {/* Shops & Safehouse Diamond Pins */}
-                    {SHOPS.map((shop) => (
-                      <g key={shop.id}>
-                        <polygon
-                          points={`${shop.x},${shop.y - 54} ${shop.x + 54},${shop.y} ${shop.x},${shop.y + 54} ${shop.x - 54},${shop.y}`}
-                          fill="#07111a"
-                          stroke={shop.accent}
-                          strokeWidth="12"
-                        />
-                        <circle cx={shop.x} cy={shop.y} r="16" fill={shop.accent} />
-                      </g>
-                    ))}
-
-                    {/* Active Objective Waypoint */}
-                    {hud.waypointX !== null && hud.waypointY !== null && (
-                      <g>
-                        <circle
-                          cx={hud.waypointX}
-                          cy={hud.waypointY}
-                          r="92"
-                          fill={hud.activeMissionTitle ? '#00e5ff' : '#ffd166'}
-                          fillOpacity="0.28"
-                        />
-                        <circle
-                          cx={hud.waypointX}
-                          cy={hud.waypointY}
-                          r="42"
-                          fill={hud.activeMissionTitle ? '#00e5ff' : '#ffd166'}
-                        />
-                      </g>
-                    )}
-
-                    {/* Player Position */}
-                    <circle cx={hud.playerX} cy={hud.playerY} r="54" fill="#ff2e88" stroke="#ffffff" strokeWidth="16" />
-                  </svg>
-                </div>
+                <RealChennaiMap
+                  playerMacroX={playerMacro.x}
+                  playerMacroZ={playerMacro.z}
+                  waypointMacro={waypointMacro}
+                  focusRequest={mapFocusReq}
+                  hasMissionWaypoint={Boolean(hud.activeMissionTitle && !pickedMacroWp)}
+                  onPickCoordinate={handleRealChennaiPick}
+                  onDataLoaded={setChennaiData}
+                />
               </div>
 
-              {/* Right Column: District Guide & Quick Landmarks */}
-              <div className="space-y-5">
+              {/* Right Column: Real Chennai Neighbourhoods, Landmarks & OSM Railway Stations */}
+              <div className="space-y-5 max-h-[600px] overflow-y-auto mn-scroll pr-1">
                 <div>
-                  <h3 className="font-pixel text-xs text-[#00e5ff] mb-3">{t(locale, 'pause.fourDistricts')}</h3>
-                  <div className="space-y-3 text-sm">
-                    {(['harbour_row', 'old_town', 'film_street', 'marina_hills'] as const).map((d) => (
-                      <div key={d} className="pb-2.5 border-b border-[#00e5ff]/10">
-                        <div className="font-semibold text-[#eef6f8]">{getDistrictLabel(locale, d)}</div>
-                        <div className="text-xs text-[#8aa4b5]">{getDistrictSubtitle(locale, d)}</div>
+                  <h3 className="font-pixel text-xs text-[#00e5ff] mb-2.5">GREATER CHENNAI NEIGHBOURHOODS</h3>
+                  <div className="space-y-1.5">
+                    {CHENNAI_NEIGHBOURHOODS.map((area) => (
+                      <div
+                        key={area.id}
+                        className="flex items-center gap-1.5 bg-[#0d1c2b] hover:bg-[#142b40] transition-colors"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => focusChennaiOnMap(area.x, area.z, 4.2)}
+                          className="flex-1 min-w-0 px-3 py-2 text-left cursor-pointer"
+                        >
+                          <div className="text-xs font-semibold text-[#eef6f8] truncate">{area.name}</div>
+                          <div className="text-[11px] text-[#8aa4b5] truncate">{area.subtitle}</div>
+                        </button>
+                        {onJumpToChennaiSpot && (
+                          <button
+                            type="button"
+                            onClick={() => onJumpToChennaiSpot(area.x, area.z, area.focusDist)}
+                            title={`Explore ${area.name} in 3D`}
+                            className="px-2 py-1 mr-1.5 text-[10px] font-mono-num font-bold bg-[#00e5ff]/15 hover:bg-[#00e5ff]/30 text-[#00e5ff] cursor-pointer shrink-0"
+                          >
+                            3D
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>
                 </div>
 
-                <div>
-                  <h3 className="font-pixel text-xs text-[#ff2e88] mb-2">SHOPS &amp; SAFEHOUSE</h3>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {SHOPS.map((shop) => (
-                      <button
-                        key={shop.id}
-                        type="button"
-                        onClick={() => onSetCustomWaypoint({ x: shop.x, y: shop.y })}
-                        className="flex items-center justify-between px-3 py-1.5 text-xs text-left bg-[#0d1c2b] hover:bg-[#142b40] text-[#cfe4ee] transition-colors cursor-pointer"
-                      >
-                        <span className="truncate">{shop.name}</span>
-                        <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: shop.accent }} />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="font-pixel text-xs text-[#38bdf8] mb-2">MADRAS SUBURBAN RAILWAY</h3>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {RAIL_STATIONS.map((st) => {
-                      const color = RAIL_LOOPS[st.loopId].colorHex;
-                      return (
-                        <button
-                          key={st.id}
-                          type="button"
-                          onClick={() => onSetCustomWaypoint({ x: st.platformX, y: st.platformZ })}
-                          className="flex items-center justify-between px-3 py-1.5 text-xs text-left bg-[#0d1c2b] hover:bg-[#142b40] text-[#cfe4ee] transition-colors cursor-pointer"
+                {chennaiData && Object.keys(chennaiData.meta.landmarks).length > 0 && (
+                  <div>
+                    <h3 className="font-pixel text-xs text-[#ffd166] mb-2">CHENNAI LANDMARKS</h3>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {Object.entries(chennaiData.meta.landmarks).map(([key, lm]) => (
+                        <div
+                          key={key}
+                          className="flex items-center justify-between gap-1 bg-[#0d1c2b] hover:bg-[#142b40] transition-colors"
                         >
-                          <span className="truncate">
-                            <span className="font-mono-num font-bold mr-1.5" style={{ color }}>
-                              [{st.shortCode}]
-                            </span>
-                            {st.name}
-                          </span>
-                          <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color }} />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <h3 className="font-pixel text-xs text-[#ffd166] mb-2">QUICK GPS PINS</h3>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {['marina_hospital', 'police_depot', 'radio_marina', 'regal_cinema', 'neon_lotus', 'sundari_dock', 'lighthouse', 'zafar_fort', 'commissioner_villa'].map(
-                      (key) => {
-                        const lm = LANDMARKS[key];
-                        if (!lm) return null;
-                        return (
                           <button
-                            key={key}
                             type="button"
-                            onClick={() => onSetCustomWaypoint({ x: lm.x, y: lm.y })}
-                            className="flex items-center justify-between px-3 py-1.5 text-xs text-left bg-[#0d1c2b] hover:bg-[#142b40] text-[#cfe4ee] transition-colors cursor-pointer"
+                            onClick={() => focusChennaiOnMap(lm.x, lm.z, 5.5)}
+                            className="flex-1 min-w-0 flex items-center justify-between px-3 py-1.5 text-xs text-left text-[#cfe4ee] cursor-pointer"
                           >
                             <span className="truncate">{lm.name}</span>
-                            <MapPin className="w-3.5 h-3.5 text-[#ffd166] shrink-0" />
+                            <MapPin className="w-3.5 h-3.5 text-[#ffd166] shrink-0 ml-2" />
                           </button>
-                        );
-                      }
+                          {onJumpToChennaiSpot && (
+                            <button
+                              type="button"
+                              onClick={() => onJumpToChennaiSpot(lm.x, lm.z, 2_000)}
+                              className="px-2 py-1 mr-1.5 text-[10px] font-mono-num font-bold bg-[#ffd166]/15 hover:bg-[#ffd166]/30 text-[#ffd166] cursor-pointer shrink-0"
+                            >
+                              3D
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="font-pixel text-xs text-[#38bdf8]">
+                      CHENNAI RAIL ({chennaiData?.railStations.length ?? 0} STATIONS)
+                    </h3>
+                  </div>
+                  <div className="relative mb-2">
+                    <Search className="w-3.5 h-3.5 text-[#6e8c9e] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={stationSearch}
+                      onChange={(e) => setStationSearch(e.target.value)}
+                      placeholder="Search Egmore, Guindy, Velachery…"
+                      className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-[#07131e] border border-[#00e5ff]/25 text-[#eef6f8] placeholder-[#607b8d] focus:outline-none focus:border-[#00e5ff]"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {filteredStations.map((st) => {
+                      const color = RAIL_ROUTE_COLORS[st.route] ?? '#38bdf8';
+                      return (
+                        <div
+                          key={`${st.osmId}-${st.name}`}
+                          className="flex items-center justify-between gap-1 bg-[#0d1c2b] hover:bg-[#142b40] transition-colors"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => focusChennaiOnMap(st.x, st.z, 6.2)}
+                            className="flex-1 min-w-0 flex items-center justify-between px-3 py-1.5 text-xs text-left text-[#cfe4ee] cursor-pointer"
+                          >
+                            <span className="truncate">
+                              <span className="font-mono-num font-bold mr-1.5" style={{ color }}>
+                                [{ROUTE_SHORT_CODES[st.route] ?? 'RAIL'}]
+                              </span>
+                              {st.name}
+                            </span>
+                            <MapPin className="w-3.5 h-3.5 shrink-0 ml-1" style={{ color }} />
+                          </button>
+                          {onJumpToChennaiSpot && (
+                            <button
+                              type="button"
+                              onClick={() => onJumpToChennaiSpot(st.x, st.z, 1_900)}
+                              className="px-2 py-1 mr-1.5 text-[10px] font-mono-num font-bold bg-[#38bdf8]/15 hover:bg-[#38bdf8]/30 text-[#38bdf8] cursor-pointer shrink-0"
+                            >
+                              3D
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                    {chennaiData && filteredStations.length === 0 && (
+                      <div className="px-3 py-2 text-xs text-[#6e8c9e]">No matching stations found.</div>
                     )}
                   </div>
                 </div>
               </div>
-              <div className="mt-3 pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#8aa4b5]">
+              <div className="lg:col-span-3 pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#8aa4b5]">
                 <span>Map data © OpenStreetMap contributors (ODbL) · Municipal boundaries © DataMeet (CC-BY)</span>
                 <span>See LICENSES.md for full attribution</span>
               </div>

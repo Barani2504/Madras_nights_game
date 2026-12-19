@@ -273,4 +273,55 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(plan.coconut_palm.length).toBeGreaterThan(0);
     expect(plan.totalCount).toBeGreaterThan(0);
   });
+
+  it('replaces legacy boxy grid geography in PauseModal City Map and Radar with real Chennai 2D maps', async () => {
+    const map2d = await import('../render/chennaiMap2D');
+
+    // Invertible core <-> macro conversion anchored at Marina Beach
+    const sampleCore = { x: 16_200, y: 15_100 };
+    const macro = map2d.coreToMacroWorld(sampleCore.x, sampleCore.y);
+    const backCore = map2d.macroToCoreWorld(macro.x, macro.z);
+    expect(backCore.x).toBeCloseTo(sampleCore.x, 4);
+    expect(backCore.y).toBeCloseTo(sampleCore.y, 4);
+
+    // Invertible map pixel <-> macro world projection (including rotation for Radar)
+    const bounds = map2d.computeChennaiMapBounds([
+      [-14_000, -26_000],
+      [14_000, -26_000],
+      [14_000, 31_000],
+      [-14_000, 31_000],
+    ]);
+    const view = {
+      centerX: 2_500,
+      centerZ: 1_200,
+      scale: 0.04,
+      rotationRad: 0.65,
+      canvasWidth: 640,
+      canvasHeight: 560,
+    };
+    const px = map2d.macroToMapPx(7_571, 1_826, view);
+    const backWorld = map2d.mapPxToMacro(px.x, px.y, view);
+    expect(backWorld.x).toBeCloseTo(7_571, 3);
+    expect(backWorld.z).toBeCloseTo(1_826, 3);
+    expect(bounds.height).toBeGreaterThan(bounds.width);
+
+    // Nearest real Chennai area lookup
+    const marina = chennaiLatLonToMacroWorld(REAL_CHENNAI_POIS.marinaBeach.lat, REAL_CHENNAI_POIS.marinaBeach.lon);
+    expect(map2d.getNearestRealChennaiArea(marina.x, marina.z)).toMatch(/Marina Beach/i);
+
+    const guindy = chennaiLatLonToMacroWorld(REAL_CHENNAI_POIS.guindy.lat, REAL_CHENNAI_POIS.guindy.lon);
+    expect(map2d.getNearestRealChennaiArea(guindy.x, guindy.z)).toMatch(/Guindy/i);
+
+    // Confirm legacy boxy grid map symbols & headings are gone from PauseModal.tsx & Radar.tsx
+    const pauseSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'PauseModal.tsx'), 'utf8');
+    const radarSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Radar.tsx'), 'utf8');
+
+    for (const forbidden of ['PAUSE_MAP_COOUM_POINTS', 'RAIL_LOOPS', 'RAIL_STATIONS', 'BAY_EAST_X', 'SEA_START_Y', 'FOUR DISTRICTS OF MARINA', 'MADRAS SUBURBAN RAILWAY']) {
+      expect(pauseSrc).not.toContain(forbidden);
+      expect(radarSrc).not.toContain(forbidden);
+    }
+    expect(pauseSrc).toContain('RealChennaiMap');
+    expect(radarSrc).toContain('drawRealChennaiVectorLayer');
+  });
 });
+

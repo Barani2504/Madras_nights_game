@@ -519,6 +519,16 @@ export default function App() {
     });
   }, []);
 
+  const handleJumpToChennaiSpot = useCallback((x: number, z: number, dist = 2_400) => {
+    audioRef.current?.unlock();
+    setRealChennaiMode(true);
+    setActiveChennaiStop('custom');
+    engineRef.current?.setChennaiMacroMode(true);
+    engineRef.current?.setChennaiMacroFocus(x, z, dist);
+    engineRef.current?.setMode('PLAYING');
+    setScreen('PLAYING');
+  }, []);
+
   const handleCutsceneComplete = useCallback(() => {
     if (!activeCutscene) return;
     const { mission, phase } = activeCutscene;
@@ -953,6 +963,8 @@ export default function App() {
           onImportSlot={handleImportSlot}
           onResetSave={handleResetSave}
           onReturnTitle={handleReturnTitle}
+          realChennaiMode={realChennaiMode}
+          onJumpToChennaiSpot={handleJumpToChennaiSpot}
         />
       )}
 

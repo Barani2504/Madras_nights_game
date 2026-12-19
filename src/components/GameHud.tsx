@@ -625,7 +625,7 @@ export const GameHud: React.FC<GameHudProps> = ({
 
       {/* BOTTOM ROW: Rotating GTA Radar (left) + Objective & Subtitles (center) + Modern Speedo / Status (right) */}
       <div className="flex items-end justify-between gap-4">
-        <Radar hud={hud} palette={palette} />
+        <Radar hud={hud} palette={palette} realChennaiActive={realChennaiActive} />
 
         {/* Bottom-Centre Live Subtitles + Mission Prompt + Objective */}
         <div className="flex-1 flex flex-col items-center gap-2 max-w-2xl mx-auto mb-1">
