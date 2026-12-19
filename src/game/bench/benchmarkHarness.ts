@@ -323,9 +323,10 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
   {
     id: 'street_night',
     label: 'Street at Night (Siren + Wet Road)',
-    pose: mkBenchWp(2620, 26, 1110, 2860, 22, 1140, 60),
-    focusX: legacyToWorldX(2760),
-    focusY: legacyToWorldY(1125),
+    // Clear centerline of Film Street Boulevard (leg_y=1440), east of elevated Marina MRTS viaduct (leg_x=2720)
+    pose: mkBenchWp(2920, 26, 1440, 3360, 24, 1440, 60),
+    focusX: legacyToWorldX(3120),
+    focusY: legacyToWorldY(1440),
     clockHours: 22.0,
     weather: 'drizzle',
     wantedLevel: 2,
@@ -335,9 +336,10 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
   {
     id: 'street_noon',
     label: 'Street at Noon (Daylight Exposure)',
-    pose: mkBenchWp(1180, 28, 1860, 1520, 22, 1860, 62),
-    focusX: legacyToWorldX(1360),
-    focusY: legacyToWorldY(1860),
+    // Clear centerline of Central Port Causeway (leg_y=2006) — previously inside blk_1_2_c!
+    pose: mkBenchWp(1120, 26, 2006, 1640, 22, 2006, 62),
+    focusX: legacyToWorldX(1380),
+    focusY: legacyToWorldY(2006),
     clockHours: 12.5,
     weather: 'clear',
     wantedLevel: 0,
@@ -347,9 +349,10 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
   {
     id: 'beach',
     label: 'Marina Beach (Golden Hour)',
-    pose: mkBenchWp(3920, 32, 2280, 4240, 18, 2260, 64),
-    focusX: legacyToWorldX(4060),
-    focusY: legacyToWorldY(2270),
+    // Marina Promenade looking south directly out over the Bay of Bengal (seaStartY=3420) — previously inside commissioner_villa_b!
+    pose: mkBenchWp(3620, 32, 3340, 3760, 14, 3760, 64),
+    focusX: legacyToWorldX(3680),
+    focusY: legacyToWorldY(3360),
     clockHours: 17.5,
     weather: 'clear',
     wantedLevel: 0,
@@ -359,9 +362,10 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
   {
     id: 'alley',
     label: 'Old Town Alley (GTAO + Lamps)',
-    pose: mkBenchWp(1440, 22, 1340, 1680, 20, 1420, 58),
-    focusX: legacyToWorldX(1560),
-    focusY: legacyToWorldY(1380),
+    // Clear Spice Alley Avenue corridor centerline (leg_y=880)
+    pose: mkBenchWp(1180, 24, 880, 1600, 20, 880, 58),
+    focusX: legacyToWorldX(1380),
+    focusY: legacyToWorldY(880),
     clockHours: 21.25,
     weather: 'drizzle',
     wantedLevel: 0,
@@ -371,9 +375,10 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
   {
     id: 'car_chase',
     label: 'Car Chase (Monsoon + Sirens)',
-    pose: mkBenchWp(2140, 34, 1865, 2460, 20, 1865, 68),
-    focusX: legacyToWorldX(2320),
-    focusY: legacyToWorldY(1865),
+    // Wide Sea-Front Drive coastal lane centerline (leg_y=3080) — previously facing blk_3_2_c wall!
+    pose: mkBenchWp(1960, 32, 3080, 2560, 20, 3080, 66),
+    focusX: legacyToWorldX(2260),
+    focusY: legacyToWorldY(3080),
     clockHours: 22.5,
     weather: 'heavy_monsoon',
     wantedLevel: 3,

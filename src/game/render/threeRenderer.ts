@@ -481,7 +481,8 @@ export class ThreeRenderer implements Renderer {
     this.renderer.setPixelRatio(Math.min(this.baseDpr, this.activeQuality.pixelRatioCap));
     this.renderer.setSize(this.viewW, this.viewH, false);
     this.renderer.shadowMap.enabled = this.activeQuality.shadowsEnabled;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Three.js 0.187+: PCFSoftShadowMap was removed; PCFShadowMap is the active filtered shadow map
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     this.fog = new THREE.FogExp2(0x101828, 0.00054);

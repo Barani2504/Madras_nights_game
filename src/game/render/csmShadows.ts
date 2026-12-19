@@ -395,8 +395,9 @@ export class CsmShadowRig {
 
     // Create 3 cascade directional lights. Cascade 0 also serves as the single sun/moon light
     // when CSM is disabled (Low / Software-GL), so directional lighting never disappears.
-    const biases = [-0.00028, -0.00055, -0.00095];
-    const normalBiases = [0.02, 0.045, 0.09];
+    // Tuned for THREE.PCFShadowMap (bias ~ -0.0005, normalBias ~ 0.02 on near cascade).
+    const biases = [-0.0005, -0.0007, -0.001];
+    const normalBiases = [0.02, 0.04, 0.08];
     const radii = [1.8, 2.3, 2.8];
 
     for (let i = 0; i < CSM_CASCADE_COUNT; i++) {

@@ -10,9 +10,19 @@ import json
 import math
 import os
 import struct
+import sys
 import zlib
 from collections import defaultdict, deque
 from typing import Any
+
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from geometry_repair import (
+    compute_tangents,
+    count_boundary_and_nonmanifold_edges,
+    repair_mesh_pipeline,
+)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PUBLIC_MODELS = os.path.join(ROOT, "public", "models")
@@ -39,7 +49,7 @@ TARGET_DIMS_METERS: dict[str, tuple[float, float, float]] = {
     "veh_city_car_2": (1.97, 1.65, 4.49),
     "veh_city_car_3": (1.75, 1.48, 4.24),
     "veh_city_car_4": (1.76, 1.49, 4.29),
-    "veh_porsche_992": (1.93, 1.33, 4.52),
+    "veh_porsche_992": (1.94, 1.20, 4.52),
     "veh_police_cruiser": (1.85, 1.53, 4.89),
     "env_dao_phonebox": (0.68, 2.37, 0.40),
     "env_dao_bountyboard": (1.56, 2.33, 0.22),
@@ -679,6 +689,21 @@ def repack_primitives_glb(
         for p in prims:
             if not p["pos"] or not p["idx"]:
                 continue
+            # Mandatory geometry repair (weld, drop loose/degenerate/dups, hole-fill, outward normals)
+            pos_np = np.asarray(p["pos"], dtype=np.float32)
+            nrm_np = np.asarray(p["nrm"], dtype=np.float32) if p["nrm"] is not None else None
+            uv_np = np.asarray(p["uv0"], dtype=np.float32) if p["uv0"] is not None else None
+            idx_np = np.asarray(p["idx"], dtype=np.uint32)
+            if p.get("col0") is None and len(idx_np) >= 3:
+                pos_np, nrm_np, uv_np, idx_np, _ = repair_mesh_pipeline(
+                    pos_np, nrm_np, uv_np, idx_np, preserve_uv_seams=True, fill_holes=True, orient_components=False
+                )
+                p["pos"] = [tuple(map(float, v)) for v in pos_np]
+                p["nrm"] = [tuple(map(float, v)) for v in nrm_np]
+                p["uv0"] = [tuple(map(float, v)) for v in uv_np] if uv_np is not None else None
+                p["idx"] = idx_np.tolist()
+            if not p["pos"] or not p["idx"]:
+                continue
             attrs: dict[str, int] = {
                 "POSITION": add_f32_acc(p["pos"], "VEC3", compute_minmax=True)
             }
@@ -686,6 +711,9 @@ def repack_primitives_glb(
                 attrs["NORMAL"] = add_f32_acc(p["nrm"], "VEC3")
             if p["uv0"] is not None:
                 attrs["TEXCOORD_0"] = add_f32_acc(p["uv0"], "VEC2")
+            if p["nrm"] is not None:
+                tan_np = compute_tangents(pos_np, nrm_np, uv_np, idx_np)
+                attrs["TANGENT"] = add_f32_acc([tuple(map(float, t)) for t in tan_np], "VEC4")
             if p["col0"] is not None:
                 # Preserve VEC3/VEC4 color attribute count safely as float
                 c_len = len(p["col0"][0])
@@ -1697,7 +1725,7 @@ def main() -> None:
                 gltf, bchunk = fix_porsche_992(gltf, bchunk, is_lod1)
             elif asset_id in wheel_island_modes:
                 gltf, bchunk = split_wheels_by_islands(gltf, bchunk, asset_id, wheel_island_modes[asset_id], is_lod1)
-            elif asset_id == "veh_police_cruiser":
+            elif asset_id in ("veh_police_cruiser", "veh_police_harley"):
                 gltf, bchunk = rescale_and_ground_existing_rigged(gltf, bchunk, asset_id, is_lod1)
             elif asset_id == "env_train_track_yard":
                 gltf, bchunk = polish_track_yard_glb(gltf, bchunk)

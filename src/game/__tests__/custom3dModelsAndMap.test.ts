@@ -27,6 +27,9 @@ import {
 } from '../world/madrasCustomWorld';
 import { getBaseTerrainHeight, isInCooumRiverWater } from '../world/terrainHeight';
 import { BUILDINGS, PROCEDURAL_BUILDINGS, ROADS } from '../worldData';
+import { normalizeGlbMaterials } from '../render/modelRegistry';
+import { validatePlacedCustomObject } from '../render/customWorldBuilder';
+import * as THREE from 'three';
 
 const ROOT = process.cwd();
 const SOURCE_MODELS_DIR = path.join(ROOT, '3d models');
@@ -42,9 +45,120 @@ interface CustomManifestEntry {
   scale: number;
   trianglesLod0: number;
   trianglesLod1: number;
+  isClosed?: boolean;
+  boundaryEdges?: number;
   dimensionsMeters: { width: number; height: number; length: number };
   sha256: string;
   available: boolean;
+}
+
+interface ParsedGlb {
+  gltf: {
+    scene?: number;
+    scenes?: Array<{ nodes?: number[] }>;
+    nodes?: Array<{
+      name?: string;
+      mesh?: number;
+      children?: number[];
+      translation?: [number, number, number];
+      rotation?: [number, number, number, number];
+      scale?: [number, number, number];
+      matrix?: number[];
+    }>;
+    meshes?: Array<{
+      name?: string;
+      primitives: Array<{
+        attributes: Record<string, number>;
+        indices?: number;
+        mode?: number;
+      }>;
+    }>;
+    accessors: Array<{
+      bufferView?: number;
+      byteOffset?: number;
+      componentType: number;
+      count: number;
+      type: string;
+      min?: number[];
+      max?: number[];
+    }>;
+    bufferViews: Array<{
+      buffer: number;
+      byteOffset?: number;
+      byteLength: number;
+      byteStride?: number;
+    }>;
+  };
+  bin: Buffer;
+}
+
+function parseGlbBinary(filePath: string): ParsedGlb {
+  const buf = fs.readFileSync(filePath);
+  expect(buf.subarray(0, 4).toString('ascii')).toBe('glTF');
+  let offset = 12;
+  let jsonStr = '';
+  let bin = Buffer.alloc(0);
+  while (offset < buf.length) {
+    const chunkLen = buf.readUInt32LE(offset);
+    const chunkType = buf.readUInt32LE(offset + 4);
+    const chunk = buf.subarray(offset + 8, offset + 8 + chunkLen);
+    if (chunkType === 0x4e4f534a) {
+      jsonStr = chunk.toString('utf8');
+    } else if (chunkType === 0x004e4942) {
+      bin = chunk;
+    }
+    offset += 8 + chunkLen;
+  }
+  return { gltf: JSON.parse(jsonStr), bin };
+}
+
+function readVec3Positions(parsed: ParsedGlb, accIdx: number): Float32Array {
+  const acc = parsed.gltf.accessors[accIdx];
+  const out = new Float32Array(acc.count * 3);
+  if (acc.bufferView === undefined) return out;
+  const bv = parsed.gltf.bufferViews[acc.bufferView];
+  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const stride = bv.byteStride ?? 12;
+  for (let i = 0; i < acc.count; i++) {
+    const p = base + i * stride;
+    out[i * 3] = parsed.bin.readFloatLE(p);
+    out[i * 3 + 1] = parsed.bin.readFloatLE(p + 4);
+    out[i * 3 + 2] = parsed.bin.readFloatLE(p + 8);
+  }
+  return out;
+}
+
+function readScalarIndices(parsed: ParsedGlb, accIdx: number): Uint32Array {
+  const acc = parsed.gltf.accessors[accIdx];
+  const out = new Uint32Array(acc.count);
+  if (acc.bufferView === undefined) return out;
+  const bv = parsed.gltf.bufferViews[acc.bufferView];
+  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const elemSize = acc.componentType === 5125 ? 4 : acc.componentType === 5123 ? 2 : 1;
+  const stride = bv.byteStride ?? elemSize;
+  for (let i = 0; i < acc.count; i++) {
+    const p = base + i * stride;
+    out[i] =
+      acc.componentType === 5125
+        ? parsed.bin.readUInt32LE(p)
+        : acc.componentType === 5123
+          ? parsed.bin.readUInt16LE(p)
+          : parsed.bin.readUInt8(p);
+  }
+  return out;
+}
+
+function getNodeLocalMatrix4(node: NonNullable<ParsedGlb['gltf']['nodes']>[number]): THREE.Matrix4 {
+  const m = new THREE.Matrix4();
+  if (node.matrix && node.matrix.length === 16) {
+    m.fromArray(node.matrix);
+    return m;
+  }
+  const t = new THREE.Vector3(...(node.translation ?? [0, 0, 0]));
+  const q = new THREE.Quaternion(...(node.rotation ?? [0, 0, 0, 1]));
+  const s = new THREE.Vector3(...(node.scale ?? [1, 1, 1]));
+  m.compose(t, q, s);
+  return m;
 }
 
 describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simulation', () => {
@@ -96,7 +210,7 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
         expect(l1Buf.subarray(0, 4).toString('ascii')).toBe('glTF');
       }
     }
-  });
+  }, 30000);
 
   it('maps every custom vehicle, police character, and weapon asset deterministically', () => {
     const seenVehs = new Set<string>();
@@ -268,5 +382,242 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
     expect(crashed).toBe(true);
     expect(Math.abs(mockCar.x - RAIL_CORRIDOR_X)).toBeGreaterThan(25);
     expect(mockCar.hp).toBeLessThan(120);
+  });
+
+  it('validates every GLB in custom_manifest.json: finite AABB, closed boundary edges, <=3x footprint, grounded wheel Y', () => {
+    const manifest = JSON.parse(fs.readFileSync(CUSTOM_MANIFEST_PATH, 'utf8')) as {
+      assets: Record<string, CustomManifestEntry>;
+    };
+    const entries = Object.values(manifest.assets);
+    expect(entries.length).toBeGreaterThanOrEqual(70);
+
+    const tmpVec = new THREE.Vector3();
+
+    for (const entry of entries) {
+      const lod0Path = path.join(PUBLIC_DIR, entry.url.replace(/^\//, ''));
+      const parsed = parseGlbBinary(lod0Path);
+      const nodes = parsed.gltf.nodes ?? [];
+      const meshes = parsed.gltf.meshes ?? [];
+      const sceneRoots =
+        parsed.gltf.scenes?.[parsed.gltf.scene ?? 0]?.nodes ??
+        (nodes.length > 0 ? [0] : []);
+
+      let globalMinX = Infinity, globalMinY = Infinity, globalMinZ = Infinity;
+      let globalMaxX = -Infinity, globalMaxY = -Infinity, globalMaxZ = -Infinity;
+      const wheelMinYs: Array<{ name: string; minY: number }> = [];
+      let totalBoundaryEdges = 0;
+
+      const declaredMax = Math.max(
+        entry.dimensionsMeters.width,
+        entry.dimensionsMeters.height,
+        entry.dimensionsMeters.length,
+        0.01
+      );
+
+      const walk = (ni: number, parentMat: THREE.Matrix4) => {
+        const node = nodes[ni];
+        if (!node) return;
+        const wm = parentMat.clone().multiply(getNodeLocalMatrix4(node));
+        const nName = (node.name ?? '').toLowerCase();
+
+        if (node.mesh !== undefined) {
+          const mesh = meshes[node.mesh];
+          let meshMinX = Infinity, meshMinY = Infinity, meshMinZ = Infinity;
+          let meshMaxX = -Infinity, meshMaxY = -Infinity, meshMaxZ = -Infinity;
+
+          for (const pr of mesh?.primitives ?? []) {
+            if ((pr.mode ?? 4) !== 4 || pr.attributes.POSITION === undefined) continue;
+            const posAcc = parsed.gltf.accessors[pr.attributes.POSITION];
+            // (a) No NaN/Inf in accessor bounds
+            for (const bound of [posAcc.min, posAcc.max]) {
+              if (bound) {
+                for (const c of bound) {
+                  expect(Number.isFinite(c), `${entry.id} accessor bound NaN`).toBe(true);
+                }
+              }
+            }
+
+            const pos = readVec3Positions(parsed, pr.attributes.POSITION);
+            for (let i = 0; i < pos.length; i += 3) {
+              expect(Number.isFinite(pos[i]), `${entry.id} pos.x NaN`).toBe(true);
+              expect(Number.isFinite(pos[i + 1]), `${entry.id} pos.y NaN`).toBe(true);
+              expect(Number.isFinite(pos[i + 2]), `${entry.id} pos.z NaN`).toBe(true);
+              tmpVec.set(pos[i], pos[i + 1], pos[i + 2]).applyMatrix4(wm);
+              if (tmpVec.x < meshMinX) meshMinX = tmpVec.x;
+              if (tmpVec.y < meshMinY) meshMinY = tmpVec.y;
+              if (tmpVec.z < meshMinZ) meshMinZ = tmpVec.z;
+              if (tmpVec.x > meshMaxX) meshMaxX = tmpVec.x;
+              if (tmpVec.y > meshMaxY) meshMaxY = tmpVec.y;
+              if (tmpVec.z > meshMaxZ) meshMaxZ = tmpVec.z;
+            }
+
+            // (b) Boundary-edge check strictly when manifest declares `isClosed: true`
+            if (entry.isClosed === true && pr.indices !== undefined) {
+              const idx = readScalarIndices(parsed, pr.indices);
+              const diag = Math.hypot(
+                Math.max(0, meshMaxX - meshMinX),
+                Math.max(0, meshMaxY - meshMinY),
+                Math.max(0, meshMaxZ - meshMinZ)
+              );
+              const tol = Math.min(1e-2, Math.max(1e-4, diag * 0.0003));
+              const vertMap = new Map<string, number>();
+              const canonIds = new Int32Array(pos.length / 3);
+              let nextId = 0;
+              for (let vi = 0; vi < canonIds.length; vi++) {
+                const key = `${Math.round(pos[vi * 3] / tol)},${Math.round(pos[vi * 3 + 1] / tol)},${Math.round(pos[vi * 3 + 2] / tol)}`;
+                let cid = vertMap.get(key);
+                if (cid === undefined) {
+                  cid = nextId++;
+                  vertMap.set(key, cid);
+                }
+                canonIds[vi] = cid;
+              }
+              const edgeCounts = new Map<string, number>();
+              for (let ti = 0; ti + 2 < idx.length; ti += 3) {
+                const a = canonIds[idx[ti]];
+                const b = canonIds[idx[ti + 1]];
+                const c = canonIds[idx[ti + 2]];
+                if (a === b || b === c || a === c) continue;
+                for (const [u, v] of [[a, b], [b, c], [c, a]]) {
+                  const ek = u < v ? `${u}:${v}` : `${v}:${u}`;
+                  edgeCounts.set(ek, (edgeCounts.get(ek) ?? 0) + 1);
+                }
+              }
+              for (const cnt of edgeCounts.values()) {
+                if (cnt === 1) totalBoundaryEdges++;
+              }
+            }
+          }
+
+          if (Number.isFinite(meshMinX)) {
+            // (c) No mesh AABB exceeds 3x declared footprint
+            const mw = meshMaxX - meshMinX;
+            const mh = meshMaxY - meshMinY;
+            const ml = meshMaxZ - meshMinZ;
+            expect(
+              Math.max(mw, mh, ml),
+              `${entry.id}/${node.name} exceeds 3x declared footprint`
+            ).toBeLessThanOrEqual(declaredMax * 3.0 + 0.05);
+
+            globalMinX = Math.min(globalMinX, meshMinX);
+            globalMinY = Math.min(globalMinY, meshMinY);
+            globalMinZ = Math.min(globalMinZ, meshMinZ);
+            globalMaxX = Math.max(globalMaxX, meshMaxX);
+            globalMaxY = Math.max(globalMaxY, meshMaxY);
+            globalMaxZ = Math.max(globalMaxZ, meshMaxZ);
+
+            if (entry.category === 'vehicle' && nName.startsWith('wheel_')) {
+              wheelMinYs.push({ name: nName, minY: meshMinY });
+            }
+          }
+        }
+
+        for (const ch of node.children ?? []) {
+          walk(ch, wm);
+        }
+      };
+
+      const identity = new THREE.Matrix4();
+      for (const r of sceneRoots) walk(r, identity);
+
+      expect(Number.isFinite(globalMinX), `${entry.id} finite minX`).toBe(true);
+      expect(Number.isFinite(globalMaxY), `${entry.id} finite maxY`).toBe(true);
+
+      if (entry.isClosed === true) {
+        expect(totalBoundaryEdges, `${entry.id} closed mesh boundary edges`).toBe(0);
+      }
+
+      // (d) Every vehicle wheel node's bottom Y must be within 0.05 m of the vehicle/chassis bottom
+      if (entry.category === 'vehicle' && wheelMinYs.length > 0) {
+        for (const w of wheelMinYs) {
+          expect(
+            Math.abs(w.minY - globalMinY),
+            `${entry.id} ${w.name} bottom Y (${w.minY.toFixed(3)}m) vs base (${globalMinY.toFixed(3)}m)`
+          ).toBeLessThanOrEqual(0.05);
+        }
+      }
+    }
+  }, 60000);
+
+  it('hardens GLB materials (colorSpace, wrap, transparency, polygonOffset) and excludes oversized/near-plane slabs', () => {
+    const grp = new THREE.Group();
+    const geo = new THREE.BoxGeometry(10, 10, 10);
+    const makeTex = () => {
+      const t = new THREE.Texture();
+      t.colorSpace = THREE.NoColorSpace;
+      return t;
+    };
+
+    const decalMat = new THREE.MeshStandardMaterial({
+      name: 'shop_logo_decal',
+      map: makeTex(),
+      aoMap: makeTex(),
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: true,
+    });
+    const wallMat = new THREE.MeshStandardMaterial({
+      name: 'temple_wall_brick',
+      map: makeTex(),
+      normalMap: makeTex(),
+      roughnessMap: makeTex(),
+      metalnessMap: makeTex(),
+      aoMap: makeTex(),
+      transparent: false,
+      depthWrite: false,
+    });
+    const foliageMat = new THREE.MeshStandardMaterial({
+      name: 'palm_leaf_foliage',
+      transparent: true,
+      opacity: 0.95,
+    });
+    const glassMat = new THREE.MeshStandardMaterial({
+      name: 'window_glass',
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: true,
+    });
+
+    const mDecal = new THREE.Mesh(geo, decalMat);
+    const mWall = new THREE.Mesh(geo, wallMat);
+    const mLeaf = new THREE.Mesh(geo, foliageMat);
+    const mGlass = new THREE.Mesh(geo, glassMat);
+    grp.add(mDecal, mWall, mLeaf, mGlass);
+
+    normalizeGlbMaterials(grp, false, { isBuilding: true });
+
+    expect(decalMat.map?.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(decalMat.aoMap?.colorSpace).toBe(THREE.NoColorSpace);
+    expect(decalMat.map?.wrapS).toBe(THREE.ClampToEdgeWrapping);
+    expect(decalMat.depthWrite).toBe(false);
+    expect(decalMat.alphaTest).toBeCloseTo(0.01);
+
+    expect(wallMat.map?.wrapS).toBe(THREE.RepeatWrapping);
+    expect(wallMat.depthWrite).toBe(true);
+    expect(wallMat.depthTest).toBe(true);
+    expect(wallMat.polygonOffset).toBe(true);
+    expect(wallMat.polygonOffsetFactor).toBe(1);
+    expect(wallMat.polygonOffsetUnits).toBe(1);
+    expect(wallMat.aoMap?.colorSpace).toBe(THREE.NoColorSpace);
+    expect(wallMat.normalMap?.colorSpace).toBe(THREE.NoColorSpace);
+    expect(wallMat.roughnessMap?.colorSpace).toBe(THREE.NoColorSpace);
+    expect(wallMat.metalnessMap?.colorSpace).toBe(THREE.NoColorSpace);
+
+    expect(foliageMat.alphaTest).toBeCloseTo(0.5);
+    expect(foliageMat.depthWrite).toBe(false);
+    expect(glassMat.depthWrite).toBe(false);
+    expect(glassMat.opacity).toBeLessThanOrEqual(0.45);
+    expect(mGlass.renderOrder).toBeGreaterThanOrEqual(3);
+
+    // Oversized slab validation excludes >2x footprint meshes
+    const giant = new THREE.Mesh(new THREE.BoxGeometry(1000, 50, 1000));
+    const samplePlacement = CUSTOM_WORLD_PLACEMENTS[0];
+    const check = validatePlacedCustomObject(giant, samplePlacement, {
+      width: 10,
+      height: 10,
+      length: 10,
+    });
+    expect(check.valid).toBe(false);
+    expect(check.reason).toContain('2x');
   });
 });

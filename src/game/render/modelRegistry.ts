@@ -28,6 +28,8 @@ export interface ModelManifestEntry {
   author?: string;
   sourceUrl?: string;
   sha256?: string | null;
+  /** Optional real-world dimensions emitted by custom_manifest.json (meters). */
+  dimensionsMeters?: { width: number; height: number; length: number };
   /** Must be true to attempt network fetch; keeps offline mode 100% free of 404 console spam. */
   available?: boolean;
 }
@@ -122,8 +124,13 @@ function sanitizeGeometryNormals(geometry: THREE.BufferGeometry): void {
   }
 }
 
-export function normalizeGlbMaterials(root: THREE.Object3D, isSecondaryLod = false): boolean {
+export function normalizeGlbMaterials(
+  root: THREE.Object3D,
+  isSecondaryLod = false,
+  options?: { isBuilding?: boolean }
+): boolean {
   let hasSkinned = false;
+  const isBuildingAsset = Boolean(options?.isBuilding);
   root.traverse((obj) => {
     if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
       hasSkinned = true;
@@ -148,26 +155,50 @@ export function normalizeGlbMaterials(root: THREE.Object3D, isSecondaryLod = fal
       mesh.receiveShadow = true;
 
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const mat of mats) {
+      const nextMats = mats.slice();
+      let swappedAny = false;
+      for (let mi = 0; mi < mats.length; mi++) {
+        let mat = mats[mi];
         if (!mat) continue;
-        const std = mat as THREE.MeshStandardMaterial;
+        let std = mat as THREE.MeshStandardMaterial;
+        const mname = (std.name || '').toLowerCase();
+        const isGlass = /glass|window|windshield|visor/.test(mname);
+        const isFoliage = /leaf|leaves|foliage|palm|frond|bush|tree|grass|plant/.test(mname) || /leaf|foliage|palm|frond/.test(lowerName);
+        const isDecalOrUi = /decal|logo|sign|banner|ui|poster|atlas|label/.test(mname) || /decal|logo|sign|banner/.test(lowerName);
+        const isTilingMat = /brick|asphalt|road|wall|ground|track|ballast|sleeper|rail|roof|stone|facade|tile|concrete|plaster|wood|sand/.test(mname);
+        const isLampGlow = /lamp|light_glow|emissive_light/.test(mname);
+        const isMatteTrim = /interior|seat|roof_light_bar|frame|tyre|tire|rubber/.test(mname);
+        const isArchFace = isBuildingAsset || /wall|facade|plaster|brick|concrete|stone|roof|temple|shutter|gopuram/.test(mname);
+
+        // Texture colorSpace hardening: sRGB for color/emissive, Linear (NoColorSpace) for data maps
         if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
         if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
         if (std.normalMap) std.normalMap.colorSpace = THREE.NoColorSpace;
         if (std.roughnessMap) std.roughnessMap.colorSpace = THREE.NoColorSpace;
         if (std.metalnessMap) std.metalnessMap.colorSpace = THREE.NoColorSpace;
+        if (std.aoMap) std.aoMap.colorSpace = THREE.NoColorSpace;
 
-        const mname = (std.name || '').toLowerCase();
-        const isGlass = /glass|window|windshield|visor/.test(mname);
+        // Texture wrapping: ClampToEdge for decals/UI/logos/atlases; RepeatWrapping only for tiling mats
+        const texList = [std.map, std.emissiveMap, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap];
+        for (const tex of texList) {
+          if (!tex) continue;
+          if (isDecalOrUi) {
+            tex.wrapS = THREE.ClampToEdgeWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            tex.needsUpdate = true;
+          } else if (isTilingMat) {
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.needsUpdate = true;
+          }
+        }
 
-        const isMatteTrim = /interior|seat|roof_light_bar|frame|tyre|tire|rubber/.test(mname);
-
+        // Physical PBR range guards
         if (!std.metalnessMap && !std.roughnessMap && std.metalness >= 0.96 && std.roughness >= 0.96) {
           const isMetal = /chrome|metal|steel|iron|silver|rim|brake|exhaust|alloy|rail|gun|blade|sword|dagger/.test(mname);
           std.metalness = isMetal ? 0.78 : 0.08;
           std.roughness = isMetal ? 0.34 : 0.68;
         }
-
         if (typeof std.roughness === 'number') {
           const minR = isGlass ? 0.08 : isMatteTrim ? 0.55 : 0.10;
           std.roughness = Math.max(minR, Number.isFinite(std.roughness) ? std.roughness : 0.45);
@@ -177,14 +208,81 @@ export function normalizeGlbMaterials(root: THREE.Object3D, isSecondaryLod = fal
           std.metalness = Math.min(maxM, Math.max(0, Number.isFinite(std.metalness) ? std.metalness : 0.1));
         }
 
-        if (std.transparent && !isGlass && !/lamp|light_glow|decal|logo/.test(mname) && (std.opacity >= 0.95 || isMatteTrim)) {
+        // Glass handling: preserve/upgrade KHR_materials_transmission -> MeshPhysicalMaterial
+        const gltfTrans = (std.userData as { gltfExtensions?: { KHR_materials_transmission?: { transmissionFactor?: number } } } | undefined)
+          ?.gltfExtensions?.KHR_materials_transmission;
+        const hasTransmission =
+          Boolean(gltfTrans) ||
+          ((std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial &&
+            (std as THREE.MeshPhysicalMaterial).transmission > 0.01);
+
+        if (isGlass) {
+          if (hasTransmission) {
+            const phys = (std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial
+              ? (std as THREE.MeshPhysicalMaterial)
+              : new THREE.MeshPhysicalMaterial({
+                  name: std.name,
+                  color: std.color.clone(),
+                  map: std.map,
+                  roughness: Math.max(0.06, std.roughness),
+                  metalness: Math.min(0.15, std.metalness),
+                  normalMap: std.normalMap,
+                });
+            const tf = gltfTrans?.transmissionFactor;
+            phys.transmission = Math.max(0.5, typeof tf === 'number' ? tf : phys.transmission || 0.78);
+            phys.ior = phys.ior > 1.0 ? phys.ior : 1.5;
+            phys.thickness = phys.thickness > 0 ? phys.thickness : 0.12;
+            phys.depthWrite = false;
+            phys.depthTest = true;
+            phys.transparent = false;
+            if (phys !== std) {
+              nextMats[mi] = phys;
+              std = phys;
+              mat = phys;
+              swappedAny = true;
+            }
+            mesh.renderOrder = Math.max(mesh.renderOrder, 3);
+          } else {
+            std.transparent = true;
+            std.opacity = Math.min(0.45, Math.max(0.18, Number.isFinite(std.opacity) ? std.opacity : 0.36));
+            std.depthWrite = false;
+            std.depthTest = true;
+            std.alphaTest = 0.01;
+            mesh.renderOrder = Math.max(mesh.renderOrder, 3);
+          }
+        } else if (std.transparent && !isLampGlow && !isDecalOrUi && !isFoliage && (std.opacity >= 0.95 || isMatteTrim)) {
+          // Strip spurious alpha blending on solid opaque interior / trim / body parts
           std.transparent = false;
           std.opacity = 1.0;
           std.depthWrite = true;
+          std.depthTest = true;
+        } else if (std.transparent || isFoliage) {
+          // Alpha-blended / cutout transparency hardening
+          std.transparent = true;
+          std.depthWrite = false;
+          std.depthTest = true;
+          std.alphaTest = isFoliage ? 0.5 : 0.01;
+          const desiredOrder = isFoliage ? 1 : isDecalOrUi ? 2 : isLampGlow ? 4 : 3;
+          mesh.renderOrder = Math.max(mesh.renderOrder, desiredOrder);
+        } else {
+          // Strictly opaque materials write & test depth
+          std.depthWrite = true;
+          std.depthTest = true;
         }
+
+        // Prevent coplanar z-fighting on overlapping building/landmark facades
+        if (isArchFace && !std.transparent) {
+          std.polygonOffset = true;
+          std.polygonOffsetFactor = 1;
+          std.polygonOffsetUnits = 1;
+        }
+
         if (typeof std.envMapIntensity === 'number') {
           std.envMapIntensity = isGlass ? 1.15 : isMatteTrim ? 0.55 : 0.78;
         }
+      }
+      if (swappedAny) {
+        mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
       }
     }
   });
@@ -1359,7 +1457,8 @@ export class ModelRegistry {
   private async loadSingleGlb(
     url: string,
     scale?: number,
-    isSecondaryLod = false
+    isSecondaryLod = false,
+    isBuilding = false
   ): Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[]; isSkinned: boolean } | null> {
     try {
       const gltf = await this.loader.loadAsync(this.resolveAssetUrl(url));
@@ -1367,7 +1466,7 @@ export class ModelRegistry {
       if (scale && scale !== 1) {
         root.scale.setScalar(scale);
       }
-      const isSkinned = normalizeGlbMaterials(root, isSecondaryLod);
+      const isSkinned = normalizeGlbMaterials(root, isSecondaryLod, { isBuilding });
       return { scene: root, animations: gltf.animations ?? [], isSkinned };
     } catch {
       return null;
@@ -1388,14 +1487,15 @@ export class ModelRegistry {
       return false;
     }
 
-    const lod0 = await this.loadSingleGlb(entry.url, entry.scale, false);
+    const isBuilding = entry.category === 'building' || entry.category === 'landmark';
+    const lod0 = await this.loadSingleGlb(entry.url, entry.scale, false, isBuilding);
     if (!lod0) {
       this.failedIds.add(canonicalId);
       return false;
     }
 
-    const lod1 = entry.lod1Url ? await this.loadSingleGlb(entry.lod1Url, entry.scale, true) : null;
-    const lod2 = entry.lod2Url ? await this.loadSingleGlb(entry.lod2Url, entry.scale, true) : null;
+    const lod1 = entry.lod1Url ? await this.loadSingleGlb(entry.lod1Url, entry.scale, true, isBuilding) : null;
+    const lod2 = entry.lod2Url ? await this.loadSingleGlb(entry.lod2Url, entry.scale, true, isBuilding) : null;
 
     const defaultLodDist: [number, number, number] =
       entry.category === 'landmark' || entry.category === 'building' || entry.category === 'infrastructure' || entry.category === 'railway'
@@ -1520,6 +1620,11 @@ export class ModelRegistry {
 
   public getCachedAsset(assetId: string): CachedGlbAsset | undefined {
     return this.cache.get(normalizeAssetId(assetId));
+  }
+
+  public getManifestEntry(assetId: string): ModelManifestEntry | undefined {
+    const canonicalId = normalizeAssetId(assetId);
+    return this.manifest.assets[canonicalId] ?? this.customAssets[canonicalId];
   }
 
   public getPipelineStats(): ModelPipelineStats {

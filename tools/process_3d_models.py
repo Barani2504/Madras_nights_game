@@ -33,6 +33,18 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from geometry_repair import (
+    compute_tangents,
+    compute_weld_tolerance,
+    count_boundary_and_nonmanifold_edges,
+    dilate_texture_padding_rgba,
+    qem_collapse_decimate,
+    recalc_normals_outward,
+    remove_degenerate_and_loose,
+    repair_mesh_pipeline,
+)
+
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC_DIR = os.path.join(ROOT_DIR, "3d models")
 OUT_DIR = os.path.join(ROOT_DIR, "public", "models", "custom")
@@ -163,7 +175,7 @@ def rot_z_mat(angle_rad: float) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 class PrimData:
-    __slots__ = ("node_name", "pos", "norm", "uv", "idx", "mat_idx", "joints", "weights")
+    __slots__ = ("node_name", "pos", "norm", "uv", "idx", "mat_idx", "joints", "weights", "tangent")
 
     def __init__(
         self,
@@ -175,6 +187,7 @@ class PrimData:
         mat_idx: int,
         joints: Optional[np.ndarray] = None,
         weights: Optional[np.ndarray] = None,
+        tangent: Optional[np.ndarray] = None,
     ):
         self.node_name = node_name
         self.pos = pos.astype(np.float32)
@@ -184,10 +197,100 @@ class PrimData:
         self.mat_idx = mat_idx
         self.joints = joints
         self.weights = weights
+        self.tangent = tangent.astype(np.float32) if tangent is not None else None
 
     @property
     def tri_count(self) -> int:
         return len(self.idx) // 3
+
+
+def merge_prims_by_material(prims: List[PrimData], label_prefix: str = "merged") -> List[PrimData]:
+    """
+    Fuses primitives that share the same material index into a single mesh BEFORE welding &
+    decimation — critical for Tripo3D/Sketchfab exports split into 65,532-vertex uint16 chunks
+    (such as `hindu_temple.glb`), so seam cuts heal cleanly instead of tearing apart!
+    """
+    by_mat: Dict[int, List[PrimData]] = {}
+    for p in prims:
+        if p.tri_count == 0 or len(p.pos) == 0:
+            continue
+        by_mat.setdefault(p.mat_idx, []).append(p)
+    merged: List[PrimData] = []
+    for mat_idx, group in by_mat.items():
+        if len(group) == 1:
+            merged.append(group[0])
+            continue
+        all_pos, all_nrm, all_idx = [], [], []
+        has_uv = all(p.uv is not None for p in group)
+        all_uv = [] if has_uv else None
+        base_v = 0
+        for p in group:
+            all_pos.append(p.pos)
+            all_nrm.append(p.norm)
+            if has_uv and all_uv is not None and p.uv is not None:
+                all_uv.append(p.uv)
+            all_idx.append(p.idx.astype(np.uint32) + base_v)
+            base_v += len(p.pos)
+        merged.append(
+            PrimData(
+                f"{label_prefix}_mat{mat_idx}",
+                np.vstack(all_pos),
+                np.vstack(all_nrm),
+                np.vstack(all_uv) if all_uv is not None else None,
+                np.concatenate(all_idx),
+                mat_idx,
+            )
+        )
+    return merged
+
+
+def repair_prims_pipeline(
+    prims: List[PrimData],
+    *,
+    merge_same_mat: bool = False,
+    preserve_uv_seams: bool = True,
+    fill_holes: bool = True,
+    orient_components: bool = True,
+    weld_tol_override: Optional[float] = None,
+) -> Tuple[List[PrimData], Dict[str, Any]]:
+    """
+    Executes mandatory Steps 2 -> 3 -> 4 -> 5 in exact order BEFORE any Decimate:
+      weld -> drop loose/degenerate/zero-area -> drop duplicate shells ->
+      fill small holes -> recalculate normals outward (positive volume check).
+    """
+    if merge_same_mat:
+        prims = merge_prims_by_material(prims)
+    out: List[PrimData] = []
+    agg = {
+        "origTris": 0,
+        "repairedTris": 0,
+        "weldedVerts": 0,
+        "degenRemoved": 0,
+        "dupRemoved": 0,
+        "holesFilled": 0,
+        "boundaryEdges": 0,
+        "nonManifoldEdges": 0,
+        "signedVolume": 0.0,
+    }
+    for p in prims:
+        if p.tri_count == 0 or len(p.pos) == 0:
+            continue
+        pos, norm, uv, idx, st = repair_mesh_pipeline(
+            p.pos,
+            p.norm,
+            p.uv,
+            p.idx,
+            weld_tol=weld_tol_override,
+            preserve_uv_seams=preserve_uv_seams,
+            fill_holes=fill_holes,
+            orient_components=orient_components,
+        )
+        for k in agg:
+            agg[k] += st[k]
+        if len(idx) >= 3 and len(pos) > 0:
+            out.append(PrimData(p.node_name, pos, norm, uv, idx, p.mat_idx, p.joints, p.weights))
+    agg["isClosed"] = bool(agg["boundaryEdges"] == 0 and agg["repairedTris"] >= 4)
+    return out, agg
 
 
 def compute_flat_normals(pos: np.ndarray, idx: np.ndarray) -> np.ndarray:
@@ -371,40 +474,65 @@ def cluster_decimate_prim(p: PrimData, cell_size: float, uv_quant: float = 16.0)
     )
 
 
-def decimate_prims_to_budget(prims: List[PrimData], max_tris: int) -> List[PrimData]:
+def decimate_prims_to_budget(
+    prims: List[PrimData],
+    max_tris: int,
+    *,
+    min_ratio: float = 0.25,
+    sharp_deg: float = 35.0,
+    protect_fn=None,
+    protect_weight: float = 12.0,
+    prim_weight_fn=None,
+    skip_repair: bool = False,
+) -> List[PrimData]:
+    """
+    Runs mandatory pre-decimation repair (Steps 2-5) if not already executed, then applies
+    UV-seam & sharp-edge preserving QEM COLLAPSE decimation with strict `min_ratio` floor
+    and optional per-vertex / per-primitive protection groups.
+    """
+    if not skip_repair:
+        prims, _ = repair_prims_pipeline(prims, fill_holes=True, orient_components=True)
+
     total = sum(p.tri_count for p in prims)
-    if max_tris <= 0 or total <= max_tris:
+    floor_total = max(16, int(math.ceil(total * max(0.01, min_ratio))))
+    goal_total = max(floor_total, int(max_tris))
+    if max_tris <= 0 or total <= goal_total:
         return prims
 
-    # Compute overall bounding box extent
-    mn = np.min([p.pos.min(axis=0) for p in prims], axis=0)
-    mx = np.max([p.pos.max(axis=0) for p in prims], axis=0)
-    extent = float(np.linalg.norm(mx - mn))
-    if extent < 1e-6:
-        return prims
+    # Compute per-primitive priority so protected exterior/wing meshes keep far more triangles
+    prim_weights = [
+        float(prim_weight_fn(p)) if prim_weight_fn is not None else 1.0
+        for p in prims
+    ]
+    weighted_sum = sum(p.tri_count * w for p, w in zip(prims, prim_weights)) or 1.0
 
-    # Binary search cell_size for ~max_tris (first with UV-seam preservation, then relaxed UV if still above budget)
-    best_prims = prims
-    best_tris = total
-    for uv_q in (16.0, 5.0, 0.0):
-        lo = extent * 0.0005
-        hi = extent * 0.45
-        for _ in range(12):
-            mid = (lo + hi) * 0.5
-            cand = [cluster_decimate_prim(p, mid, uv_q) if p.tri_count > 16 else p for p in prims]
-            c_tris = sum(p.tri_count for p in cand)
-            if abs(c_tris - max_tris) < abs(best_tris - max_tris) or (c_tris <= max_tris and best_tris > max_tris):
-                best_prims = cand
-                best_tris = c_tris
-            if c_tris > max_tris:
-                lo = mid
-            else:
-                hi = mid
-            if abs(c_tris - max_tris) <= max_tris * 0.10:
-                return cand
-        if best_tris <= max_tris * 1.25:
-            return best_prims
-    return best_prims
+    out: List[PrimData] = []
+    for p, pw in zip(prims, prim_weights):
+        if p.tri_count <= 24:
+            out.append(p)
+            continue
+        if pw >= 10.0:
+            # Fully protected exterior/thin-feature primitive: never aggressively collapse
+            p_budget = max(int(math.ceil(p.tri_count * max(min_ratio, 0.55))), int(goal_total * (p.tri_count * pw) / weighted_sum))
+        else:
+            p_budget = max(24, int(goal_total * (p.tri_count * pw) / weighted_sum))
+        p_min_ratio = max(min_ratio, 0.55) if pw >= 10.0 else min_ratio
+        pos, norm, uv, idx = qem_collapse_decimate(
+            p.pos,
+            p.norm,
+            p.uv,
+            p.idx,
+            target_tris=min(p.tri_count, p_budget),
+            min_ratio=p_min_ratio,
+            sharp_deg=sharp_deg,
+            extra_mask_fn=protect_fn,
+            extra_weight=protect_weight,
+        )
+        # Step 7: Post-decimation cleanup & outward normal recalculation
+        pos, norm, uv, idx, _ = remove_degenerate_and_loose(pos, norm, uv, idx)
+        idx, smooth_n, _ = recalc_normals_outward(pos, idx, keep_existing_norm=norm, orient_components=True)
+        out.append(PrimData(p.node_name, pos, smooth_n, uv, idx, p.mat_idx))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -467,22 +595,22 @@ def optimize_images_and_materials(
             has_real_alpha = False
             if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
                 rgba = im.convert("RGBA")
-                alpha = np.asarray(rgba)[:, :, 3]
+                arr = np.asarray(rgba)
+                alpha = arr[:, :, 3]
                 if int(alpha.min()) < 248:
                     has_real_alpha = True
-                    im = rgba
+                    # Step 9: 16 px UV gutter dilation prevents dark mipmap seam bleeding
+                    padded = dilate_texture_padding_rgba(arr, pad_px=16)
+                    im = Image.fromarray(padded, mode="RGBA")
                 else:
                     im = rgba.convert("RGB")
             elif im.mode != "RGB":
                 im = im.convert("RGB")
 
+            # Step 9: Lossless PNG encoding (no lossy JPEG compression!)
             buf = io.BytesIO()
-            if has_real_alpha:
-                im.save(buf, format="PNG", optimize=True)
-                mime = "image/png"
-            else:
-                im.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
-                mime = "image/jpeg"
+            im.save(buf, format="PNG", optimize=True)
+            mime = "image/png"
             opt_bytes = buf.getvalue()
         except Exception:
             opt_bytes = raw
@@ -527,7 +655,15 @@ def optimize_images_and_materials(
                 else:
                     del nm[k]
         if "extensions" in nm:
-            del nm["extensions"]
+            # Preserve KHR_materials_transmission so Three.js loads physical glass properly
+            kept_ext = {
+                k: v for k, v in nm["extensions"].items()
+                if k == "KHR_materials_transmission"
+            }
+            if kept_ext:
+                nm["extensions"] = kept_ext
+            else:
+                del nm["extensions"]
         out_mats.append(nm)
 
     if not out_mats:
@@ -688,6 +824,13 @@ def write_glb_from_nodes(
                 accessors.append({"bufferView": bv_uv, "componentType": 5126, "count": v_count, "type": "VEC2"})
                 attrs["TEXCOORD_0"] = acc_uv
 
+            # Step 9: Always export orthogonalized VEC4 TANGENT vectors (+Y up, normals, UVs, tangents)
+            tan_arr = p.tangent if (p.tangent is not None and len(p.tangent) == v_count) else compute_tangents(p.pos, p.norm, p.uv, p.idx)
+            bv_tan = append_chunk(tan_arr.astype(np.float32).tobytes(), 34962)
+            acc_tan = len(accessors)
+            accessors.append({"bufferView": bv_tan, "componentType": 5126, "count": v_count, "type": "VEC4"})
+            attrs["TANGENT"] = acc_tan
+
             if p.joints is not None and p.weights is not None:
                 bv_j = append_chunk(p.joints.astype(np.uint16).tobytes(), 34962)
                 bv_w = append_chunk(p.weights.astype(np.float32).tobytes(), 34962)
@@ -763,6 +906,8 @@ def write_glb_from_nodes(
         gltf_out["textures"] = texs
         gltf_out["samplers"] = samplers
         gltf_out["images"] = packed_images
+    if any("KHR_materials_transmission" in (m.get("extensions") or {}) for m in mats):
+        gltf_out["extensionsUsed"] = ["KHR_materials_transmission"]
 
     json_bytes = json.dumps(gltf_out, separators=(",", ":")).encode("utf-8")
     j_pad = (4 - (len(json_bytes) % 4)) % 4
@@ -1055,14 +1200,49 @@ def emit_asset(
     lod1_budget: Optional[int] = None,
     skin_def: Optional[dict] = None,
     extra_meta: Optional[dict] = None,
+    *,
+    source_tris: Optional[int] = None,
+    lod1_min_ratio: float = 0.25,
+    lod1_protect_fn=None,
+    lod1_protect_weight: float = 12.0,
+    lod1_prim_weight_fn=None,
 ) -> None:
     USED_SRC_FILES.add(src_filename)
+
+    # Step 8: Exact bounding-box min-Y ground pivot (non-weapons, non-bridge-deck exceptions)
+    if category not in ("weapon",) and asset_id != "env_bridge_arch":
+        all_min_y = min(
+            float(p.pos[:, 1].min() + ns.get("translation", [0.0, 0.0, 0.0])[1])
+            for ns in node_specs_lod0
+            for p in ns["prims"]
+            if len(p.pos) > 0
+        )
+        if abs(all_min_y) > 1e-6:
+            for ns in node_specs_lod0:
+                if "translation" in ns:
+                    ns["translation"] = [
+                        float(ns["translation"][0]),
+                        float(ns["translation"][1] - all_min_y),
+                        float(ns["translation"][2]),
+                    ]
+                else:
+                    for p in ns["prims"]:
+                        p.pos[:, 1] -= np.float32(all_min_y)
+
+    # Step 7: Post-decimation topology audit across final LOD0 geometry
+    audit_boundary = 0
+    audit_non_manifold = 0
+    for ns in node_specs_lod0:
+        for p in ns["prims"]:
+            if p.tri_count > 0 and len(p.pos) > 0:
+                be, nme = count_boundary_and_nonmanifold_edges(p.pos, p.idx)
+                audit_boundary += be
+                audit_non_manifold += nme
+
     out0 = os.path.join(OUT_DIR, f"{asset_id}_lod0.glb")
     sz0, tris0 = write_glb_from_nodes(out0, asset_id, node_specs_lod0, mats, texs, samplers, imgs_meta, img_bytes, skin_def)
 
-    # Compute overall bounds
-    all_p = [p for ns in node_specs_lod0 for p in ns["prims"]]
-    # Account for node translations
+    # Compute overall bounds (accounting for node translations)
     mn_list, mx_list = [], []
     for ns in node_specs_lod0:
         tr = np.array(ns.get("translation", [0.0, 0.0, 0.0]), dtype=np.float32)
@@ -1075,19 +1255,30 @@ def emit_asset(
 
     lod1_url = None
     tris1 = tris0
-    if lod1_budget is not None and tris0 > lod1_budget * 1.15 and skin_def is None:
+    if lod1_budget is not None and tris0 > max(lod1_budget * 1.15, tris0 * lod1_min_ratio * 1.05) and skin_def is None:
         node_specs_lod1 = []
         for ns in node_specs_lod0:
             if ns["name"].startswith("wheel_"):
                 # Strip duplicate wheels from LOD1 (ModelRegistry keeps LOD0 wheels)
                 continue
-            dec = decimate_prims_to_budget(ns["prims"], max(200, int(lod1_budget * (sum(p.tri_count for p in ns["prims"]) / max(1, tris0)))))
+            p_share = sum(p.tri_count for p in ns["prims"]) / max(1, tris0)
+            target_ns = max(200, int(lod1_budget * p_share))
+            dec = decimate_prims_to_budget(
+                ns["prims"],
+                target_ns,
+                min_ratio=lod1_min_ratio,
+                protect_fn=lod1_protect_fn,
+                protect_weight=lod1_protect_weight,
+                prim_weight_fn=lod1_prim_weight_fn,
+                skip_repair=True,
+            )
             node_specs_lod1.append({"name": ns["name"], "prims": dec})
         if node_specs_lod1:
             out1 = os.path.join(OUT_DIR, f"{asset_id}_lod1.glb")
             sz1, tris1 = write_glb_from_nodes(out1, f"{asset_id}_lod1", node_specs_lod1, mats, texs, samplers, imgs_meta, img_bytes)
             lod1_url = f"/models/custom/{asset_id}_lod1.glb"
 
+    ratio = round(float(tris0) / float(max(1, source_tris)), 4) if source_tris else 1.0
     entry = {
         "id": asset_id,
         "category": category,
@@ -1097,6 +1288,12 @@ def emit_asset(
         "scale": 13.5,
         "trianglesLod0": int(tris0),
         "trianglesLod1": int(tris1),
+        "sourceTriangles": int(source_tris) if source_tris else int(tris0),
+        "decimationRatio": ratio,
+        "boundaryEdges": int(audit_boundary),
+        "nonManifoldEdges": int(audit_non_manifold),
+        "isClosed": bool(audit_boundary == 0 and tris0 >= 4),
+        "hasTangents": True,
         "dimensionsMeters": {"width": round(float(dims[0]), 3), "height": round(float(dims[1]), 3), "length": round(float(dims[2]), 3)},
         "sha256": sha256_file(out0),
         "available": True,
@@ -1104,7 +1301,7 @@ def emit_asset(
     if extra_meta:
         entry.update(extra_meta)
     MANIFEST_ENTRIES[asset_id] = entry
-    print(f"  -> {asset_id:26s} [{category:9s}] tris={tris0:6d} (lod1={tris1:5d}) dims=({dims[0]:.2f}x{dims[1]:.2f}x{dims[2]:.2f}m) size={sz0/1024:.0f}KB")
+    print(f"  -> {asset_id:26s} [{category:9s}] tris={tris0:6d} (lod1={tris1:5d}, ratio={ratio:.2f}, bEdges={audit_boundary}) dims=({dims[0]:.2f}x{dims[1]:.2f}x{dims[2]:.2f}m) size={sz0/1024:.0f}KB")
 
 
 # ---------------------------------------------------------------------------
@@ -1183,19 +1380,57 @@ def build_car_node_specs(
 # Process All 28 Source Models
 # ---------------------------------------------------------------------------
 
-def process_all():
+def process_all(only_ids: Optional[set] = None):
     t0 = time.time()
     os.makedirs(OUT_DIR, exist_ok=True)
-    print(f"[Marina Nights] Compiling 3D models from {SRC_DIR} -> {OUT_DIR}")
+    if only_ids and os.path.exists(MANIFEST_PATH):
+        with open(MANIFEST_PATH, "r", encoding="utf-8") as mf:
+            prev_m = json.load(mf)
+            for k, v in prev_m.get("assets", {}).items():
+                MANIFEST_ENTRIES[k] = v
+                if "sourceFile" in v:
+                    USED_SRC_FILES.add(v["sourceFile"])
+
+    def should_run(aid: str) -> bool:
+        return only_ids is None or aid in only_ids
+
+    print(f"[Marina Nights] Compiling 3D models from {SRC_DIR} -> {OUT_DIR}" + (f" (only={sorted(only_ids)})" if only_ids else ""))
 
     # 1. 2024 Porsche 992 GT3 R -> veh_porsche_992
+    #    - Mandatory repair (weld, degenerate/dup cleanup, hole fill, outward normals) BEFORE decimation
+    #    - Join rear wing & swan-neck mounts with exterior body_chassis (zero unapplied transforms)
+    #    - Protect exterior body & rear wing mounts heavily while compressing bloated interior meshes
     p = os.path.join(SRC_DIR, "2024_porsche_992_gt3_r.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_porsche_992"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b, exclude_patterns=("blur", "collision"))
         normalize_prims(prims, target_size=(2, 4.52))
-        prims = decimate_prims_to_budget(prims, 22000)
+        src_tris = sum(pr.tri_count for pr in prims)
+        prims, rep_stats = repair_prims_pipeline(prims, preserve_uv_seams=True, fill_holes=True, orient_components=True)
+        print(f"    [repair] veh_porsche_992: {rep_stats}")
+
+        def porsche_prim_weight(pr: PrimData) -> float:
+            m_low = mats[pr.mat_idx].get("name", "").lower() if 0 <= pr.mat_idx < len(mats) else ""
+            if any(k in m_low for k in ("carpaint", "ext_details", "ext_mechanics", "ext_window", "ext_emissive", "ext_rim")):
+                return 14.0
+            if m_low.startswith("int_") or "occlusion" in m_low or "electronics" in m_low:
+                return 0.25
+            return 2.0
+
+        def porsche_wing_protect(pts: np.ndarray) -> np.ndarray:
+            # Protect rear wing & swan-neck struts (z < -1.25, y > 0.65) and lower sill mounts
+            return (pts[:, 2] < -1.25) & (pts[:, 1] > 0.65)
+
+        prims = decimate_prims_to_budget(
+            prims,
+            120000,
+            min_ratio=0.25,
+            protect_fn=porsche_wing_protect,
+            protect_weight=24.0,
+            prim_weight_fn=porsche_prim_weight,
+            skip_repair=True,
+        )
         specs = build_car_node_specs(
             prims, mats,
             wheel_tokens={
@@ -1205,16 +1440,42 @@ def process_all():
                 "wheel_RR": ("_rr",),
             },
         )
-        emit_asset("veh_porsche_992", "vehicle", specs, mats, texs, samp, imeta, ibytes, "2024_porsche_992_gt3_r.glb", lod1_budget=7000)
+        emit_asset(
+            "veh_porsche_992", "vehicle", specs, mats, texs, samp, imeta, ibytes,
+            "2024_porsche_992_gt3_r.glb",
+            lod1_budget=55000,
+            source_tris=src_tris,
+            lod1_min_ratio=0.28,
+            lod1_protect_fn=porsche_wing_protect,
+            lod1_protect_weight=20.0,
+            lod1_prim_weight_fn=porsche_prim_weight,
+        )
 
-    # 2. 1967 Alfa Romeo Stradale -> veh_alfa_stradale (strip studio floor planes polySurface326/327!)
+    # 2. 1967 Alfa Romeo Stradale -> veh_alfa_stradale (strip studio floor planes polySurface326/327 + phong2 ground reflection!)
     p = os.path.join(SRC_DIR, "alfa_romeo_stradale_1967.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_alfa_stradale"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b, exclude_patterns=("polysurface326", "polysurface327", "vraymtl1"))
+        # Strip any studio reflection glass slab sitting below y=0.38 on phong2
         normalize_prims(prims, target_size=(2, 4.10))
-        prims = decimate_prims_to_budget(prims, 20000)
+        filtered_prims = []
+        for pr in prims:
+            m_low = mats[pr.mat_idx].get("name", "").lower() if 0 <= pr.mat_idx < len(mats) else ""
+            if "phong2" in m_low and float(pr.pos[:, 1].min()) < 0.05 and float(pr.pos[:, 1].max()) < 0.42:
+                continue
+            filtered_prims.append(pr)
+        prims = filtered_prims
+        src_tris = sum(pr.tri_count for pr in prims)
+        prims, rep_stats = repair_prims_pipeline(prims, preserve_uv_seams=True, fill_holes=True, orient_components=True)
+        print(f"    [repair] veh_alfa_stradale: {rep_stats}")
+        repaired_tris = sum(pr.tri_count for pr in prims)
+        prims = decimate_prims_to_budget(
+            prims,
+            int(math.ceil(repaired_tris * 0.55)),
+            min_ratio=0.45,
+            skip_repair=True,
+        )
         specs = build_car_node_specs(
             prims, mats,
             wheel_tokens={
@@ -1223,13 +1484,19 @@ def process_all():
                 "wheel_RL": ("polysurface274_",),
                 "wheel_RR": ("polysurface318_",),
             },
-            glass_tokens=("glass", "phong2", "blinn10"),
+            glass_tokens=("glass", "blinn10"),
         )
-        emit_asset("veh_alfa_stradale", "vehicle", specs, mats, texs, samp, imeta, ibytes, "alfa_romeo_stradale_1967.glb", lod1_budget=6500)
+        emit_asset(
+            "veh_alfa_stradale", "vehicle", specs, mats, texs, samp, imeta, ibytes,
+            "alfa_romeo_stradale_1967.glb",
+            lod1_budget=int(math.ceil(sum(pr.tri_count for pr in prims) * 0.5)),
+            source_tris=src_tris,
+            lod1_min_ratio=0.45,
+        )
 
     # 3. Police Car (Crown Vic) -> veh_police_cruiser
     p = os.path.join(SRC_DIR, "police_car.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_police_cruiser"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
@@ -1250,7 +1517,7 @@ def process_all():
 
     # 4. Old Rusty Car -> veh_rusty_sedan (strip ground Plane001!)
     p = os.path.join(SRC_DIR, "old_rusty_car_2.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_rusty_sedan"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b, exclude_patterns=("plane001",))
@@ -1260,7 +1527,7 @@ def process_all():
 
     # 5. Low Poly Autorickshaw TukTuk -> veh_tuktuk
     p = os.path.join(SRC_DIR, "low_poly_autorickshaw_aka_tuktuk.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_tuktuk"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
@@ -1270,7 +1537,7 @@ def process_all():
 
     # 6. Low-Poly Cars Pack (car1..car4) -> veh_city_car_1..4
     p = os.path.join(SRC_DIR, "low-poly_cars.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and any(should_run(f"veh_city_car_{i}") for i in range(1, 5)):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         nodes = g.get("nodes", [])
@@ -1285,13 +1552,33 @@ def process_all():
             emit_asset(f"veh_city_car_{idx}", "vehicle", specs, mats, texs, samp, imeta, ibytes, "low-poly_cars.glb")
 
     # 7. Harley-Davidson Police Motorcycle -> veh_police_harley
+    #    - Mandatory repair BEFORE decimation
+    #    - Protect forks, handlebars, mirrors, rims & thin tubes via vertex group
+    #    - Enforce ratio >= 0.50 on LOD0 (and >= 0.25 on LOD1)
     p = os.path.join(SRC_DIR, "harley-davidson_police.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_police_harley"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b, exclude_patterns=("plane009",))
         normalize_prims(prims, target_size=(2, 2.35))
-        prims = decimate_prims_to_budget(prims, 18000)
+        src_tris = sum(pr.tri_count for pr in prims)
+        prims, rep_stats = repair_prims_pipeline(prims, preserve_uv_seams=True, fill_holes=True, orient_components=True)
+        print(f"    [repair] veh_police_harley: {rep_stats}")
+
+        def harley_thin_protect(pts: np.ndarray) -> np.ndarray:
+            # Protect handlebars/mirrors (y > 0.72), front fork assembly (z > 0.12 & y > 0.25),
+            # and narrow lateral chrome/exhaust/brake details
+            return (pts[:, 1] > 0.72) | ((pts[:, 2] > 0.12) & (pts[:, 1] > 0.25)) | (np.abs(pts[:, 0]) > 0.26)
+
+        repaired_tris = sum(pr.tri_count for pr in prims)
+        prims = decimate_prims_to_budget(
+            prims,
+            int(math.ceil(repaired_tris * 0.52)),
+            min_ratio=0.50,
+            protect_fn=harley_thin_protect,
+            protect_weight=16.0,
+            skip_repair=True,
+        )
         # Split tyre/rim meshes into front & rear wheels
         body_prims, wfl, wrl, siren_r, hl_c = [], [], [], [], []
         for pr in prims:
@@ -1311,11 +1598,19 @@ def process_all():
         if siren_r: specs.append({"name": "siren_red", "prims": siren_r})
         if wfl: specs.append(make_centered_wheel_node("wheel_FL", wfl))
         if wrl: specs.append(make_centered_wheel_node("wheel_RL", wrl))
-        emit_asset("veh_police_harley", "vehicle", specs, mats, texs, samp, imeta, ibytes, "harley-davidson_police.glb", lod1_budget=6000)
+        emit_asset(
+            "veh_police_harley", "vehicle", specs, mats, texs, samp, imeta, ibytes,
+            "harley-davidson_police.glb",
+            lod1_budget=int(math.ceil(sum(pr.tri_count for pr in prims) * 0.52)),
+            source_tris=src_tris,
+            lod1_min_ratio=0.50,
+            lod1_protect_fn=harley_thin_protect,
+            lod1_protect_weight=16.0,
+        )
 
     # 8. Classic Motorbike -> veh_classic_motorbike (180 deg Y so handlebars face +Z!)
     p = os.path.join(SRC_DIR, "classic_motorbike.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_classic_motorbike"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
@@ -1325,7 +1620,7 @@ def process_all():
 
     # 9. Street Motorbike -> veh_street_motorbike
     p = os.path.join(SRC_DIR, "motorbike.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_street_motorbike"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
@@ -1335,17 +1630,38 @@ def process_all():
 
     # 10. NMAX Scooter/Motorbike -> veh_nmax_scooter (180 deg Y so windshield faces +Z!)
     p = os.path.join(SRC_DIR, "nmax_motorbike.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_nmax_scooter"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
         normalize_prims(prims, rot_mat=rot_y_mat(math.pi), target_size=(2, 1.95))
-        prims = decimate_prims_to_budget(prims, 15000)
-        emit_asset("veh_nmax_scooter", "vehicle", [{"name": "body_chassis", "prims": prims}], mats, texs, samp, imeta, ibytes, "nmax_motorbike.glb", lod1_budget=5000)
+        src_tris = sum(pr.tri_count for pr in prims)
+        prims, rep_stats = repair_prims_pipeline(prims, preserve_uv_seams=True, fill_holes=True, orient_components=True)
+        print(f"    [repair] veh_nmax_scooter: {rep_stats}")
+        repaired_tris = sum(pr.tri_count for pr in prims)
+        def nmax_protect(pts: np.ndarray) -> np.ndarray:
+            return (pts[:, 1] > 0.65) | (pts[:, 2] > 0.25)
+        prims = decimate_prims_to_budget(
+            prims,
+            int(math.ceil(repaired_tris * 0.60)),
+            min_ratio=0.50,
+            protect_fn=nmax_protect,
+            protect_weight=14.0,
+            skip_repair=True,
+        )
+        emit_asset(
+            "veh_nmax_scooter", "vehicle", [{"name": "body_chassis", "prims": prims}],
+            mats, texs, samp, imeta, ibytes, "nmax_motorbike.glb",
+            lod1_budget=int(math.ceil(sum(pr.tri_count for pr in prims) * 0.55)),
+            source_tris=src_tris,
+            lod1_min_ratio=0.50,
+            lod1_protect_fn=nmax_protect,
+            lod1_protect_weight=14.0,
+        )
 
     # 11. Postapo Motorcycle -> veh_raider_moto (50MB -> ~1.5MB!)
     p = os.path.join(SRC_DIR, "postapo_motorcycle_low.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("veh_raider_moto"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 256, 78)
         prims = extract_primitives_from_subtree(g, b)
@@ -1367,7 +1683,7 @@ def process_all():
 
     # 12. Police Character Fuse Made -> char_police_fuse (13-bone Marina Nights skinned rig!)
     p = os.path.join(SRC_DIR, "police_character_fuse_made.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("char_police_fuse"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         # Extract raw mesh directly from mesh[0] in its clean T-pose (already Y-up, +Z forward!)
@@ -1393,6 +1709,8 @@ def process_all():
 
     # 13-17. Standalone Weapons (all normalized: +X barrel forward, +Y up, grip near 0,0,0)
     def process_weapon(asset_id: str, fname: str, rot: Optional[np.ndarray], target_len: float, max_tris: int = 0, exclude: Tuple[str, ...] = ()):
+        if not should_run(asset_id):
+            return
         wp = os.path.join(SRC_DIR, fname)
         if not os.path.exists(wp):
             return
@@ -1420,7 +1738,7 @@ def process_all():
 
     # Persian sword: grip at +Z, blade at -Z -> rotate -90 deg Y maps -Z blade to +X, and shift grip to (0,0,0)!
     wp_sword = os.path.join(SRC_DIR, "persian_sword.glb")
-    if os.path.exists(wp_sword):
+    if os.path.exists(wp_sword) and should_run("wpn_persian_sword"):
         g, b = read_glb(wp_sword)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 256, 78)
         prims = extract_primitives_from_subtree(g, b)
@@ -1436,7 +1754,7 @@ def process_all():
 
     # Rlyeh dagger: diagonal in YZ -> rotate -45 deg X to lie along +Z, then +90 deg Y so blade points +X!
     wp_dag = os.path.join(SRC_DIR, "rlyeh_dagger.glb")
-    if os.path.exists(wp_dag):
+    if os.path.exists(wp_dag) and should_run("wpn_rlyeh_dagger"):
         g, b = read_glb(wp_dag)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 256, 78)
         prims = extract_primitives_from_subtree(g, b)
@@ -1452,7 +1770,7 @@ def process_all():
 
     # 18. Low-Poly Guns Pack (extract all 12 weapons cleanly!)
     wp_pack = os.path.join(SRC_DIR, "low-poly_guns_pack.glb")
-    if os.path.exists(wp_pack):
+    if os.path.exists(wp_pack) and (should_run("wpn_pack_pistol") or any(should_run(f"wpn_pack_{i}") for i in range(1, 13))):
         g, b = read_glb(wp_pack)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 256, 80)
         nodes = g.get("nodes", [])
@@ -1485,19 +1803,52 @@ def process_all():
                 safe_id = "wpn_pack_pistol" if is_pistol else f"wpn_pack_{gi}"
                 emit_asset(safe_id, "weapon", [{"name": safe_id, "prims": prims}], mats, texs, samp, imeta, ibytes, "low-poly_guns_pack.glb")
 
-    # 19. Hindu Temple -> env_hindu_temple (1M tris -> 28k LOD0 / 9k LOD1)
+    # 19. Hindu Temple -> env_hindu_temple
+    #     CRITICAL FIX: fuse all 10 uint16-split Tripo3D primitives BEFORE welding & QEM decimation
+    #     so gopuram seam cuts heal cleanly! Keep ratio >= 0.35 on LOD0, never below 0.25 on LOD1.
     p = os.path.join(SRC_DIR, "hindu_temple.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("env_hindu_temple"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
         normalize_prims(prims, target_size=(0, 22.0))
-        prims = decimate_prims_to_budget(prims, 28000)
-        emit_asset("env_hindu_temple", "landmark", [{"name": "hindu_temple", "prims": prims}], mats, texs, samp, imeta, ibytes, "hindu_temple.glb", lod1_budget=9500)
+        src_tris = sum(pr.tri_count for pr in prims)
+        prims, rep_stats = repair_prims_pipeline(
+            prims,
+            merge_same_mat=True,
+            preserve_uv_seams=True,
+            fill_holes=True,
+            orient_components=True,
+        )
+        print(f"    [repair] env_hindu_temple: {rep_stats}")
+        mn_t, mx_t = prims_bounds(prims)
+        gopuram_y = float(mn_t[1] + (mx_t[1] - mn_t[1]) * 0.32)
+
+        def temple_gopuram_protect(pts: np.ndarray) -> np.ndarray:
+            return pts[:, 1] >= gopuram_y
+
+        repaired_tris = sum(pr.tri_count for pr in prims)
+        prims = decimate_prims_to_budget(
+            prims,
+            int(math.ceil(repaired_tris * 0.36)),
+            min_ratio=0.35,
+            protect_fn=temple_gopuram_protect,
+            protect_weight=16.0,
+            skip_repair=True,
+        )
+        emit_asset(
+            "env_hindu_temple", "landmark", [{"name": "hindu_temple", "prims": prims}],
+            mats, texs, samp, imeta, ibytes, "hindu_temple.glb",
+            lod1_budget=int(math.ceil(sum(pr.tri_count for pr in prims) * 0.72)),
+            source_tris=src_tris,
+            lod1_min_ratio=0.72,  # 0.36 * 0.72 = 0.259 >= 0.25 hard floor relative to source!
+            lod1_protect_fn=temple_gopuram_protect,
+            lod1_protect_weight=16.0,
+        )
 
     # 20. Old Residential Building 4K -> env_old_residential
     p = os.path.join(SRC_DIR, "old_residential_building_4k.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("env_old_residential"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 80)
         prims = extract_primitives_from_subtree(g, b)
@@ -1507,7 +1858,7 @@ def process_all():
 
     # 21. Buildings.glb pack (10 buildings -> env_bld_0..9)
     p = os.path.join(SRC_DIR, "buildings.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and any(should_run(f"env_bld_{i}") for i in range(12)):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 256, 80)
         nodes = g.get("nodes", [])
@@ -1523,7 +1874,7 @@ def process_all():
 
     # 22. Daotown Building Kit -> extract hero buildings & props!
     p = os.path.join(SRC_DIR, "daotown_building_kit.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and any(should_run(aid) for aid in ("env_dao_train_station","env_dao_gas_station","env_dao_garage","env_dao_coffeeshop","env_dao_apothecary","env_dao_yellowshop","env_dao_shop","env_dao_bankless","env_dao_factory","env_dao_abandoned","env_dao_water_tower","env_dao_m3tv","env_dao_red","env_dao_phonebox","env_dao_bountyboard","env_dao_generator")):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 256, 78)
         nodes = g.get("nodes", [])
@@ -1559,7 +1910,7 @@ def process_all():
 
     # 23. Bridge Road Lowpoly -> env_bridge_arch (align road deck top to Y=0!)
     p = os.path.join(SRC_DIR, "bridge_road_lowpoly_2.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("env_bridge_arch"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
@@ -1575,7 +1926,7 @@ def process_all():
 
     # 24. Modular Bridge Pack -> extract 5 modular bridge segments!
     p = os.path.join(SRC_DIR, "modular_bridge__low_poly__game_ready..glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and any(should_run(aid) for aid in ("env_mod_bridge_corner","env_mod_bridge_straight","env_mod_bridge_short","env_mod_bridge_junction","env_mod_bridge_ramp")):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         nodes = g.get("nodes", [])
@@ -1605,7 +1956,7 @@ def process_all():
 
     # 25. Tileable Road Tunnel -> env_road_tunnel (give generous 5.2m vertical clearance for buses/trucks)
     p = os.path.join(SRC_DIR, "game-ready_extra_low_poly_tileable_road_tunnel_v.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("env_road_tunnel"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
@@ -1615,7 +1966,7 @@ def process_all():
 
     # 26. Train Track -> env_train_track (655k -> 10k tris, exact 34.59m tileable segment along Z)
     p = os.path.join(SRC_DIR, "train_track.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("env_train_track"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 256, 80)
         prims = extract_primitives_from_subtree(g, b)
@@ -1625,7 +1976,7 @@ def process_all():
 
     # 27. Train Track Modular Pack -> env_train_track_yard
     p = os.path.join(SRC_DIR, "train_track_-_modular_pack.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("env_train_track_yard"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
         prims = extract_primitives_from_subtree(g, b)
@@ -1635,7 +1986,7 @@ def process_all():
 
     # 28. ER-9-P Electric Train -> env_electric_train (897k -> 32k LOD0 / 11k LOD1, 83.3m length!)
     p = os.path.join(SRC_DIR, "er-9-p_electric_train.glb")
-    if os.path.exists(p):
+    if os.path.exists(p) and should_run("env_electric_train"):
         g, b = read_glb(p)
         mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 80)
         prims = extract_primitives_from_subtree(g, b, exclude_patterns=("tumbler_", "interior."))
@@ -1656,39 +2007,42 @@ def process_all():
         if light_p: specs.append({"name": "headlight_C", "prims": light_p})
         emit_asset("env_electric_train", "railway", specs, mats, texs, samp, imeta, ibytes, "er-9-p_electric_train.glb", lod1_budget=11000)
 
-    # 29. Auto-ingest ANY future `.glb` models placed in `3d models/`!
-    for fname in sorted(os.listdir(SRC_DIR)):
-        if not fname.endswith(".glb") or fname in USED_SRC_FILES:
-            continue
-        stem = re.sub(r"[^a-z0-9_]+", "_", fname[:-4].lower()).strip("_")
-        aid = f"auto_{stem[:28]}"
-        p = os.path.join(SRC_DIR, fname)
-        try:
-            g, b = read_glb(p)
-            mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
-            prims = extract_primitives_from_subtree(g, b)
-            if not prims:
+    if only_ids:
+        print(f"[Marina Nights] Partial run (--only) complete; skipping non-selected sources.")
+    else:
+        # 29. Auto-ingest ANY future `.glb` models placed in `3d models/`!
+        for fname in sorted(os.listdir(SRC_DIR)):
+            if not fname.endswith(".glb") or fname in USED_SRC_FILES:
                 continue
-            low_f = fname.lower()
-            if any(k in low_f for k in ("car", "truck", "bus", "van", "auto", "taxi", "sedan", "coupe")):
-                normalize_prims(prims, target_size=(2, 4.30))
-                prims = decimate_prims_to_budget(prims, 18000)
-                specs = build_car_node_specs(prims, mats)
-                emit_asset(aid, "vehicle", specs, mats, texs, samp, imeta, ibytes, fname, lod1_budget=6000)
-            elif any(k in low_f for k in ("bike", "moto", "scooter")):
-                normalize_prims(prims, target_size=(2, 2.10))
-                prims = decimate_prims_to_budget(prims, 15000)
-                emit_asset(aid, "vehicle", [{"name": "body_chassis", "prims": prims}], mats, texs, samp, imeta, ibytes, fname, lod1_budget=5000)
-            elif any(k in low_f for k in ("gun", "rifle", "pistol", "sword", "knife", "dagger", "weapon")):
-                normalize_prims(prims, target_size=(0, 0.75), center_xz=True)
-                prims = decimate_prims_to_budget(prims, 10000)
-                emit_asset(aid, "weapon", [{"name": aid, "prims": prims}], mats, texs, samp, imeta, ibytes, fname)
-            else:
-                normalize_prims(prims, target_size=(0, 14.0))
-                prims = decimate_prims_to_budget(prims, 18000)
-                emit_asset(aid, "building", [{"name": aid, "prims": prims}], mats, texs, samp, imeta, ibytes, fname, lod1_budget=6000)
-        except Exception as exc:
-            print(f"  [WARN] Auto-ingest failed for {fname}: {exc}", file=sys.stderr)
+            stem = re.sub(r"[^a-z0-9_]+", "_", fname[:-4].lower()).strip("_")
+            aid = f"auto_{stem[:28]}"
+            p = os.path.join(SRC_DIR, fname)
+            try:
+                g, b = read_glb(p)
+                mats, texs, samp, imeta, ibytes = optimize_images_and_materials(g, b, 512, 82)
+                prims = extract_primitives_from_subtree(g, b)
+                if not prims:
+                    continue
+                low_f = fname.lower()
+                if any(k in low_f for k in ("car", "truck", "bus", "van", "auto", "taxi", "sedan", "coupe")):
+                    normalize_prims(prims, target_size=(2, 4.30))
+                    prims = decimate_prims_to_budget(prims, 18000)
+                    specs = build_car_node_specs(prims, mats)
+                    emit_asset(aid, "vehicle", specs, mats, texs, samp, imeta, ibytes, fname, lod1_budget=6000)
+                elif any(k in low_f for k in ("bike", "moto", "scooter")):
+                    normalize_prims(prims, target_size=(2, 2.10))
+                    prims = decimate_prims_to_budget(prims, 15000)
+                    emit_asset(aid, "vehicle", [{"name": "body_chassis", "prims": prims}], mats, texs, samp, imeta, ibytes, fname, lod1_budget=5000)
+                elif any(k in low_f for k in ("gun", "rifle", "pistol", "sword", "knife", "dagger", "weapon")):
+                    normalize_prims(prims, target_size=(0, 0.75), center_xz=True)
+                    prims = decimate_prims_to_budget(prims, 10000)
+                    emit_asset(aid, "weapon", [{"name": aid, "prims": prims}], mats, texs, samp, imeta, ibytes, fname)
+                else:
+                    normalize_prims(prims, target_size=(0, 14.0))
+                    prims = decimate_prims_to_budget(prims, 18000)
+                    emit_asset(aid, "building", [{"name": aid, "prims": prims}], mats, texs, samp, imeta, ibytes, fname, lod1_budget=6000)
+            except Exception as exc:
+                print(f"  [WARN] Auto-ingest failed for {fname}: {exc}", file=sys.stderr)
 
     manifest = {
         "version": 1,
@@ -1704,4 +2058,8 @@ def process_all():
 
 
 if __name__ == "__main__":
-    process_all()
+    only_arg = None
+    for a in sys.argv[1:]:
+        if a.startswith("--only="):
+            only_arg = {s.strip() for s in a.split("=", 1)[1].split(",") if s.strip()}
+    process_all(only_arg)

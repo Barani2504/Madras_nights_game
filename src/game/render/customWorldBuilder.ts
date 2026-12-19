@@ -13,7 +13,9 @@ import {
   GAS_STATION_SERVICE_BAY,
   HINDU_TEMPLE_PRECINCT,
   ROAD_TUNNEL_ZONE,
+  type CustomWorldPropPlacement,
 } from '../world/madrasCustomWorld';
+import { SCREENSHOT_SPOTS } from '../bench/benchmarkHarness';
 import {
   ALL_RAIL_LOOP_IDS,
   RAIL_LEVEL_CROSSINGS,
@@ -85,6 +87,87 @@ const _catenarySample = {
   curvature: 0,
   isCurve: false,
 };
+
+const _validationBox = new THREE.Box3();
+const _validationSize = new THREE.Vector3();
+const _nearPlaneBox = new THREE.Box3();
+const BENCH_CAMERA_NEAR_RADIUS = 3.0; // Camera near (2.0 wu) + 1.0 wu safety clearance
+
+export interface PlacementValidationResult {
+  valid: boolean;
+  reason?: string;
+}
+
+/**
+ * Validates a placed custom GLB object's world-space AABB before adding it to the scene:
+ *  - Rejects NaN/Inf bounds
+ *  - Flags & excludes meshes exceeding the declared footprint by > 2x
+ *  - Flags & excludes meshes intersecting the camera near plane at any ?bench=1&shot=1 spot
+ */
+export function validatePlacedCustomObject(
+  obj: THREE.Object3D,
+  placement: CustomWorldPropPlacement,
+  manifestDimsMeters?: { width: number; height: number; length: number }
+): PlacementValidationResult {
+  obj.updateMatrixWorld(true);
+  _validationBox.setFromObject(obj);
+  if (_validationBox.isEmpty()) {
+    return { valid: true };
+  }
+  const mn = _validationBox.min;
+  const mx = _validationBox.max;
+  if (
+    !Number.isFinite(mn.x) || !Number.isFinite(mn.y) || !Number.isFinite(mn.z) ||
+    !Number.isFinite(mx.x) || !Number.isFinite(mx.y) || !Number.isFinite(mx.z)
+  ) {
+    return { valid: false, reason: 'non-finite world-space bounding box' };
+  }
+
+  _validationBox.getSize(_validationSize);
+  const scaleXZMax = Math.max(Math.abs(placement.scaleX), Math.abs(placement.scaleZ), 0.001);
+  if (placement.colliderW && placement.colliderH) {
+    const expW = Math.max(placement.colliderW, placement.colliderH);
+    const actualMaxXZ = Math.max(_validationSize.x, _validationSize.z);
+    if (actualMaxXZ > expW * 2.0) {
+      return {
+        valid: false,
+        reason: `world AABB XZ ${actualMaxXZ.toFixed(1)} wu exceeds 2x declared collider footprint (${expW.toFixed(1)} wu)`,
+      };
+    }
+  } else if (manifestDimsMeters) {
+    const expW = Math.max(manifestDimsMeters.width, manifestDimsMeters.length) * 13.5 * scaleXZMax;
+    const actualMaxXZ = Math.max(_validationSize.x, _validationSize.z);
+    if (expW > 1 && actualMaxXZ > expW * 2.0) {
+      return {
+        valid: false,
+        reason: `world AABB XZ ${actualMaxXZ.toFixed(1)} wu exceeds 2x manifest footprint (${expW.toFixed(1)} wu)`,
+      };
+    }
+  }
+
+  // Check intersection with camera near-plane volume at every deterministic benchmark spot
+  for (let i = 0; i < SCREENSHOT_SPOTS.length; i++) {
+    const pose = SCREENSHOT_SPOTS[i].pose;
+    _nearPlaneBox.min.set(
+      pose.eyeX - BENCH_CAMERA_NEAR_RADIUS,
+      pose.eyeY - BENCH_CAMERA_NEAR_RADIUS,
+      pose.eyeZ - BENCH_CAMERA_NEAR_RADIUS
+    );
+    _nearPlaneBox.max.set(
+      pose.eyeX + BENCH_CAMERA_NEAR_RADIUS,
+      pose.eyeY + BENCH_CAMERA_NEAR_RADIUS,
+      pose.eyeZ + BENCH_CAMERA_NEAR_RADIUS
+    );
+    if (_validationBox.intersectsBox(_nearPlaneBox)) {
+      return {
+        valid: false,
+        reason: `world AABB intersects bench camera near plane at spot "${SCREENSHOT_SPOTS[i].id}"`,
+      };
+    }
+  }
+
+  return { valid: true };
+}
 
 /**
  * Builds and manages all custom 3D `.glb` world architecture, the twin-loop Madras Suburban
@@ -1138,6 +1221,19 @@ export function createCustomWorldController(
       obj.rotation.set(0, p.rotY, 0);
       obj.scale.set(obj.scale.x * p.scaleX, obj.scale.y * p.scaleY, obj.scale.z * p.scaleZ);
       obj.updateMatrixWorld(true);
+
+      const validation = validatePlacedCustomObject(
+        obj,
+        p,
+        modelRegistry.getManifestEntry(assetId)?.dimensionsMeters
+      );
+      if (!validation.valid) {
+        console.warn(
+          `[CustomWorldBuilder] Excluded placement "${p.id}" (asset "${assetId}"): ${validation.reason}`
+        );
+        continue;
+      }
+
       obj.traverse((ch) => {
         if ((ch as THREE.Mesh).isMesh) {
           ch.matrixAutoUpdate = false;

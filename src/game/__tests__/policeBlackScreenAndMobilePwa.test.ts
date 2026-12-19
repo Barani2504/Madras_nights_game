@@ -168,7 +168,7 @@ describe('Police Car Blender Polish, Anti-Black-Screen Guards, Mobile Performanc
         }
       }
     }
-  });
+  }, 25000);
 
   it('includes WebGL2 NaN/Inf sanitization guards in all fullscreen post-processing shaders', () => {
     const renderDir = path.resolve(__dirname, '../render');

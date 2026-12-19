@@ -56,10 +56,13 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
   const [report, setReport] = useState<BenchmarkReport | null>(null);
   const cancelRef = useRef(false);
   const autoStartedRef = useRef(false);
+  const runningRef = useRef(false);
+  const rafIdRef = useRef<number | null>(null);
 
   const runScreenshotSuite = useCallback(() => {
-    if (!engine || running) return;
+    if (!engine || runningRef.current) return;
     cancelRef.current = false;
+    runningRef.current = true;
     setRunning(true);
     setRows([]);
     setShots([]);
@@ -100,6 +103,8 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
 
     const tick = (now: number) => {
       if (cancelRef.current) {
+        rafIdRef.current = null;
+        runningRef.current = false;
         engine.clearBenchmarkMode();
         setRunning(false);
         setStatusText('Cancelled');
@@ -183,6 +188,8 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
           };
           window.__MARINA_BENCH_RESULT__ = finalReport;
           window.__MARINA_SCREENSHOTS__ = collectedShots;
+          rafIdRef.current = null;
+          runningRef.current = false;
           setReport(finalReport);
           setRunning(false);
           setProgressPct(100);
@@ -193,19 +200,20 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
         beginJob(jobIndex);
       }
 
-      requestAnimationFrame(tick);
+      rafIdRef.current = requestAnimationFrame(tick);
     };
 
-    requestAnimationFrame(tick);
-  }, [config, engine, isSoftwareGl, running]);
+    rafIdRef.current = requestAnimationFrame(tick);
+  }, [config, engine, isSoftwareGl]);
 
   const runSuite = useCallback(() => {
     if (config.shotMode) {
       runScreenshotSuite();
       return;
     }
-    if (!engine || running) return;
+    if (!engine || runningRef.current) return;
     cancelRef.current = false;
+    runningRef.current = true;
     setRunning(true);
     setRows([]);
     setShots([]);
@@ -246,6 +254,8 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
 
     const tick = (now: number) => {
       if (cancelRef.current) {
+        rafIdRef.current = null;
+        runningRef.current = false;
         engine.clearBenchmarkMode();
         setRunning(false);
         setStatusText('Cancelled');
@@ -318,6 +328,8 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
             rows: collectedRows,
           };
           window.__MARINA_BENCH_RESULT__ = finalReport;
+          rafIdRef.current = null;
+          runningRef.current = false;
           setReport(finalReport);
           setRunning(false);
           setProgressPct(100);
@@ -328,19 +340,26 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
         beginJob(jobIndex);
       }
 
-      requestAnimationFrame(tick);
+      rafIdRef.current = requestAnimationFrame(tick);
     };
 
-    requestAnimationFrame(tick);
-  }, [config, engine, isSoftwareGl, running, runScreenshotSuite]);
+    rafIdRef.current = requestAnimationFrame(tick);
+  }, [config, engine, isSoftwareGl, runScreenshotSuite]);
 
   useEffect(() => {
+    cancelRef.current = false;
     if (engine && config.autoRun && !autoStartedRef.current) {
       autoStartedRef.current = true;
       runSuite();
     }
     return () => {
       cancelRef.current = true;
+      if (rafIdRef.current !== null) {
+        cancelAnimationFrame(rafIdRef.current);
+        rafIdRef.current = null;
+      }
+      runningRef.current = false;
+      autoStartedRef.current = false;
     };
   }, [engine, config.autoRun, runSuite]);
 

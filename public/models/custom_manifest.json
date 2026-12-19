@@ -11,14 +11,20 @@
       "url": "/models/custom/veh_porsche_992_lod0.glb",
       "lod1Url": "/models/custom/veh_porsche_992_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 19839,
-      "trianglesLod1": 4234,
+      "trianglesLod0": 246637,
+      "trianglesLod1": 160709,
+      "sourceTriangles": 475384,
+      "decimationRatio": 0.5182,
+      "boundaryEdges": 18282,
+      "nonManifoldEdges": 45398,
+      "isClosed": false,
+      "hasTangents": true,
       "dimensionsMeters": {
-        "width": 1.93,
-        "height": 1.33,
+        "width": 1.94,
+        "height": 1.2,
         "length": 4.52
       },
-      "sha256": "1e394ca39fd59e2aaf383fb5f8d336f00421271ea1d138fb207121f266c1b3d5",
+      "sha256": "78fc92bbf6658745adf1b658d31cedc714c961480d0051bf13e8d9192cb9a19f",
       "available": true
     },
     "veh_alfa_stradale": {
@@ -28,14 +34,20 @@
       "url": "/models/custom/veh_alfa_stradale_lod0.glb",
       "lod1Url": "/models/custom/veh_alfa_stradale_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 102674,
-      "trianglesLod1": 59309,
+      "trianglesLod0": 268723,
+      "trianglesLod1": 161099,
+      "sourceTriangles": 412692,
+      "decimationRatio": 0.6511,
+      "boundaryEdges": 6661,
+      "nonManifoldEdges": 42380,
+      "isClosed": false,
+      "hasTangents": true,
       "dimensionsMeters": {
-        "width": 1.85,
-        "height": 1.27,
-        "length": 4.28
+        "width": 1.766,
+        "height": 1.059,
+        "length": 4.1
       },
-      "sha256": "7c2b95cae05d75cbe510a7c407aa6d0463a932a0ed9f1a2254567d7e17c18b41",
+      "sha256": "57d805447aa913e54cc95378d1cd6186b9f01699a0b4b95f4c3cf89235e4bb7c",
       "available": true
     },
     "veh_police_cruiser": {
@@ -164,14 +176,20 @@
       "url": "/models/custom/veh_police_harley_lod0.glb",
       "lod1Url": "/models/custom/veh_police_harley_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 67713,
-      "trianglesLod1": 53495,
+      "trianglesLod0": 329935,
+      "trianglesLod1": 167236,
+      "sourceTriangles": 658326,
+      "decimationRatio": 0.5012,
+      "boundaryEdges": 11463,
+      "nonManifoldEdges": 15395,
+      "isClosed": false,
+      "hasTangents": true,
       "dimensionsMeters": {
-        "width": 0.824,
-        "height": 1.383,
-        "length": 2.318
+        "width": 0.856,
+        "height": 1.408,
+        "length": 2.35
       },
-      "sha256": "e8369e633a69af74ca0206fe57624d836ce4a0559493758b23f899edfa848f57",
+      "sha256": "4762f781ee295d774b45bdfe1c820d1c98dfc70b93c98ae28536d3bcab774dac",
       "available": true
     },
     "veh_classic_motorbike": {
@@ -215,14 +233,20 @@
       "url": "/models/custom/veh_nmax_scooter_lod0.glb",
       "lod1Url": "/models/custom/veh_nmax_scooter_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 39121,
-      "trianglesLod1": 32361,
+      "trianglesLod0": 99708,
+      "trianglesLod1": 54581,
+      "sourceTriangles": 160372,
+      "decimationRatio": 0.6217,
+      "boundaryEdges": 6305,
+      "nonManifoldEdges": 768,
+      "isClosed": false,
+      "hasTangents": true,
       "dimensionsMeters": {
         "width": 0.768,
-        "height": 1.225,
-        "length": 1.885
+        "height": 1.244,
+        "length": 1.95
       },
-      "sha256": "f17c3fc54ed7eed3d520e9903a2f234714363d3b44e918ba8d6118747a470fcd",
+      "sha256": "2d722c1a050fc687157314c3ab57865a274387427d93b766b28c7c96b9fe53d8",
       "available": true
     },
     "veh_raider_moto": {
@@ -555,14 +579,20 @@
       "url": "/models/custom/env_hindu_temple_lod0.glb",
       "lod1Url": "/models/custom/env_hindu_temple_lod1.glb",
       "scale": 13.5,
-      "trianglesLod0": 26666,
-      "trianglesLod1": 8917,
+      "trianglesLod0": 490829,
+      "trianglesLod1": 487992,
+      "sourceTriangles": 1002500,
+      "decimationRatio": 0.4896,
+      "boundaryEdges": 48,
+      "nonManifoldEdges": 23289,
+      "isClosed": false,
+      "hasTangents": true,
       "dimensionsMeters": {
-        "width": 21.899,
-        "height": 24.689,
-        "length": 21.579
+        "width": 21.961,
+        "height": 24.691,
+        "length": 21.396
       },
-      "sha256": "1859c4040716912f6be580cb56b8b6e21c074cf6a4db4b1c63f8595e025c1c18",
+      "sha256": "ccda2d7a5a25273859d61e37bc64c40dc4b6a21880f6c983214fa69693335cf5",
       "available": true
     },
     "env_old_residential": {
