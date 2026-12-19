@@ -15,10 +15,18 @@ import { legacyToWorldX, legacyToWorldY } from '../world/worldCoords';
 
 export type BenchmarkCameraPathId = 'foot' | 'car' | 'flyover';
 
+export const CHENNAI_PERF_BUDGETS = {
+  maxDrawCallsHigh: 800,
+  maxTriangles: 2_500_000,
+  maxVramMb: 1_536,
+} as const;
+
 export type BenchmarkScenarioId =
   | 'foot'
   | 'car'
   | 'flyover'
+  | 'full_city_overview'
+  | 'george_town_dense'
   | 'npc_50'
   | 'npc_100'
   | 'npc_200'
@@ -53,7 +61,12 @@ export type ScreenshotSpotId =
   | 'street_noon'
   | 'beach'
   | 'alley'
-  | 'car_chase';
+  | 'car_chase'
+  | 'marina_beach_real'
+  | 'kapaleeshwarar'
+  | 'egmore'
+  | 'guindy'
+  | 'OMR_corridor';
 
 export interface ScreenshotSpotSpec {
   readonly id: ScreenshotSpotId;
@@ -302,6 +315,28 @@ export const BENCHMARK_SCENARIOS: readonly BenchmarkScenarioSpec[] = [
     clockHours: 22.0,
     weather: 'drizzle',
   },
+  {
+    id: 'full_city_overview',
+    label: 'Full Chennai City Overview',
+    cameraPath: 'flyover',
+    targetNpcs: 500,
+    targetVehicles: 60,
+    focusX: legacyToWorldX(2560),
+    focusY: legacyToWorldY(2080),
+    clockHours: 16.5,
+    weather: 'clear',
+  },
+  {
+    id: 'george_town_dense',
+    label: 'George Town Dense Street (1000 Peds)',
+    cameraPath: 'foot',
+    targetNpcs: 1000,
+    targetVehicles: 40,
+    focusX: FOCUS_FILM_X,
+    focusY: FOCUS_FILM_Y,
+    clockHours: 19.5,
+    weather: 'drizzle',
+  },
 ];
 
 export function getBenchmarkScenario(id: BenchmarkScenarioId): BenchmarkScenarioSpec {
@@ -384,6 +419,66 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
     wantedLevel: 3,
     targetNpcs: 18,
     targetVehicles: 22,
+  },
+  {
+    id: 'marina_beach_real',
+    label: 'Marina Beach (13.0500°N, 80.2824°E)',
+    pose: mkBenchWp(3620, 36, 3340, 4120, 14, 3680, 64),
+    focusX: legacyToWorldX(3700),
+    focusY: legacyToWorldY(3380),
+    clockHours: 17.5,
+    weather: 'clear',
+    wantedLevel: 0,
+    targetNpcs: 40,
+    targetVehicles: 12,
+  },
+  {
+    id: 'kapaleeshwarar',
+    label: 'Kapaleeshwarar Temple (13.0338°N, 80.2699°E)',
+    pose: { eyeX: 11820 - 340, eyeY: 165, eyeZ: 10340 + 420, targetX: 11820, targetY: 110, targetZ: 10340, fov: 58 },
+    focusX: 11820,
+    focusY: 10340,
+    clockHours: 17.2,
+    weather: 'clear',
+    wantedLevel: 0,
+    targetNpcs: 60,
+    targetVehicles: 14,
+  },
+  {
+    id: 'egmore',
+    label: 'Chennai Egmore Station (13.0794°N, 80.2567°E)',
+    pose: { eyeX: 8680, eyeY: 140, eyeZ: 8820, targetX: 9066, targetY: 55, targetZ: 8420, fov: 62 },
+    focusX: 8900,
+    focusY: 8420,
+    clockHours: 19.0,
+    weather: 'drizzle',
+    wantedLevel: 0,
+    targetNpcs: 80,
+    targetVehicles: 20,
+  },
+  {
+    id: 'guindy',
+    label: 'Guindy Industrial Hub (13.0067°N, 80.2206°E)',
+    pose: { eyeX: 4320, eyeY: 145, eyeZ: 15860, targetX: 4720, targetY: 48, targetZ: 15280, fov: 62 },
+    focusX: 4720,
+    focusY: 15280,
+    clockHours: 14.0,
+    weather: 'clear',
+    wantedLevel: 0,
+    targetNpcs: 50,
+    targetVehicles: 28,
+  },
+  {
+    id: 'OMR_corridor',
+    label: 'OMR IT Corridor (12.9500°N, 80.2420°E)',
+    pose: { eyeX: 14680, eyeY: 190, eyeZ: 16200, targetX: 14680, targetY: 40, targetZ: 14800, fov: 66 },
+    focusX: 14680,
+    focusY: 15200,
+    clockHours: 18.2,
+    weather: 'clear',
+    wantedLevel: 0,
+    targetNpcs: 45,
+    targetVehicles: 36,
   },
 ];
 

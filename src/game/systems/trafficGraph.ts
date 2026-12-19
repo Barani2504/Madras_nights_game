@@ -1,5 +1,6 @@
 import { RoadSegment } from '../mapLoader';
 import { SeededRng } from '../rng';
+import type { OsmRoadPolyline } from '../world/chennaiGeoLoader';
 
 export interface TrafficNode {
   id: number;
@@ -40,8 +41,102 @@ export class TrafficGraph {
   private readonly edgeMap = new Map<number, TrafficLaneEdge>();
   private readonly nodeMap = new Map<number, TrafficNode>();
 
-  constructor(roads: readonly RoadSegment[]) {
-    this.build(roads);
+  constructor(roads: readonly RoadSegment[], skipGridBuild = false) {
+    if (!skipGridBuild) {
+      this.build(roads);
+    }
+  }
+
+  /**
+   * Builds a directed left-hand traffic graph directly from real OpenStreetMap road
+   * polylines (`roads.bin`): nodes = quantized intersections/endpoints, edges = segments.
+   * Pedestrian paths (`footway`/`cycleway`/`path`) are excluded strictly.
+   */
+  public static fromOsmRoads(
+    osmRoads: readonly OsmRoadPolyline[],
+    wuPerMeter = 1.35
+  ): TrafficGraph {
+    const graph = new TrafficGraph([], true);
+    const snapWu = Math.max(4, 3.0 * wuPerMeter);
+    const bucketMap = new Map<string, TrafficNode>();
+
+    const getOrCreateOsmNode = (x: number, z: number): TrafficNode => {
+      const key = `${Math.round(x / snapWu)},${Math.round(z / snapWu)}`;
+      const hit = bucketMap.get(key);
+      if (hit) return hit;
+      const id = graph.nodes.length;
+      const node: TrafficNode = {
+        id,
+        x,
+        y: z,
+        isIntersection: false,
+        signalOffset: ((Math.round(x / 500) + Math.round(z / 500)) * 3.5) % SIGNAL_CYCLE,
+        outgoingEdgeIds: [],
+      };
+      graph.nodes.push(node);
+      graph.nodeMap.set(id, node);
+      bucketMap.set(key, node);
+      return node;
+    };
+
+    const addOsmEdge = (
+      from: TrafficNode,
+      to: TrafficNode,
+      roadName: string,
+      widthMeters: number
+    ) => {
+      const dx = to.x - from.x;
+      const dz = to.y - from.y;
+      const len = Math.hypot(dx, dz);
+      if (len < 1.5 * wuPerMeter) return;
+      const absX = Math.abs(dx);
+      const absZ = Math.abs(dz);
+      const orientation: 'h' | 'v' = absX >= absZ ? 'h' : 'v';
+      const dir: 0 | 1 | 2 | 3 =
+        orientation === 'h' ? (dx >= 0 ? 0 : 2) : dz >= 0 ? 1 : 3;
+      // Left-hand India lane offset perpendicular to travel vector
+      const laneOff = Math.min(widthMeters * 0.25 * wuPerMeter, 3.2 * wuPerMeter);
+      const nx = dz / len;
+      const nz = -dx / len;
+      const id = graph.edges.length;
+      const edge: TrafficLaneEdge = {
+        id,
+        fromNodeId: from.id,
+        toNodeId: to.id,
+        dir,
+        orientation,
+        startX: from.x + nx * laneOff,
+        startY: from.y + nz * laneOff,
+        endX: to.x + nx * laneOff,
+        endY: to.y + nz * laneOff,
+        length: len,
+        roadName,
+      };
+      graph.edges.push(edge);
+      graph.edgeMap.set(id, edge);
+      from.outgoingEdgeIds.push(id);
+    };
+
+    for (let i = 0; i < osmRoads.length; i++) {
+      const rd = osmRoads[i];
+      if (rd.roadClass === 'pedestrian' || rd.pointCount < 2) continue;
+      for (let k = 0; k < rd.pointCount - 1; k++) {
+        const a = getOrCreateOsmNode(rd.points[k * 2], rd.points[k * 2 + 1]);
+        const b = getOrCreateOsmNode(rd.points[(k + 1) * 2], rd.points[(k + 1) * 2 + 1]);
+        if (a.id === b.id) continue;
+        addOsmEdge(a, b, rd.name, rd.widthMeters);
+        if (!rd.oneway) {
+          addOsmEdge(b, a, rd.name, rd.widthMeters);
+        }
+      }
+    }
+
+    for (const node of graph.nodes) {
+      if (node.outgoingEdgeIds.length >= 3) {
+        node.isIntersection = true;
+      }
+    }
+    return graph;
   }
 
   private build(roads: readonly RoadSegment[]): void {

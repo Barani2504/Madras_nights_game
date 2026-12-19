@@ -1,0 +1,288 @@
+/**
+ * chennaiGeoLoader.ts — Zero-dependency binary parser & loader for MNG1 Chennai geodata layers.
+ *
+ * Reads `roads.bin`, `footpaths.bin`, `buildings.bin`, `water.bin`, `rail.bin`, `landuse.bin`,
+ * `chennai_geo_meta.json`, and `ward_population.json` produced by `tools/build_chennai_geo.py`.
+ * Works identically in browser (ArrayBuffer from fetch) and Node/Vitest (Buffer/Uint8Array).
+ */
+
+export type OsmRoadClass = 'arterial' | 'collector' | 'local' | 'pedestrian';
+export type OsmRailRouteId = 'beach_tambaram' | 'central_arakkonam' | 'mrts' | 'suburban';
+export type OsmWaterKind = 'coastline' | 'river' | 'canal' | 'water_poly';
+
+export interface Mng1Header {
+  layer: string;
+  wuPerMeter: number;
+  originMeters: [number, number];
+  coordsFloatCount: number;
+  metaIntCount: number;
+  coordsByteOffset: number;
+  metaByteOffset: number;
+  names?: string[];
+  counts?: Record<string, number>;
+  stations?: OsmRailStation[];
+  pois?: OsmCivicPoi[];
+  segmentCount?: number;
+  buildingCount?: number;
+}
+
+export interface Mng1BinaryLayer {
+  header: Mng1Header;
+  coords: Float32Array;
+  meta: Int32Array;
+}
+
+export interface OsmRoadPolyline {
+  points: Float32Array; // interleaved [x0, z0, x1, z1, ...]
+  pointCount: number;
+  roadClass: OsmRoadClass;
+  widthMeters: number;
+  oneway: boolean;
+  name: string;
+}
+
+export interface OsmFootpathPolyline {
+  points: Float32Array;
+  pointCount: number;
+  widthMeters: number;
+}
+
+export interface OsmBuildingFootprint {
+  points: Float32Array;
+  pointCount: number;
+  levels: number;
+  heightMeters: number;
+  isCore: boolean;
+  centroidX: number;
+  centroidZ: number;
+}
+
+export interface OsmWaterFeature {
+  points: Float32Array;
+  pointCount: number;
+  kind: OsmWaterKind;
+  name: string;
+}
+
+export interface OsmRailStation {
+  osmId: number;
+  name: string;
+  kind: string;
+  lat: number;
+  lon: number;
+  x: number;
+  z: number;
+  route: OsmRailRouteId;
+}
+
+export interface OsmRailTrack {
+  points: Float32Array;
+  pointCount: number;
+  route: OsmRailRouteId;
+}
+
+export interface OsmCivicPoi {
+  osmId: number;
+  amenity: string;
+  name: string;
+  lat: number;
+  lon: number;
+  x: number;
+  z: number;
+}
+
+export interface WardPopulationData {
+  source: string;
+  license: string;
+  hotspots: Array<{ name: string; lat: number; lon: number; densityWeight: number }>;
+  zones: Array<{ id: number; name: string; densityWeight: number; centroidLat: number; centroidLon: number }>;
+  wards: Array<{ ward: string; zone: string; densityWeight: number; centroidLat: number; centroidLon: number }>;
+}
+
+export interface ChennaiGeoMeta {
+  schemaVersion: number;
+  attribution: string;
+  projection: { type: string; refLat: number; refLon: number };
+  worldScale: {
+    macroWuPerMeter: number;
+    coreWuPerMeter: number;
+    coreBounds: [number, number, number, number];
+  };
+  boundary: {
+    bboxLatLon: { minLat: number; minLon: number; maxLat: number; maxLon: number };
+    spanMeters: { eastWest: number; northSouth: number };
+    areaKm2: number;
+    centroidMeters: { x: number; z: number };
+    centroidLatLon: { lat: number; lon: number };
+    vertices: number;
+  };
+  boundaryPolygonWu: Array<[number, number]>;
+  landmarks: Record<string, { lat: number; lon: number; x: number; z: number; assetId: string; name: string }>;
+  layers: Record<string, { file: string; bytes: number; [k: string]: unknown }>;
+}
+
+const ROAD_CLASSES: readonly OsmRoadClass[] = ['arterial', 'collector', 'local', 'pedestrian'];
+const RAIL_ROUTES: readonly OsmRailRouteId[] = ['beach_tambaram', 'central_arakkonam', 'mrts', 'suburban'];
+const WATER_KINDS: readonly OsmWaterKind[] = ['coastline', 'river', 'canal', 'water_poly'];
+
+const textDecoder = new TextDecoder('utf-8');
+
+/**
+ * Parses an MNG1 binary buffer produced by `tools/build_chennai_geo.py` into typed views.
+ */
+export function parseMng1Binary(buffer: ArrayBufferLike, byteOffset = 0, byteLength?: number): Mng1BinaryLayer {
+  const view = new DataView(buffer, byteOffset, byteLength);
+  const magic =
+    String.fromCharCode(view.getUint8(0)) +
+    String.fromCharCode(view.getUint8(1)) +
+    String.fromCharCode(view.getUint8(2)) +
+    String.fromCharCode(view.getUint8(3));
+  if (magic !== 'MNG1') {
+    throw new Error(`Invalid MNG1 magic header: "${magic}"`);
+  }
+  const version = view.getUint32(4, true);
+  if (version !== 1) {
+    throw new Error(`Unsupported MNG1 version: ${version}`);
+  }
+  const jsonLen = view.getUint32(8, true);
+  const jsonBytes = new Uint8Array(buffer, byteOffset + 16, jsonLen);
+  const header = JSON.parse(textDecoder.decode(jsonBytes).trim()) as Mng1Header;
+
+  // Copy aligned views when caller passes a sliced Node Buffer whose byteOffset may not be 4B-aligned
+  const absCoordsOff = byteOffset + header.coordsByteOffset;
+  const coords =
+    absCoordsOff % 4 === 0
+      ? new Float32Array(buffer, absCoordsOff, header.coordsFloatCount)
+      : new Float32Array(buffer.slice(absCoordsOff, absCoordsOff + header.coordsFloatCount * 4));
+
+  const absMetaOff = byteOffset + header.metaByteOffset;
+  const meta =
+    absMetaOff % 4 === 0
+      ? new Int32Array(buffer, absMetaOff, header.metaIntCount)
+      : new Int32Array(buffer.slice(absMetaOff, absMetaOff + header.metaIntCount * 4));
+
+  return { header, coords, meta };
+}
+
+export function decodeRoadsLayer(layer: Mng1BinaryLayer): OsmRoadPolyline[] {
+  const out: OsmRoadPolyline[] = [];
+  const { meta, coords, header } = layer;
+  const names = header.names ?? [];
+  const stride = 5;
+  for (let i = 0; i + stride - 1 < meta.length; i += stride) {
+    const pOff = meta[i];
+    const pCount = meta[i + 1];
+    const cls = ROAD_CLASSES[meta[i + 2]] ?? 'local';
+    const widthMeters = meta[i + 3] / 100;
+    const oneway = meta[i + 4] === 1;
+    out.push({
+      points: coords.subarray(pOff * 2, (pOff + pCount) * 2),
+      pointCount: pCount,
+      roadClass: cls,
+      widthMeters,
+      oneway,
+      name: names[i / stride] ?? cls,
+    });
+  }
+  return out;
+}
+
+export function decodeFootpathsLayer(layer: Mng1BinaryLayer): OsmFootpathPolyline[] {
+  const out: OsmFootpathPolyline[] = [];
+  const { meta, coords } = layer;
+  for (let i = 0; i + 2 < meta.length; i += 3) {
+    const pOff = meta[i];
+    const pCount = meta[i + 1];
+    out.push({
+      points: coords.subarray(pOff * 2, (pOff + pCount) * 2),
+      pointCount: pCount,
+      widthMeters: meta[i + 2] / 100,
+    });
+  }
+  return out;
+}
+
+export function decodeBuildingsLayer(layer: Mng1BinaryLayer): OsmBuildingFootprint[] {
+  const out: OsmBuildingFootprint[] = [];
+  const { meta, coords } = layer;
+  for (let i = 0; i + 4 < meta.length; i += 5) {
+    const pOff = meta[i];
+    const pCount = meta[i + 1];
+    const pts = coords.subarray(pOff * 2, (pOff + pCount) * 2);
+    let sx = 0;
+    let sz = 0;
+    for (let k = 0; k < pCount; k++) {
+      sx += pts[k * 2];
+      sz += pts[k * 2 + 1];
+    }
+    out.push({
+      points: pts,
+      pointCount: pCount,
+      levels: meta[i + 2],
+      heightMeters: meta[i + 3] / 100,
+      isCore: meta[i + 4] === 1,
+      centroidX: pCount > 0 ? sx / pCount : 0,
+      centroidZ: pCount > 0 ? sz / pCount : 0,
+    });
+  }
+  return out;
+}
+
+export function decodeWaterLayer(layer: Mng1BinaryLayer): OsmWaterFeature[] {
+  const out: OsmWaterFeature[] = [];
+  const { meta, coords, header } = layer;
+  const names = header.names ?? [];
+  for (let i = 0; i + 2 < meta.length; i += 3) {
+    const pOff = meta[i];
+    const pCount = meta[i + 1];
+    out.push({
+      points: coords.subarray(pOff * 2, (pOff + pCount) * 2),
+      pointCount: pCount,
+      kind: WATER_KINDS[meta[i + 2]] ?? 'water_poly',
+      name: names[i / 3] ?? 'water',
+    });
+  }
+  return out;
+}
+
+export function decodeRailLayer(layer: Mng1BinaryLayer): {
+  tracks: OsmRailTrack[];
+  stations: OsmRailStation[];
+} {
+  const tracks: OsmRailTrack[] = [];
+  const { meta, coords, header } = layer;
+  for (let i = 0; i + 2 < meta.length; i += 3) {
+    const pOff = meta[i];
+    const pCount = meta[i + 1];
+    tracks.push({
+      points: coords.subarray(pOff * 2, (pOff + pCount) * 2),
+      pointCount: pCount,
+      route: RAIL_ROUTES[meta[i + 2]] ?? 'suburban',
+    });
+  }
+  return { tracks, stations: header.stations ?? [] };
+}
+
+/** Browser async loader (gracefully returns null if geodata hasn't been fetched yet). */
+export async function fetchChennaiGeoMeta(baseUrl = './geo'): Promise<ChennaiGeoMeta | null> {
+  if (typeof fetch !== 'function') return null;
+  try {
+    const res = await fetch(`${baseUrl}/chennai_geo_meta.json`);
+    if (!res.ok) return null;
+    return (await res.json()) as ChennaiGeoMeta;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchMng1Layer(url: string): Promise<Mng1BinaryLayer | null> {
+  if (typeof fetch !== 'function') return null;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const buf = await res.arrayBuffer();
+    return parseMng1Binary(buf);
+  } catch {
+    return null;
+  }
+}

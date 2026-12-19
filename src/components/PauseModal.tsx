@@ -595,6 +595,10 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   </div>
                 </div>
               </div>
+              <div className="mt-3 pt-2 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[#8aa4b5]">
+                <span>Map data © OpenStreetMap contributors (ODbL) · Municipal boundaries © DataMeet (CC-BY)</span>
+                <span>See LICENSES.md for full attribution</span>
+              </div>
             </div>
           )}
 

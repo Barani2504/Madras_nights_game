@@ -137,6 +137,8 @@ describe('Stage 0 Deterministic Benchmark Harness (?bench=1)', () => {
       'veh_20',
       'veh_40',
       'veh_80',
+      'full_city_overview',
+      'george_town_dense',
     ]);
     expect(getBenchmarkScenario('npc_200').targetNpcs).toBe(200);
     expect(getBenchmarkScenario('veh_80').targetVehicles).toBe(80);

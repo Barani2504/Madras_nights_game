@@ -35,6 +35,61 @@ import { overlapsReservedCustomZone } from './madrasCustomWorld';
  *    beach vendor stalls, and kattumaram fishing boats).
  */
 
+export function classifyOsmHighway(highwayTag: string): 'arterial' | 'collector' | 'local' | 'pedestrian' | null {
+  switch (highwayTag) {
+    case 'motorway':
+    case 'trunk':
+    case 'primary':
+    case 'motorway_link':
+    case 'trunk_link':
+    case 'primary_link':
+      return 'arterial';
+    case 'secondary':
+    case 'tertiary':
+    case 'secondary_link':
+    case 'tertiary_link':
+      return 'collector';
+    case 'residential':
+    case 'unclassified':
+    case 'service':
+    case 'living_street':
+      return 'local';
+    case 'footway':
+    case 'cycleway':
+    case 'path':
+    case 'pedestrian':
+    case 'steps':
+      return 'pedestrian';
+    default:
+      return null;
+  }
+}
+
+/**
+ * Filters procedural road candidates so OSM roads remain the single source of truth —
+ * only gap-infill segments far from any existing OSM road AABB are retained.
+ */
+export function filterProceduralInfillWithoutOsmOverlap(
+  proceduralRoads: readonly RoadSegment[],
+  osmBounds: readonly { minX: number; minZ: number; maxX: number; maxZ: number }[],
+  clearanceWu = 32
+): RoadSegment[] {
+  return proceduralRoads.filter((pr) => {
+    for (let i = 0; i < osmBounds.length; i++) {
+      const ob = osmBounds[i];
+      if (
+        pr.x < ob.maxX + clearanceWu &&
+        pr.x + pr.w + clearanceWu > ob.minX &&
+        pr.y < ob.maxZ + clearanceWu &&
+        pr.y + pr.h + clearanceWu > ob.minZ
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
 export interface CoastalMonumentProp {
   readonly id: string;
   readonly name: string;

@@ -4,6 +4,11 @@ import { WEAPONS } from '../worldData';
 import { NpcBulletOptions } from './combat';
 import { NavGrid } from './navGrid';
 import {
+  type ChennaiFlowField,
+  isWithinPedestrianStreamRadius,
+  sampleFlowDirection,
+} from './chennaiPedestrianFlow';
+import {
   classifySimAiLod,
   createScheduleGoalScratch,
   propagateCivilianPanicWave,
@@ -30,6 +35,11 @@ export interface AiSimOptions {
   socialSchedulesEnabled?: boolean;
   searchZone?: { x: number; y: number; radius: number; active: boolean } | null;
   wantedLevel?: number;
+  /** Optional citywide OSM flow field enabling 500-2,000 pedestrians without per-frame A*. */
+  flowField?: ChennaiFlowField | null;
+  /** Active camera focus used to stream ambient pedestrians within ±1 km. */
+  streamFocusX?: number;
+  streamFocusZ?: number;
 }
 
 const MAX_ASTAR_PER_TICK = 3;
@@ -117,6 +127,10 @@ export class AiSystem {
     const schedulesOn = Boolean(simOptions?.socialSchedulesEnabled);
     const searchZone = simOptions?.searchZone ?? null;
     const wantedLevel = simOptions?.wantedLevel ?? 0;
+    const flowField = simOptions?.flowField ?? null;
+    const streamFocusX = simOptions?.streamFocusX ?? player.x;
+    const streamFocusZ = simOptions?.streamFocusZ ?? player.y;
+    const flowOut = { x: 0, z: 0 };
 
     const requestPath = (
       npc: NpcEntity,
@@ -148,6 +162,21 @@ export class AiSystem {
       const dyP = npc.y - player.y;
       const lodTier = classifySimAiLod(dxP * dxP + dyP * dyP);
       npc.aiLod = lodTier === 0 ? 0 : 1;
+
+      // Stream distant ambient civilians via precomputed OSM flow field (zero per-frame A*)
+      if (
+        flowField &&
+        npc.role === 'civilian' &&
+        !isWithinPedestrianStreamRadius(npc.x, npc.y, streamFocusX, streamFocusZ, flowField.wuPerMeter)
+      ) {
+        if (sampleFlowDirection(flowField, npc.x, npc.y, flowOut)) {
+          npc.vx = flowOut.x * 46;
+          npc.vy = flowOut.z * 46;
+          npc.x += npc.vx * dt;
+          npc.y += npc.vy * dt;
+        }
+        continue;
+      }
 
       // Put away umbrellas automatically when monsoon rain clears
       if (npc.role === 'civilian' && npc.hasUmbrella && !rainActive) {

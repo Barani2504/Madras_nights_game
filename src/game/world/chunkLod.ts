@@ -23,6 +23,15 @@ import {
  * Pure, deterministic, zero per-frame allocations when reusing scratch containers.
  */
 
+export {
+  WorldQuadtree,
+  classifyQuadtreeDistanceTier,
+  QUADTREE_TIER_DISTANCES_METERS,
+  type QuadtreeLodTier,
+  type QuadtreeNodeBounds,
+  type QuadtreeStreamingPlan,
+} from './quadtreeStreaming';
+
 export type ChunkLodTier = 0 | 1 | 2 | 3;
 
 export interface ChunkLodAssignment {

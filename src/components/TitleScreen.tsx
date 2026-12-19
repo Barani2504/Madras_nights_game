@@ -182,6 +182,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           <span className={isSoftwareGl ? 'text-amber-300 font-semibold' : 'text-emerald-300'}>
             {isSoftwareGl ? 'ON' : 'OFF'}
           </span>
+          {' · '}
+          <span className="text-slate-500">Map data © OpenStreetMap contributors</span>
         </div>
       </div>
 

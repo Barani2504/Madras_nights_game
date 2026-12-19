@@ -51,7 +51,22 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,json}'],
+          globIgnores: ['**/geo/raw_osm_*.json'],
           runtimeCaching: [
+            {
+              urlPattern: /\/geo\/.*\.(bin|json|geojson)$/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'marina-chennai-geo',
+                expiration: {
+                  maxEntries: 20,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /\/models\/.*\.glb$/i,
               handler: 'CacheFirst',
