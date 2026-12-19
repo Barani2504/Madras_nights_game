@@ -1,0 +1,462 @@
+You are upgrading Marina Nights (React 19 + TypeScript + Three.js 0.187.0, Vite 8, vite-plugin-pwa)
+from a data-correct but visually-placeholder Chennai macro view to a GTA Vice City / San Andreas
+level realistic city, fixing all 3D model blending defects, and making the game 100% offline.
+
+Current state (verified): real OSM data is ingested into public/geo/*.bin (MNG1), macro mode
+at 1.35 wu/m is wired via ?map=chennai, quadtree streaming works, floating origin works.
+BUT: buildings render as 33,676 undifferentiated InstancedMesh boxes; roads/water/rail render as
+flat colored ribbons; hero GLB landmarks are only beacon dots, not placed; traffic and pedestrians
+are not spawned or rendered at macro scale; terrain is flat; vegetation and street furniture are
+absent; env_hindu_temple / veh_porsche_992 / veh_police_harley are still decimation-broken;
+Google Fonts CDN is an online dependency; raw_osm_*.json (15.5 MB) sits in public/geo/;
+/geo/*.bin is not PWA-precached so offline fails after first load.
+
+Relevant files:
+- src/game/render/chennaiGeoRenderer.ts (macro renderer — 428 lines)
+- src/game/render/threeRenderer.ts (setChennaiMacroMode, setQuality, CSM shadows)
+- src/game/world/chennaiBuildings.ts (buildExtrudedOsmBuildings, extractRealLandmarkMatches)
+- src/game/world/chennaiGeoLoader.ts (fetchChennaiGeoMeta, fetchMng1Layer, decode*Layer)
+- src/game/world/chennaiRailAndWater.ts, madrasRailNetwork.ts
+- src/game/world/quadtreeStreaming.ts, worldCoords.ts, chunkStreamer.ts, chunkLod.ts
+- src/game/world/terrainHeight.ts (currently core-only)
+- src/game/systems/trafficGraph.ts (fromOsmRoads), trafficSimulation.ts, spawner.ts, ai.ts,
+  chennaiPedestrianFlow.ts, vehiclePhysics.ts
+- src/game/render/threeModels.ts (12 vehicle archetypes), vehicleRig.ts, customAssetMapping.ts,
+  modelRegistry.ts, customWorldBuilder.ts
+- src/game/render/modularBuildings.ts (4-sided plinths, awnings, chajjas, Tamil signage, roof tanks)
+- src/game/render/madrasStreetLife.ts (stalls, vendors, tea shops)
+- src/game/render/waterMonsoon.ts, skyAtmosphere.ts, solarPosition.ts, lighting.ts, csmShadows.ts
+- src/game/render/decalSystem.ts (wet road wear, scorch decals)
+- tools/process_3d_models.py, fix_glb_models.py, build_vehicle_and_landmark_glbs.mjs
+- public/models/custom_manifest.json (72 entries), public/models/manifest.json (16 entries)
+- public/geo/ (18 files; move raw_osm_*.json out of public/)
+- index.html (Google Fonts link — remove)
+- vite.config.ts (Workbox runtimeCaching — extend to precache geo)
+- src/components/TitleScreen.tsx, PauseModal.tsx (attribution)
+
+================================================================
+PART 1 — REALISTIC CHENNAI MACRO CITY (GTA VICE CITY / SAN ANDREAS FIDELITY)
+================================================================
+
+1.1 MACRO BUILDING RENDERER — replace flat InstancedMesh boxes with archetype system.
+
+In src/game/world/chennaiBuildings.ts:
+- Add `BuildingArchetypeId` union: 'residential_tower' | 'shophouse' | 'apartment' | 'it_office'
+  | 'warehouse' | 'temple' | 'slum_hut' | 'hospital' | 'school' | 'cinema_hall' | 'hotel' | 'mixed_use'.
+- Add `selectBuildingArchetype(footprint, landuseKind, nearestRoadClass, distToRoadM)`:
+  * temple -> env_hindu_temple GLB if reserved zone, else procedural temple
+  * hospital/school -> dedicated archetype
+  * IT corridor (lat < 12.98) -> it_office, height 4-12 floors
+  * shophouse if footprint area < 80 m² and near arterial
+  * slum_hut if footprint area < 40 m² and far from arterial (Chennai signature)
+  * residential_tower if levels > 6 and outside core
+  * warehouse if near rail or landuse=industrial
+  * default apartment 2-4 floors
+- Add `orientFacadeTowardRoad(cx, cz, footprint, nearestRoadPolyline)` returning a yaw angle
+  (use closest road segment normal) so doors/windows face the street.
+- Add `pickRoofVariant(seed, archetype)` -> { flat, parapet, waterTank, acUnits, solar, satelliteDish }
+  weighted for Chennai (water tank near-universal on residential; solar rare in 1987; satellite dish
+  on middle-class; parapet on shophouse).
+- Add `groundFloorStorefront(archetype, nearestRoadClass)` -> bool + signboard slot (Tamil + English).
+  True for shophouse/apartment on arterial/collector; generates a per-building signboard quad with
+  a procedural canvas texture reading like "SARAVANA STORES", "SRI BALAJI TEA STALL", "ANNA
+  PHARMACY", "KUMAR AUTO WORKS", "MURUGAN BAKERY", "LAKSHMI TAILORS", etc. (use a fixed list of
+  ~60 realistic 1987 Chennai shop names; randomize with SeededRng from building OSM id).
+- Extend `ExtrudedOsmBuilding` to carry: archetype, facadeYaw, roofVariant, hasStorefront,
+  storefrontName, facadeAtlasIndex, heightLevels, tint (sRGB palette per archetype).
+
+In src/game/render/chennaiGeoRenderer.ts:
+- Replace the single InstancedMesh with ONE InstancedMesh per (archetype × LOD tier):
+  * tier 0 (<= 300 m): full GLB or detailed procedural archetype (windows, balconies, tanks, awnings)
+  * tier 1 (<= 1,000 m): simplified box with facade atlas texture on 4 sides (canvas or bundled PNG)
+  * tier 2 (<= 5,000 m): 2-triangle billboard per building, silhouette color only (HLOD)
+  * tier 3 (> 5,000 m): merged skyline silhouette per quadtree node
+- Budget: <= 40 draw calls total for all buildings across all tiers (each archetype×tier = 1 instanced
+  draw call). Verify with renderer.info.
+- Do not render buildings whose quadtree tier is 3 unless they are > 15 floors (skyline landmarks).
+
+1.2 FACADE ATLAS (procedural canvas textures at build or load time).
+
+In src/game/render/facadeAtlas.ts (new file):
+- Generate 8 facade atlases (1024×1024 each) with a CanvasTexture:
+  * Atlas 0: residential concrete (stained plaster, small windows, grills, AC boxes, water stains)
+  * Atlas 1: shophouse (ground-floor shutters, signboard band, upstairs windows, peeling paint)
+  * Atlas 2: IT office (glass curtain wall, horizontal mullions, blue-grey, 1987-ish tint)
+  * Atlas 3: temple (sandstone, pilasters, carved bands, deep shadow under cornice)
+  * Atlas 4: warehouse (corrugated metal, roller shutters, vent grills)
+  * Atlas 5: slum hut (thatched/sheet metal, blue tarpaulin patch, low doorway)
+  * Atlas 6: hospital/school (cream walls, green band, large windows, tiled roof edge)
+  * Atlas 7: cinema hall (large signboard band, marquee, art-deco pilasters, Tamil poster panels)
+- Each atlas has 4 variants × (wall, roof) regions. Use `building:levels` and OSM id seed to pick.
+- Set texture.colorSpace = SRGBColorSpace, generateMipmaps = true, anisotropy = 4.
+- Bundle the 8 atlases as PNGs in public/textures/facades/ (each ~150–300 KB) so they load once
+  and cache offline. Also expose a procedural fallback that draws to canvas if the PNG fails.
+
+1.3 MACRO ROAD RENDERER — add markings, curbs, sidewalks, medians.
+
+In src/game/render/chennaiGeoRenderer.ts (extend buildSweptPolylineRibbon):
+- For each OSM road polyline, build 4 parallel swept ribbons:
+  * asphalt (inner, width = roadWidth - 2*sidewalkWidth, y=0.01)
+  * sidewalk left and right (concrete, slightly raised y=0.08, width 2.5 m arterial / 1.8 m local)
+  * curb edge strip (dark grey, y=0.09, width 0.2 m)
+- Add lane markings as a 5th ribbon layer with a repeatable dashed-yellow / solid-white texture:
+  * arterial: double yellow centerline (0.3 m wide, 0.15 m gap) + white lane dashes every 6 m
+  * collector: single dashed white centerline
+  * local: no marking
+  * pedestrian/footway: no marking
+  Use a small tileable canvas texture (CanvasTexture, RepeatWrapping) mapped along the ribbon
+  arc-length so markings follow curves correctly.
+- Add crosswalks at OSM intersections: query road nodes with degree >= 3 (built alongside
+  TrafficGraph.fromOsmRoads). For each intersection, stamp a 4-sided zebra-crossing decal quad
+  (repeatable white-bar texture) on the incoming road ribbons. Cap at ~600 intersections.
+- Add medians on arterial roads: a raised 1.2 m wide green strip with a low hedge texture
+  (procedural canvas) down the centerline where lanes >= 4. This is a Chennai signature on
+  Anna Salai, GST Road, OMR.
+- Add a wet-asphalt material: MeshPhysicalMaterial with roughnessMap driven by a
+  procedural noise (wet patches lower roughness to ~0.05, dry patches ~0.6),
+  metalness 0.0, clearcoat 0.8, clearcoatRoughness 0.1. Reuse the same shader path as
+  waterMonsoon.ts but for asphalt. Apply only to tier 0/1 chunks; tier 2 uses flat color.
+- Add road wear decals: reuse decalSystem.ts instanced oil/tar/manhole decals; scatter along
+  OSM roads at ~1 per 80 m, weighted toward arterial/collector.
+
+1.4 MACRO TERRAIN — beach, grass, riverbanks.
+
+In src/game/world/terrainHeight.ts:
+- Add `getMacroGroundHeight(x, z)` that works in macro wu:
+  * Bay of Bengal: for x > BAY_EAST_X (macro), height dips linearly below 0 over ~300 m to -3 m
+    (beach slope). Use OSM coastline polyline (water.bin kind=coastline) to determine east edge
+    per z — do not hardcode a single x.
+  * Cooum River channel: read water.bin river polylines; carve a channel 30 m wide, 2.5 m deep,
+    smooth banks over 8 m.
+  * Adyar River and Buckingham Canal: same.
+  * Lakes (water.bin kind=water_poly with area > 2000 m²): carve flat -1.5 m basins.
+  * Inland: gentle rolling hills 0–6 m using 2-octave value noise (deterministic, seeded).
+- Add `getMacroTerrainMaterial(x, z)` returning a blend weight for sand/grass/concrete/water-bed
+  based on distance to coast, landuse.bin (park/grass -> grass, residential/commercial -> concrete,
+  forest -> dark green), and proximity to water.bin rivers.
+- In chennaiGeoRenderer.ts, build a tiled terrain mesh across the quadtree tier-0/1 chunks with
+  a single material per chunk whose shader blends the 4 textures via a vertex-color splat map
+  (bake splat into vertex color when generating the chunk). This is the standard GTA-style
+  terrain splat shader; do not use 33,676 individual terrain quads.
+
+1.5 MACRO WATER — Bay of Bengal, rivers, lakes.
+
+In src/game/render/waterMonsoon.ts:
+- Add `buildMacroWaterMaterial()` returning a ShaderMaterial with:
+  * animated normal waves (2-octave Gerstner-lite or scrolling normal map)
+  * foam along shoreline (use distance-to-coast from water.bin; foam band 8 m wide)
+  * depth-based color (shallow -> brownish-green, deep -> deep blue-grey; Bay of Bengal is
+    brownish monsoon; tint toward #4a5c5e)
+  * specular sun glint (use solarPosition.ts direction)
+  * river flow: for Cooum/Adyar, scroll UVs along the river tangent (use a flow direction
+    attribute baked from the polyline direction), higher turbidity, no wave crests.
+- In chennaiGeoRenderer.ts, build:
+  * Bay of Bengal: one large plane (macro bounds) at y = 0.0 covering everything east of the
+    coastline polyline, with a hole cut where the coastline is (use polygon clipping or
+    draw the ocean under the terrain and rely on depth). Simpler: draw ocean plane at y=-0.05
+    and draw beach terrain at y >= 0 with a shoreline blend.
+  * Rivers: swept ribbons 30 m wide at y = -1.5 with the river-flow shader, banks from terrain.
+  * Lakes: triangulated polygons at y = -1.0 with the lake shader (no flow, more reflection).
+- Bridges: for every OSM rail∩water and road∩water intersection, place env_bridge_arch (short)
+  or env_mod_bridge_ramp (long) GLB at the crossing, oriented across the water. This makes
+  Cooum/Adyar visually bridged like real Chennai. Cap at 120 bridges. Add stone-concrete
+  abutments (procedural) at both ends.
+
+1.6 LANDMARK GLB PLACEMENT — stop using beacon dots.
+
+In src/game/world/chennaiBuildings.ts `extractRealLandmarkMatches`:
+- Return actual placement descriptors, not just metadata:
+  { key, name, assetId, lat, lon, x, z, yawRad, scale, footprintW, footprintD, courtyardRadius }
+- Define placement per landmark:
+  * kapaleeshwarar: env_hindu_temple, yaw toward east (temple tank), scale 1.0, courtyard 60 m
+    with a sandstone plinth and a temple tank (water polygon) to the east
+  * marina_beach_real: landmark_marina_promenade along 800 m of coastline, plus kattumaram
+    boats, vendor stalls (reuse madrasStreetLife.ts), palm rows, and a beach-side road
+  * egmore: env_dao_train_station with a forecourt, parking, bus bay, and rail shed
+  * guindy: env_dao_factory with industrial chimney, rail siding
+  * omr_corridor: env_old_residential cluster + a 1987 IT park sign
+  * george_town: env_bld_0 cluster + a dense bazaar lane (reuse madrasStreetLife.ts stalls)
+- In chennaiGeoRenderer.ts, load each hero GLB via modelRegistry (offline-first) and place at
+  (x, z) with yaw/scale above. Ensure no clipping with OSM buildings by removing OSM buildings
+  within courtyardRadius of the landmark center before extrusion.
+- For each landmark, also generate:
+  * a directional signpost (Tamil + English) 100 m away on the nearest arterial
+  * a small parking lot / auto stand
+  * nearby street lamps and pedestrians (via the traffic/pedestrian systems below)
+
+1.7 VEGETATION — palms, banyan, gulmohar, street trees.
+
+New file src/game/world/chennaiVegetation.ts:
+- Ingest OSM `natural=tree` nodes (add to fetch_chennai_geo.py query) and `landuse=forest|grass`
+  polygons (already in landuse.bin).
+- Generate ~3,000 trees across the macro map:
+  * Palms along Marina Beach, ECR, OMR, and beach-facing roads (needle-like crown, curved trunk)
+  * Banyan (wide canopy, aerial roots) in parks and temple courtyards
+  * Gulmohar (orange-red flowers) in residential streets
+  * Neem (small dark-green) as generic street tree
+  * Coconut rows on Marina promenade
+- Use InstancedMesh per species (4 draw calls total) with a low-poly crown (3-tier LOD):
+  * tier 0: 12-sided trunk + 8 frond cards
+  * tier 1: billboard (2 crossed quads)
+  * tier 2: single quad
+- Reuse windFoliage.ts vertex shader for crown sway.
+- Plant street trees at ~1 per 25 m along arterial sidewalks (but skip where a building entrance,
+  bus stop, or signal is within 8 m).
+
+1.8 TRAFFIC — vehicles on OSM roads at macro scale.
+
+In src/game/systems/spawner.ts + engine.ts:
+- In macro mode, spawn traffic on `trafficGraph.fromOsmRoads` edges within quadtree tier 0/1
+  around the camera focus:
+  * 60–120 active vehicles in view
+  * archetype mix by road class: arterial -> MTC bus (30%), auto-rickshaw (25%), Ambassador
+    taxi (15%), Maruti 800 (15%), Enfield bike (10%), truck (5%)
+  * collector -> auto-rickshaw (40%), bike (25%), car (25%), bus (10%)
+  * local -> bike (40%), auto (30%), car (20%), cycle (10%)
+- Reuse the existing 12 procedural vehicle rigs in threeModels.ts. In macro mode, force
+  procedural (not GLB) for tier 1/2 to avoid draw-call explosion; use GLB only for tier 0.
+- Add parked vehicles: near every shophouse on arterial (~1 per 60 m), near landmarks
+  (a 10-slot parking lot), near stations (bus bay with 2 MTC buses).
+- Add MTC bus stops: for every OSM `public_transport=platform` node, place a bus shelter
+  (procedural: roof + bench + timetable board + MTC logo) and a parked bus every ~5 minutes.
+- Add auto-rickshaw stands near landmarks and stations (yellow/black), 4–8 rickshaws parked.
+- Wet-road tire spray: when monsooning, emit a small particle burst behind moving vehicles at
+  ground level.
+
+1.9 PEDESTRIANS — on OSM footpaths, density by ward.
+
+In src/game/systems/ai.ts + chennaiPedestrianFlow.ts:
+- In macro mode, use the existing ChennaiFlowField but add a render pass:
+  * 200–500 visible pedestrians in tier 0/1 around the camera
+  * Spawn density per ward from `ward_population.json` (George Town 2.4 → dense, OMR 1.3 → sparse)
+  * Render as low-poly capsule at tier 1/2 (2 draw calls per ward, instanced), full
+    articulated at tier 0 (reuse characterRig.ts but cap to ~40 near the camera)
+- Add "agent groups": 30% of pedestrians walk in pairs/triples (families, office workers, vendor).
+- Add street vendors: along arterial and near landmarks, place tea stalls, paan shops, flower
+  stalls, fruit carts (reuse madrasStreetLife.ts) with an NPC vendor behind the counter.
+  Density: 1 vendor per 40 m arterial, 1 per 100 m local.
+- Add traffic police at the 50 busiest OSM intersections (degree >= 4): a khaki officer with a
+  white sunshade (Chennai signature), animated arm-waving. Use characterRig.ts.
+- Add cows/goats near temples and markets (very Chennai); 1–3 per temple courtyard, 5–10 in
+  George Town bazaar.
+
+1.10 STREET FURNITURE — lamps, signals, bus stops, signs.
+
+In chennaiGeoRenderer.ts:
+- Street lamps: every 30 m along arterial, 45 m along collector, 60 m along local. Use a single
+  InstancedMesh (one pole + arm + sodium bulb), plus the existing nightLightPool.ts glow pools
+  for the lit halo at night. Skip in tier 2/3.
+- Traffic signals: at the 200 busiest OSM intersections, place a 3-lamp signal on each incoming
+  side (red/yellow/green), driven by the existing trafficSimulation.ts alternating logic.
+  Signal pole + arm + lamp heads instanced.
+- Direction signs: at major junctions, a green direction sign (canvas texture with Tamil + English
+  place names: "MYLAPORE / மயிலாப்பூர்", "EGMORE / எழும்பூர்", "T. NAGAR / தி. நகர்", "ADYAR / அடையாறு",
+  "GUINDY / கிண்டி", "VELACHERY / வேளச்சேரி", "ANNA NAGAR / அண்ணா நகர்", "GEORGE TOWN / ஜார்ஜ் டவுன்").
+- Manhole covers: 1 per 50 m on roads, dark circular decals.
+- Utility poles + sagging wires: every 40 m on local streets (reuse modularBuildings.ts wire gen).
+
+1.11 SKY, LIGHTING, WEATHER — wire macro to existing systems.
+
+In threeRenderer.ts setChennaiMacroMode(true):
+- Do NOT hide skyAtmosphere.ts, solarPosition.ts, lighting.ts, waterMonsoon.ts — only hide
+  core-only meshes (chunkStreamer, customWorld, decals). The macro view must reuse:
+  * skyAtmosphere: gradient sky + sun disc + clouds; Chennai latitude 13.08°N affects sun arc
+  * solarPosition: sun direction for the same time of day
+  * lighting: directional sun + hemisphere + fog; fog color/density matched to macro view distance
+    (fog far = 8,000 m at tier 2, 1,500 m at tier 0)
+  * waterMonsoon: rain streak particles + puddle decals on roads; macro rain follows environment.ts
+- Add a macro-specific "haze" post-FX: distant skyline fades to a warm monsoon haze
+  (color #9aa8b0, density 0.6) so tier-2/3 buildings do not pop against the sky.
+- Ensure CSM shadows cover the macro area at tier 0 (3-cascade, 300 m radius); tier 1 uses one
+  cascade; tier 2/3 no shadows.
+
+1.12 PBR MATERIALS — procedural palette.
+
+New file src/game/render/macroMaterials.ts:
+- Export a fixed palette of MeshPhysicalMaterial instances reused across macro geometry:
+  * asphalt_wet, asphalt_dry, concrete_sidewalk, curb_granite, sand_beach, grass_inland,
+    soil_riverbank, water_ocean, water_river, water_lake, metal_corrugated, plaster_cream,
+    plaster_pink, plaster_blue, plaster_green, glass_office, sandstone_temple, wood_teak,
+    terracotta_roof, thatch_slum, tarpaulin_blue, signboard_metal, neon_pink, neon_cyan
+- Attach the facade atlas (8 textures) and road marking texture (1) and a 4-channel terrain
+  splat texture (1) — total 10 textures, bundled in public/textures/macro/.
+- Do not use GLB materials for macro buildings at tier 1/2; use these flat PBR materials for
+  draw-call efficiency.
+
+1.13 LOD AND PERFORMANCE.
+
+- Enforce budgets via a new `macroBenchmark` scenario in benchmarkHarness.ts:
+  * tier 0 (camera at Marina Beach): draw calls <= 800, tris <= 2.0 M, 60 fps
+  * tier 1 (camera at Egmore): draw calls <= 400, tris <= 1.5 M, 60 fps
+  * full_city_overview (camera 20 km above centroid): draw calls <= 200, tris <= 1.0 M, 60 fps
+- Use Quadtree LOD to cull pedestrians, vehicles, trees, lamps, signals outside tier 1.
+- Instanced everything: buildings per archetype×tier, trees per species, lamps, signals, vendors.
+
+================================================================
+PART 2 — FIX 3D MODEL BLENDING & RENDERING (from previous report)
+================================================================
+
+2.1 BLENDER PIPELINE — fix tools/process_3d_models.py and fix_glb_models.py.
+
+Before ANY Decimate modifier, run in this exact order for every source .glb:
+1. Apply all object transforms (rotation, scale); clear parent inverses.
+2. Merge by distance (weld) at tolerance = 0.001 × mesh diagonal — mandatory; do NOT decimate
+   unwelded meshes.
+3. Delete loose geometry, degenerate faces, zero-area faces.
+4. Delete interior faces (bmesh: faces inside a closed shell) and duplicate shells.
+5. Fill holes, recalculate normals outward (bmesh.ops.recalc_face_normals; verify positive volume).
+6. THEN apply Decimate:
+   - COLLAPSE ratio from a triangle budget (not a fixed %).
+   - Preserve UV seams + sharp edges; use a vertex group protecting thin features.
+   - For env_hindu_temple: ratio >= 0.35, protect gopuram tiers via vertex group; never < 0.25.
+   - For veh_police_harley: protect fork/handlebar vertices; ratio >= 0.50.
+   - For veh_porsche_992: JOIN the wing to the body mesh (or parent to body bone/empty) BEFORE
+     export; wing must have no unapplied transform.
+7. Recalculate normals after decimation; verify no boundary edges on closed meshes.
+8. Set object origin to lowest Y vertex of the bounding box (not mesh median); then set origin
+   to world origin and export.
+9. Export GLB: +Y up, apply modifiers, export normals/UVs/tangents, texture padding 16 px,
+   no lossy texture compression, no "force merge vertices" that re-breaks seams.
+
+Add a tools/inspect_glb.py helper that runs gltf-transform inspect and fails the build if any
+asset has: > 0 boundary edges (for closed meshes), duplicate vertices > 5% of total, non-manifold
+edges > 0, or an AABB > 3× its declared footprint.
+
+Re-run the pipeline on ALL 72 GLBs in custom_manifest.json, not just the 3 known-broken ones.
+
+2.2 RUNTIME MATERIAL HARDENING — modelRegistry.ts.
+
+After loading any GLB, traverse meshes:
+- Alpha-blended: transparent=true, depthWrite=false, alphaTest=0.01 (0.5 for cutout foliage),
+  renderOrder by distance.
+- Opaque: depthWrite=true, depthTest=true.
+- Glass: MeshPhysicalMaterial with transmission if GLB declares KHR_materials_transmission;
+  else clamp opacity and disable depthWrite.
+- ColorSpace: sRGB for map/emissiveMap; Linear (NoColorSpace) for normalMap/roughnessMap/
+  metalnessMap/aoMap.
+- Wrap: ClampToEdge for decal/UI atlases; Repeat only for tiling.
+- Z-fighting on overlapping faces: material.polygonOffset = true, factor 1, units 1.
+- AABB validator: flag any mesh whose world-space AABB exceeds 2× placed footprint OR whose
+  AABB intersects the camera near plane at bench spots. Log asset name + exclude from
+  customWorldBuilder until fixed. This kills the "opaque slab" at street_noon/beach.
+
+2.3 SHADOWS.
+
+- Replace THREE.PCFSoftShadowMap with THREE.PCFShadowMap (or VSMShadowMap if CSM supports it)
+  in lighting.ts and threeRenderer.ts.
+- Retune shadow.bias (~-0.0005) and shadow.normalBias (~0.02) for the new filter.
+- Verify no acne/peter-panning at street_night and street_noon bench spots.
+
+2.4 VALIDATION.
+
+Add tests in src/game/__tests__/custom3dModelsAndMap.test.ts:
+- Load every GLB in custom_manifest.json; assert: no NaN AABB, no mesh with > 0 boundary edges
+  when manifest declares closed, no mesh AABB > 3× declared footprint, every vehicle wheel node
+  Y within 0.05 m of chassis bottom.
+
+================================================================
+PART 3 — COMPLETE OFFLINE MODE (zero online dependencies)
+================================================================
+
+3.1 REMOVE ALL ONLINE DEPENDENCIES.
+
+- index.html: remove the <link> tags to fonts.googleapis.com and fonts.gstatic.com. Bundle
+  fonts locally in public/fonts/ (Barlow Condensed, JetBrains Mono, Outfit — subset to Latin
+  + Tamil; use woff2; ~200 KB total). Update src/index.css to @font-face against ./fonts/.
+- Check for any other external fetch: grep the repo for "http" in src/ and index.html.
+  Remove or bundle. (MapTiler is optional; ensure it is disabled by default.)
+- No analytics, no telemetry, no external APIs at runtime.
+
+3.2 MOVE BLOAT OUT OF public/.
+
+- Move public/geo/raw_osm_*.json (16.3 MB + 7.2 MB + 5.1 MB + 3.2 MB + 1.3 MB + 0.7 MB + 0.5 MB
+  = ~34 MB) to tools/cache/ (not shipped in dist/). Update fetch_chennai_geo.py to read/write
+  tools/cache/ instead of public/geo/. Update build_chennai_geo.py to read from tools/cache/.
+- Keep only the compiled MNG1 binaries + meta + boundary/wards/zones GeoJSON + ward_population.json
+  in public/geo/.
+
+3.3 PWA PRECACHE EVERYTHING.
+
+In vite.config.ts workbox:
+- Add globPatterns: ['**/*.{js,css,html,ico,png,svg,json,bin,geojson,woff2,glb,ogg,mp3,wav}']
+  (or keep per-asset runtimeCaching but add a precache manifest for the small critical set).
+- Set maximumFileSizeToCacheInBytes to 5 * 1024 * 1024 (5 MB) so buildings.bin (2.3 MB) and
+  roads.bin (1.8 MB) are precached at install.
+- Add runtimeCaching for /geo/* with CacheFirst (already present for /models/*.glb — mirror it).
+- Add runtimeCaching for /textures/macro/* with CacheFirst.
+- Add runtimeCaching for /fonts/* with CacheFirst.
+- Ensure the service worker's precache list includes chennai_geo_meta.json, all *.bin in
+  public/geo/, chennai_boundary.geojson, chennai_wards.geojson, chennai_zones.geojson,
+  ward_population.json, all 8 facade atlases, the road-marking texture, the terrain splat texture,
+  all 72 GLBs in custom_manifest.json, all 16 canonical GLBs in manifest.json, and all audio files
+  in public/audio/.
+- Total precache budget: verify <= 25 MB. If over, split into a core precache (install) and a
+  macro precache (first time ?map=chennai is opened, fetched once, then cached).
+
+3.4 GRACEFUL OFFLINE FALLBACK.
+
+In chennaiGeoLoader.ts:
+- fetchChennaiGeoMeta and fetchMng1Layer already cache. Add:
+  * If fetch fails AND navigator.onLine === false, return a bundled minimal fallback:
+    a tiny inline chennai_boundary polygon + empty layers, so the game boots without crashing.
+  * Log a clear "[Marina Nights] Offline: geo data unavailable; using fallback" warning.
+- In engine.ts, if geo load fails at macro mode entry, show a non-blocking toast "Offline — full
+  Chennai map not yet cached; reconnect once to download" and fall back to core mode.
+
+3.5 TEST OFFLINE.
+
+- Load the game in Chrome, wait for install, switch DevTools Network to Offline, reload.
+- Verify: boots, loads core mode, loads ?map=chennai macro mode, loads GLB models, loads audio,
+  fonts render, zero 404s in console.
+- Add a Playwright or Vitest test that mocks fetch to fail and asserts the game boots with
+  the offline fallback.
+
+================================================================
+FILE-BY-FILE CHECKLIST
+================================================================
+| File | Action |
+| src/game/world/chennaiBuildings.ts | archetype selection, facade yaw, roof variant, storefront, landmark placement descriptors |
+| src/game/render/chennaiGeoRenderer.ts | per-archetype×tier InstancedMesh; road/sidewalk/curb/median ribbons; lane markings; crosswalks; terrain splat; water; bridges; lamps; signals; street furniture |
+| src/game/render/facadeAtlas.ts (new) | 8 procedural facade atlases + road marking tile + terrain splat |
+| src/game/render/macroMaterials.ts (new) | fixed PBR material palette |
+| src/game/world/chennaiVegetation.ts (new) | OSM trees + procedural species, instanced |
+| src/game/world/terrainHeight.ts | add getMacroGroundHeight + getMacroTerrainMaterial |
+| src/game/render/waterMonsoon.ts | buildMacroWaterMaterial (ocean wave, river flow, lake) |
+| src/game/systems/spawner.ts | macro traffic + parked + MTC bus + auto stand + vendors + traffic police |
+| src/game/systems/ai.ts | macro pedestrian render, groups, density by ward |
+| src/game/systems/trafficGraph.ts | expose intersection nodes with degree for signals/crosswalks |
+| src/game/render/threeRenderer.ts | do not hide sky/solar/lighting/water in macro; add haze post-FX; retune shadows |
+| src/game/render/lighting.ts + csmShadows.ts | replace PCFSoftShadowMap; retune bias/normalBias |
+| src/game/render/modelRegistry.ts | material hardening, AABB validator, ColorSpace fixes |
+| tools/process_3d_models.py | weld → clean → normals → weighted Decimate → ground pivot |
+| tools/fix_glb_models.py | join detached islands, apply transforms, re-run all 72 GLBs |
+| tools/inspect_glb.py (new) | build-time topology/AABB validator |
+| tools/fetch_chennai_geo.py | write to tools/cache/ not public/geo/; add natural=tree query |
+| tools/build_chennai_geo.py | read from tools/cache/; emit trees.bin (optional) |
+| public/geo/ | remove raw_osm_*.json; keep compiled layers + boundary/wards/zones + ward_population |
+| index.html | remove Google Fonts CDN; bundle fonts locally |
+| src/index.css | @font-face against ./fonts/ |
+| vite.config.ts | precache geo + textures + fonts + models + audio; raise maxFileSize to 5 MB |
+| src/components/TitleScreen.tsx + PauseModal.tsx | OSM + DataMeet attribution already present; keep |
+| src/game/__tests__/ | add custom3dModelsAndMap assertions + offline fallback test |
+| src/game/bench/benchmarkHarness.ts | add macro scenarios (marina_beach_real, kapaleeshwarar, egmore, guindy, OMR_corridor, full_city_overview, george_town_dense) |
+
+================================================================
+VERIFICATION (do not mark done until all pass)
+================================================================
+1. `npm run lint` — 0 errors.
+2. `npx vitest run` — all suites pass, including new GLB topology/AABB and offline tests.
+3. `npm run build` — exit 0; precache manifest <= 25 MB (or split core/macro as specified).
+4. `?map=chennai` live in Chrome (HW GPU):
+   - Draw calls <= 800 at Marina Beach tier 0; <= 400 at Egmore tier 1; <= 200 at full-city overview.
+   - Roads show lane markings, curbs, sidewalks, crosswalks at intersections; wet reflection visible at night.
+   - Buildings have facades with windows/roofs/signage; ground-floor shops on arterial; no flat boxes.
+   - Cooum/Adyar/Buckingham Canal render as water with banks; bridges cross them.
+   - Kapaleeshwarar, Marina Beach, Egmore, Guindy, OMR, George Town show actual GLB landmarks, not beacons.
+   - Palms along Marina; trees on streets; MTC buses, auto-rickshaws, cars moving on roads; pedestrians on footpaths.
+   - Sky/sun/fog/rain match core mode; no flat gray horizon.
+   - env_hindu_temple has intact gopuram; veh_porsche_992 wing attached; veh_police_harley no spikes.
+   - No "opaque slab" at street_noon/beach.
+   - No THREE.WebGLShadowMap deprecation warning.
+5. Offline test: DevTools Offline + reload — boots, macro mode works, GLBs load, audio loads, fonts render, zero 404s.
+6. `grep -R "http" src/ index.html` — no external runtime URLs.

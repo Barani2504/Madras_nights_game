@@ -206,5 +206,71 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(typeof sampleFlowDirection(field, 0, 0, out)).toBe('boolean');
     expect(isWithinPedestrianStreamRadius(0, 0, 500, 0, 1.35)).toBe(true);
     expect(isWithinPedestrianStreamRadius(0, 0, 5000, 0, 1.35)).toBe(false);
+    expect(traffic.getIntersectionNodes(3).length).toBeGreaterThanOrEqual(0);
+  });
+
+  it('provides graceful offline fallback, 12 building archetypes, macro terrain splats, water shaders, and vegetation', async () => {
+    const loader = await import('../world/chennaiGeoLoader');
+    const blds = await import('../world/chennaiBuildings');
+    const terrain = await import('../world/terrainHeight');
+    const veg = await import('../world/chennaiVegetation');
+    const waterMonsoon = await import('../render/waterMonsoon');
+
+    // Mock fetch rejection to simulate complete offline mode with missing cache
+    const origFetch = globalThis.fetch;
+    loader.clearChennaiGeoCaches();
+    globalThis.fetch = (async () => {
+      throw new TypeError('offline');
+    }) as typeof fetch;
+    try {
+      const fb = await loader.fetchChennaiGeoMeta('./offline-missing-geo');
+      expect(fb).not.toBeNull();
+      expect(loader.isOfflineFallbackMeta(fb)).toBe(true);
+      expect(fb!.boundaryPolygonWu.length).toBeGreaterThanOrEqual(4);
+      const matches = blds.extractRealLandmarkMatches(fb!);
+      expect(matches.length).toBeGreaterThanOrEqual(3);
+      for (const m of matches) {
+        expect(m.courtyardRadius).toBeGreaterThan(50);
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+      loader.clearChennaiGeoCaches();
+    }
+
+    // Storefront names & archetypes
+    expect(blds.CHENNAI_STOREFRONT_NAMES.length).toBeGreaterThanOrEqual(60);
+    expect(blds.selectBuildingArchetype(0, 0, 12, 800, 5, 'commercial')).toBe('it_glass_tower');
+    expect(blds.selectBuildingArchetype(0, 0, 1, 600, 7, 'industrial')).toBe('warehouse_godown');
+    expect(blds.pickRoofVariant('dravidian_temple_gopuram', 1)).toBe('gopuram_crown');
+    expect(blds.groundFloorStorefront('shophouse_george_town', 3)).not.toBeNull();
+
+    // Macro terrain height & normalized splat weights
+    const seaH = terrain.getMacroGroundHeight(12_000, 0, 8400);
+    const landH = terrain.getMacroGroundHeight(2_000, 0, 8400);
+    expect(seaH).toBeLessThan(landH);
+    const splat = terrain.getMacroTerrainMaterial(2_000, 0, 8400, Infinity, true);
+    expect(splat.sand + splat.grass + splat.concrete + splat.waterBed).toBeCloseTo(1, 5);
+    expect(splat.grass).toBeGreaterThan(0.8);
+
+    // Animated water shaders
+    const oceanMat = waterMonsoon.buildMacroWaterMaterial('ocean');
+    const riverMat = waterMonsoon.buildMacroWaterMaterial('river');
+    const lakeMat = waterMonsoon.buildMacroWaterMaterial('lake');
+    expect(oceanMat.uniforms.uTime).toBeDefined();
+    expect(riverMat.uniforms.uMonsoonBlend).toBeDefined();
+    expect(lakeMat.uniforms.uNightBlend).toBeDefined();
+    oceanMat.dispose();
+    riverMat.dispose();
+    lakeMat.dispose();
+
+    // Deterministic vegetation plan
+    const plan = veg.buildChennaiVegetationPlan({
+      water: [{ points: new Float32Array([8000, -500, 8000, 500]), pointCount: 2, kind: 'coastline', name: 'Bay' }],
+      landuse: [{ points: new Float32Array([0, 0, 400, 0, 400, 400, 0, 400]), pointCount: 4, kind: 'park' }],
+      roads: [{ points: new Float32Array([1000, 0, 1200, 0]), pointCount: 2, roadClass: 'arterial', widthMeters: 18, oneway: false, name: 'Anna Salai' }],
+      wuPerMeter: 1.35,
+    });
+    expect(plan.coconut_palm.length).toBeGreaterThan(0);
+    expect(plan.totalCount).toBeGreaterThan(0);
   });
 });

@@ -153,3 +153,90 @@ export function applyMonsoonSurfaceMaterials(
 
   return target;
 }
+
+/**
+ * Builds an animated offline GLSL ShaderMaterial for macro Chennai water bodies
+ * (`ocean` Bay of Bengal, `river` Cooum/Adyar/Buckingham, `lake` temple tanks & reservoirs).
+ */
+export function buildMacroWaterMaterial(
+  kind: 'ocean' | 'river' | 'lake'
+): THREE.ShaderMaterial {
+  const deepHex = kind === 'ocean' ? 0x062c44 : kind === 'river' ? 0x1a3e44 : 0x0d4c66;
+  const shallowHex = kind === 'ocean' ? 0x16789c : kind === 'river' ? 0x2f5e64 : 0x2286a6;
+  const monsoonHex = 0x4a5c5e;
+
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uMonsoonBlend: { value: 0.2 },
+      uNightBlend: { value: 0.3 },
+      uDeepColor: { value: new THREE.Color(deepHex) },
+      uShallowColor: { value: new THREE.Color(shallowHex) },
+      uMonsoonColor: { value: new THREE.Color(monsoonHex) },
+      uSunDir: { value: new THREE.Vector3(0.65, 0.45, -0.35).normalize() },
+      uKind: { value: kind === 'ocean' ? 0 : kind === 'river' ? 1 : 2 },
+    },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uKind;
+      varying vec3 vWorldPos;
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        vec3 p = position;
+        vec4 wp = modelMatrix * vec4(p, 1.0);
+        if (uKind < 0.5) {
+          float w1 = sin(wp.x * 0.0022 + wp.z * 0.0014 + uTime * 1.15) * 0.85;
+          float w2 = cos(wp.x * 0.0035 - wp.z * 0.0028 + uTime * 1.65) * 0.45;
+          wp.y += w1 + w2;
+        }
+        vWorldPos = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uMonsoonBlend;
+      uniform float uNightBlend;
+      uniform vec3 uDeepColor;
+      uniform vec3 uShallowColor;
+      uniform vec3 uMonsoonColor;
+      uniform vec3 uSunDir;
+      uniform float uKind;
+      varying vec3 vWorldPos;
+      varying vec2 vUv;
+
+      void main() {
+        float waveA = sin(vWorldPos.x * 0.0065 + uTime * 1.4) * 0.5 + 0.5;
+        float waveB = cos(vWorldPos.z * 0.0082 - uTime * 1.1 + (uKind > 0.5 && uKind < 1.5 ? vUv.y * 8.0 : 0.0)) * 0.5 + 0.5;
+        float ripple = waveA * 0.55 + waveB * 0.45;
+
+        vec3 baseCol = mix(uDeepColor, uShallowColor, ripple);
+        baseCol = mix(baseCol, uMonsoonColor, uMonsoonBlend * 0.65);
+
+        // Subtle surf foam band on ocean waves & river flow highlights
+        if (uKind < 0.5) {
+          float crest = smoothstep(0.84, 0.98, ripple);
+          baseCol = mix(baseCol, vec3(0.76, 0.91, 0.97), crest * 0.42);
+        } else if (uKind < 1.5) {
+          float flow = smoothstep(0.72, 0.96, sin(vUv.y * 28.0 - uTime * 2.2) * 0.5 + 0.5);
+          baseCol += vec3(0.08, 0.14, 0.16) * flow;
+        }
+
+        // Specular sun / moon glint
+        vec3 nrm = normalize(vec3((waveA - 0.5) * 0.18, 1.0, (waveB - 0.5) * 0.18));
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        vec3 halfVec = normalize(uSunDir + viewDir);
+        float spec = pow(max(dot(nrm, halfVec), 0.0), 36.0) * (1.0 - uNightBlend * 0.55);
+        baseCol += vec3(0.95, 0.88, 0.72) * spec * (uKind < 0.5 ? 0.55 : 0.35);
+
+        // Night darkening with cool coastal sheen
+        baseCol *= mix(1.0, 0.48, uNightBlend);
+        gl_FragColor = vec4(baseCol, uKind < 0.5 ? 0.98 : 0.94);
+      }
+    `,
+    transparent: kind !== 'ocean',
+    side: THREE.DoubleSide,
+  });
+}
+

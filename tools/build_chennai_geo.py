@@ -30,6 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 GEO_DIR = os.path.join(ROOT, "public", "geo")
+CACHE_DIR = os.path.join(ROOT, "tools", "cache")
 
 # Equirectangular projection reference centered on Chennai (13.08°N, 80.27°E)
 REF_LAT_DEG = 13.08
@@ -261,7 +262,7 @@ def write_mng1_binary(out_path: str, header: Dict[str, Any], float_coords: List[
 
 
 def load_json_if_exists(name: str) -> Dict[str, Any]:
-    fp = os.path.join(GEO_DIR, name)
+    fp = os.path.join(CACHE_DIR if name.startswith("raw_osm_") else GEO_DIR, name)
     if not os.path.exists(fp):
         print(f"  [missing] {name} — emitting empty layer")
         return {"elements": []}

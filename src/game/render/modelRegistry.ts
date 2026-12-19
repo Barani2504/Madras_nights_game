@@ -1451,8 +1451,25 @@ export class ModelRegistry {
     return `${normalizedBase}${url.slice(1)}`;
   }
 
+  private validateGlbBounds(root: THREE.Object3D, url: string): void {
+    const box = new THREE.Box3().setFromObject(root);
+    if (box.isEmpty()) {
+      console.warn(`[ModelRegistry] Empty bounding box for ${url}`);
+      return;
+    }
+    const size = box.getSize(new THREE.Vector3());
+    if (!Number.isFinite(size.x) || !Number.isFinite(size.y) || !Number.isFinite(size.z)) {
+      console.warn(`[ModelRegistry] Non-finite bounds detected for ${url}`);
+      return;
+    }
+    const maxDim = Math.max(size.x, size.y, size.z);
+    if (maxDim > 8000 || maxDim < 0.05) {
+      console.warn(`[ModelRegistry] Unusual scale (${maxDim.toFixed(2)} wu) for ${url}`);
+    }
+  }
+
   /**
-   * Loads a single GLB URL safely and applies manifest scale + sRGB/linear normalization.
+   * Loads a single GLB URL safely and applies manifest scale + sRGB/linear normalization + AABB validation.
    */
   private async loadSingleGlb(
     url: string,
@@ -1467,6 +1484,7 @@ export class ModelRegistry {
         root.scale.setScalar(scale);
       }
       const isSkinned = normalizeGlbMaterials(root, isSecondaryLod, { isBuilding });
+      this.validateGlbBounds(root, url);
       return { scene: root, animations: gltf.animations ?? [], isSkinned };
     } catch {
       return null;

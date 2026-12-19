@@ -1196,7 +1196,13 @@ export class MarinaEngine {
         fetch(`${baseUrl}/ward_population.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
         loadOsmRailNetwork(baseUrl),
       ]);
-      if (!meta) return false;
+      if (!meta) {
+        this.showToast('Offline: geo data unavailable — using fallback map');
+        return false;
+      }
+      if (meta.attribution.startsWith('Offline fallback')) {
+        this.showToast('Offline mode: showing cached Chennai fallback map');
+      }
       const wuPerM = meta.worldScale.macroWuPerMeter || 1.35;
       if (roadsRaw) {
         this.osmTrafficGraph = TrafficGraph.fromOsmRoads(decodeRoadsLayer(roadsRaw), wuPerM);
@@ -1231,6 +1237,7 @@ export class MarinaEngine {
         return true;
       } catch {
         this.chennaiGeoPromise = null;
+        this.showToast('Offline: geo data unavailable — using fallback map');
         return false;
       }
     })();

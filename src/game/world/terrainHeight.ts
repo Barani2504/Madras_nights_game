@@ -650,3 +650,94 @@ export function getTerrainSurfaceKind(x: number, y: number): TerrainSurfaceKind 
 
   return 'urban';
 }
+
+// ---------------------------------------------------------------------------
+// Greater Chennai Macro-Scale Terrain Heightfield & Material Splatting
+// ---------------------------------------------------------------------------
+
+export interface MacroTerrainSplatWeights {
+  sand: number;
+  grass: number;
+  concrete: number;
+  waterBed: number;
+}
+
+/**
+ * Deterministic macro terrain height (wu) across the 444 km² Greater Chennai area:
+ *  - Eastward gentle slope down to Bay of Bengal surf line (Marina Beach sand shelf)
+ *  - Subtle 2-octave inland undulation (Guindy / St. Thomas Mount / Pallavaram rim)
+ *  - Optional river / lake depression carving when distances are provided
+ */
+export function getMacroGroundHeight(
+  x: number,
+  z: number,
+  coastXAtZ?: number,
+  distToRiverWu = Infinity,
+  distToLakeWu = Infinity
+): number {
+  const approxCoastX = coastXAtZ ?? 8400 - z * 0.14 + Math.sin(z * 0.00018) * 320;
+  const inlandDist = approxCoastX - x;
+
+  if (inlandDist <= -60) {
+    // Bay of Bengal seabed
+    return -3.2 - smoothstep(0, 1200, -inlandDist - 60) * 18;
+  }
+
+  // Marina Beach gentle coastal rise from waterline to inland plain
+  const beachT = smoothstep(-60, 260, inlandDist);
+  let h = -2.2 + beachT * 3.0;
+
+  // 2-octave inland rolling topography (gentle Guindy/west Madras upland rises)
+  const n1 = Math.sin(x * 0.00014 + 0.6) * Math.cos(z * 0.00012 - 0.4);
+  const n2 = Math.sin((x + z) * 0.00029 + 1.5) * 0.45;
+  const westBoost = smoothstep(-4000, -14000, x) * 18;
+  const inlandMask = smoothstep(260, 1400, inlandDist);
+  h += inlandMask * (Math.max(0, (n1 + n2) * 8.5) + westBoost);
+
+  // Carve Cooum / Adyar / Buckingham river channels slightly below datum
+  if (distToRiverWu < 110) {
+    const carve = 1 - smoothstep(25, 110, distToRiverWu);
+    h = h * (1 - carve) + -2.8 * carve;
+  }
+
+  // Carve inland lakes / temple tanks
+  if (distToLakeWu < 85) {
+    const basin = 1 - smoothstep(15, 85, distToLakeWu);
+    h = h * (1 - basin) + -2.4 * basin;
+  }
+
+  return h;
+}
+
+/**
+ * Evaluates normalized material splat weights (`sand + grass + concrete + waterBed === 1`)
+ * for vertex-colored macro Chennai terrain.
+ */
+export function getMacroTerrainMaterial(
+  x: number,
+  z: number,
+  coastXAtZ?: number,
+  distToRiverWu = Infinity,
+  inPark = false
+): MacroTerrainSplatWeights {
+  const approxCoastX = coastXAtZ ?? 8400 - z * 0.14 + Math.sin(z * 0.00018) * 320;
+  const inlandDist = approxCoastX - x;
+
+  if (inlandDist < -10 || distToRiverWu < 34) {
+    return { sand: 0, grass: 0, concrete: 0, waterBed: 1 };
+  }
+  if (inlandDist < 240) {
+    const sandT = 1 - smoothstep(110, 240, inlandDist);
+    return { sand: sandT, grass: (1 - sandT) * 0.25, concrete: (1 - sandT) * 0.75, waterBed: 0 };
+  }
+  if (inPark) {
+    return { sand: 0.04, grass: 0.88, concrete: 0.08, waterBed: 0 };
+  }
+  // Subtle greening along western suburbs & riverbanks
+  const bankGreen = distToRiverWu < 140 ? (1 - smoothstep(34, 140, distToRiverWu)) * 0.55 : 0;
+  const westGreen = smoothstep(-2500, -11000, x) * 0.35;
+  const grass = Math.min(0.85, Math.max(0.12, bankGreen + westGreen));
+  const concrete = 1 - grass;
+  return { sand: 0, grass, concrete, waterBed: 0 };
+}
+

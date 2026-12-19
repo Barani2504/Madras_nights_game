@@ -28,7 +28,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 GEO_DIR = os.path.join(ROOT, "public", "geo")
+CACHE_DIR = os.path.join(ROOT, "tools", "cache")
 os.makedirs(GEO_DIR, exist_ok=True)
+os.makedirs(CACHE_DIR, exist_ok=True)
 
 USER_AGENT = "MarinaNightsOpenWorld/1.0 (+https://github.com/Barani2504/Madras_nights_game)"
 
@@ -181,7 +183,8 @@ def stitch_osm_boundary_to_geojson(osm_json: Dict[str, Any]) -> Optional[Dict[st
 
 
 def save_json(name: str, obj: Any) -> str:
-    p = os.path.join(GEO_DIR, name)
+    target_dir = CACHE_DIR if name.startswith("raw_osm_") else GEO_DIR
+    p = os.path.join(target_dir, name)
     with open(p, "w", encoding="utf-8") as f:
         json.dump(obj, f, separators=(",", ":"), ensure_ascii=False)
     print(f"  saved {name:32s} ({os.path.getsize(p)/1024:8.1f} KB)")
@@ -189,7 +192,8 @@ def save_json(name: str, obj: Any) -> str:
 
 
 def fetch_or_skip(filename: str, fn) -> Dict[str, Any]:
-    fp = os.path.join(GEO_DIR, filename)
+    target_dir = CACHE_DIR if filename.startswith("raw_osm_") else GEO_DIR
+    fp = os.path.join(target_dir, filename)
     if os.path.exists(fp) and os.path.getsize(fp) > 200:
         print(f"  [cached] {filename} ({os.path.getsize(fp)/1024:.1f} KB)")
         with open(fp, "r", encoding="utf-8") as f:

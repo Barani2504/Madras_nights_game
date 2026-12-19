@@ -308,10 +308,81 @@ export function decodeLanduseLayer(layer: Mng1BinaryLayer): {
   return { polygons, pois: header.pois ?? [] };
 }
 
+/**
+ * Minimal offline Greater Chennai Corporation fallback metadata so the app never crashes
+ * or goes blank when `/geo/chennai_geo_meta.json` is unavailable offline.
+ */
+export function createOfflineChennaiGeoMetaFallback(): ChennaiGeoMeta {
+  const minX = -15_000;
+  const maxX = 12_000;
+  const minZ = -22_000;
+  const maxZ = 20_000;
+  return {
+    schemaVersion: 1,
+    attribution: 'Offline fallback — © OpenStreetMap contributors (ODbL) & DataMeet (CC-BY)',
+    projection: { type: 'equirectangular', refLat: 13.08, refLon: 80.27 },
+    worldScale: {
+      macroWuPerMeter: 1.35,
+      coreWuPerMeter: 13.5,
+      coreBounds: [-10_368, -10_368, 20_736, 20_736],
+    },
+    boundary: {
+      bboxLatLon: { minLat: 12.90, minLon: 80.14, maxLat: 13.23, maxLon: 80.33 },
+      spanMeters: { eastWest: 20_000, northSouth: 31_000 },
+      areaKm2: 426,
+      centroidMeters: { x: 0, z: 0 },
+      centroidLatLon: { lat: 13.062105, lon: 80.230681 },
+      vertices: 4,
+    },
+    boundaryPolygonWu: [
+      [minX, minZ],
+      [maxX, minZ],
+      [maxX, maxZ],
+      [minX, maxZ],
+    ],
+    landmarks: {
+      kapaleeshwarar: {
+        lat: 13.03376,
+        lon: 80.2699156,
+        x: 5_260,
+        z: 4_250,
+        assetId: 'env_hindu_temple',
+        name: 'Sri Kapaleeshwarar Temple',
+      },
+      marina_beach_real: {
+        lat: 13.0499526,
+        lon: 80.2824026,
+        x: 7_090,
+        z: 1_820,
+        assetId: 'landmark_marina_promenade',
+        name: 'Marina Beach',
+      },
+      egmore: {
+        lat: 13.079444,
+        lon: 80.256667,
+        x: 3_320,
+        z: -2_610,
+        assetId: 'env_dao_train_station',
+        name: 'Chennai Egmore Station',
+      },
+    },
+    layers: {},
+  };
+}
+
+export function isOfflineFallbackMeta(meta: ChennaiGeoMeta | null): boolean {
+  return Boolean(meta && meta.attribution.startsWith('Offline fallback'));
+}
+
 const _metaCache = new Map<string, Promise<ChennaiGeoMeta | null>>();
 const _layerCache = new Map<string, Promise<Mng1BinaryLayer | null>>();
 
-/** Browser async loader with in-flight/response deduplication (downloads each file once). */
+export function clearChennaiGeoCaches(): void {
+  _metaCache.clear();
+  _layerCache.clear();
+}
+
+/** Browser async loader with in-flight/response deduplication and graceful offline fallback. */
 export async function fetchChennaiGeoMeta(baseUrl = './geo'): Promise<ChennaiGeoMeta | null> {
   if (typeof fetch !== 'function') return null;
   const cached = _metaCache.get(baseUrl);
@@ -319,10 +390,14 @@ export async function fetchChennaiGeoMeta(baseUrl = './geo'): Promise<ChennaiGeo
   const p = (async () => {
     try {
       const res = await fetch(`${baseUrl}/chennai_geo_meta.json`);
-      if (!res.ok) return null;
+      if (!res.ok) {
+        console.warn('[Marina Nights] Offline: geo data unavailable; using fallback');
+        return createOfflineChennaiGeoMetaFallback();
+      }
       return (await res.json()) as ChennaiGeoMeta;
     } catch {
-      return null;
+      console.warn('[Marina Nights] Offline: geo data unavailable; using fallback');
+      return createOfflineChennaiGeoMetaFallback();
     }
   })();
   _metaCache.set(baseUrl, p);

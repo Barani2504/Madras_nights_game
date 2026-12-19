@@ -8,25 +8,39 @@ import {
   decodeWaterLayer,
   fetchChennaiGeoMeta,
   fetchMng1Layer,
+  type OsmLandusePolygon,
   type OsmRoadPolyline,
+  type OsmWaterFeature,
 } from '../world/chennaiGeoLoader';
-import { buildExtrudedOsmBuildings } from '../world/chennaiBuildings';
+import {
+  type BuildingArchetypeId,
+  buildExtrudedOsmBuildings,
+  extractRealLandmarkMatches,
+  type ExtrudedOsmBuilding,
+} from '../world/chennaiBuildings';
 import { CHENNAI_RAIL_ROUTE_META, evaluateRailLodTier } from '../world/chennaiRailAndWater';
+import { buildChennaiVegetationPlan } from '../world/chennaiVegetation';
 import { WorldQuadtree, type QuadtreeStreamingPlan } from '../world/quadtreeStreaming';
+import { TrafficGraph } from '../systems/trafficGraph';
+import { getMacroGroundHeight, getMacroTerrainMaterial } from '../world/terrainHeight';
 import {
   createFloatingOriginState,
   type FloatingOriginState,
   rebaseFloatingOrigin,
 } from '../world/worldCoords';
+import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';
+import { createMacroMaterialPalette } from './macroMaterials';
+import { buildMacroWaterMaterial } from './waterMonsoon';
 
 /**
  * chennaiGeoRenderer.ts — Realistic Offline Greater Chennai 3D City Renderer
  *
- * Streams and renders the full Greater Chennai Corporation open geodata (`public/geo/*.bin`)
- * with 100% offline procedural PBR canvas textures, animated ocean shimmer, golden Marina
- * beach strip, landuse district zones, 36k+ textured & color-varied OSM buildings with night
- * window glow, 128 real station canopies, iconic architectural landmarks, and live ambient
- * arterial traffic pulses — all under a compact draw-call budget.
+ * Streams and renders Greater Chennai Corporation open geodata (`public/geo/*.bin`)
+ * with 100% offline procedural PBR facade atlases (8 architectural styles), animated
+ * GLSL water shaders (Bay of Bengal, Cooum/Adyar, lakes), vertex-splatted macro terrain,
+ * wet clearcoat arterial roads with sidewalks/medians/crosswalks, courtyard-cleared
+ * landmark anchors, instanced Chennai vegetation (palms/banyan/gulmohar/neem),
+ * street lamps, traffic signals, bus shelters, and live ambient traffic pulses.
  */
 
 export interface ChennaiMacroTelemetry {
@@ -44,6 +58,8 @@ export interface ChennaiMacroTelemetry {
   landmarkCount: number;
   waterPolyCount: number;
   parkCount: number;
+  treeCount: number;
+  crosswalkCount: number;
 }
 
 export interface ChennaiMacroLayerController {
@@ -72,145 +88,28 @@ function seededRand(seed: number): number {
   return s - Math.floor(s);
 }
 
-function createChennaiGroundTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = '#3b423c';
-  ctx.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 4200; i++) {
-    const x = (i * 73) % 256;
-    const y = Math.floor(seededRand(i * 1.37) * 256);
-    const v = seededRand(i * 2.13);
-    ctx.fillStyle =
-      v > 0.66
-        ? 'rgba(130, 118, 96, 0.22)'
-        : v > 0.33
-          ? 'rgba(66, 86, 68, 0.25)'
-          : 'rgba(42, 48, 52, 0.28)';
-    ctx.fillRect(x, y, 3, 3);
+function archetypeToAtlas(archetype: BuildingArchetypeId): FacadeAtlasKind {
+  switch (archetype) {
+    case 'shophouse_george_town':
+      return 'shophouse';
+    case 'it_glass_tower':
+      return 'it_office';
+    case 'dravidian_temple_gopuram':
+    case 'mosque_minaret':
+    case 'church_spire':
+      return 'temple';
+    case 'warehouse_godown':
+      return 'warehouse';
+    case 'slum_cluster_hut':
+      return 'slum_hut';
+    case 'hospital_school_block':
+    case 'colonial_heritage_hall':
+      return 'hospital_school';
+    case 'cinema_marquee_hall':
+      return 'cinema_hall';
+    default:
+      return 'residential';
   }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(32, 32);
-  return tex;
-}
-
-function createOceanTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  const grad = ctx.createLinearGradient(0, 0, 256, 0);
-  grad.addColorStop(0, '#0f5e7d');
-  grad.addColorStop(0.5, '#0b4464');
-  grad.addColorStop(1, '#08324f');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = 'rgba(145, 224, 255, 0.14)';
-  ctx.lineWidth = 2;
-  for (let y = 8; y < 256; y += 16) {
-    ctx.beginPath();
-    for (let x = 0; x <= 256; x += 16) {
-      const wy = y + Math.sin((x / 256) * Math.PI * 2 + y * 0.25) * 3;
-      if (x === 0) ctx.moveTo(x, wy);
-      else ctx.lineTo(x, wy);
-    }
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(40, 40);
-  return tex;
-}
-
-function createBuildingFacadeTextures(): {
-  map: THREE.CanvasTexture;
-  emissiveMap: THREE.CanvasTexture;
-} | null {
-  if (typeof document === 'undefined') return null;
-  const diffC = document.createElement('canvas');
-  diffC.width = 128;
-  diffC.height = 128;
-  const dCtx = diffC.getContext('2d');
-  const emC = document.createElement('canvas');
-  emC.width = 128;
-  emC.height = 128;
-  const eCtx = emC.getContext('2d');
-  if (!dCtx || !eCtx) return null;
-
-  dCtx.fillStyle = '#e6e2da';
-  dCtx.fillRect(0, 0, 128, 128);
-  eCtx.fillStyle = '#000000';
-  eCtx.fillRect(0, 0, 128, 128);
-
-  // Subtle floor slab bands & Madras shuttered window grid
-  const cols = 6;
-  const rows = 8;
-  const cw = 128 / cols;
-  const rh = 128 / rows;
-  for (let r = 0; r < rows; r++) {
-    dCtx.fillStyle = 'rgba(0,0,0,0.08)';
-    dCtx.fillRect(0, r * rh, 128, 2);
-    for (let col = 0; col < cols; col++) {
-      const wx = col * cw + 4;
-      const wy = r * rh + 4;
-      const ww = cw - 8;
-      const wh = rh - 7;
-      dCtx.fillStyle = '#243140';
-      dCtx.fillRect(wx, wy, ww, wh);
-      const lit = seededRand(r * 19.7 + col * 7.3);
-      if (lit > 0.56) {
-        eCtx.fillStyle = lit > 0.82 ? '#ffd285' : '#b7dfff';
-        eCtx.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
-      }
-    }
-  }
-  const map = new THREE.CanvasTexture(diffC);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-
-  const emissiveMap = new THREE.CanvasTexture(emC);
-  emissiveMap.colorSpace = THREE.SRGBColorSpace;
-  emissiveMap.wrapS = THREE.RepeatWrapping;
-  emissiveMap.wrapT = THREE.RepeatWrapping;
-
-  return { map, emissiveMap };
-}
-
-function createArterialRoadTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  if (!ctx) return null;
-  ctx.fillStyle = '#2e343d';
-  ctx.fillRect(0, 0, 64, 128);
-  // Subtle shoulder curbs
-  ctx.fillStyle = '#5f6873';
-  ctx.fillRect(0, 0, 4, 128);
-  ctx.fillRect(60, 0, 4, 128);
-  // Center dashed lane divider
-  ctx.fillStyle = 'rgba(244, 210, 122, 0.72)';
-  for (let y = 8; y < 128; y += 32) {
-    ctx.fillRect(30, y, 4, 16);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  return tex;
 }
 
 function buildSweptPolylineRibbon(
@@ -268,6 +167,7 @@ function buildBatchedFlatPolygons(
   yOffset: number
 ): THREE.BufferGeometry | null {
   const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
   for (let pi = 0; pi < polys.length; pi++) {
     const poly = polys[pi];
@@ -296,6 +196,7 @@ function buildBatchedFlatPolygons(
     const base = positions.length / 3;
     for (let i = 0; i < contour.length; i++) {
       positions.push(contour[i].x, yOffset, contour[i].y);
+      uvs.push(contour[i].x * 0.002, contour[i].y * 0.002);
     }
     for (let i = 0; i < tris.length; i++) {
       const t = tris[i];
@@ -305,6 +206,7 @@ function buildBatchedFlatPolygons(
   if (indices.length === 0) return null;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -332,11 +234,12 @@ function buildLandmarkModel(
   grp.name = `chennai_landmark_${id}`;
 
   if (id === 'kapaleeshwarar') {
-    // Stepped Dravidian Gopuram temple tower + sacred Mylapore tank
     const baseMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdfd3be, roughness: 0.72 }));
     const tierColors = [0xd96b43, 0xe8a838, 0x38a3a5, 0xce4a6b, 0xf2c14e];
     const tankGeo = trackGeo(new THREE.BoxGeometry(220, 4, 220));
-    const tankMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x16789c, roughness: 0.2, metalness: 0.4 }));
+    const tankMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x16789c, roughness: 0.18, metalness: 0.42 })
+    );
     const tank = new THREE.Mesh(tankGeo, tankMat);
     tank.position.set(-140, 2, 0);
     const rimGeo = trackGeo(new THREE.BoxGeometry(240, 6, 240));
@@ -344,8 +247,7 @@ function buildLandmarkModel(
     rim.position.set(-140, 0.5, 0);
     grp.add(rim, tank);
 
-    const wallGeo = trackGeo(new THREE.BoxGeometry(120, 24, 96));
-    const wall = new THREE.Mesh(wallGeo, baseMat);
+    const wall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(120, 24, 96)), baseMat);
     wall.position.y = 12;
     grp.add(wall);
 
@@ -354,15 +256,18 @@ function buildLandmarkModel(
       const w = 96 - t * 14;
       const d = 66 - t * 9;
       const h = 24 - t * 2;
-      const g = trackGeo(new THREE.BoxGeometry(w, h, d));
-      const m = trackMat(new THREE.MeshStandardMaterial({ color: tierColors[t], roughness: 0.55 }));
-      const mesh = new THREE.Mesh(g, m);
+      const mesh = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(w, h, d)),
+        trackMat(new THREE.MeshStandardMaterial({ color: tierColors[t], roughness: 0.55 }))
+      );
       mesh.position.y = y + h * 0.5;
       grp.add(mesh);
       y += h;
     }
     const kalasamGeo = trackGeo(new THREE.ConeGeometry(8, 22, 8));
-    const goldMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.25, metalness: 0.85 }));
+    const goldMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.22, metalness: 0.85 })
+    );
     for (const kx of [-16, 0, 16]) {
       const k = new THREE.Mesh(kalasamGeo, goldMat);
       k.position.set(kx, y + 11, 0);
@@ -372,7 +277,6 @@ function buildLandmarkModel(
   }
 
   if (id === 'egmore') {
-    // Indo-Saracenic red-brick colonnade + central dome
     const brickMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xa63a35, roughness: 0.72 }));
     const trimMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf0e6d2, roughness: 0.65 }));
     const main = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(260, 42, 95)), brickMat);
@@ -396,9 +300,8 @@ function buildLandmarkModel(
   }
 
   if (id === 'marina_beach_real') {
-    // Marina Beach red-and-white banded Lighthouse with rotating beacon
-    const redMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc93138, roughness: 0.5 }));
-    const whiteMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.5 }));
+    const redMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xc93138, roughness: 0.48 }));
+    const whiteMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f4f0, roughness: 0.48 }));
     for (let i = 0; i < 6; i++) {
       const seg = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(20 - i * 1.4, 22 - i * 1.4, 26, 12)),
@@ -418,7 +321,6 @@ function buildLandmarkModel(
     return { group: grp, beaconMesh: beacon };
   }
 
-  // Distinct modern/heritage beacon silhouette for Guindy, OMR IT Corridor, and George Town
   const color = id === 'omr_corridor' ? 0x38bdf8 : id === 'guindy' ? 0xf59e0b : 0xf472b6;
   const plinth = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(40, 52, 22, 12)),
@@ -427,7 +329,15 @@ function buildLandmarkModel(
   plinth.position.y = 11;
   const tower = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(10, 26, 150, 8)),
-    trackMat(new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.25, roughness: 0.35, metalness: 0.6 }))
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.25,
+        roughness: 0.35,
+        metalness: 0.6,
+      })
+    )
   );
   tower.position.y = 95;
   grp.add(plinth, tower);
@@ -458,7 +368,6 @@ export async function loadChennaiMacroLayer(
   rootGroup.name = 'chennai_macro_geodata';
   const trackedGeos: THREE.BufferGeometry[] = [];
   const trackedMats: THREE.Material[] = [];
-  const trackedTexs: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     trackedGeos.push(g);
@@ -468,25 +377,17 @@ export async function loadChennaiMacroLayer(
     trackedMats.push(m);
     return m;
   };
-  const trackTex = <T extends THREE.Texture>(t: T): T => {
-    trackedTexs.push(t);
-    return t;
-  };
 
-  // Procedural offline PBR textures
-  const groundTex = createChennaiGroundTexture();
-  if (groundTex) trackTex(groundTex);
-  const oceanTex = createOceanTexture();
-  if (oceanTex) trackTex(oceanTex);
-  const roadTex = createArterialRoadTexture();
-  if (roadTex) trackTex(roadTex);
-  const facadeTexs = createBuildingFacadeTextures();
-  if (facadeTexs) {
-    trackTex(facadeTexs.map);
-    trackTex(facadeTexs.emissiveMap);
-  }
+  // Offline procedural atlases & shared PBR material palette
+  const atlases = createMacroTextureAtlases(4);
+  const palette = createMacroMaterialPalette();
 
-  // 1. Greater Chennai Corporation landmass, Bay of Bengal ocean & boundary perimeter
+  // Animated GLSL water shaders (ocean, river, lake)
+  const oceanShaderMat = trackMat(buildMacroWaterMaterial('ocean'));
+  const riverShaderMat = trackMat(buildMacroWaterMaterial('river'));
+  const lakeShaderMat = trackMat(buildMacroWaterMaterial('lake'));
+
+  // 1. Greater Chennai Corporation boundary & vertex-splatted landmass
   let minX = Infinity, minZ = Infinity, maxX = -Infinity, maxZ = -Infinity;
   const bPts: number[] = [];
   const landShape = new THREE.Shape();
@@ -504,20 +405,34 @@ export async function loadChennaiMacroLayer(
     landShape.closePath();
     const landGeo = trackGeo(new THREE.ShapeGeometry(landShape));
     landGeo.rotateX(-Math.PI / 2);
-    // Normalize UVs roughly into [0,1] across city bounds for tiling texture
     const pos = landGeo.attributes.position as THREE.BufferAttribute;
     const uvs = new Float32Array(pos.count * 2);
+    const colors = new Float32Array(pos.count * 3);
     const spanX = Math.max(1, maxX - minX);
     const spanZ = Math.max(1, maxZ - minZ);
+    const tmpCol = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
-      uvs[i * 2] = (pos.getX(i) - minX) / spanX;
-      uvs[i * 2 + 1] = (pos.getZ(i) - minZ) / spanZ;
+      const vx = pos.getX(i);
+      const vz = pos.getZ(i);
+      uvs[i * 2] = (vx - minX) / spanX;
+      uvs[i * 2 + 1] = (vz - minZ) / spanZ;
+      const splat = getMacroTerrainMaterial(vx, vz);
+      // Blend beach sand, inland grass, and urban concrete subtle tint
+      const r = splat.sand * 0.8 + splat.grass * 0.25 + splat.concrete * 0.34 + splat.waterBed * 0.08;
+      const g = splat.sand * 0.71 + splat.grass * 0.44 + splat.concrete * 0.36 + splat.waterBed * 0.22;
+      const b = splat.sand * 0.52 + splat.grass * 0.27 + splat.concrete * 0.36 + splat.waterBed * 0.32;
+      tmpCol.setRGB(r, g, b);
+      colors[i * 3] = tmpCol.r;
+      colors[i * 3 + 1] = tmpCol.g;
+      colors[i * 3 + 2] = tmpCol.b;
     }
     landGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    landGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     const landMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: groundTex ? 0xffffff : 0x3b423c,
-        map: groundTex ?? undefined,
+        color: 0xffffff,
+        vertexColors: true,
+        map: atlases.groundGrain ?? undefined,
         roughness: 0.94,
         metalness: 0.02,
         side: THREE.DoubleSide,
@@ -525,22 +440,13 @@ export async function loadChennaiMacroLayer(
     );
     const landMesh = new THREE.Mesh(landGeo, landMat);
     landMesh.position.y = -1.2;
-    landMesh.receiveShadow = false;
     rootGroup.add(landMesh);
   }
 
-  // Bay of Bengal ocean plane extending far beyond Chennai's eastern coastline
-  const seaGeo = trackGeo(new THREE.PlaneGeometry(180_000, 180_000));
+  // Bay of Bengal ocean plane using animated GLSL shader
+  const seaGeo = trackGeo(new THREE.PlaneGeometry(180_000, 180_000, 32, 32));
   seaGeo.rotateX(-Math.PI / 2);
-  const seaMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: oceanTex ? 0xdff5ff : 0x0b4464,
-      map: oceanTex ?? undefined,
-      roughness: 0.24,
-      metalness: 0.42,
-    })
-  );
-  const seaMesh = new THREE.Mesh(seaGeo, seaMat);
+  const seaMesh = new THREE.Mesh(seaGeo, oceanShaderMat);
   seaMesh.position.set(22_000, -3.2, 0);
   rootGroup.add(seaMesh);
 
@@ -548,7 +454,7 @@ export async function loadChennaiMacroLayer(
     const bGeo = trackGeo(new THREE.BufferGeometry());
     bGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPts, 3));
     const bMat = trackMat(
-      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.5 })
     );
     rootGroup.add(new THREE.Line(bGeo, bMat));
   }
@@ -558,34 +464,20 @@ export async function loadChennaiMacroLayer(
   let stationCount = 0;
   let waterPolyCount = 0;
   let parkCount = 0;
+  let crosswalkCount = 0;
 
-  // 1b. Landuse district zones (parks, residential, commercial/IT, industrial — 4 batched draw calls)
+  let decodedLanduse: OsmLandusePolygon[] = [];
+  let decodedWater: OsmWaterFeature[] = [];
+  let decodedRoads: OsmRoadPolyline[] = [];
+
+  // 1b. Landuse district zones (4 batched draw calls)
   if (landuseRaw) {
     const { polygons } = decodeLanduseLayer(landuseRaw);
-    const buckets: Array<{
-      list: typeof polygons;
-      color: number;
-      y: number;
-      roughness: number;
-    }> = [
-      {
-        list: polygons.filter((p) => p.kind === 'residential'),
-        color: 0x5c4f44,
-        y: -0.75,
-        roughness: 0.96,
-      },
-      {
-        list: polygons.filter((p) => p.kind === 'commercial' || p.kind === 'retail'),
-        color: 0x3e4c5e,
-        y: -0.6,
-        roughness: 0.85,
-      },
-      {
-        list: polygons.filter((p) => p.kind === 'industrial'),
-        color: 0x55524b,
-        y: -0.55,
-        roughness: 0.92,
-      },
+    decodedLanduse = polygons;
+    const buckets = [
+      { list: polygons.filter((p) => p.kind === 'residential'), color: 0x5c5046, y: -0.75, rough: 0.95 },
+      { list: polygons.filter((p) => p.kind === 'commercial' || p.kind === 'retail'), color: 0x3e4c5e, y: -0.6, rough: 0.84 },
+      { list: polygons.filter((p) => p.kind === 'industrial'), color: 0x55524b, y: -0.55, rough: 0.92 },
       {
         list: polygons.filter(
           (p) =>
@@ -596,7 +488,7 @@ export async function loadChennaiMacroLayer(
         ),
         color: 0x2f6b41,
         y: -0.32,
-        roughness: 0.94,
+        rough: 0.94,
       },
     ];
     parkCount = buckets[3].list.length;
@@ -608,38 +500,26 @@ export async function loadChennaiMacroLayer(
       const mat = trackMat(
         new THREE.MeshStandardMaterial({
           color: b.color,
-          roughness: b.roughness,
+          roughness: b.rough,
           metalness: 0.02,
           side: THREE.DoubleSide,
         })
       );
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.receiveShadow = false;
-      rootGroup.add(mesh);
+      rootGroup.add(new THREE.Mesh(geo, mat));
     }
   }
 
-  // 2. Water bodies (Cooum, Adyar, Buckingham Canal, lakes/tanks, Marina golden beach strip)
+  // 2. Water bodies with animated river/lake GLSL shaders + Marina golden beach strip
   if (waterRaw) {
-    const waterFeats = decodeWaterLayer(waterRaw);
-    const waterPolys = waterFeats.filter((w) => w.kind === 'water_poly');
+    decodedWater = decodeWaterLayer(waterRaw);
+    const waterPolys = decodedWater.filter((w) => w.kind === 'water_poly');
     waterPolyCount = waterPolys.length;
     const waterPolyGeo = buildBatchedFlatPolygons(waterPolys, 0.72);
     if (waterPolyGeo) {
       trackGeo(waterPolyGeo);
-      const wpMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x187ea6,
-          emissive: 0x06293a,
-          emissiveIntensity: 0.28,
-          roughness: 0.2,
-          metalness: 0.42,
-          side: THREE.DoubleSide,
-        })
-      );
-      rootGroup.add(new THREE.Mesh(waterPolyGeo, wpMat));
+      rootGroup.add(new THREE.Mesh(waterPolyGeo, lakeShaderMat));
     }
-    const riverLines = waterFeats
+    const riverLines = decodedWater
       .filter((w) => w.kind === 'river' || w.kind === 'canal')
       .map((w) => ({
         points: w.points,
@@ -647,34 +527,19 @@ export async function loadChennaiMacroLayer(
         halfWidthWu: (w.kind === 'river' ? 30 : 13) * wuPerM,
       }));
     if (riverLines.length > 0) {
-      const rGeo = trackGeo(buildSweptPolylineRibbon(riverLines, 0.92));
-      const rMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0x1b8cb8,
-          emissive: 0x083344,
-          emissiveIntensity: 0.3,
-          roughness: 0.2,
-          metalness: 0.45,
-          side: THREE.DoubleSide,
-        })
-      );
-      rootGroup.add(new THREE.Mesh(rGeo, rMat));
+      const rGeo = trackGeo(buildSweptPolylineRibbon(riverLines, 0.92, true));
+      rootGroup.add(new THREE.Mesh(rGeo, riverShaderMat));
     }
-    const coastRaw = waterFeats.filter((w) => w.kind === 'coastline');
+    const coastRaw = decodedWater.filter((w) => w.kind === 'coastline');
     if (coastRaw.length > 0) {
-      // Golden Marina Beach sand apron hugging the coastline
       const sandGeo = trackGeo(
         buildSweptPolylineRibbon(
-          coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 95 * wuPerM })),
+          coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 98 * wuPerM })),
           0.18
         )
       );
-      const sandMat = trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xcbb07f, roughness: 0.96, metalness: 0.0, side: THREE.DoubleSide })
-      );
-      rootGroup.add(new THREE.Mesh(sandGeo, sandMat));
+      rootGroup.add(new THREE.Mesh(sandGeo, palette.sand_beach));
 
-      // Surf shoreline foam band
       const cGeo = trackGeo(
         buildSweptPolylineRibbon(
           coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 11 * wuPerM })),
@@ -682,54 +547,86 @@ export async function loadChennaiMacroLayer(
         )
       );
       const cMat = trackMat(
-        new THREE.MeshBasicMaterial({ color: 0x8be0ff, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({ color: 0x9ce6ff, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
       );
       rootGroup.add(new THREE.Mesh(cGeo, cMat));
     }
   }
 
-  // 3. Road hierarchy ribbons + ambient arterial traffic light pulses
+  // 3. Multi-layer road ribbons (sidewalks, wet arterial asphalt, lane markings, medians, crosswalks)
   const trafficAgents: TrafficPulseAgent[] = [];
+  let streetLampInst: THREE.InstancedMesh | null = null;
+  let signalInst: THREE.InstancedMesh | null = null;
   if (roadsRaw) {
-    const roads = decodeRoadsLayer(roadsRaw);
-    roadCount = roads.length;
+    decodedRoads = decodeRoadsLayer(roadsRaw);
+    roadCount = decodedRoads.length;
     const byClass: Record<'arterial' | 'collector' | 'local', OsmRoadPolyline[]> = {
       arterial: [],
       collector: [],
       local: [],
     };
-    for (const r of roads) {
+    for (const r of decodedRoads) {
       if (r.roadClass === 'arterial' || r.roadClass === 'collector' || r.roadClass === 'local') {
         byClass[r.roadClass].push(r);
       }
     }
+
+    // Arterial sidewalk apron beneath asphalt
+    if (byClass.arterial.length > 0) {
+      const sidewalkGeo = trackGeo(
+        buildSweptPolylineRibbon(
+          byClass.arterial.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            halfWidthWu: (Math.max(r.widthMeters * 0.58, 13) + 3.2) * wuPerM,
+          })),
+          2.65
+        )
+      );
+      rootGroup.add(new THREE.Mesh(sidewalkGeo, palette.concrete_sidewalk));
+
+      // Center median hedge ribbon on wider arterials
+      const medianGeo = trackGeo(
+        buildSweptPolylineRibbon(
+          byClass.arterial
+            .filter((r) => r.widthMeters >= 14)
+            .map((r) => ({
+              points: r.points,
+              pointCount: r.pointCount,
+              halfWidthWu: 1.2 * wuPerM,
+            })),
+          3.42,
+          true
+        )
+      );
+      const medMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: atlases.medianHedge ?? undefined,
+          roughness: 0.9,
+          side: THREE.DoubleSide,
+        })
+      );
+      rootGroup.add(new THREE.Mesh(medianGeo, medMat));
+    }
+
+    // Arterial asphalt with markings & wet clearcoat sheen
     const arterialMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: roadTex ? 0xd8dee6 : 0x454e59,
-        map: roadTex ?? undefined,
-        emissive: 0x2f2518,
-        emissiveIntensity: 0.25,
-        roughness: 0.78,
-        metalness: 0.06,
+      new THREE.MeshPhysicalMaterial({
+        color: atlases.roadArterial ? 0xdde3eb : 0x3b4450,
+        map: atlases.roadArterial ?? undefined,
+        roughness: 0.42,
+        metalness: 0.08,
+        clearcoat: 0.48,
+        clearcoatRoughness: 0.28,
         side: THREE.DoubleSide,
       })
     );
-    const collectorMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x3b4450,
-        emissive: 0x1a1714,
-        emissiveIntensity: 0.2,
-        roughness: 0.84,
-        metalness: 0.04,
-        side: THREE.DoubleSide,
-      })
-    );
+    const collectorMat = palette.asphalt_dry;
     const localMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x323942,
-        emissive: 0x0f1215,
-        emissiveIntensity: 0.14,
-        roughness: 0.9,
+        color: 0x2e343c,
+        roughness: 0.92,
         metalness: 0.02,
         side: THREE.DoubleSide,
       })
@@ -757,9 +654,93 @@ export async function loadChennaiMacroLayer(
       rootGroup.add(new THREE.Mesh(geo, cfg.mat));
     }
 
-    // Populate lightweight arterial traffic pulses (1 instanced draw call)
+    // Crosswalks, traffic signals & street lamps from real OSM intersection graph
+    const graphSample = TrafficGraph.fromOsmRoads(
+      byClass.arterial.concat(byClass.collector.slice(0, 600)),
+      wuPerM
+    );
+    const intersections = graphSample.getIntersectionNodes(3).slice(0, 360);
+    crosswalkCount = intersections.length;
+    if (intersections.length > 0 && atlases.roadCrosswalk) {
+      const cwGeo = trackGeo(new THREE.PlaneGeometry(24 * wuPerM, 11 * wuPerM));
+      cwGeo.rotateX(-Math.PI / 2);
+      const cwMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: atlases.roadCrosswalk,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, intersections.length);
+      const sigGeo = trackGeo(new THREE.BoxGeometry(2.8, 18, 2.8));
+      const sigMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x1f2937,
+          emissive: 0x22c55e,
+          emissiveIntensity: 0.45,
+          roughness: 0.4,
+          metalness: 0.6,
+        })
+      );
+      signalInst = new THREE.InstancedMesh(sigGeo, sigMat, intersections.length);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < intersections.length; i++) {
+        const node = intersections[i];
+        dummy.position.set(node.x, 3.35, node.y);
+        dummy.rotation.set(0, (i % 2) * (Math.PI * 0.5), 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        cwInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(node.x + 18, 9.5, node.y + 18);
+        dummy.rotation.set(0, 0, 0);
+        dummy.updateMatrix();
+        signalInst.setMatrixAt(i, dummy.matrix);
+      }
+      cwInst.instanceMatrix.needsUpdate = true;
+      cwInst.computeBoundingSphere();
+      signalInst.instanceMatrix.needsUpdate = true;
+      signalInst.computeBoundingSphere();
+      rootGroup.add(cwInst, signalInst);
+    }
+
+    // Arterial sodium-vapor street lamps (1 instanced draw call)
+    const lampCount = Math.min(480, byClass.arterial.length);
+    if (lampCount > 0) {
+      const lGeo = trackGeo(new THREE.CylinderGeometry(1.1, 1.5, 24, 6));
+      const lMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x6b7280,
+          emissive: 0xffb347,
+          emissiveIntensity: 0.35,
+          roughness: 0.4,
+          metalness: 0.6,
+        })
+      );
+      streetLampInst = new THREE.InstancedMesh(lGeo, lMat, lampCount);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < lampCount; i++) {
+        const rd = byClass.arterial[Math.floor((i * byClass.arterial.length) / lampCount)];
+        const x = rd.points[0];
+        const z = rd.points[1];
+        dummy.position.set(x + 18, 12, z + 18);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        streetLampInst.setMatrixAt(i, dummy.matrix);
+      }
+      streetLampInst.instanceMatrix.needsUpdate = true;
+      streetLampInst.computeBoundingSphere();
+      rootGroup.add(streetLampInst);
+    }
+
+    // Populate lightweight arterial traffic pulses
     const eligible = byClass.arterial.filter((r) => r.pointCount >= 3);
-    const maxAgents = Math.min(280, eligible.length);
+    const maxAgents = Math.min(320, eligible.length);
     for (let i = 0; i < maxAgents; i++) {
       const rd = eligible[Math.floor((i * eligible.length) / maxAgents)];
       const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
@@ -789,7 +770,7 @@ export async function loadChennaiMacroLayer(
     rootGroup.add(trafficInst);
   }
 
-  // 4. Railway ribbons with route colors, Rail LOD toggle & 128 instanced station canopies
+  // 4. Railway ribbons + Rail LOD toggle + 128 instanced station canopies
   const railGroups: Array<{
     group: THREE.Group;
     minX: number;
@@ -807,7 +788,8 @@ export async function loadChennaiMacroLayer(
       byRoute.set(tr.route, arr);
     }
     for (const [route, list] of byRoute.entries()) {
-      const colorHex = CHENNAI_RAIL_ROUTE_META[route as keyof typeof CHENNAI_RAIL_ROUTE_META]?.colorHex ?? '#a78bfa';
+      const colorHex =
+        CHENNAI_RAIL_ROUTE_META[route as keyof typeof CHENNAI_RAIL_ROUTE_META]?.colorHex ?? '#a78bfa';
       const rg = new THREE.Group();
       const geo = trackGeo(
         buildSweptPolylineRibbon(
@@ -868,46 +850,77 @@ export async function loadChennaiMacroLayer(
     }
   }
 
-  // 5. Instanced textured OSM building extrusions with per-building Madras palette & night glow
-  let bldMat: THREE.MeshStandardMaterial | null = null;
+  // 5. Landmark placement descriptors (clear OSM buildings inside courtyardRadius)
+  const landmarks = extractRealLandmarkMatches(meta);
+  const beaconMeshes: THREE.Mesh[] = [];
+  for (let i = 0; i < landmarks.length; i++) {
+    const lm = landmarks[i];
+    const { group, beaconMesh } = buildLandmarkModel(lm.key, trackGeo, trackMat);
+    const groundY = Math.max(0, getMacroGroundHeight(lm.x, lm.z));
+    group.position.set(lm.x, groundY, lm.z);
+    group.rotation.y = lm.yawRad;
+    group.scale.setScalar(lm.scale);
+    rootGroup.add(group);
+    if (beaconMesh) beaconMeshes.push(beaconMesh);
+  }
+
+  const isInsideLandmarkCourtyard = (x: number, z: number): boolean => {
+    for (let i = 0; i < landmarks.length; i++) {
+      const lm = landmarks[i];
+      if (Math.hypot(x - lm.x, z - lm.z) < lm.courtyardRadius) return true;
+    }
+    return false;
+  };
+
+  // 6. Per-archetype InstancedMesh buildings using 8 procedural facade atlases
+  const bldMats: THREE.MeshStandardMaterial[] = [];
   if (bldRaw) {
     const extruded = buildExtrudedOsmBuildings(decodeBuildingsLayer(bldRaw), wuPerM);
-    const nonReserved = extruded.filter((b) => !b.useReservedCustomLandmark);
-    if (nonReserved.length > 0) {
-      buildingCount = nonReserved.length;
-      const boxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-      bldMat = trackMat(
+    const buckets = new Map<FacadeAtlasKind, ExtrudedOsmBuilding[]>();
+    for (let i = 0; i < extruded.length; i++) {
+      const b = extruded[i];
+      if (b.useReservedCustomLandmark) continue;
+      if (isInsideLandmarkCourtyard(b.cx, b.cz)) continue;
+      const atlasKey = archetypeToAtlas(b.archetype);
+      const list = buckets.get(atlasKey) ?? [];
+      list.push(b);
+      buckets.set(atlasKey, list);
+      buildingCount++;
+    }
+
+    const boxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    const madrasPalette = [
+      0xd9ccb8, 0xcfa987, 0xb9937e, 0xdfe2e0, 0xb8c7c2, 0xccb99a, 0x9bb0c4,
+    ];
+
+    for (const [atlasKey, list] of buckets.entries()) {
+      if (list.length === 0) continue;
+      const pair = atlases.facades[atlasKey];
+      const mat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
-          map: facadeTexs?.map ?? undefined,
-          emissive: 0xffd599,
-          emissiveMap: facadeTexs?.emissiveMap ?? undefined,
-          emissiveIntensity: 0.55,
-          roughness: 0.78,
-          metalness: 0.12,
+          map: pair.map ?? undefined,
+          emissive: atlasKey === 'cinema_hall' ? 0xffffff : 0xffd599,
+          emissiveMap: pair.emissiveMap ?? undefined,
+          emissiveIntensity: atlasKey === 'it_office' ? 0.68 : 0.45,
+          roughness: atlasKey === 'it_office' ? 0.24 : atlasKey === 'warehouse' ? 0.56 : 0.82,
+          metalness: atlasKey === 'it_office' ? 0.55 : atlasKey === 'warehouse' ? 0.45 : 0.06,
         })
       );
-      const inst = new THREE.InstancedMesh(boxGeo, bldMat, nonReserved.length);
-      const dummy = new THREE.Object3D();
-      const col = new THREE.Color();
-      const madrasPalette = [
-        0xd9ccb8, // sandstone cream
-        0xcfa987, // terracotta ochre
-        0xb9937e, // weathered brick
-        0xdfe2e0, // monsoon plaster white
-        0xb8c7c2, // pastel coastal mint
-        0xccb99a, // heritage lime yellow
-        0x9bb0c4, // modern commercial glass
-      ];
-      for (let i = 0; i < nonReserved.length; i++) {
-        const b = nonReserved[i];
+      bldMats.push(mat);
+
+      const inst = new THREE.InstancedMesh(boxGeo, mat, list.length);
+      for (let i = 0; i < list.length; i++) {
+        const b = list[i];
         dummy.position.set(b.cx, b.groundY + b.heightWu * 0.5, b.cz);
         dummy.scale.set(b.w, b.heightWu, b.d);
-        dummy.rotation.set(0, 0, 0);
+        dummy.rotation.set(0, b.yawRad, 0);
         dummy.updateMatrix();
         inst.setMatrixAt(i, dummy.matrix);
-        const h = b.levels >= 8 ? 6 : Math.floor(seededRand(i * 3.71) * 6);
-        col.setHex(madrasPalette[h]);
+        const shadeIdx = atlasKey === 'it_office' ? 6 : Math.floor(seededRand(i * 3.71 + b.cx * 0.01) * 6);
+        col.setHex(madrasPalette[shadeIdx]);
         inst.setColorAt(i, col);
       }
       inst.instanceMatrix.needsUpdate = true;
@@ -917,15 +930,68 @@ export async function loadChennaiMacroLayer(
     }
   }
 
-  // 6. Iconic 3D architectural landmarks at their true OSM coordinates
-  const landmarkEntries = Object.entries(meta.landmarks ?? {});
-  const beaconMeshes: THREE.Mesh[] = [];
-  for (let i = 0; i < landmarkEntries.length; i++) {
-    const [id, lm] = landmarkEntries[i];
-    const { group, beaconMesh } = buildLandmarkModel(id, trackGeo, trackMat);
-    group.position.set(lm.x, 0, lm.z);
-    rootGroup.add(group);
-    if (beaconMesh) beaconMeshes.push(beaconMesh);
+  // 7. Instanced Chennai vegetation (palms, banyan, gulmohar, neem — 4 draw calls)
+  const vegPlan = buildChennaiVegetationPlan({
+    water: decodedWater,
+    landuse: decodedLanduse,
+    roads: decodedRoads,
+    wuPerMeter: wuPerM,
+    maxTreesPerSpecies: 420,
+  });
+  if (vegPlan.totalCount > 0) {
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    const speciesSpecs: Array<{
+      list: typeof vegPlan.coconut_palm;
+      geo: THREE.BufferGeometry;
+      yBase: number;
+    }> = [
+      {
+        list: vegPlan.coconut_palm,
+        geo: trackGeo(new THREE.ConeGeometry(16, 46, 6)),
+        yBase: 26,
+      },
+      {
+        list: vegPlan.banyan,
+        geo: trackGeo(new THREE.DodecahedronGeometry(26, 0)),
+        yBase: 22,
+      },
+      {
+        list: vegPlan.gulmohar,
+        geo: trackGeo(new THREE.SphereGeometry(20, 7, 5)),
+        yBase: 20,
+      },
+      {
+        list: vegPlan.neem,
+        geo: trackGeo(new THREE.SphereGeometry(17, 6, 5)),
+        yBase: 19,
+      },
+    ];
+    for (const sp of speciesSpecs) {
+      if (sp.list.length === 0) continue;
+      const mat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          roughness: 0.9,
+          metalness: 0.0,
+        })
+      );
+      const inst = new THREE.InstancedMesh(sp.geo, mat, sp.list.length);
+      for (let i = 0; i < sp.list.length; i++) {
+        const t = sp.list[i];
+        dummy.position.set(t.x, sp.yBase * t.scale, t.z);
+        dummy.rotation.set(0, t.yaw, 0);
+        dummy.scale.set(t.scale, t.scale, t.scale);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+        col.setHex(t.tintHex);
+        inst.setColorAt(i, col);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingSphere();
+      rootGroup.add(inst);
+    }
   }
 
   const floatingOrigin = createFloatingOriginState();
@@ -979,12 +1045,24 @@ export async function loadChennaiMacroLayer(
 
   const updateAnimation = (worldTime: number, nightLightStrength: number): void => {
     if (!macroMode) return;
-    if (oceanTex) {
-      oceanTex.offset.x = (worldTime * 0.015) % 1;
-      oceanTex.offset.y = (worldTime * 0.008) % 1;
+    const clampedNight = Math.max(0, Math.min(1, nightLightStrength));
+    oceanShaderMat.uniforms.uTime.value = worldTime;
+    oceanShaderMat.uniforms.uNightBlend.value = clampedNight;
+    riverShaderMat.uniforms.uTime.value = worldTime;
+    riverShaderMat.uniforms.uNightBlend.value = clampedNight;
+    lakeShaderMat.uniforms.uTime.value = worldTime;
+    lakeShaderMat.uniforms.uNightBlend.value = clampedNight;
+
+    for (let i = 0; i < bldMats.length; i++) {
+      bldMats[i].emissiveIntensity = 0.06 + clampedNight * 0.92;
     }
-    if (bldMat) {
-      bldMat.emissiveIntensity = 0.06 + Math.max(0, Math.min(1, nightLightStrength)) * 0.9;
+    if (streetLampInst) {
+      const m = streetLampInst.material as THREE.MeshStandardMaterial;
+      m.emissiveIntensity = 0.12 + clampedNight * 1.1;
+    }
+    if (signalInst) {
+      const m = signalInst.material as THREE.MeshStandardMaterial;
+      m.emissive.setHex(Math.floor(worldTime * 0.5) % 2 === 0 ? 0x22c55e : 0xf59e0b);
     }
     for (let i = 0; i < beaconMeshes.length; i++) {
       beaconMeshes[i].rotation.y = worldTime * 1.4;
@@ -999,7 +1077,7 @@ export async function loadChennaiMacroLayer(
         const p1x = a.points[(a.segIdx + 1) * 2];
         const p1z = a.points[(a.segIdx + 1) * 2 + 1];
         const segLen = Math.max(1, Math.hypot(p1x - p0x, p1z - p0z));
-        const prog = ((a.t + (worldTime * a.speedWuPerSec) / segLen) % 1 + 1) % 1;
+        const prog = (((a.t + (worldTime * a.speedWuPerSec) / segLen) % 1) + 1) % 1;
         const u = a.dir === 1 ? prog : 1 - prog;
         const x = p0x + (p1x - p0x) * u;
         const z = p0z + (p1z - p0z) * u;
@@ -1026,16 +1104,19 @@ export async function loadChennaiMacroLayer(
     roadCount,
     buildingCount,
     stationCount,
-    landmarkCount: landmarkEntries.length,
+    landmarkCount: landmarks.length,
     waterPolyCount,
     parkCount,
+    treeCount: vegPlan.totalCount,
+    crosswalkCount,
   });
 
   const dispose = (): void => {
     scene.remove(rootGroup);
+    atlases.dispose();
+    palette.dispose();
     for (const g of trackedGeos) g.dispose();
     for (const m of trackedMats) m.dispose();
-    for (const t of trackedTexs) t.dispose();
   };
 
   return {

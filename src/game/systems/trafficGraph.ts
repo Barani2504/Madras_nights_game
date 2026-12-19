@@ -289,6 +289,21 @@ export class TrafficGraph {
     return this.nodeMap.get(id);
   }
 
+  /**
+   * Returns all intersection nodes with at least `minDegree` outgoing lane edges.
+   * Useful for placing zebra crosswalks, traffic signals, and macro traffic police.
+   */
+  public getIntersectionNodes(minDegree = 3): TrafficNode[] {
+    const out: TrafficNode[] = [];
+    for (let i = 0; i < this.nodes.length; i++) {
+      const node = this.nodes[i];
+      if (node.outgoingEdgeIds.length >= minDegree) {
+        out.push(node);
+      }
+    }
+    return out;
+  }
+
   public getPositionOnEdge(edge: TrafficLaneEdge, progress: number): { x: number; y: number } {
     const t = Math.max(0, Math.min(1, progress));
     return {
