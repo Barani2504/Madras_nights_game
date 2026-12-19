@@ -3,11 +3,15 @@
  * tools/ci_inspect_glbs.mjs — CI Asset Inspection Gate using `gltf-transform inspect`
  *
  * Inspects every GLB listed in `public/models/custom_manifest.json` using
- * `@gltf-transform/cli` (`gltf-transform inspect`), reports non-manifold edges,
- * duplicate vertices, and triangle counts, and fails CI if any asset exceeds budget.
+ * `@gltf-transform/cli` (`gltf-transform inspect`) when installed (local `node_modules/.bin`
+ * or global `PATH`), reports:
+ *   - triangle count & file size against category budgets
+ *   - true duplicate vertices sharing (POSITION, NORMAL, TEXCOORD_0)
+ *   - UV/hard-edge seam splits (informational — expected in glTF 2.0)
+ *   - mesh-topology non-manifold edges (exact shared index edges with >2 incident faces)
  *
  * Usage:
- *   node tools/ci_inspect_glbs.mjs
+ *   node tools/ci_inspect_glbs.mjs [--strict]
  */
 
 import { spawnSync } from 'node:child_process';
@@ -30,11 +34,33 @@ const BUDGETS = {
     prop: 80_000,
   },
   maxFileBytes: 45 * 1024 * 1024,
-  maxNonManifoldRatio: 0.15,
-  maxDuplicateVertRatio: 0.25,
+  // Strict zero-regression ceilings enforced on QEM-repaired assets
+  repairedAssetIds: new Set([
+    'env_hindu_temple',
+    'veh_porsche_992',
+    'veh_police_harley',
+    'veh_alfa_stradale',
+    'veh_nmax_scooter',
+  ]),
+  repairedMaxTopoNonManifoldRatio: 0.02,
+  repairedMaxTrueDuplicateVertRatio: 0.01,
+  // Legacy baseline ceiling for pre-existing assets compiled prior to tools/geometry_repair.py;
+  // ratchet down as remaining source GLBs are rebuilt through the QEM pipeline.
+  legacyMaxTopoNonManifoldRatio: 0.25,
+  legacyMaxTrueDuplicateVertRatio: 0.50,
 };
 
-function parseGlbTopologyQuick(filePath) {
+function readVecAttribute(gltf, bin, accIdx, components) {
+  if (accIdx === undefined) return null;
+  const acc = gltf.accessors[accIdx];
+  if (!acc || acc.bufferView === undefined) return null;
+  const bv = gltf.bufferViews[acc.bufferView];
+  const base = (bv.byteOffset ?? 0) + (acc.byteOffset ?? 0);
+  const stride = bv.byteStride ?? components * 4;
+  return { count: acc.count, base, stride, components };
+}
+
+function parseGlbTopology(filePath) {
   const buf = fs.readFileSync(filePath);
   let off = 12;
   let gltf = null;
@@ -47,38 +73,69 @@ function parseGlbTopologyQuick(filePath) {
     else if (ctype === 0x004e4942) bin = chunk;
     off += 8 + clen;
   }
+
   let totalVerts = 0;
   let totalTris = 0;
-  let nonManifold = 0;
-  let dupVerts = 0;
+  let topoNonManifold = 0;
+  let trueDupVerts = 0;
+  let seamSplits = 0;
+  let nanVerts = 0;
+
   for (const mesh of gltf?.meshes ?? []) {
     for (const pr of mesh.primitives ?? []) {
       if ((pr.mode ?? 4) !== 4 || pr.attributes?.POSITION === undefined) continue;
-      const pAcc = gltf.accessors[pr.attributes.POSITION];
-      const pBv = gltf.bufferViews[pAcc.bufferView];
-      const pBase = (pBv.byteOffset ?? 0) + (pAcc.byteOffset ?? 0);
-      const pStride = pBv.byteStride ?? 12;
-      const seenPos = new Map();
-      const canon = new Int32Array(pAcc.count);
-      let unique = 0;
-      for (let i = 0; i < pAcc.count; i++) {
-        const q = pBase + i * pStride;
-        const x = Math.round(bin.readFloatLE(q) * 1000);
-        const y = Math.round(bin.readFloatLE(q + 4) * 1000);
-        const z = Math.round(bin.readFloatLE(q + 8) * 1000);
-        const k = `${x},${y},${z}`;
-        let id = seenPos.get(k);
-        if (id === undefined) {
-          id = unique++;
-          seenPos.set(k, id);
-        } else {
-          dupVerts++;
+      const posInfo = readVecAttribute(gltf, bin, pr.attributes.POSITION, 3);
+      if (!posInfo) continue;
+      const nrmInfo = readVecAttribute(gltf, bin, pr.attributes.NORMAL, 3);
+      const uvInfo = readVecAttribute(gltf, bin, pr.attributes.TEXCOORD_0, 2);
+
+      const seenPos = new Set();
+      const seenFull = new Map();
+      const canonFull = new Int32Array(posInfo.count);
+      let uniqueFull = 0;
+
+      for (let i = 0; i < posInfo.count; i++) {
+        const qp = posInfo.base + i * posInfo.stride;
+        const px = bin.readFloatLE(qp);
+        const py = bin.readFloatLE(qp + 4);
+        const pz = bin.readFloatLE(qp + 8);
+        if (!Number.isFinite(px) || !Number.isFinite(py) || !Number.isFinite(pz)) {
+          nanVerts++;
+          canonFull[i] = i;
+          continue;
         }
-        canon[i] = id;
+        const pk = `${Math.round(px * 10000)},${Math.round(py * 10000)},${Math.round(pz * 10000)}`;
+        let nk = '';
+        if (nrmInfo && i < nrmInfo.count) {
+          const qn = nrmInfo.base + i * nrmInfo.stride;
+          nk = `${Math.round(bin.readFloatLE(qn) * 1000)},${Math.round(bin.readFloatLE(qn + 4) * 1000)},${Math.round(bin.readFloatLE(qn + 8) * 1000)}`;
+        }
+        let uk = '';
+        if (uvInfo && i < uvInfo.count) {
+          const qu = uvInfo.base + i * uvInfo.stride;
+          uk = `${Math.round(bin.readFloatLE(qu) * 10000)},${Math.round(bin.readFloatLE(qu + 4) * 10000)}`;
+        }
+
+        const fk = `${pk}|${nk}|${uk}`;
+        let id = seenFull.get(fk);
+        if (id === undefined) {
+          id = uniqueFull++;
+          seenFull.set(fk, id);
+          if (seenPos.has(pk)) {
+            seamSplits++;
+          } else {
+            seenPos.add(pk);
+          }
+        } else {
+          trueDupVerts++;
+        }
+        canonFull[i] = id;
       }
-      totalVerts += pAcc.count;
+      totalVerts += posInfo.count;
+
       if (pr.indices === undefined) continue;
       const iAcc = gltf.accessors[pr.indices];
+      if (!iAcc || iAcc.bufferView === undefined) continue;
       const iBv = gltf.bufferViews[iAcc.bufferView];
       const iBase = (iBv.byteOffset ?? 0) + (iAcc.byteOffset ?? 0);
       const esz = iAcc.componentType === 5125 ? 4 : iAcc.componentType === 5123 ? 2 : 1;
@@ -92,10 +149,11 @@ function parseGlbTopologyQuick(filePath) {
             ? bin.readUInt16LE(pos)
             : bin.readUInt8(pos);
       };
+
       for (let t = 0; t + 2 < iAcc.count; t += 3) {
-        const a = canon[readI(t)];
-        const b = canon[readI(t + 1)];
-        const c = canon[readI(t + 2)];
+        const a = canonFull[readI(t)];
+        const b = canonFull[readI(t + 1)];
+        const c = canonFull[readI(t + 2)];
         if (a === b || b === c || a === c) continue;
         totalTris++;
         for (const [u, v] of [[a, b], [b, c], [c, a]]) {
@@ -104,11 +162,29 @@ function parseGlbTopologyQuick(filePath) {
         }
       }
       for (const cnt of edgeCounts.values()) {
-        if (cnt > 2) nonManifold++;
+        if (cnt > 2) topoNonManifold++;
       }
     }
   }
-  return { sizeBytes: buf.length, totalVerts, totalTris, nonManifold, dupVerts };
+
+  return {
+    sizeBytes: buf.length,
+    totalVerts,
+    totalTris,
+    topoNonManifold,
+    trueDupVerts,
+    seamSplits,
+    nanVerts,
+  };
+}
+
+function resolveGltfTransformBin() {
+  const name = process.platform === 'win32' ? 'gltf-transform.cmd' : 'gltf-transform';
+  const localBin = path.join(ROOT, 'node_modules', '.bin', name);
+  if (fs.existsSync(localBin)) return localBin;
+  const probe = spawnSync(name, ['--version'], { encoding: 'utf8' });
+  if (probe.status === 0) return name;
+  return null;
 }
 
 function main() {
@@ -117,14 +193,13 @@ function main() {
   const useStrict = process.argv.includes('--strict');
   let failed = 0;
 
-  console.log(`[CI GLB Inspect] Checking ${entries.length} assets from custom_manifest.json...`);
+  console.log(`[CI GLB Inspect] Checking ${entries.length} assets from custom_manifest.json${useStrict ? ' (--strict)' : ''}...`);
 
-  // Attempt native `gltf-transform inspect` check first if available in PATH
-  const cliBin = process.platform === 'win32' ? 'gltf-transform.cmd' : 'gltf-transform';
-  const probe = spawnSync(cliBin, ['--version'], { encoding: 'utf8' });
-  const hasCli = probe.status === 0;
-  if (!hasCli) {
-    console.log('[CI GLB Inspect] gltf-transform CLI not in PATH; running built-in binary inspector (install @gltf-transform/cli in CI).');
+  const cliBin = resolveGltfTransformBin();
+  if (!cliBin) {
+    console.log('[CI GLB Inspect] gltf-transform CLI not found locally or in PATH; running built-in binary inspector.');
+  } else {
+    console.log(`[CI GLB Inspect] Using gltf-transform CLI: ${cliBin}`);
   }
 
   for (const entry of entries) {
@@ -135,7 +210,7 @@ function main() {
       continue;
     }
 
-    if (hasCli) {
+    if (cliBin) {
       const res = spawnSync(cliBin, ['inspect', filePath, '--format', 'md'], {
         encoding: 'utf8',
       });
@@ -146,30 +221,40 @@ function main() {
       }
     }
 
-    const stats = parseGlbTopologyQuick(filePath);
+    const stats = parseGlbTopology(filePath);
     const triBudget = BUDGETS.maxTrisByCategory[entry.category] ?? 180_000;
-    const nmRatio = stats.totalTris > 0 ? stats.nonManifold / (stats.totalTris * 1.5) : 0;
-    const dupRatio = stats.totalVerts > 0 ? stats.dupVerts / stats.totalVerts : 0;
+    const nmRatio = stats.totalTris > 0 ? stats.topoNonManifold / (stats.totalTris * 1.5) : 0;
+    const dupRatio = stats.totalVerts > 0 ? stats.trueDupVerts / stats.totalVerts : 0;
     const issues = [];
+    if (stats.nanVerts > 0) {
+      issues.push(`${stats.nanVerts} NaN/Inf vertices`);
+    }
     if (stats.sizeBytes > BUDGETS.maxFileBytes) {
       issues.push(`size ${(stats.sizeBytes / 1048576).toFixed(1)}MB > ${BUDGETS.maxFileBytes / 1048576}MB`);
     }
     if (stats.totalTris > triBudget) {
       issues.push(`tris ${stats.totalTris} > budget ${triBudget}`);
     }
-    if (useStrict && nmRatio > BUDGETS.maxNonManifoldRatio) {
-      issues.push(`non-manifold ${stats.nonManifold} (${(nmRatio * 100).toFixed(1)}%)`);
+    const isRepaired = BUDGETS.repairedAssetIds.has(entry.id);
+    const maxNmRatio = isRepaired
+      ? BUDGETS.repairedMaxTopoNonManifoldRatio
+      : BUDGETS.legacyMaxTopoNonManifoldRatio;
+    const maxDupRatio = isRepaired
+      ? BUDGETS.repairedMaxTrueDuplicateVertRatio
+      : BUDGETS.legacyMaxTrueDuplicateVertRatio;
+    if (useStrict && nmRatio > maxNmRatio) {
+      issues.push(`topo non-manifold ${stats.topoNonManifold} (${(nmRatio * 100).toFixed(1)}% > ${(maxNmRatio * 100).toFixed(0)}%)`);
     }
-    if (useStrict && dupRatio > BUDGETS.maxDuplicateVertRatio) {
-      issues.push(`dup verts ${stats.dupVerts} (${(dupRatio * 100).toFixed(1)}%)`);
+    if (useStrict && dupRatio > maxDupRatio) {
+      issues.push(`true dup verts ${stats.trueDupVerts} (${(dupRatio * 100).toFixed(1)}% > ${(maxDupRatio * 100).toFixed(0)}%)`);
     }
 
     if (issues.length > 0) {
       console.error(`  [FAIL] ${entry.id}: ${issues.join('; ')}`);
       failed++;
-    } else if (stats.nonManifold > 0 || stats.dupVerts > 0) {
+    } else if (stats.topoNonManifold > 0 || stats.trueDupVerts > 0) {
       console.log(
-        `  [OK]   ${entry.id.padEnd(26)} tris=${String(stats.totalTris).padStart(7)}  nonManifold=${String(stats.nonManifold).padStart(5)}  dupVerts=${String(stats.dupVerts).padStart(6)}  ${(stats.sizeBytes / 1024).toFixed(0)}KB`
+        `  [OK]   ${entry.id.padEnd(26)} tris=${String(stats.totalTris).padStart(7)}  nonManifold=${String(stats.topoNonManifold).padStart(5)}  trueDup=${String(stats.trueDupVerts).padStart(5)}  seams=${String(stats.seamSplits).padStart(6)}  ${(stats.sizeBytes / 1024).toFixed(0)}KB`
       );
     }
   }

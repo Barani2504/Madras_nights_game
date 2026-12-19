@@ -38,9 +38,6 @@ jobs:
       - name: Inspect custom GLBs with gltf-transform
         run: |
           npm install --no-save @gltf-transform/cli@4
-          for f in public/models/custom/*_lod0.glb; do
-            npx gltf-transform inspect "$f" --format md
-          done
           node tools/ci_inspect_glbs.mjs --strict
 
       - name: Build production bundle
