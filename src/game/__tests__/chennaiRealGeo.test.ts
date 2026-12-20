@@ -346,5 +346,106 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(rendererSrc).toContain('loadChennaiMacroLayer(this.scene, \'./geo\', this.modelRegistry)');
     expect(rendererSrc).toContain('this.chennaiMacro?.onAssetLoaded(assetId)');
   });
+
+  it('wires playable Greater Chennai movement, drivable GLB vehicle physics, radar tracking, and controls', async () => {
+    const playable = await import('../world/chennaiPlayableController');
+
+    expect(playable.CHENNAI_DRIVABLE_CATALOG.length).toBeGreaterThanOrEqual(12);
+    const assetIds = new Set(playable.CHENNAI_DRIVABLE_CATALOG.map((v) => v.assetId));
+    expect(assetIds.has('veh_porsche_992')).toBe(true);
+    expect(assetIds.has('veh_tuktuk')).toBe(true);
+    expect(assetIds.has('veh_police_cruiser')).toBe(true);
+    expect(assetIds.has('veh_street_motorbike')).toBe(true);
+
+    // Pure vehicle physics: forward accel, boost, reverse, steering, and handbrake drift
+    const spec = playable.CHENNAI_DRIVABLE_CATALOG[0];
+    const base = { maxSpeed: spec.maxSpeedWu, accel: spec.accelWu, turnRate: spec.turnRate };
+    const accel = playable.stepVehicleSpeedAndYaw({ speed: 0, yaw: 0, throttle: 1, steer: 0, boost: false, handbrake: false, dt: 0.5, ...base });
+    expect(accel.speed).toBeGreaterThan(10);
+    const boosted = playable.stepVehicleSpeedAndYaw({ speed: 0, yaw: 0, throttle: 1, steer: 0, boost: true, handbrake: false, dt: 0.5, ...base });
+    expect(boosted.speed).toBeGreaterThan(accel.speed);
+    const reverse = playable.stepVehicleSpeedAndYaw({ speed: 0, yaw: 0, throttle: -1, steer: 0, boost: false, handbrake: false, dt: 0.5, ...base });
+    expect(reverse.speed).toBeLessThan(0);
+    const steering = playable.stepVehicleSpeedAndYaw({ speed: 40, yaw: 0, throttle: 1, steer: 1, boost: false, handbrake: false, dt: 0.25, ...base });
+    expect(steering.yaw).not.toBe(0);
+    const drifting = playable.stepVehicleSpeedAndYaw({ speed: 40, yaw: 0, throttle: 1, steer: 1, boost: false, handbrake: true, dt: 0.25, ...base });
+    expect(drifting.speed).toBeLessThan(steering.speed);
+    expect(Math.abs(drifting.yaw)).toBeGreaterThan(Math.abs(steering.yaw));
+
+    const radarSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'components', 'Radar.tsx'), 'utf8');
+    const rendererSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'render', 'threeRenderer.ts'), 'utf8');
+    const appSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'App.tsx'), 'utf8');
+    const engineSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'engine.ts'), 'utf8');
+
+    expect(radarSrc).toContain('{!chennaiOverview && (');
+    expect(rendererSrc).toContain('ChennaiPlayableController');
+    expect(rendererSrc).toContain('teleportPlayableChennai');
+    expect(rendererSrc).toContain('const lookYaw = this.chennaiPlayable.yaw + this.userOrbitOffset;');
+    expect(engineSrc).toContain('stepPlayableChennai');
+    expect(engineSrc).toContain('const heading2d = Math.PI / 2 - playable.yaw;');
+    expect(appSrc).toContain('if (!chennaiOverview) return;');
+    expect(appSrc).toContain("e.code === 'KeyC'");
+
+    // Pure road-river bridge crossing detection
+    const geoRen = await import('../render/chennaiGeoRenderer');
+    const crossings = geoRen.findRoadRiverCrossings(
+      [
+        {
+          points: new Float32Array([0, -200, 0, 200]),
+          pointCount: 2,
+          roadClass: 'arterial',
+          widthMeters: 20,
+          oneway: false,
+          name: 'Anna Salai',
+        },
+        {
+          points: new Float32Array([300, -200, 300, 200]),
+          pointCount: 2,
+          roadClass: 'local',
+          widthMeters: 6,
+          oneway: false,
+          name: 'Tiny Lane',
+        },
+      ],
+      [
+        {
+          points: new Float32Array([-300, 0, 400, 0]),
+          pointCount: 2,
+          kind: 'river',
+          name: 'Cooum River',
+        },
+      ],
+      1.35
+    );
+    expect(crossings.length).toBe(1);
+    expect(crossings[0].x).toBeCloseTo(0, 2);
+    expect(crossings[0].z).toBeCloseTo(0, 2);
+    expect(crossings[0].spanWu).toBeGreaterThan(80);
+    expect(crossings[0].roadClass).toBe('arterial');
+
+    // Verify 4-direction radar compass mapping: +Z South=PI/2, +X East=0, -Z North=-PI/2, -X West=PI
+    const to2d = (yaw: number) => Math.PI / 2 - yaw;
+    expect(Math.sin(to2d(0))).toBeCloseTo(1, 5);
+    expect(Math.cos(to2d(Math.PI / 2))).toBeCloseTo(1, 5);
+    expect(Math.sin(to2d(Math.PI))).toBeCloseTo(-1, 5);
+    expect(Math.cos(to2d(-Math.PI / 2))).toBeCloseTo(-1, 5);
+
+    // Confirm playable pedestrians, horn wave, drift smoke, and river bridge GLB upgrades
+    const playableSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'game', 'world', 'chennaiPlayableController.ts'),
+      'utf8'
+    );
+    const geoSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'game', 'render', 'chennaiGeoRenderer.ts'),
+      'utf8'
+    );
+    expect(playableSrc).toContain('buildPedestrianNpc');
+    expect(playableSrc).toContain('resolveTrafficCollision');
+    expect(playableSrc).toContain('hornRing');
+    expect(playableSrc).toContain('smokePuffs');
+    expect(geoSrc).toContain('findRoadRiverCrossings');
+    expect(geoSrc).toContain('env_bridge_arch');
+    expect(geoSrc).toContain('buildTrafficSignalGeos');
+  });
 });
 

@@ -336,7 +336,7 @@ export function buildItGlassTowerFallback(
   return grp;
 }
 
-/** Composite 5-part Chennai suburban/MRTS station platform canopy (stand-in for missing GLBs). */
+/** Composite Chennai suburban/MRTS station platform canopy (vaulted roof + platform + glowing sign). */
 export function buildStationCanopyParts(
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   trackMat: <T extends THREE.Material>(m: T) => T
@@ -348,12 +348,24 @@ export function buildStationCanopyParts(
   signGeo: THREE.BufferGeometry;
   signMat: THREE.Material;
 } {
+  // Orient half-cylinder into a horizontal vaulted canopy covering the 86-wu platform along Z
+  const roofGeo = trackGeo(new THREE.CylinderGeometry(17, 17, 84, 10, 1, false, 0, Math.PI));
+  roofGeo.rotateX(Math.PI * 0.5);
+  roofGeo.rotateZ(Math.PI * 0.5);
+  roofGeo.scale(1.18, 0.42, 1.0);
   return {
-    platformGeo: trackGeo(new THREE.BoxGeometry(38, 6, 86)),
+    platformGeo: trackGeo(new THREE.BoxGeometry(40, 6, 88)),
     platformMat: trackMat(new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.86, metalness: 0.06 })),
-    roofGeo: trackGeo(new THREE.CylinderGeometry(18, 22, 82, 6, 1, false, 0, Math.PI)),
-    roofMat: trackMat(new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.38, metalness: 0.65 })),
-    signGeo: trackGeo(new THREE.BoxGeometry(28, 4.5, 2.2)),
+    roofGeo,
+    roofMat: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x1e3a5f,
+        roughness: 0.36,
+        metalness: 0.62,
+        side: THREE.DoubleSide,
+      })
+    ),
+    signGeo: trackGeo(new THREE.BoxGeometry(28, 4.8, 2.2)),
     signMat: trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xeff6ff,
@@ -366,32 +378,73 @@ export function buildStationCanopyParts(
   };
 }
 
-/** Builds a merged-style multi-part street lamp (tapered pole + curved arm + sodium head). */
+/** Builds a merged-style multi-part street lamp (grounded tapered pole + horizontal overhang arm + glowing head). */
 export function buildStreetLampGeometrySet(trackGeo: <T extends THREE.BufferGeometry>(g: T) => T): {
   poleGeo: THREE.BufferGeometry;
   headGeo: THREE.BufferGeometry;
 } {
-  return {
-    poleGeo: trackGeo(new THREE.CylinderGeometry(0.85, 1.45, 28, 6)),
-    headGeo: trackGeo(new THREE.BoxGeometry(4.2, 1.8, 2.6)),
-  };
+  // Bottom-center pivoted pole (0..26 wu)
+  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.65, 1.25, 26, 7));
+  poleGeo.translate(0, 13, 0);
+
+  // Horizontal arm + sodium luminaire head offset toward the road (+X)
+  const headGeo = trackGeo(new THREE.BoxGeometry(6.4, 1.35, 2.1));
+  headGeo.translate(2.8, 26.2, 0);
+  return { poleGeo, headGeo };
 }
 
-/** Builds multi-part coconut palm geometry pair (trunk + splayed crown frond disc). */
+/** Builds multi-part coconut palm geometry pair (curved trunk + 7 arched tropical fronds). */
 export function buildCoconutPalmGeos(trackGeo: <T extends THREE.BufferGeometry>(g: T) => T): {
   trunkGeo: THREE.BufferGeometry;
   crownGeo: THREE.BufferGeometry;
 } {
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(1.6, 3.2, 42, 6));
-  trunkGeo.translate(0, 21, 0);
+  const trunkGeo = trackGeo(new THREE.CylinderGeometry(1.35, 3.0, 40, 7, 3));
+  const pos = trunkGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i) + 20;
+    const t = y / 40;
+    // Gentle coastal wind lean characteristic of Marina Beach palms
+    pos.setX(i, pos.getX(i) + Math.sin(t * Math.PI * 0.65) * 4.2);
+    pos.setY(i, y);
+  }
+  trunkGeo.computeVertexNormals();
 
-  const crownGeo = trackGeo(new THREE.ConeGeometry(19, 14, 7, 1, true));
-  crownGeo.rotateX(Math.PI);
-  crownGeo.translate(0, 42, 0);
+  // Merge 7 drooping arched frond blades into a single draw-call-friendly crown geometry
+  const frondPositions: number[] = [];
+  const frondIndices: number[] = [];
+  const frondCount = 7;
+  const segs = 4;
+  const leanX = Math.sin(Math.PI * 0.65) * 4.2;
+  for (let f = 0; f < frondCount; f++) {
+    const az = (f / frondCount) * Math.PI * 2;
+    const ca = Math.cos(az);
+    const sa = Math.sin(az);
+    const rx = -sa;
+    const rz = ca;
+    const baseIdx = frondPositions.length / 3;
+    for (let s = 0; s <= segs; s++) {
+      const u = s / segs;
+      const dist = 1.2 + u * 21;
+      const droopY = 40 + Math.sin(u * Math.PI * 0.72) * 5.2 - u * u * 11.5;
+      const halfW = (1 - Math.abs(u - 0.35) * 0.9) * 3.1;
+      const cx = leanX + ca * dist;
+      const cz = sa * dist;
+      frondPositions.push(cx - rx * halfW, droopY, cz - rz * halfW);
+      frondPositions.push(cx + rx * halfW, droopY, cz + rz * halfW);
+      if (s < segs) {
+        const v0 = baseIdx + s * 2;
+        frondIndices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
+      }
+    }
+  }
+  const crownGeo = trackGeo(new THREE.BufferGeometry());
+  crownGeo.setAttribute('position', new THREE.Float32BufferAttribute(frondPositions, 3));
+  crownGeo.setIndex(frondIndices);
+  crownGeo.computeVertexNormals();
   return { trunkGeo, crownGeo };
 }
 
-/** Builds multi-part broadleaf tree geometry pair (trunk + canopy) for banyan, gulmohar & neem. */
+/** Builds multi-part broadleaf tree geometry pair (trunk + layered canopy) for banyan, gulmohar & neem. */
 export function buildBroadleafTreeGeos(
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   radius: number,
@@ -400,12 +453,58 @@ export function buildBroadleafTreeGeos(
   trunkGeo: THREE.BufferGeometry;
   canopyGeo: THREE.BufferGeometry;
 } {
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(radius * 0.14, radius * 0.26, height * 0.55, 6));
-  trunkGeo.translate(0, height * 0.275, 0);
+  const trunkGeo = trackGeo(new THREE.CylinderGeometry(radius * 0.14, radius * 0.27, height * 0.56, 7));
+  trunkGeo.translate(0, height * 0.28, 0);
   const canopyGeo = trackGeo(new THREE.DodecahedronGeometry(radius, 1));
-  canopyGeo.scale(1.18, 0.72, 1.12);
+  canopyGeo.scale(1.24, 0.68, 1.16);
   canopyGeo.translate(0, height * 0.72, 0);
   return { trunkGeo, canopyGeo };
+}
+
+/** Composite concrete river bridge / flyover fallback spanning Chennai's Cooum, Adyar & Buckingham Canal. */
+export function buildRiverBridgeParts(
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
+  trackMat: <T extends THREE.Material>(m: T) => T
+): {
+  deckGeo: THREE.BufferGeometry;
+  deckMat: THREE.Material;
+  parapetGeo: THREE.BufferGeometry;
+  parapetMat: THREE.Material;
+  pierGeo: THREE.BufferGeometry;
+  pierMat: THREE.Material;
+} {
+  // Unit-length (1 wu along Z) bridge deck + twin parapet walls + twin piers scaled per crossing
+  const deckGeo = trackGeo(new THREE.BoxGeometry(1, 2.2, 1));
+  const parapetGeo = trackGeo(new THREE.BoxGeometry(0.1, 2.8, 1));
+  const pierGeo = trackGeo(new THREE.CylinderGeometry(3.2, 3.8, 12, 8));
+  return {
+    deckGeo,
+    deckMat: trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x565e68, roughness: 0.78, metalness: 0.12 })
+    ),
+    parapetGeo,
+    parapetMat: trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.72, metalness: 0.08 })
+    ),
+    pierGeo,
+    pierMat: trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x7c838b, roughness: 0.88, metalness: 0.05 })
+    ),
+  };
+}
+
+/** Composite Chennai traffic signal mast (vertical pole + horizontal overhang + signal lamp box). */
+export function buildTrafficSignalGeos(
+  trackGeo: <T extends THREE.BufferGeometry>(g: T) => T
+): {
+  poleGeo: THREE.BufferGeometry;
+  lampGeo: THREE.BufferGeometry;
+} {
+  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.65, 0.95, 19, 6));
+  poleGeo.translate(0, 9.5, 0);
+  const lampGeo = trackGeo(new THREE.BoxGeometry(5.6, 2.1, 1.8));
+  lampGeo.translate(2.4, 18.2, 0);
+  return { poleGeo, lampGeo };
 }
 
 /** Deterministic PRNG helper shared by city dressing passes. */

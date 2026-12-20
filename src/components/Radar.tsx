@@ -163,7 +163,9 @@ export const Radar: React.FC<RadarProps> = ({
   const playerArrowDeg = (hud.playerAngle * 180) / Math.PI + mapRotateDeg;
   const areaLabel = chennaiOverview
     ? 'Greater Chennai'
-    : getNearestRealChennaiArea(centerMacroX, centerMacroZ);
+    : hud.districtLabel && hud.districtLabel.trim().length > 0
+      ? hud.districtLabel
+      : getNearestRealChennaiArea(centerMacroX, centerMacroZ);
 
   return (
     <div className="flex flex-col items-center gap-1.5 shrink-0">
@@ -329,7 +331,7 @@ export const Radar: React.FC<RadarProps> = ({
             )}
 
             {/* Player Arrow */}
-            {!realChennaiActive && (
+            {!chennaiOverview && (
               <g transform={`translate(${cx}, ${cy}) rotate(${playerArrowDeg})`}>
                 <polygon
                   points="7.5,0 -5,-4.6 -2.8,0 -5,4.6"

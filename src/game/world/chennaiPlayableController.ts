@@ -1,0 +1,1142 @@
+import * as THREE from 'three';
+import type { ChennaiMacroLayerController } from '../render/chennaiGeoRenderer';
+import type { ModelRegistry } from '../render/modelRegistry';
+import { getNearestRealChennaiArea } from '../render/chennaiMap2D';
+import { instantiateGroundedGlb } from '../render/chennaiCustomModels';
+import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
+
+/**
+ * chennaiPlayableController.ts — Real-time playable GTA-style avatar & vehicle controller
+ * operating directly inside the Real Greater Chennai 3D world (`1.35 wu/m`).
+ *
+ * Manages:
+ * - On-foot player character (Kai) grounded on real Chennai OSM roads & sidewalks
+ * - 18+ drivable custom GLB vehicles (cars, autos, motorbikes, police cruisers) with
+ *   instant composite Three.js car fallbacks
+ * - Building collision sliding against real OSM footprints (`buildings.bin`)
+ * - Arcade vehicle physics (accel, reverse, steer, Space handbrake drift, Shift boost)
+ * - Fast teleport to any Chennai landmark or railway station (snapped to nearest road)
+ * - Live HUD patch (speed, vehicle name, prompt, street name, coordinates, waypoint)
+ */
+
+export interface ChennaiVehicleSpec {
+  readonly assetId: string;
+  readonly displayName: string;
+  readonly kind: 'car' | 'auto' | 'bike' | 'police' | 'sports';
+  readonly targetHeightWu: number;
+  readonly maxFootprintWu: number;
+  readonly maxSpeedWu: number;
+  readonly accelWu: number;
+  readonly turnRate: number;
+  readonly bodyColor: number;
+}
+
+export const CHENNAI_DRIVABLE_CATALOG: readonly ChennaiVehicleSpec[] = [
+  {
+    assetId: 'veh_porsche_992',
+    displayName: 'Marina GT 992',
+    kind: 'sports',
+    targetHeightWu: 3.6,
+    maxFootprintWu: 12.6,
+    maxSpeedWu: 118,
+    accelWu: 78,
+    turnRate: 2.35,
+    bodyColor: 0xe11d48,
+  },
+  {
+    assetId: 'veh_alfa_stradale',
+    displayName: 'Coromandel Stradale',
+    kind: 'sports',
+    targetHeightWu: 3.4,
+    maxFootprintWu: 12.8,
+    maxSpeedWu: 124,
+    accelWu: 84,
+    turnRate: 2.4,
+    bodyColor: 0xd97706,
+  },
+  {
+    assetId: 'veh_police_cruiser',
+    displayName: 'Chennai Police Cruiser',
+    kind: 'police',
+    targetHeightWu: 3.9,
+    maxFootprintWu: 12.5,
+    maxSpeedWu: 98,
+    accelWu: 66,
+    turnRate: 2.15,
+    bodyColor: 0x0f172a,
+  },
+  {
+    assetId: 'veh_tuktuk',
+    displayName: 'Madras Auto-Rickshaw',
+    kind: 'auto',
+    targetHeightWu: 4.5,
+    maxFootprintWu: 8.2,
+    maxSpeedWu: 62,
+    accelWu: 46,
+    turnRate: 2.9,
+    bodyColor: 0xfbbf24,
+  },
+  {
+    assetId: 'veh_city_car_1',
+    displayName: 'Anna Salai Sedan',
+    kind: 'car',
+    targetHeightWu: 3.8,
+    maxFootprintWu: 11.8,
+    maxSpeedWu: 84,
+    accelWu: 54,
+    turnRate: 2.1,
+    bodyColor: 0xe2e8f0,
+  },
+  {
+    assetId: 'veh_city_car_2',
+    displayName: 'Mylapore Hatchback',
+    kind: 'car',
+    targetHeightWu: 3.7,
+    maxFootprintWu: 11.2,
+    maxSpeedWu: 82,
+    accelWu: 56,
+    turnRate: 2.25,
+    bodyColor: 0x38bdf8,
+  },
+  {
+    assetId: 'veh_city_car_3',
+    displayName: 'Guindy Taxi',
+    kind: 'car',
+    targetHeightWu: 3.8,
+    maxFootprintWu: 11.6,
+    maxSpeedWu: 80,
+    accelWu: 52,
+    turnRate: 2.15,
+    bodyColor: 0xf59e0b,
+  },
+  {
+    assetId: 'veh_city_car_4',
+    displayName: 'Egmore Coupe',
+    kind: 'car',
+    targetHeightWu: 3.6,
+    maxFootprintWu: 11.2,
+    maxSpeedWu: 88,
+    accelWu: 58,
+    turnRate: 2.25,
+    bodyColor: 0x10b981,
+  },
+  {
+    assetId: 'veh_rusty_sedan',
+    displayName: 'Classic Ambassador',
+    kind: 'car',
+    targetHeightWu: 4.0,
+    maxFootprintWu: 12.2,
+    maxSpeedWu: 74,
+    accelWu: 46,
+    turnRate: 1.95,
+    bodyColor: 0xcbd5e1,
+  },
+  {
+    assetId: 'veh_classic_motorbike',
+    displayName: 'Royal Bullet 350',
+    kind: 'bike',
+    targetHeightWu: 3.4,
+    maxFootprintWu: 6.4,
+    maxSpeedWu: 92,
+    accelWu: 72,
+    turnRate: 2.95,
+    bodyColor: 0x1f2937,
+  },
+  {
+    assetId: 'veh_street_motorbike',
+    displayName: 'Bay Street Racer',
+    kind: 'bike',
+    targetHeightWu: 3.3,
+    maxFootprintWu: 6.4,
+    maxSpeedWu: 102,
+    accelWu: 80,
+    turnRate: 3.05,
+    bodyColor: 0xef4444,
+  },
+  {
+    assetId: 'veh_nmax_scooter',
+    displayName: 'Marina Scooter',
+    kind: 'bike',
+    targetHeightWu: 3.2,
+    maxFootprintWu: 5.8,
+    maxSpeedWu: 68,
+    accelWu: 52,
+    turnRate: 3.1,
+    bodyColor: 0x64748b,
+  },
+  {
+    assetId: 'veh_police_harley',
+    displayName: 'Traffic Patrol Bike',
+    kind: 'bike',
+    targetHeightWu: 3.5,
+    maxFootprintWu: 6.8,
+    maxSpeedWu: 98,
+    accelWu: 76,
+    turnRate: 2.8,
+    bodyColor: 0x1d4ed8,
+  },
+];
+
+export interface PlayableChennaiInput {
+  forward: boolean;
+  backward: boolean;
+  left: boolean;
+  right: boolean;
+  sprint: boolean;
+  handbrake: boolean;
+  stickX?: number;
+  stickY?: number;
+}
+
+export interface PlayableChennaiHudState {
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+  speedKmh: number;
+  inVehicle: boolean;
+  vehicleName: string;
+  vehicleHpPct: number;
+  nearbyPrompt: string | null;
+  areaLabel: string;
+  streetName: string;
+  vehicleCount: number;
+  overview: boolean;
+  hornPulse: number;
+}
+
+interface DrivableVehicleInstance {
+  id: number;
+  spec: ChennaiVehicleSpec;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  hp: number;
+  group: THREE.Group;
+  fallbackGroup: THREE.Group;
+  glbMounted: boolean;
+  wheels: THREE.Mesh[];
+  taillightMat: THREE.MeshStandardMaterial | null;
+}
+
+interface PedestrianNpc {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  speed: number;
+  phase: number;
+  walkTimer: number;
+  group: THREE.Group;
+  legL: THREE.Mesh;
+  legR: THREE.Mesh;
+  armL: THREE.Mesh;
+  armR: THREE.Mesh;
+}
+
+interface SmokePuff {
+  active: boolean;
+  age: number;
+  maxAge: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  mesh: THREE.Mesh;
+}
+
+function createContactShadow(radiusX: number, radiusZ: number): THREE.Mesh {
+  const geo = new THREE.CircleGeometry(1, 18);
+  geo.rotateX(-Math.PI * 0.5);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x04070c,
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.scale.set(radiusX, 1, radiusZ);
+  m.position.y = 0.08;
+  return m;
+}
+
+function buildFallbackVehicleMesh(spec: ChennaiVehicleSpec): {
+  group: THREE.Group;
+  wheels: THREE.Mesh[];
+  taillightMat: THREE.MeshStandardMaterial;
+} {
+  const grp = new THREE.Group();
+  grp.name = `chennai_car_fallback_${spec.assetId}`;
+  const wheels: THREE.Mesh[] = [];
+
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: spec.bodyColor,
+    roughness: 0.34,
+    metalness: 0.46,
+  });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0f1c2b,
+    roughness: 0.14,
+    metalness: 0.78,
+  });
+  const tyreMat = new THREE.MeshStandardMaterial({
+    color: 0x17191d,
+    roughness: 0.92,
+    metalness: 0.08,
+  });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xcbd5e1,
+    roughness: 0.25,
+    metalness: 0.85,
+  });
+  const hlMat = new THREE.MeshStandardMaterial({
+    color: 0xfff8dc,
+    emissive: 0xffe8a3,
+    emissiveIntensity: 0.95,
+  });
+  const tlMat = new THREE.MeshStandardMaterial({
+    color: 0xff3b52,
+    emissive: 0xff223d,
+    emissiveIntensity: 0.8,
+  });
+
+  if (spec.kind === 'bike') {
+    grp.add(createContactShadow(1.6, 3.6));
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.4, 4.6), bodyMat);
+    frame.position.y = 1.6;
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 2.2), tyreMat);
+    seat.position.set(0, 2.35, -0.3);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.25, 0.25), rimMat);
+    bar.position.set(0, 2.8, 1.35);
+    const wheelF = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.5, 12), tyreMat);
+    wheelF.rotation.z = Math.PI * 0.5;
+    wheelF.position.set(0, 0.9, 1.85);
+    const wheelR = wheelF.clone();
+    wheelR.position.set(0, 0.9, -1.85);
+    const hl = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.55, 0.3), hlMat);
+    hl.position.set(0, 2.4, 2.25);
+    const tl = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.35, 0.25), tlMat);
+    tl.position.set(0, 2.2, -2.25);
+    wheels.push(wheelF, wheelR);
+    grp.add(frame, seat, bar, wheelF, wheelR, hl, tl);
+    return { group: grp, wheels, taillightMat: tlMat };
+  }
+
+  const isAuto = spec.kind === 'auto';
+  const w = isAuto ? 3.8 : 5.2;
+  const l = isAuto ? 7.2 : 11.4;
+  const h = isAuto ? 1.9 : 1.7;
+  grp.add(createContactShadow(w * 0.68, l * 0.58));
+
+  const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), bodyMat);
+  chassis.position.y = 0.8 + h * 0.5;
+  const cabin = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.88, isAuto ? 2.1 : 1.5, isAuto ? l * 0.72 : l * 0.52),
+    isAuto ? new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.55 }) : glassMat
+  );
+  cabin.position.set(0, chassis.position.y + h * 0.5 + (isAuto ? 0.95 : 0.7), isAuto ? -0.4 : -0.45);
+  const roof = new THREE.Mesh(
+    new THREE.BoxGeometry(w * 0.86, 0.25, isAuto ? l * 0.74 : l * 0.44),
+    isAuto ? new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.42 }) : bodyMat
+  );
+  roof.position.set(0, cabin.position.y + (isAuto ? 1.1 : 0.8), cabin.position.z);
+
+  const hl = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.45, 0.3), hlMat);
+  hl.position.set(0, chassis.position.y + 0.1, l * 0.5);
+  const tl = new THREE.Mesh(new THREE.BoxGeometry(w * 0.76, 0.42, 0.3), tlMat);
+  tl.position.set(0, chassis.position.y + 0.1, -l * 0.5);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.85, 0.85, 0.65, 12);
+  wheelGeo.rotateZ(Math.PI * 0.5);
+  const hubGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.72, 8);
+  hubGeo.rotateZ(Math.PI * 0.5);
+  const wheelCoords: Array<[number, number]> = isAuto
+    ? [
+        [0, l * 0.34],
+        [-w * 0.49, -l * 0.3],
+        [w * 0.49, -l * 0.3],
+      ]
+    : [
+        [-w * 0.49, l * 0.3],
+        [w * 0.49, l * 0.3],
+        [-w * 0.49, -l * 0.3],
+        [w * 0.49, -l * 0.3],
+      ];
+  grp.add(chassis, cabin, roof, hl, tl);
+  for (const [wx, wz] of wheelCoords) {
+    const wh = new THREE.Mesh(wheelGeo, tyreMat);
+    wh.position.set(wx, 0.85, wz);
+    const hub = new THREE.Mesh(hubGeo, rimMat);
+    wh.add(hub);
+    wheels.push(wh);
+    grp.add(wh);
+  }
+
+  if (spec.kind === 'police') {
+    const barRed = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 0.42, 0.7),
+      new THREE.MeshBasicMaterial({ color: 0xff2b4f })
+    );
+    barRed.position.set(-0.65, roof.position.y + 0.34, 0.2);
+    const barBlue = new THREE.Mesh(
+      new THREE.BoxGeometry(1.1, 0.42, 0.7),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    barBlue.position.set(0.65, roof.position.y + 0.34, 0.2);
+    grp.add(barRed, barBlue);
+  }
+  return { group: grp, wheels, taillightMat: tlMat };
+}
+
+function buildPlayableKaiFallback(): {
+  group: THREE.Group;
+  legL: THREE.Mesh;
+  legR: THREE.Mesh;
+  armL: THREE.Mesh;
+  armR: THREE.Mesh;
+} {
+  const grp = new THREE.Group();
+  grp.name = 'chennai_playable_kai';
+  grp.add(createContactShadow(1.45, 1.45));
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x8d5524, roughness: 0.72 });
+  const jacketMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.56, metalness: 0.14 });
+  const innerMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.82 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.48 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88 });
+  const packMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.74 });
+
+  const legGeo = new THREE.BoxGeometry(0.58, 1.9, 0.58);
+  legGeo.translate(0, -0.95, 0);
+  const shoeGeo = new THREE.BoxGeometry(0.62, 0.36, 0.92);
+  shoeGeo.translate(0, -1.85, 0.16);
+  const legL = new THREE.Mesh(legGeo, pantsMat);
+  legL.add(new THREE.Mesh(shoeGeo, shoeMat));
+  legL.position.set(-0.4, 2.02, 0);
+  const legR = new THREE.Mesh(legGeo, pantsMat);
+  legR.add(new THREE.Mesh(shoeGeo, shoeMat));
+  legR.position.set(0.4, 2.02, 0);
+
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.25, 0.9), shoeMat);
+  belt.position.set(0, 2.12, 0);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.66, 2.0, 0.86), jacketMat);
+  torso.position.set(0, 3.12, 0);
+  const tee = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.5, 0.9), innerMat);
+  tee.position.set(0, 3.18, 0.02);
+  const backpack = new THREE.Mesh(new THREE.BoxGeometry(1.22, 1.48, 0.52), packMat);
+  backpack.position.set(0, 3.2, -0.62);
+
+  const armGeo = new THREE.BoxGeometry(0.46, 1.72, 0.46);
+  armGeo.translate(0, -0.78, 0);
+  const armL = new THREE.Mesh(armGeo, jacketMat);
+  armL.position.set(-1.08, 3.92, 0);
+  const armR = new THREE.Mesh(armGeo, jacketMat);
+  armR.position.set(1.08, 3.92, 0);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.98, 0.98), skinMat);
+  head.position.set(0, 4.66, 0);
+  const shades = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.22, 0.14), shoeMat);
+  shades.position.set(0, 4.72, 0.5);
+  const hair = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.36, 1.08), hairMat);
+  hair.position.set(0, 5.18, -0.02);
+
+  grp.add(legL, legR, belt, torso, tee, backpack, armL, armR, head, shades, hair);
+  return { group: grp, legL, legR, armL, armR };
+}
+
+function buildPedestrianNpc(colorHex: number): PedestrianNpc {
+  const grp = new THREE.Group();
+  grp.add(createContactShadow(1.1, 1.1));
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.78 });
+  const clothMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.72 });
+  const bottomMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const legGeo = new THREE.BoxGeometry(0.48, 1.7, 0.48);
+  legGeo.translate(0, -0.85, 0);
+  const legL = new THREE.Mesh(legGeo, bottomMat);
+  legL.position.set(-0.32, 1.75, 0);
+  const legR = new THREE.Mesh(legGeo, bottomMat);
+  legR.position.set(0.32, 1.75, 0);
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.38, 1.78, 0.72), clothMat);
+  torso.position.set(0, 2.65, 0);
+  const armGeo = new THREE.BoxGeometry(0.38, 1.45, 0.38);
+  armGeo.translate(0, -0.66, 0);
+  const armL = new THREE.Mesh(armGeo, clothMat);
+  armL.position.set(-0.9, 3.35, 0);
+  const armR = new THREE.Mesh(armGeo, clothMat);
+  armR.position.set(0.9, 3.35, 0);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.84), skinMat);
+  head.position.set(0, 4.02, 0);
+  grp.add(legL, legR, torso, armL, armR, head);
+  return { x: 0, y: 2.65, z: 0, yaw: 0, speed: 6, phase: 0, walkTimer: 2, group: grp, legL, legR, armL, armR };
+}
+
+/** Pure physics helper exported for Vitest unit tests. */
+export function stepVehicleSpeedAndYaw(params: {
+  speed: number;
+  yaw: number;
+  throttle: number;
+  steer: number;
+  boost: boolean;
+  handbrake: boolean;
+  maxSpeed: number;
+  accel: number;
+  turnRate: number;
+  dt: number;
+}): { speed: number; yaw: number } {
+  const { speed, yaw, throttle, steer, boost, handbrake, maxSpeed, accel, turnRate, dt } = params;
+  const top = boost ? maxSpeed * 1.28 : maxSpeed;
+  let nextSpeed = speed;
+  if (throttle > 0.05) {
+    nextSpeed += throttle * accel * (boost ? 1.35 : 1.0) * dt;
+  } else if (throttle < -0.05) {
+    nextSpeed += throttle * accel * 0.9 * dt;
+  } else {
+    const drag = Math.exp(-2.6 * dt);
+    nextSpeed *= drag;
+    if (Math.abs(nextSpeed) < 0.25) nextSpeed = 0;
+  }
+  if (handbrake) {
+    nextSpeed *= Math.exp(-4.5 * dt);
+  }
+  nextSpeed = Math.max(-top * 0.42, Math.min(top, nextSpeed));
+
+  let nextYaw = yaw;
+  const speedRatio = Math.min(1, Math.abs(nextSpeed) / 14);
+  if (speedRatio > 0.02 && Math.abs(steer) > 0.02) {
+    const dirSign = nextSpeed >= 0 ? 1 : -1;
+    const driftBonus = handbrake ? 1.48 : 1.0;
+    nextYaw += steer * turnRate * speedRatio * dirSign * driftBonus * dt;
+  }
+  return { speed: nextSpeed, yaw: nextYaw };
+}
+
+export class ChennaiPlayableController {
+  public readonly group = new THREE.Group();
+  private readonly vehiclesGroup = new THREE.Group();
+  private readonly pedsGroup = new THREE.Group();
+  private readonly fxGroup = new THREE.Group();
+  private readonly playerBuilt = buildPlayableKaiFallback();
+  private readonly vehicles: DrivableVehicleInstance[] = [];
+  private readonly pedestrians: PedestrianNpc[] = [];
+  private readonly smokePuffs: SmokePuff[] = [];
+  private readonly waypointBeacon: THREE.Group;
+  private readonly hornRing: THREE.Mesh;
+
+  private macro: ChennaiMacroLayerController | null = null;
+  private registry: ModelRegistry | null = null;
+  private initializedSpawn = false;
+  private nextVehId = 1;
+  private smokeTimer = 0;
+  private wheelSpinAngle = 0;
+
+  // Player state (in Real Chennai macro coordinates, 1.35 wu/m)
+  public x = 7_090;
+  public z = 1_820;
+  public y = 3.1;
+  public yaw = 0;
+  public speed = 0;
+  public activeVehicleId: number | null = null;
+  public walkPhase = 0;
+  public overview = false;
+  public streetName = 'Kamarajar Salai';
+  public areaLabel = 'Marina Beach';
+  private hornPulse = 0;
+  private waypoint: { x: number; z: number } | null = null;
+  private lastSpawnCenterX = Number.NaN;
+  private lastSpawnCenterZ = Number.NaN;
+
+  constructor(scene: THREE.Scene) {
+    this.group.name = 'chennai_playable_entities';
+    const start = chennaiLatLonToMacroWorld(
+      REAL_CHENNAI_POIS.marinaBeach.lat,
+      REAL_CHENNAI_POIS.marinaBeach.lon
+    );
+    this.x = start.x;
+    this.z = start.z;
+
+    this.vehiclesGroup.name = 'chennai_drivable_vehicles';
+    this.pedsGroup.name = 'chennai_walking_pedestrians';
+    this.fxGroup.name = 'chennai_playable_fx';
+    this.group.add(this.vehiclesGroup, this.pedsGroup, this.fxGroup, this.playerBuilt.group);
+
+    // Pooled walking Chennai pedestrians in vibrant street attire
+    const pedPalette = [0xf59e0b, 0xec4899, 0x14b8a6, 0xe11d48, 0x3b82f6, 0x84cc16, 0xf97316, 0xa855f7];
+    for (let i = 0; i < 24; i++) {
+      const ped = buildPedestrianNpc(pedPalette[i % pedPalette.length]);
+      ped.group.visible = false;
+      this.pedestrians.push(ped);
+      this.pedsGroup.add(ped.group);
+    }
+
+    // Pooled drift tire smoke puffs (zero GC during gameplay)
+    const puffGeo = new THREE.SphereGeometry(1.1, 7, 6);
+    for (let i = 0; i < 16; i++) {
+      const puffMat = new THREE.MeshBasicMaterial({
+        color: 0xe2e8f0,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(puffGeo, puffMat);
+      mesh.visible = false;
+      this.fxGroup.add(mesh);
+      this.smokePuffs.push({ active: false, age: 0, maxAge: 0.55, vx: 0, vy: 2.8, vz: 0, mesh });
+    }
+
+    // Expanding golden horn ring wave around player/vehicle
+    const hornGeo = new THREE.RingGeometry(2.6, 3.6, 28);
+    hornGeo.rotateX(-Math.PI / 2);
+    const hornMat = new THREE.MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.hornRing = new THREE.Mesh(hornGeo, hornMat);
+    this.hornRing.visible = false;
+    this.fxGroup.add(this.hornRing);
+
+    // Tall glowing GPS waypoint beam visible across Chennai streets
+    this.waypointBeacon = new THREE.Group();
+    const beamGeo = new THREE.CylinderGeometry(3.2, 6.2, 220, 12, 1, true);
+    beamGeo.translate(0, 110, 0);
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.3,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const ringGeo = new THREE.RingGeometry(8, 12, 24);
+    ringGeo.rotateX(-Math.PI / 2);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0xffd166,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    this.waypointBeacon.add(new THREE.Mesh(beamGeo, beamMat), new THREE.Mesh(ringGeo, ringMat));
+    this.waypointBeacon.visible = false;
+    this.group.add(this.waypointBeacon);
+
+    scene.add(this.group);
+  }
+
+  public attachWorld(macro: ChennaiMacroLayerController, registry: ModelRegistry): void {
+    this.macro = macro;
+    this.registry = registry;
+    if (!this.initializedSpawn) {
+      this.initializedSpawn = true;
+      this.teleportTo(this.x, this.z, true);
+    } else {
+      this.upgradeVehicleGlbs();
+    }
+  }
+
+  public onAssetLoaded(assetId: string): void {
+    if (!assetId.startsWith('veh_')) return;
+    this.upgradeVehicleGlbs(assetId);
+  }
+
+  private upgradeVehicleGlbs(filterAssetId?: string): void {
+    if (!this.registry) return;
+    for (const v of this.vehicles) {
+      if (v.glbMounted) continue;
+      if (filterAssetId && filterAssetId !== v.spec.assetId) continue;
+      const glb = instantiateGroundedGlb(
+        this.registry,
+        v.spec.assetId,
+        v.spec.targetHeightWu,
+        v.spec.maxFootprintWu
+      );
+      if (!glb) continue;
+      v.fallbackGroup.visible = false;
+      v.group.add(glb);
+      v.glbMounted = true;
+    }
+  }
+
+  public setWaypoint(pt: { x: number; z: number } | null): void {
+    this.waypoint = pt;
+    this.waypointBeacon.visible = Boolean(pt);
+    if (pt) {
+      const s = this.macro?.getSurfaceInfo(pt.x, pt.z);
+      this.waypointBeacon.position.set(pt.x, s ? s.y : 2, pt.z);
+    }
+  }
+
+  public spawnVehiclesAround(centerX: number, centerZ: number, forceReset = false): void {
+    if (!this.macro) return;
+    if (
+      !forceReset &&
+      Number.isFinite(this.lastSpawnCenterX) &&
+      Math.hypot(centerX - this.lastSpawnCenterX, centerZ - this.lastSpawnCenterZ) < 620
+    ) {
+      return;
+    }
+    this.lastSpawnCenterX = centerX;
+    this.lastSpawnCenterZ = centerZ;
+
+    // Keep player's current vehicle if seated; recycle distant unseated cars
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i];
+      if (v.id === this.activeVehicleId) continue;
+      if (forceReset || Math.hypot(v.x - centerX, v.z - centerZ) > 950) {
+        this.vehiclesGroup.remove(v.group);
+        this.vehicles.splice(i, 1);
+      }
+    }
+
+    const desired = 18;
+    const needed = desired - this.vehicles.length;
+    if (needed <= 0) return;
+
+    const slots = this.macro.getRoadSpawnSlots(centerX, centerZ, needed, 520);
+    // Guarantee at least 3 immediate hero vehicles right beside the player spawn road
+    if (slots.length < 3) {
+      const near = this.macro.findNearestRoadPoint(centerX, centerZ);
+      const fx = Math.sin(near.yaw);
+      const fz = Math.cos(near.yaw);
+      const rx = -fz;
+      const rz = fx;
+      for (let k = 0; k < 3; k++) {
+        slots.unshift({
+          x: near.x + fx * (18 + k * 24) + rx * (k % 2 === 0 ? 5.5 : -5.5),
+          z: near.z + fz * (18 + k * 24) + rz * (k % 2 === 0 ? 5.5 : -5.5),
+          y: near.y,
+          yaw: near.yaw,
+          roadName: near.roadName,
+          roadClass: near.roadClass,
+        });
+      }
+    }
+
+    for (let i = 0; i < slots.length && this.vehicles.length < desired; i++) {
+      const s = slots[i];
+      if (this.vehicles.some((v) => Math.hypot(v.x - s.x, v.z - s.z) < 20)) continue;
+      const spec = CHENNAI_DRIVABLE_CATALOG[(this.nextVehId + i) % CHENNAI_DRIVABLE_CATALOG.length];
+      const grp = new THREE.Group();
+      const built = buildFallbackVehicleMesh(spec);
+      grp.add(built.group);
+      grp.position.set(s.x, s.y, s.z);
+      grp.rotation.y = s.yaw;
+      this.vehiclesGroup.add(grp);
+
+      const inst: DrivableVehicleInstance = {
+        id: this.nextVehId++,
+        spec,
+        x: s.x,
+        y: s.y,
+        z: s.z,
+        yaw: s.yaw,
+        speed: 0,
+        hp: 100,
+        group: grp,
+        fallbackGroup: built.group,
+        glbMounted: false,
+        wheels: built.wheels,
+        taillightMat: built.taillightMat,
+      };
+      this.vehicles.push(inst);
+    }
+    this.upgradeVehicleGlbs();
+    this.spawnPedestriansAround(centerX, centerZ, forceReset);
+  }
+
+  private spawnPedestriansAround(centerX: number, centerZ: number, forceReset: boolean): void {
+    if (!this.macro) return;
+    const slots = this.macro.getRoadSpawnSlots(centerX, centerZ, this.pedestrians.length, 260);
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const ped = this.pedestrians[i];
+      const far = Math.hypot(ped.x - centerX, ped.z - centerZ) > 320;
+      if (!forceReset && ped.group.visible && !far) continue;
+      const slot = slots[i % Math.max(1, slots.length)];
+      if (!slot) {
+        ped.group.visible = false;
+        continue;
+      }
+      const rx = Math.cos(slot.yaw);
+      const rz = -Math.sin(slot.yaw);
+      const side = i % 2 === 0 ? 1 : -1;
+      ped.x = slot.x + rx * side * 12;
+      ped.z = slot.z + rz * side * 12;
+      ped.y = slot.y + 0.1;
+      ped.yaw = slot.yaw + (i % 3 === 0 ? Math.PI : 0);
+      ped.speed = 4.2 + (i % 5) * 0.9;
+      ped.phase = i * 1.1;
+      ped.walkTimer = 4 + (i % 6) * 2;
+      ped.group.visible = true;
+    }
+  }
+
+  public teleportTo(targetX: number, targetZ: number, spawnFreshCars = true): void {
+    if (this.macro) {
+      const road = this.macro.findNearestRoadPoint(targetX, targetZ);
+      this.x = road.x;
+      this.z = road.z;
+      this.y = road.y;
+      this.yaw = road.yaw;
+      this.streetName = road.roadName || 'Chennai Road';
+      // Ensure a starter hero car is parked right ahead on the exact road
+      if (spawnFreshCars) {
+        this.spawnVehiclesAround(road.x, road.z, true);
+        if (this.activeVehicleId !== null) {
+          const active = this.vehicles.find((v) => v.id === this.activeVehicleId);
+          if (active) {
+            active.x = road.x;
+            active.z = road.z;
+            active.y = road.y;
+            active.yaw = road.yaw;
+            active.speed = 0;
+          }
+        }
+      }
+    } else {
+      this.x = targetX;
+      this.z = targetZ;
+    }
+    this.speed = 0;
+    this.areaLabel = getNearestRealChennaiArea(this.x, this.z);
+    this.syncMeshes();
+  }
+
+  public toggleEnterExitVehicle(): { entered: boolean; name: string } | null {
+    if (this.activeVehicleId !== null) {
+      const v = this.vehicles.find((item) => item.id === this.activeVehicleId);
+      if (v) {
+        v.speed = 0;
+        const rx = Math.cos(v.yaw);
+        const rz = -Math.sin(v.yaw);
+        this.x = v.x + rx * 5.2;
+        this.z = v.z + rz * 5.2;
+        this.y = v.y;
+        this.yaw = v.yaw;
+        this.activeVehicleId = null;
+        this.speed = 0;
+        return { entered: false, name: v.spec.displayName };
+      }
+      this.activeVehicleId = null;
+      return null;
+    }
+
+    let best: DrivableVehicleInstance | null = null;
+    let bestDist = 18;
+    for (const v of this.vehicles) {
+      const d = Math.hypot(v.x - this.x, v.z - this.z);
+      if (d < bestDist) {
+        bestDist = d;
+        best = v;
+      }
+    }
+    if (!best) return null;
+    this.activeVehicleId = best.id;
+    this.x = best.x;
+    this.z = best.z;
+    this.y = best.y;
+    this.yaw = best.yaw;
+    this.speed = best.speed;
+    return { entered: true, name: best.spec.displayName };
+  }
+
+  public honk(): void {
+    this.hornPulse = 0.65;
+  }
+
+  public step(dtRaw: number, input: PlayableChennaiInput, camYaw: number): void {
+    const dt = Math.min(0.05, Math.max(0.001, dtRaw));
+    if (this.hornPulse > 0) this.hornPulse = Math.max(0, this.hornPulse - dt);
+
+    const activeVeh =
+      this.activeVehicleId !== null
+        ? this.vehicles.find((v) => v.id === this.activeVehicleId) ?? null
+        : null;
+
+    if (!this.overview) {
+      if (activeVeh) {
+        const throttle =
+          (input.forward ? 1 : 0) -
+          (input.backward ? 1 : 0) +
+          (typeof input.stickY === 'number' ? -input.stickY : 0);
+        const steer =
+          (input.left ? 1 : 0) -
+          (input.right ? 1 : 0) +
+          (typeof input.stickX === 'number' ? -input.stickX : 0);
+
+        const next = stepVehicleSpeedAndYaw({
+          speed: activeVeh.speed,
+          yaw: activeVeh.yaw,
+          throttle: Math.max(-1, Math.min(1, throttle)),
+          steer: Math.max(-1, Math.min(1, steer)),
+          boost: input.sprint,
+          handbrake: input.handbrake,
+          maxSpeed: activeVeh.spec.maxSpeedWu,
+          accel: activeVeh.spec.accelWu,
+          turnRate: activeVeh.spec.turnRate,
+          dt,
+        });
+        activeVeh.speed = next.speed;
+        activeVeh.yaw = next.yaw;
+
+        const nx = activeVeh.x + Math.sin(activeVeh.yaw) * activeVeh.speed * dt;
+        const nz = activeVeh.z + Math.cos(activeVeh.yaw) * activeVeh.speed * dt;
+
+        // Building & live ambient traffic collision response
+        if (this.macro) {
+          const rad = activeVeh.spec.kind === 'bike' ? 2.4 : 4.2;
+          const bHit = this.macro.resolveBuildingCollision(nx, nz, rad);
+          const tHit = this.macro.resolveTrafficCollision(bHit.x, bHit.z, rad);
+          activeVeh.x = tHit.x;
+          activeVeh.z = tHit.z;
+          if ((bHit.collided || tHit.collided) && Math.abs(activeVeh.speed) > 18) {
+            activeVeh.speed *= 0.42;
+            activeVeh.hp = Math.max(15, activeVeh.hp - (bHit.collided ? 3 : 1));
+          }
+          const surf = this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z);
+          activeVeh.y = surf.y;
+          if (surf.roadName) this.streetName = surf.roadName;
+        } else {
+          activeVeh.x = nx;
+          activeVeh.z = nz;
+        }
+
+        // Spin wheels & brighten brake lights during reverse/handbrake
+        this.wheelSpinAngle += (activeVeh.speed * dt) / 0.85;
+        for (let wi = 0; wi < activeVeh.wheels.length; wi++) {
+          activeVeh.wheels[wi].rotation.x = this.wheelSpinAngle;
+        }
+        if (activeVeh.taillightMat) {
+          activeVeh.taillightMat.emissiveIntensity =
+            input.handbrake || input.backward ? 2.2 : 0.72;
+        }
+
+        // Emit drift smoke puffs when handbraking at speed
+        if (input.handbrake && Math.abs(activeVeh.speed) > 22) {
+          this.smokeTimer -= dt;
+          if (this.smokeTimer <= 0) {
+            this.smokeTimer = 0.06;
+            const puff = this.smokePuffs.find((p) => !p.active);
+            if (puff) {
+              puff.active = true;
+              puff.age = 0;
+              puff.maxAge = 0.55;
+              puff.vx = (Math.random() - 0.5) * 4;
+              puff.vy = 2.6 + Math.random() * 1.5;
+              puff.vz = (Math.random() - 0.5) * 4;
+              puff.mesh.position.set(
+                activeVeh.x - Math.sin(activeVeh.yaw) * 4.2,
+                activeVeh.y + 0.65,
+                activeVeh.z - Math.cos(activeVeh.yaw) * 4.2
+              );
+              puff.mesh.scale.setScalar(0.7);
+              puff.mesh.visible = true;
+            }
+          }
+        }
+
+        // Gentle boundary clamp so player stays inside Chennai coast & limits
+        activeVeh.x = Math.max(-16_500, Math.min(11_500, activeVeh.x));
+        activeVeh.z = Math.max(-26_000, Math.min(24_000, activeVeh.z));
+
+        this.x = activeVeh.x;
+        this.y = activeVeh.y;
+        this.z = activeVeh.z;
+        this.yaw = activeVeh.yaw;
+        this.speed = activeVeh.speed;
+      } else {
+        // Exact camera-relative on-foot movement matching ThreeRenderer chase eye vector:
+        // Camera looks along (+sin(camYaw), +cos(camYaw)); right = forward x up = (-cos(camYaw), +sin(camYaw))
+        const moveFwd =
+          (input.forward ? 1 : 0) -
+          (input.backward ? 1 : 0) +
+          (typeof input.stickY === 'number' ? -input.stickY : 0);
+        const moveRight =
+          (input.right ? 1 : 0) -
+          (input.left ? 1 : 0) +
+          (typeof input.stickX === 'number' ? input.stickX : 0);
+
+        const mag = Math.hypot(moveFwd, moveRight);
+        if (mag > 0.05) {
+          const nf = moveFwd / Math.max(1, mag);
+          const nr = moveRight / Math.max(1, mag);
+          const fx = Math.sin(camYaw);
+          const fz = Math.cos(camYaw);
+          const rx = -Math.cos(camYaw);
+          const rz = Math.sin(camYaw);
+          const dirX = fx * nf + rx * nr;
+          const dirZ = fz * nf + rz * nr;
+          const moveSpeed = input.sprint ? 26 : 15;
+          const nx = this.x + dirX * moveSpeed * dt;
+          const nz = this.z + dirZ * moveSpeed * dt;
+          if (this.macro) {
+            const bHit = this.macro.resolveBuildingCollision(nx, nz, 1.8);
+            const tHit = this.macro.resolveTrafficCollision(bHit.x, bHit.z, 1.8);
+            this.x = tHit.x;
+            this.z = tHit.z;
+            const surf = this.macro.getSurfaceInfo(this.x, this.z);
+            this.y = surf.y;
+            if (surf.roadName) this.streetName = surf.roadName;
+          } else {
+            this.x = nx;
+            this.z = nz;
+          }
+          this.x = Math.max(-16_500, Math.min(11_500, this.x));
+          this.z = Math.max(-26_000, Math.min(24_000, this.z));
+
+          const targetYaw = Math.atan2(dirX, dirZ);
+          let diff = targetYaw - this.yaw;
+          while (diff > Math.PI) diff -= Math.PI * 2;
+          while (diff < -Math.PI) diff += Math.PI * 2;
+          this.yaw += diff * Math.min(1, dt * 12);
+          this.speed = moveSpeed;
+          this.walkPhase += dt * (input.sprint ? 12 : 8.5);
+        } else {
+          this.speed = 0;
+        }
+      }
+      this.areaLabel = getNearestRealChennaiArea(this.x, this.z);
+      if (this.macro) {
+        this.spawnVehiclesAround(this.x, this.z, false);
+      }
+    }
+
+    // Step walking Chennai pedestrians smoothly
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (!p.group.visible) continue;
+      p.walkTimer -= dt;
+      if (p.walkTimer <= 0) {
+        p.walkTimer = 4 + (i % 5) * 1.6;
+        p.yaw += Math.PI;
+      }
+      p.x += Math.sin(p.yaw) * p.speed * dt;
+      p.z += Math.cos(p.yaw) * p.speed * dt;
+      p.phase += dt * 7.2;
+      p.group.position.set(p.x, p.y, p.z);
+      p.group.rotation.y = p.yaw;
+      const ps = Math.sin(p.phase) * 0.58;
+      p.legL.rotation.x = ps;
+      p.legR.rotation.x = -ps;
+      p.armL.rotation.x = -ps * 0.7;
+      p.armR.rotation.x = ps * 0.7;
+    }
+
+    // Step drift smoke puffs
+    for (let i = 0; i < this.smokePuffs.length; i++) {
+      const pf = this.smokePuffs[i];
+      if (!pf.active) continue;
+      pf.age += dt;
+      if (pf.age >= pf.maxAge) {
+        pf.active = false;
+        pf.mesh.visible = false;
+        continue;
+      }
+      const u = pf.age / pf.maxAge;
+      pf.mesh.position.x += pf.vx * dt;
+      pf.mesh.position.y += pf.vy * dt;
+      pf.mesh.position.z += pf.vz * dt;
+      pf.mesh.scale.setScalar(0.7 + u * 2.4);
+      (pf.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - u) * 0.42;
+    }
+
+    // Step expanding golden horn wave ring
+    if (this.hornPulse > 0) {
+      const p = 1 - this.hornPulse / 0.65;
+      this.hornRing.visible = true;
+      this.hornRing.position.set(this.x, this.y + 0.5, this.z);
+      this.hornRing.scale.setScalar(1 + p * 6.5);
+      (this.hornRing.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.75;
+    } else {
+      this.hornRing.visible = false;
+    }
+
+    this.syncMeshes();
+  }
+
+  private syncMeshes(): void {
+    const foX = this.macro ? this.macro.floatingOrigin.offsetX : 0;
+    const foZ = this.macro ? this.macro.floatingOrigin.offsetZ : 0;
+
+    this.group.position.set(-foX, 0, -foZ);
+
+    // Sync Kai avatar visibility & walk animation
+    const onFoot = this.activeVehicleId === null;
+    this.playerBuilt.group.visible = onFoot && !this.overview;
+    this.playerBuilt.group.position.set(this.x, this.y, this.z);
+    this.playerBuilt.group.rotation.y = this.yaw;
+    const swing = this.speed > 1 ? Math.sin(this.walkPhase) * 0.65 : 0;
+    this.playerBuilt.legL.rotation.x = swing;
+    this.playerBuilt.legR.rotation.x = -swing;
+    this.playerBuilt.armL.rotation.x = -swing * 0.7;
+    this.playerBuilt.armR.rotation.x = swing * 0.7;
+
+    for (const v of this.vehicles) {
+      v.group.visible = true;
+      v.group.position.set(v.x, v.y, v.z);
+      v.group.rotation.y = v.yaw;
+    }
+
+    if (this.waypoint && this.waypointBeacon.visible) {
+      this.waypointBeacon.rotation.y += 0.015;
+    }
+  }
+
+  public getHudState(): PlayableChennaiHudState {
+    let nearbyPrompt: string | null = null;
+    const activeVeh =
+      this.activeVehicleId !== null
+        ? this.vehicles.find((v) => v.id === this.activeVehicleId) ?? null
+        : null;
+
+    if (!activeVeh && !this.overview) {
+      let best: DrivableVehicleInstance | null = null;
+      let bestDist = 18;
+      for (const v of this.vehicles) {
+        const d = Math.hypot(v.x - this.x, v.z - this.z);
+        if (d < bestDist) {
+          bestDist = d;
+          best = v;
+        }
+      }
+      if (best) {
+        nearbyPrompt = `Press F to drive ${best.spec.displayName}`;
+      }
+    }
+
+    return {
+      x: this.x,
+      z: this.z,
+      y: this.y,
+      yaw: this.yaw,
+      speedKmh: Math.round(Math.abs(this.speed) * (activeVeh ? 1.45 : 0.9)),
+      inVehicle: Boolean(activeVeh),
+      vehicleName: activeVeh ? activeVeh.spec.displayName : '',
+      vehicleHpPct: activeVeh ? Math.round(activeVeh.hp) : 100,
+      nearbyPrompt,
+      areaLabel: this.areaLabel,
+      streetName: this.streetName,
+      vehicleCount: this.vehicles.length,
+      overview: this.overview,
+      hornPulse: this.hornPulse,
+    };
+  }
+
+  public dispose(): void {
+    this.group.parent?.remove(this.group);
+    this.group.traverse((obj) => {
+      const m = obj as THREE.Mesh;
+      if (m.isMesh) {
+        m.geometry?.dispose();
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) mat?.dispose();
+      }
+    });
+  }
+}

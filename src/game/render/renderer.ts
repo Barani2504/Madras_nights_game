@@ -1,5 +1,9 @@
 import { RenderWorldState } from '../simTypes';
 import type { RenderDebugStats } from './qualityPresets';
+import type {
+  PlayableChennaiHudState,
+  PlayableChennaiInput,
+} from '../world/chennaiPlayableController';
 
 export interface ViewportSize {
   width: number;
@@ -44,4 +48,20 @@ export interface Renderer {
   panChennaiMacro?(dx: number, dz: number): void;
   /** Scales the Real Chennai macro camera orbit distance by a multiplier. */
   zoomChennaiMacro?(factor: number): void;
+  /** Steps on-foot / drivable vehicle gameplay inside the Real Greater Chennai 3D city. */
+  stepPlayableChennai?(dt: number, input: PlayableChennaiInput): void;
+  /** Toggles between third-person street chase camera and aerial Greater Chennai overview. */
+  setChennaiOverview?(enabled: boolean): void;
+  /** Returns true when the Real Chennai aerial overview camera is active. */
+  getChennaiOverview?(): boolean;
+  /** Enters the nearest drivable vehicle or exits the current vehicle in Real Chennai. */
+  toggleChennaiVehicle?(): { entered: boolean; name: string } | null;
+  /** Sounds horn visual pulse in Real Chennai mode. */
+  honkChennaiVehicle?(): void;
+  /** Teleports Kai and spawns nearby road vehicles near a Real Chennai coordinate. */
+  teleportPlayableChennai?(x: number, z: number, overview?: boolean): void;
+  /** Sets or clears the golden 3D sky waypoint beacon in Real Chennai mode. */
+  setPlayableChennaiWaypoint?(pt: { x: number; z: number } | null): void;
+  /** Returns live HUD snapshot data for the playable Real Chennai controller. */
+  getPlayableChennaiHud?(): PlayableChennaiHudState | null;
 }

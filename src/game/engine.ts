@@ -72,6 +72,11 @@ import {
   type WardPopulationData,
 } from './world/chennaiGeoLoader';
 import { loadOsmRailNetwork, type OsmRailNetworkData } from './world/madrasRailNetwork';
+import { coreToMacroWorld, macroToCoreWorld } from './render/chennaiMap2D';
+import type {
+  PlayableChennaiHudState,
+  PlayableChennaiInput,
+} from './world/chennaiPlayableController';
 import { CHENNAI_ORIGIN_METERS } from './world/worldCoords';
 import { VehiclePhysicsSystem } from './systems/vehiclePhysics';
 import {
@@ -247,6 +252,7 @@ export class MarinaEngine {
 
   private radioIndex = 0;
   private radioPopupTimer = 0;
+  private hudEmitTimer = 0;
   private toastText: string | null = null;
   private toastTimer = 0;
   private subtitleSpeaker: string | null = null;
@@ -369,6 +375,11 @@ export class MarinaEngine {
         onToggleMap: () => this.callbacks.onToggleMap(),
         onCycleRadio: () => this.cycleRadio(),
         onHorn: () => {
+          if (this.renderer.getChennaiMacroMode?.() && !this.renderer.getChennaiOverview?.()) {
+            this.renderer.honkChennaiVehicle?.();
+            this.audio.playHorn();
+            return;
+          }
           if (this.player.trainMode === 'driver') {
             this.audio.playTrainHorn({ x: this.player.x, y: this.player.y });
             this.spawnBurst(this.player.x, this.player.y, '#ffd166', 6, 85);
@@ -502,6 +513,12 @@ export class MarinaEngine {
 
   public setCustomWaypoint(pt: { x: number; y: number } | null): void {
     this.customWaypoint = pt;
+    if (pt) {
+      const m = coreToMacroWorld(pt.x, pt.y);
+      this.renderer.setPlayableChennaiWaypoint?.({ x: m.x, z: m.z });
+    } else {
+      this.renderer.setPlayableChennaiWaypoint?.(null);
+    }
     this.emitHud();
   }
 
@@ -1294,6 +1311,47 @@ export class MarinaEngine {
     this.renderer.zoomChennaiMacro?.(factor);
   }
 
+  public stepPlayableChennai(dt: number, input: PlayableChennaiInput): void {
+    this.renderer.stepPlayableChennai?.(dt, input);
+  }
+
+  public setChennaiOverview(enabled: boolean): void {
+    this.renderer.setChennaiOverview?.(enabled);
+    this.emitHud();
+  }
+
+  public getChennaiOverview(): boolean {
+    return this.renderer.getChennaiOverview?.() ?? false;
+  }
+
+  public toggleChennaiVehicle(): { entered: boolean; name: string } | null {
+    const res = this.renderer.toggleChennaiVehicle?.() ?? null;
+    if (res) {
+      this.showToast(res.entered ? `Driving ${res.name}` : `Exited ${res.name}`);
+      this.emitHud();
+    }
+    return res;
+  }
+
+  public honkChennaiVehicle(): void {
+    this.renderer.honkChennaiVehicle?.();
+    this.audio.playHorn();
+  }
+
+  public teleportPlayableChennai(x: number, z: number, overview = false): void {
+    this.renderer.teleportPlayableChennai?.(x, z, overview);
+    this.emitHud();
+  }
+
+  public setPlayableChennaiWaypoint(pt: { x: number; z: number } | null): void {
+    this.renderer.setPlayableChennaiWaypoint?.(pt);
+    this.emitHud();
+  }
+
+  public getPlayableChennaiHud(): PlayableChennaiHudState | null {
+    return this.renderer.getPlayableChennaiHud?.() ?? null;
+  }
+
   /**
    * Executes one deterministic fixed-timestep playing tick (used by headless CPU benchmarks & tests).
    */
@@ -1453,6 +1511,27 @@ export class MarinaEngine {
       this.gasStationToastCooldown = Math.max(0, this.gasStationToastCooldown - rawDt);
     }
     const searchZone = this.wanted.getSearchZone();
+
+    if (this.renderer.getChennaiMacroMode?.()) {
+      const move = this.input.getMoveVector();
+      const input: PlayableChennaiInput = {
+        forward: this.input.isActionHeld('moveUp'),
+        backward: this.input.isActionHeld('moveDown'),
+        left: this.input.isActionHeld('moveLeft'),
+        right: this.input.isActionHeld('moveRight'),
+        sprint: this.input.isActionHeld('sprint'),
+        handbrake: this.input.isActionHeld('handbrake'),
+        stickX: Math.abs(move.x) > 0.05 ? move.x : undefined,
+        stickY: Math.abs(move.y) > 0.05 ? move.y : undefined,
+      };
+      this.renderer.stepPlayableChennai?.(dt, input);
+      this.hudEmitTimer = (this.hudEmitTimer ?? 0) + rawDt;
+      if (this.hudEmitTimer >= 0.065) {
+        this.hudEmitTimer = 0;
+        this.emitHud();
+      }
+      return;
+    }
 
     this.updatePlayer(dt, combatHooks);
     this.vehiclePhysics.update(
@@ -1989,6 +2068,10 @@ export class MarinaEngine {
   }
 
   private handleInteractOrVehicle(): void {
+    if (this.renderer.getChennaiMacroMode?.() && !this.renderer.getChennaiOverview?.()) {
+      this.toggleChennaiVehicle();
+      return;
+    }
     // Stage 5: Inside a 3D Interior Cell — interact with Shopkeeper Counter or Exit Door
     if (this.activeInterior) {
       if (isNearInteriorExit(this.activeInterior, this.player.x, this.player.y)) {
@@ -2919,6 +3002,121 @@ export class MarinaEngine {
             this.hidingSpots
           )
         : null;
+    const playable = this.renderer.getChennaiMacroMode?.()
+      ? (this.renderer.getPlayableChennaiHud?.() ?? null)
+      : null;
+    if (playable) {
+      const corePos = macroToCoreWorld(playable.x, playable.z);
+      const speedKmh = playable.speedKmh;
+      const inVeh = playable.inVehicle;
+      const maxKmh = 140;
+      const ratio = inVeh ? Math.min(1, speedKmh / maxKmh) : 0;
+      const gear = !inVeh
+        ? 'N'
+        : speedKmh < 1
+          ? 'N'
+          : ratio < 0.2
+            ? '1'
+            : ratio < 0.4
+              ? '2'
+              : ratio < 0.6
+                ? '3'
+                : ratio < 0.8
+                  ? '4'
+                  : '5';
+      const streetLabel = playable.streetName
+        ? `${playable.areaLabel} · ${playable.streetName}`
+        : playable.areaLabel;
+      const heading2d = Math.PI / 2 - playable.yaw;
+      vehicleSpeedKmh = speedKmh;
+      vehicleRpmPct = inVeh ? Math.min(0.98, 0.14 + ((ratio * 5) % 1) * 0.72) : 0.12;
+      vehicleGear = gear;
+      vehicleRedline = inVeh && vehicleRpmPct > 0.88;
+      vehicleHandbrake = inVeh && this.input.isActionHeld('handbrake');
+      vehicleDrifting = vehicleHandbrake && speedKmh > 25;
+      vehicleBraking = inVeh && this.input.isActionHeld('moveDown') && speedKmh > 5;
+      nearbyPrompt = playable.nearbyPrompt;
+
+      this.callbacks.onHudUpdate({
+        health: Math.round(this.player.hp),
+        maxHealth: this.player.maxHp,
+        armour: Math.round(this.player.armour),
+        maxArmour: this.player.maxArmour,
+        cash: this.save.cash,
+        wantedLevel: this.wanted.level,
+        wantedCooldownPct: this.wanted.getCooldownPct(),
+        wantedPhase: this.wanted.phase,
+        arrestProgress: this.wanted.arrestProgress,
+        vehicleHiddenFromPolice: false,
+        playerHidden: false,
+        activeHideoutName: null,
+        hideoutCompromised: false,
+        hideoutVehicleTooLarge: false,
+        nearestHideout: null,
+        policeSearchZone: null,
+        weapon: this.player.weapon,
+        unlockedWeapons: this.save.unlockedWeapons,
+        district: distId,
+        districtLabel: streetLabel,
+        inVehicle: inVeh,
+        vehicleName: inVeh ? playable.vehicleName : '',
+        vehicleSpeedKmh,
+        vehicleHpPct: playable.vehicleHpPct,
+        vehicleRpmPct,
+        vehicleGear,
+        vehicleRedline,
+        vehicleSteer: 0,
+        vehicleBraking,
+        vehicleHandbrake,
+        vehicleDrifting,
+        vehicleIsBoat: false,
+        nearbyPrompt,
+        activeMissionTitle: null,
+        activeMissionAct: 0,
+        objectiveText: null,
+        objectiveProgress: null,
+        timerSeconds: null,
+        radioStation: RADIO_STATIONS[this.radioIndex],
+        radioPopupTimer: this.radioPopupTimer,
+        playerX: corePos.x,
+        playerY: corePos.y,
+        playerAngle: heading2d,
+        waypointX: this.customWaypoint?.x ?? null,
+        waypointY: this.customWaypoint?.y ?? null,
+        customWaypoint: this.customWaypoint,
+        minimapBlips: [],
+        reelsCount: this.save.collectedReels.length,
+        totalReels: FILM_REELS.length,
+        jumpsCount: this.save.completedJumps.length,
+        totalJumps: STUNT_RAMPS.length,
+        toastText: this.toastText,
+        bossHpPct: null,
+        bossName: null,
+        bossPhase: null,
+        stealthAlertPct: null,
+        vipHpPct: null,
+        vipName: null,
+        dodgeCooldownPct: 0,
+        goldHint: null,
+        completionPct: completion.totalPct,
+        clockLabel: this.envState.clockLabel,
+        weatherLabel: this.envState.weatherLabel,
+        rendererKind: this.renderer.kind,
+        isSoftwareGl: Boolean(this.renderer.isSoftwareGl),
+        cameraMode: 'third_person',
+        cameraPreset: this.settings.cameraPreset ?? 'chase_close',
+        cameraYaw: heading2d,
+        subtitleText: this.subtitleText,
+        subtitleSpeaker: this.subtitleSpeaker,
+        musicIntensity: this.audio.getMusicIntensity(),
+        gamepadConnected: this.input.gamepadConnected,
+        autosavePulse: this.autosavePulse,
+        trainStatus: null,
+        trainsMini: [],
+      });
+      return;
+    }
+
     this.callbacks.onHudUpdate({
       health: Math.round(this.player.hp),
       maxHealth: this.player.maxHp,

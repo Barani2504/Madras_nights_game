@@ -86,6 +86,11 @@ import {
   loadChennaiMacroLayer,
 } from './chennaiGeoRenderer';
 import {
+  ChennaiPlayableController,
+  type PlayableChennaiHudState,
+  type PlayableChennaiInput,
+} from '../world/chennaiPlayableController';
+import {
   ALL_CUSTOM_BUILDING_ASSET_IDS,
   resolveBuildingCustomAssignment,
 } from '../world/madrasCustomWorld';
@@ -337,11 +342,13 @@ export class ThreeRenderer implements Renderer {
   private madrasCity: MadrasCityAdditions | null = null;
   private customWorld: CustomWorldController | null = null;
   private chennaiMacro: ChennaiMacroLayerController | null = null;
+  private chennaiPlayable: ChennaiPlayableController | null = null;
   private chennaiMacroLoadPromise: Promise<boolean> | null = null;
   private chennaiMacroMode = true;
-  private chennaiMacroTargetX = 0;
-  private chennaiMacroTargetZ = 0;
-  private chennaiMacroDistance = 2600;
+  private chennaiMacroTargetX = 7_090;
+  private chennaiMacroTargetZ = 1_820;
+  private chennaiMacroDistance = 28;
+  private lastPlayableStepAt = 0;
   private lastSceneDrawCalls = 0;
   private lastSceneTriangles = 0;
   private readonly coreStaticChildren: THREE.Object3D[] = [];
@@ -737,6 +744,7 @@ export class ThreeRenderer implements Renderer {
     this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, 0.5);
 
     // Load real Greater Chennai Corporation geodata (public/geo/*.bin) as the primary 3D city world
+    this.chennaiPlayable = new ChennaiPlayableController(this.scene);
     this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();
     this.setChennaiMacroMode(true);
 
@@ -1403,6 +1411,7 @@ export class ThreeRenderer implements Renderer {
     }
     this.customWorld?.onAssetLoaded(assetId);
     this.chennaiMacro?.onAssetLoaded(assetId);
+    this.chennaiPlayable?.onAssetLoaded(assetId);
     if (ALL_CUSTOM_BUILDING_ASSET_IDS.includes(assetId)) {
       this.upgradeCoreBuildingsForAsset(assetId);
       this.chunkStreamer.refreshChunksForCustomBuildingAsset(assetId);
@@ -2633,7 +2642,15 @@ export class ThreeRenderer implements Renderer {
     this.updateAtmosphereAndLights(state, t, dt);
     this.textureBudget.advanceFrame();
     if (this.chennaiMacroMode) {
-      this.chennaiMacro?.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
+      const fx =
+        this.chennaiPlayable && !this.chennaiPlayable.overview && state.mode === 'PLAYING'
+          ? this.chennaiPlayable.x
+          : this.chennaiMacroTargetX;
+      const fz =
+        this.chennaiPlayable && !this.chennaiPlayable.overview && state.mode === 'PLAYING'
+          ? this.chennaiPlayable.z
+          : this.chennaiMacroTargetZ;
+      this.chennaiMacro?.updateFocus(fx, fz);
       this.chennaiMacro?.updateAnimation(state.worldTime, env.nightLightStrength);
     } else {
       this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, env.nightLightStrength);
@@ -3911,13 +3928,47 @@ export class ThreeRenderer implements Renderer {
     if (this.chennaiMacroMode && !state.benchmarkPose) {
       const foX = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
       const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
-      const centerX = this.chennaiMacroTargetX;
-      const centerZ = this.chennaiMacroTargetZ;
-      const angle = state.worldTime * 0.02 + this.userOrbitOffset;
-      const radius = this.chennaiMacroDistance;
-      const pitchRatio = Math.max(0.14, Math.min(1.15, 0.44 + this.userPitchOffset * 0.45));
+      const playable = this.chennaiPlayable;
+
+      if (playable && !playable.overview && state.mode === 'PLAYING') {
+        // Smooth third-person GTA-style chase camera directly behind Kai or driven car
+        const inCar = playable.activeVehicleId !== null;
+        const speedNorm = Math.min(1, Math.abs(playable.speed) / 95);
+        const chaseDist = inCar
+          ? Math.max(18, Math.min(54, this.chennaiMacroDistance + speedNorm * 10))
+          : Math.max(14, Math.min(34, this.chennaiMacroDistance * 0.72));
+        const chaseH = inCar ? 9.5 + speedNorm * 2.5 : 8.2;
+        const lookYaw = playable.yaw + this.userOrbitOffset;
+        const desiredEyeX = playable.x - foX - Math.sin(lookYaw) * chaseDist;
+        const desiredEyeZ = playable.z - foZ - Math.cos(lookYaw) * chaseDist;
+        const desiredEyeY = playable.y + chaseH + Math.max(-2, this.userPitchOffset * 12);
+        const desiredTgtX = playable.x - foX + Math.sin(playable.yaw) * (inCar ? 8 : 3.5);
+        const desiredTgtZ = playable.z - foZ + Math.cos(playable.yaw) * (inCar ? 8 : 3.5);
+        const desiredTgtY = playable.y + (inCar ? 3.2 : 4.2);
+
+        updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
+        this.camera.up.set(0, 1, 0);
+        _v1.set(desiredEyeX, desiredEyeY, desiredEyeZ);
+        _v2.set(desiredTgtX, desiredTgtY, desiredTgtZ);
+        const smoothK = this.cameraInitialized ? 1 - Math.exp(-8.5 * dt) : 1;
+        this.camera.position.lerp(_v1, smoothK);
+        this.currentTarget.lerp(_v2, smoothK);
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, inCar ? 58 + speedNorm * 10 : 54, 6, dt);
+        this.camera.updateProjectionMatrix();
+        this.camera.lookAt(this.currentTarget);
+        this.cameraInitialized = true;
+        this.prevMode = state.mode;
+        return;
+      }
+
+      // Scenic City Overview / Title Flyover over Real Greater Chennai
+      const centerX = playable && !playable.overview ? playable.x : this.chennaiMacroTargetX;
+      const centerZ = playable && !playable.overview ? playable.z : this.chennaiMacroTargetZ;
+      const angle = state.worldTime * 0.03 + this.userOrbitOffset;
+      const radius = state.mode === 'TITLE_DEMO' ? 680 : Math.max(240, this.chennaiMacroDistance);
+      const pitchRatio = Math.max(0.18, Math.min(1.15, 0.44 + this.userPitchOffset * 0.45));
       const eyeX = centerX - foX + Math.cos(angle) * radius;
-      const eyeY = Math.max(68, radius * pitchRatio);
+      const eyeY = Math.max(72, radius * pitchRatio);
       const eyeZ = centerZ - foZ + Math.sin(angle) * radius;
       const tgtX = centerX - foX;
       const tgtZ = centerZ - foZ;
@@ -3926,7 +3977,7 @@ export class ThreeRenderer implements Renderer {
       this.camera.position.set(eyeX, eyeY, eyeZ);
       this.currentEye.set(eyeX, eyeY, eyeZ);
       this.currentTarget.set(tgtX, 24, tgtZ);
-      this.camera.fov = 58;
+      this.camera.fov = 56;
       this.camera.updateProjectionMatrix();
       this.camera.lookAt(this.currentTarget);
       this.cameraInitialized = true;
@@ -4433,8 +4484,11 @@ export class ThreeRenderer implements Renderer {
       }
       this.chennaiMacro = ctrl;
       ctrl.setMacroMode(this.chennaiMacroMode);
+      this.chennaiPlayable?.attachWorld(ctrl, this.modelRegistry);
       if (this.chennaiMacroMode) {
-        ctrl.updateFocus(this.lastFocusX, this.lastFocusZ);
+        const fx = this.chennaiPlayable ? this.chennaiPlayable.x : this.lastFocusX;
+        const fz = this.chennaiPlayable ? this.chennaiPlayable.z : this.lastFocusZ;
+        ctrl.updateFocus(fx, fz);
       }
       return true;
     } catch {
@@ -4476,14 +4530,17 @@ export class ThreeRenderer implements Renderer {
     }
     this.skyAtmosphere.group.scale.setScalar(enabled ? 12 : 1);
     this.chennaiMacro?.setMacroMode(enabled);
-    this.camera.near = enabled ? 8.0 : 2.0;
+    if (this.chennaiPlayable) {
+      this.chennaiPlayable.group.visible = enabled;
+    }
+    this.camera.near = enabled ? 1.2 : 2.0;
     this.camera.far = enabled ? 140_000 : 5_200;
     this.camera.updateProjectionMatrix();
     if (enabled) {
-      this.lastFocusX = this.chennaiMacroTargetX;
-      this.lastFocusZ = this.chennaiMacroTargetZ;
+      this.lastFocusX = this.chennaiPlayable ? this.chennaiPlayable.x : this.chennaiMacroTargetX;
+      this.lastFocusZ = this.chennaiPlayable ? this.chennaiPlayable.z : this.chennaiMacroTargetZ;
       if (this.chennaiMacro) {
-        this.chennaiMacro.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
+        this.chennaiMacro.updateFocus(this.lastFocusX, this.lastFocusZ);
       }
     }
   }
@@ -4492,7 +4549,7 @@ export class ThreeRenderer implements Renderer {
     this.chennaiMacroTargetX = Math.max(-18_000, Math.min(18_000, x));
     this.chennaiMacroTargetZ = Math.max(-28_000, Math.min(28_000, z));
     if (typeof distance === 'number' && Number.isFinite(distance)) {
-      this.chennaiMacroDistance = Math.max(220, Math.min(18_000, distance));
+      this.chennaiMacroDistance = Math.max(18, Math.min(18_000, distance));
     }
     if (this.chennaiMacro) {
       this.chennaiMacro.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
@@ -4509,9 +4566,62 @@ export class ThreeRenderer implements Renderer {
 
   public zoomChennaiMacro(factor: number): void {
     this.chennaiMacroDistance = Math.max(
-      220,
+      18,
       Math.min(18_000, this.chennaiMacroDistance * factor)
     );
+  }
+
+  public stepPlayableChennai(dt: number, input: PlayableChennaiInput): void {
+    if (!this.chennaiPlayable) return;
+    const now = performance.now();
+    if (now - this.lastPlayableStepAt < 4) return;
+    this.lastPlayableStepAt = now;
+    const lookYaw = this.chennaiPlayable.yaw + this.userOrbitOffset;
+    this.chennaiPlayable.step(dt, input, lookYaw);
+  }
+
+  public setChennaiOverview(enabled: boolean): void {
+    if (!this.chennaiPlayable) return;
+    this.chennaiPlayable.overview = enabled;
+    if (enabled) {
+      this.chennaiMacroTargetX = 0;
+      this.chennaiMacroTargetZ = 0;
+      this.chennaiMacroDistance = 12_000;
+    } else {
+      this.chennaiMacroDistance = 28;
+      this.userOrbitOffset = 0;
+    }
+  }
+
+  public getChennaiOverview(): boolean {
+    return this.chennaiPlayable?.overview ?? false;
+  }
+
+  public toggleChennaiVehicle(): { entered: boolean; name: string } | null {
+    return this.chennaiPlayable?.toggleEnterExitVehicle() ?? null;
+  }
+
+  public honkChennaiVehicle(): void {
+    this.chennaiPlayable?.honk();
+  }
+
+  public teleportPlayableChennai(x: number, z: number, overview = false): void {
+    if (!this.chennaiPlayable) return;
+    this.chennaiPlayable.overview = overview;
+    this.chennaiPlayable.teleportTo(x, z, true);
+    this.chennaiMacroTargetX = this.chennaiPlayable.x;
+    this.chennaiMacroTargetZ = this.chennaiPlayable.z;
+    this.chennaiMacroDistance = overview ? 12_000 : 28;
+    this.userOrbitOffset = 0;
+    this.cameraInitialized = false;
+  }
+
+  public setPlayableChennaiWaypoint(pt: { x: number; z: number } | null): void {
+    this.chennaiPlayable?.setWaypoint(pt);
+  }
+
+  public getPlayableChennaiHud(): PlayableChennaiHudState | null {
+    return this.chennaiPlayable?.getHudState() ?? null;
   }
 
   public dispose(): void {
@@ -4529,6 +4639,8 @@ export class ThreeRenderer implements Renderer {
       this.nightLights.dispose(this.scene);
       this.decals.dispose();
       this.chunkStreamer.dispose();
+      this.chennaiPlayable?.dispose();
+      this.chennaiPlayable = null;
       this.chennaiMacro?.dispose();
       this.chennaiMacro = null;
       this.customWorld?.dispose();

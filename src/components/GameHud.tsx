@@ -746,7 +746,11 @@ export const GameHud: React.FC<GameHudProps> = ({
               )}
               {hud.rendererKind === 'webgl3d' && (
                 <div className="text-[10px] text-cyan-300/80">
-                  Mouse / Q·E Look · V {VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']} · Tab Wheel
+                  {realChennaiActive
+                    ? chennaiOverview
+                      ? 'WASD Pan · Scroll Zoom · C Street Cam'
+                      : 'WASD Move/Drive · F Car · Shift Boost · Space Drift · H Horn · C Overview'
+                    : `Mouse / Q·E Look · V ${VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']} · Tab Wheel`}
                 </div>
               )}
             </div>

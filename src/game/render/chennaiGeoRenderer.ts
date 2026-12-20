@@ -41,9 +41,11 @@ import {
   buildCoconutPalmGeos,
   buildItGlassTowerFallback,
   buildMarinaLighthouseFallback,
+  buildRiverBridgeParts,
   buildStationCanopyParts,
   buildStreetLampGeometrySet,
   buildTempleTankFallback,
+  buildTrafficSignalGeos,
   deterministicSeed,
   instantiateGroundedGlb,
 } from './chennaiCustomModels';
@@ -80,6 +82,31 @@ export interface ChennaiMacroTelemetry {
   customGlbCount: number;
 }
 
+export interface ChennaiSurfaceInfo {
+  y: number;
+  onRoad: boolean;
+  roadClass: 'arterial' | 'collector' | 'local' | null;
+  roadName: string;
+}
+
+export interface ChennaiRoadSpawnSlot {
+  x: number;
+  z: number;
+  y: number;
+  yaw: number;
+  roadName: string;
+  roadClass: 'arterial' | 'collector' | 'local';
+}
+
+export interface RoadRiverCrossing {
+  x: number;
+  z: number;
+  yaw: number;
+  spanWu: number;
+  widthWu: number;
+  roadClass: 'arterial' | 'collector';
+}
+
 export interface ChennaiMacroLayerController {
   readonly rootGroup: THREE.Group;
   readonly floatingOrigin: FloatingOriginState;
@@ -90,7 +117,83 @@ export interface ChennaiMacroLayerController {
   getTelemetry: () => ChennaiMacroTelemetry;
   updateFocus: (focusX: number, focusZ: number) => void;
   updateAnimation: (worldTime: number, nightLightStrength: number) => void;
+  getSurfaceInfo: (x: number, z: number) => ChennaiSurfaceInfo;
+  findNearestRoadPoint: (x: number, z: number, maxSearchDist?: number) => ChennaiRoadSpawnSlot;
+  getRoadSpawnSlots: (centerX: number, centerZ: number, count: number, maxDist?: number) => ChennaiRoadSpawnSlot[];
+  resolveBuildingCollision: (x: number, z: number, radius: number) => { x: number; z: number; collided: boolean };
+  resolveTrafficCollision: (x: number, z: number, radius: number) => { x: number; z: number; collided: boolean };
   dispose: () => void;
+}
+
+/** Pure helper detecting real OSM arterial/collector crossings over rivers & canals. */
+export function findRoadRiverCrossings(
+  roads: readonly OsmRoadPolyline[],
+  water: readonly OsmWaterFeature[],
+  wuPerM: number,
+  maxCrossings = 80
+): RoadRiverCrossing[] {
+  const riverSegs: Array<{ x0: number; z0: number; x1: number; z1: number; isRiver: boolean }> = [];
+  for (let i = 0; i < water.length; i++) {
+    const w = water[i];
+    if (w.kind !== 'river' && w.kind !== 'canal') continue;
+    for (let k = 0; k < w.pointCount - 1; k++) {
+      riverSegs.push({
+        x0: w.points[k * 2],
+        z0: w.points[k * 2 + 1],
+        x1: w.points[(k + 1) * 2],
+        z1: w.points[(k + 1) * 2 + 1],
+        isRiver: w.kind === 'river',
+      });
+    }
+  }
+  if (riverSegs.length === 0) return [];
+
+  const crossings: RoadRiverCrossing[] = [];
+  for (let ri = 0; ri < roads.length && crossings.length < maxCrossings; ri++) {
+    const rd = roads[ri];
+    if (rd.roadClass !== 'arterial' && rd.roadClass !== 'collector') continue;
+    const minHalf = rd.roadClass === 'arterial' ? 13 : 8;
+    const widthWu = Math.max(rd.widthMeters * 0.58, minHalf) * wuPerM * 2 + 8;
+    for (let k = 0; k < rd.pointCount - 1 && crossings.length < maxCrossings; k++) {
+      const ax = rd.points[k * 2];
+      const az = rd.points[k * 2 + 1];
+      const bx = rd.points[(k + 1) * 2];
+      const bz = rd.points[(k + 1) * 2 + 1];
+      const rMinX = Math.min(ax, bx);
+      const rMaxX = Math.max(ax, bx);
+      const rMinZ = Math.min(az, bz);
+      const rMaxZ = Math.max(az, bz);
+      const dax = bx - ax;
+      const daz = bz - az;
+
+      for (let si = 0; si < riverSegs.length; si++) {
+        const s = riverSegs[si];
+        if (Math.max(s.x0, s.x1) < rMinX || Math.min(s.x0, s.x1) > rMaxX) continue;
+        if (Math.max(s.z0, s.z1) < rMinZ || Math.min(s.z0, s.z1) > rMaxZ) continue;
+        const dbx = s.x1 - s.x0;
+        const dbz = s.z1 - s.z0;
+        const denom = dax * dbz - daz * dbx;
+        if (Math.abs(denom) < 0.001) continue;
+        const t = ((s.x0 - ax) * dbz - (s.z0 - az) * dbx) / denom;
+        const u = ((s.x0 - ax) * daz - (s.z0 - az) * dax) / denom;
+        if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+          const cx = ax + dax * t;
+          const cz = az + daz * t;
+          if (crossings.some((c) => Math.hypot(c.x - cx, c.z - cz) < 85)) break;
+          crossings.push({
+            x: cx,
+            z: cz,
+            yaw: Math.atan2(dax, daz),
+            spanWu: (s.isRiver ? 74 : 42) * wuPerM,
+            widthWu,
+            roadClass: rd.roadClass,
+          });
+          break;
+        }
+      }
+    }
+  }
+  return crossings;
 }
 
 interface TrafficPulseAgent {
@@ -100,6 +203,69 @@ interface TrafficPulseAgent {
   t: number;
   speedWuPerSec: number;
   dir: 1 | -1;
+  laneOffsetWu: number;
+  roadY: number;
+  scaleX: number;
+  scaleY: number;
+  scaleZ: number;
+}
+
+interface RoadSegmentRecord {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  halfWidth: number;
+  y: number;
+  roadClass: 'arterial' | 'collector' | 'local';
+  name: string;
+}
+
+interface BuildingColliderBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+function buildOffsetRailRibbon(
+  lines: readonly { points: Float32Array; pointCount: number }[],
+  lateralOffset: number,
+  halfWidth: number,
+  yOffset: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let li = 0; li < lines.length; li++) {
+    const ln = lines[li];
+    const n = ln.pointCount;
+    if (n < 2) continue;
+    const base = positions.length / 3;
+    for (let i = 0; i < n; i++) {
+      const x = ln.points[i * 2];
+      const z = ln.points[i * 2 + 1];
+      const prevI = Math.max(0, i - 1);
+      const nextI = Math.min(n - 1, i + 1);
+      const dx = ln.points[nextI * 2] - ln.points[prevI * 2];
+      const dz = ln.points[nextI * 2 + 1] - ln.points[prevI * 2 + 1];
+      const len = Math.hypot(dx, dz) || 1;
+      const rx = -dz / len;
+      const rz = dx / len;
+      const cx = x + rx * lateralOffset;
+      const cz = z + rz * lateralOffset;
+      positions.push(cx - rx * halfWidth, yOffset, cz - rz * halfWidth);
+      positions.push(cx + rx * halfWidth, yOffset, cz + rz * halfWidth);
+      if (i < n - 1) {
+        const v0 = base + i * 2;
+        indices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function seededRand(seed: number): number {
@@ -696,40 +862,48 @@ export async function loadChennaiMacroLayer(
         })
       );
       const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, intersections.length);
-      const sigGeo = trackGeo(new THREE.BoxGeometry(2.8, 18, 2.8));
+      const { poleGeo: sigPoleGeo, lampGeo: sigLampGeo } = buildTrafficSignalGeos(trackGeo);
+      const sigPoleMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.72 })
+      );
       const sigMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0x1f2937,
           emissive: 0x22c55e,
-          emissiveIntensity: 0.45,
-          roughness: 0.4,
-          metalness: 0.6,
+          emissiveIntensity: 0.72,
+          roughness: 0.3,
+          metalness: 0.5,
         })
       );
-      signalInst = new THREE.InstancedMesh(sigGeo, sigMat, intersections.length);
+      const sigPoleInst = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, intersections.length);
+      signalInst = new THREE.InstancedMesh(sigLampGeo, sigMat, intersections.length);
       const dummy = new THREE.Object3D();
       for (let i = 0; i < intersections.length; i++) {
         const node = intersections[i];
+        const yaw = (i % 2) * (Math.PI * 0.5);
         dummy.position.set(node.x, 3.35, node.y);
-        dummy.rotation.set(0, (i % 2) * (Math.PI * 0.5), 0);
+        dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         cwInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(node.x + 18, 9.5, node.y + 18);
-        dummy.rotation.set(0, 0, 0);
+        dummy.position.set(node.x + 17, 2.65, node.y + 17);
+        dummy.rotation.set(0, yaw + Math.PI, 0);
         dummy.updateMatrix();
+        sigPoleInst.setMatrixAt(i, dummy.matrix);
         signalInst.setMatrixAt(i, dummy.matrix);
       }
       cwInst.instanceMatrix.needsUpdate = true;
       cwInst.computeBoundingSphere();
+      sigPoleInst.instanceMatrix.needsUpdate = true;
+      sigPoleInst.computeBoundingSphere();
       signalInst.instanceMatrix.needsUpdate = true;
       signalInst.computeBoundingSphere();
-      rootGroup.add(cwInst, signalInst);
+      rootGroup.add(cwInst, sigPoleInst, signalInst);
     }
 
-    // Arterial sodium-vapor street lamps (composite pole + glowing head, 2 instanced draw calls)
-    const lampCount = Math.min(480, byClass.arterial.length);
+    // Arterial sodium-vapor street lamps aligned cleanly along real road sidewalk edges
+    const lampCount = Math.min(540, byClass.arterial.length);
     if (lampCount > 0) {
       const { poleGeo, headGeo } = buildStreetLampGeometrySet(trackGeo);
       const poleMat = trackMat(
@@ -749,16 +923,26 @@ export async function loadChennaiMacroLayer(
       const dummy = new THREE.Object3D();
       for (let i = 0; i < lampCount; i++) {
         const rd = byClass.arterial[Math.floor((i * byClass.arterial.length) / lampCount)];
-        const x = rd.points[0];
-        const z = rd.points[1];
-        dummy.position.set(x + 18, 14, z + 18);
-        dummy.rotation.set(0, 0, 0);
+        const x0 = rd.points[0];
+        const z0 = rd.points[1];
+        const x1 = rd.pointCount > 1 ? rd.points[2] : x0 + 1;
+        const z1 = rd.pointCount > 1 ? rd.points[3] : z0;
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const len = Math.hypot(dx, dz) || 1;
+        const nx = -dz / len;
+        const nz = dx / len;
+        const side = i % 2 === 0 ? 1 : -1;
+        const edgeDist = (Math.max(rd.widthMeters * 0.58, 13) + 1.8) * wuPerM;
+        const lx = (x0 + x1) * 0.5 + nx * side * edgeDist;
+        const lz = (z0 + z1) * 0.5 + nz * side * edgeDist;
+        // Rotate overhang arm (+X) inward toward road centerline (-side * nx, -side * nz)
+        const armYaw = Math.atan2(side * nz, -side * nx);
+        dummy.position.set(lx, 2.65, lz);
+        dummy.rotation.set(0, armYaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         lampPoleInst.setMatrixAt(i, dummy.matrix);
-
-        dummy.position.set(x + 16.2, 28, z + 18);
-        dummy.updateMatrix();
         streetLampInst.setMatrixAt(i, dummy.matrix);
       }
       lampPoleInst.instanceMatrix.needsUpdate = true;
@@ -768,36 +952,148 @@ export async function loadChennaiMacroLayer(
       rootGroup.add(lampPoleInst, streetLampInst);
     }
 
-    // Populate lightweight arterial traffic pulses
-    const eligible = byClass.arterial.filter((r) => r.pointCount >= 3);
-    const maxAgents = Math.min(320, eligible.length);
+    // Build spatial road segment grid for exact car/player road snapping & surface height
+    const roadGrid = new Map<string, RoadSegmentRecord[]>();
+    const ROAD_CELL = 250;
+    const addRoadToGrid = (seg: RoadSegmentRecord) => {
+      const cMinX = Math.floor((Math.min(seg.x0, seg.x1) - seg.halfWidth) / ROAD_CELL);
+      const cMaxX = Math.floor((Math.max(seg.x0, seg.x1) + seg.halfWidth) / ROAD_CELL);
+      const cMinZ = Math.floor((Math.min(seg.z0, seg.z1) - seg.halfWidth) / ROAD_CELL);
+      const cMaxZ = Math.floor((Math.max(seg.z0, seg.z1) + seg.halfWidth) / ROAD_CELL);
+      for (let gx = cMinX; gx <= cMaxX; gx++) {
+        for (let gz = cMinZ; gz <= cMaxZ; gz++) {
+          const k = `${gx},${gz}`;
+          let arr = roadGrid.get(k);
+          if (!arr) {
+            arr = [];
+            roadGrid.set(k, arr);
+          }
+          arr.push(seg);
+        }
+      }
+    };
+    const classSpecs: Array<{ cls: 'arterial' | 'collector' | 'local'; y: number; minHalf: number }> = [
+      { cls: 'arterial', y: 3.1, minHalf: 13 },
+      { cls: 'collector', y: 2.15, minHalf: 8 },
+      { cls: 'local', y: 1.35, minHalf: 4.5 },
+    ];
+    for (const spec of classSpecs) {
+      for (const rd of byClass[spec.cls]) {
+        const hw = Math.max(rd.widthMeters * 0.58, spec.minHalf) * wuPerM;
+        for (let i = 0; i < rd.pointCount - 1; i++) {
+          addRoadToGrid({
+            x0: rd.points[i * 2],
+            z0: rd.points[i * 2 + 1],
+            x1: rd.points[(i + 1) * 2],
+            z1: rd.points[(i + 1) * 2 + 1],
+            halfWidth: hw,
+            y: spec.y,
+            roadClass: spec.cls,
+            name: rd.name || spec.cls,
+          });
+        }
+      }
+    }
+    (rootGroup.userData as Record<string, unknown>).__roadGrid = roadGrid;
+
+    // Populate multi-lane Chennai traffic vehicles (cars, taxis, buses, autos)
+    const eligible = byClass.arterial.concat(byClass.collector).filter((r) => r.pointCount >= 3);
+    const maxAgents = Math.min(480, eligible.length);
     for (let i = 0; i < maxAgents; i++) {
       const rd = eligible[Math.floor((i * eligible.length) / maxAgents)];
       const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const isBus = i % 11 === 0;
+      const isAuto = !isBus && i % 5 === 0;
+      const isArterial = rd.roadClass === 'arterial';
       trafficAgents.push({
         points: rd.points,
         pointCount: rd.pointCount,
         segIdx: Math.floor(seededRand(i * 5.1) * (rd.pointCount - 1)),
         t: seededRand(i * 9.7),
-        speedWuPerSec: (14 + seededRand(i * 3.3) * 18) * wuPerM * 2.2,
+        speedWuPerSec: (isBus ? 11 : 15 + seededRand(i * 3.3) * 16) * wuPerM * 1.9,
         dir,
+        laneOffsetWu: dir * (isArterial ? 6.5 : 3.6),
+        roadY: isArterial ? 3.1 : 2.15,
+        scaleX: isBus ? 1.18 : isAuto ? 0.72 : 1.0,
+        scaleY: isBus ? 1.65 : isAuto ? 1.18 : 1.0,
+        scaleZ: isBus ? 1.85 : isAuto ? 0.62 : 1.0,
       });
     }
   }
 
-  let trafficInst: THREE.InstancedMesh | null = null;
+  let trafficBodyInst: THREE.InstancedMesh | null = null;
+  let trafficCabinInst: THREE.InstancedMesh | null = null;
+  let trafficHeadlightInst: THREE.InstancedMesh | null = null;
+  let trafficTaillightInst: THREE.InstancedMesh | null = null;
+  let trafficWheelInst: THREE.InstancedMesh | null = null;
   if (trafficAgents.length > 0) {
-    const tGeo = trackGeo(new THREE.BoxGeometry(5.5, 2.8, 12));
-    const tMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    trafficInst = new THREE.InstancedMesh(tGeo, tMat, trafficAgents.length);
-    trafficInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const nCars = trafficAgents.length;
+    const bodyGeo = trackGeo(new THREE.BoxGeometry(5.2, 2.0, 11.4));
+    const bodyMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.36, metalness: 0.42 })
+    );
+    const cabinGeo = trackGeo(new THREE.BoxGeometry(4.5, 1.5, 6.2));
+    const cabinMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x162230, roughness: 0.14, metalness: 0.72 })
+    );
+    const hlGeo = trackGeo(new THREE.BoxGeometry(3.8, 0.55, 0.5));
+    const hlMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfff8dc,
+        emissive: 0xffe8a3,
+        emissiveIntensity: 0.9,
+        roughness: 0.2,
+      })
+    );
+    const tlGeo = trackGeo(new THREE.BoxGeometry(3.8, 0.5, 0.45));
+    const tlMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xff3344,
+        emissive: 0xff2a3c,
+        emissiveIntensity: 0.95,
+        roughness: 0.25,
+      })
+    );
+    const wheelGeo = trackGeo(new THREE.BoxGeometry(5.7, 1.3, 1.8));
+    const wheelMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x181b20, roughness: 0.92, metalness: 0.08 })
+    );
+
+    trafficBodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, nCars);
+    trafficCabinInst = new THREE.InstancedMesh(cabinGeo, cabinMat, nCars);
+    trafficHeadlightInst = new THREE.InstancedMesh(hlGeo, hlMat, nCars);
+    trafficTaillightInst = new THREE.InstancedMesh(tlGeo, tlMat, nCars);
+    trafficWheelInst = new THREE.InstancedMesh(wheelGeo, wheelMat, nCars * 2);
+
+    trafficBodyInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    trafficCabinInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    trafficHeadlightInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    trafficTaillightInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    trafficWheelInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+
+    const chennaiCarColors = [
+      0xeef2f6, // white Ambassador/sedan
+      0xfbbf24, // yellow Chennai taxi
+      0xc0392b, // crimson MTC bus / hatchback
+      0x38bdf8, // coastal teal/blue
+      0x94a3b8, // silver SUV
+      0x22c55e, // green auto-rickshaw
+      0xd97706, // saffron/amber sedan
+    ];
     const col = new THREE.Color();
-    for (let i = 0; i < trafficAgents.length; i++) {
-      col.setHex(i % 2 === 0 ? 0xffe8a3 : 0xff5a5f);
-      trafficInst.setColorAt(i, col);
+    for (let i = 0; i < nCars; i++) {
+      const cIdx = i % 11 === 0 ? 2 : i % 5 === 0 ? 1 : Math.floor(seededRand(i * 4.3) * chennaiCarColors.length);
+      col.setHex(chennaiCarColors[cIdx]);
+      trafficBodyInst.setColorAt(i, col);
     }
-    if (trafficInst.instanceColor) trafficInst.instanceColor.needsUpdate = true;
-    rootGroup.add(trafficInst);
+    if (trafficBodyInst.instanceColor) trafficBodyInst.instanceColor.needsUpdate = true;
+    rootGroup.add(
+      trafficBodyInst,
+      trafficCabinInst,
+      trafficHeadlightInst,
+      trafficTaillightInst,
+      trafficWheelInst
+    );
   }
 
   // 4. Railway ribbons + Rail LOD toggle + 128 instanced station canopies
@@ -817,20 +1113,59 @@ export async function loadChennaiMacroLayer(
       arr.push(tr);
       byRoute.set(tr.route, arr);
     }
+    const ballastMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x57534e, roughness: 0.96, metalness: 0.02, side: THREE.DoubleSide })
+    );
+    const steelRailMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.88, side: THREE.DoubleSide })
+    );
+    const viaductMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.82, metalness: 0.06, side: THREE.DoubleSide })
+    );
+    const sleeperPositions: Array<{ x: number; z: number; y: number; yaw: number }> = [];
+    const pierPositions: Array<{ x: number; z: number; topY: number }> = [];
+
     for (const [route, list] of byRoute.entries()) {
+      const isMrts = route === 'mrts';
+      const baseY = isMrts ? 14 * wuPerM : 3.45;
       const colorHex =
         CHENNAI_RAIL_ROUTE_META[route as keyof typeof CHENNAI_RAIL_ROUTE_META]?.colorHex ?? '#a78bfa';
       const rg = new THREE.Group();
-      const geo = trackGeo(
+
+      // Crushed-stone ballast bed (or MRTS elevated concrete deck)
+      const bedGeo = trackGeo(
         buildSweptPolylineRibbon(
-          list.map((t) => ({ points: t.points, pointCount: t.pointCount, halfWidthWu: 4.5 * wuPerM })),
-          route === 'mrts' ? 14 * wuPerM : 4.8
+          list.map((t) => ({ points: t.points, pointCount: t.pointCount, halfWidthWu: (isMrts ? 6.4 : 5.4) * wuPerM })),
+          baseY
         )
       );
-      const mat = trackMat(
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex), side: THREE.DoubleSide })
+      rg.add(new THREE.Mesh(bedGeo, isMrts ? viaductMat : ballastMat));
+
+      // Elevated MRTS concrete side parapet guardrails
+      if (isMrts) {
+        const pHalf = 6.2 * wuPerM;
+        const parapetL = trackGeo(buildOffsetRailRibbon(list, -pHalf, 0.45, baseY + 1.55));
+        const parapetR = trackGeo(buildOffsetRailRibbon(list, pHalf, 0.45, baseY + 1.55));
+        rg.add(new THREE.Mesh(parapetL, viaductMat), new THREE.Mesh(parapetR, viaductMat));
+      }
+
+      // Subtle route guide stripe beside tracks
+      const stripeGeo = trackGeo(
+        buildSweptPolylineRibbon(
+          list.map((t) => ({ points: t.points, pointCount: t.pointCount, halfWidthWu: 0.55 * wuPerM })),
+          baseY + 0.14
+        )
       );
-      rg.add(new THREE.Mesh(geo, mat));
+      const stripeMat = trackMat(
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex), transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+      );
+      rg.add(new THREE.Mesh(stripeGeo, stripeMat));
+
+      // Dual parallel steel rails (broad-gauge spacing scaled for clear visibility)
+      const railL = trackGeo(buildOffsetRailRibbon(list, -2.0, 0.34, baseY + 0.52));
+      const railR = trackGeo(buildOffsetRailRibbon(list, 2.0, 0.34, baseY + 0.52));
+      rg.add(new THREE.Mesh(railL, steelRailMat), new THREE.Mesh(railR, steelRailMat));
+
       let rMinX = Infinity, rMinZ = Infinity, rMaxX = -Infinity, rMaxZ = -Infinity;
       for (let ti = 0; ti < list.length; ti++) {
         const t = list[ti];
@@ -841,6 +1176,21 @@ export async function loadChennaiMacroLayer(
           if (x > rMaxX) rMaxX = x;
           if (z < rMinZ) rMinZ = z;
           if (z > rMaxZ) rMaxZ = z;
+          if (k < t.pointCount - 1) {
+            const nx = t.points[(k + 1) * 2];
+            const nz = t.points[(k + 1) * 2 + 1];
+            const segLen = Math.hypot(nx - x, nz - z);
+            const yaw = Math.atan2(nx - x, nz - z);
+            const step = 10;
+            const count = Math.min(20, Math.floor(segLen / step));
+            for (let s = 0; s < count && sleeperPositions.length < 5200; s++) {
+              const u = (s + 0.5) / Math.max(1, count);
+              sleeperPositions.push({ x: x + (nx - x) * u, z: z + (nz - z) * u, y: baseY + 0.25, yaw });
+            }
+            if (isMrts && segLen > 24 && pierPositions.length < 650) {
+              pierPositions.push({ x: (x + nx) * 0.5, z: (z + nz) * 0.5, topY: baseY });
+            }
+          }
         }
       }
       railGroups.push({
@@ -851,6 +1201,52 @@ export async function loadChennaiMacroLayer(
         maxZ: Number.isFinite(rMaxZ) ? rMaxZ : 0,
       });
       rootGroup.add(rg);
+    }
+
+    if (sleeperPositions.length > 0) {
+      const slGeo = trackGeo(new THREE.BoxGeometry(6.6, 0.36, 1.3));
+      const slMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x3b302a, roughness: 0.94, metalness: 0.04 })
+      );
+      const slInst = new THREE.InstancedMesh(slGeo, slMat, sleeperPositions.length);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < sleeperPositions.length; i++) {
+        const sp = sleeperPositions[i];
+        dummy.position.set(sp.x, sp.y, sp.z);
+        dummy.rotation.set(0, sp.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        slInst.setMatrixAt(i, dummy.matrix);
+      }
+      slInst.instanceMatrix.needsUpdate = true;
+      slInst.computeBoundingSphere();
+      rootGroup.add(slInst);
+    }
+
+    if (pierPositions.length > 0) {
+      const pierGeo = trackGeo(new THREE.BoxGeometry(5.5, 1, 5.5));
+      const pierInst = new THREE.InstancedMesh(pierGeo, viaductMat, pierPositions.length);
+      const capGeo = trackGeo(new THREE.BoxGeometry(16, 2.2, 5.8));
+      const capInst = new THREE.InstancedMesh(capGeo, viaductMat, pierPositions.length);
+      const dummy = new THREE.Object3D();
+      for (let i = 0; i < pierPositions.length; i++) {
+        const p = pierPositions[i];
+        dummy.position.set(p.x, p.topY * 0.5, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, p.topY, 1);
+        dummy.updateMatrix();
+        pierInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(p.x, p.topY - 1.1, p.z);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        capInst.setMatrixAt(i, dummy.matrix);
+      }
+      pierInst.instanceMatrix.needsUpdate = true;
+      pierInst.computeBoundingSphere();
+      capInst.instanceMatrix.needsUpdate = true;
+      capInst.computeBoundingSphere();
+      rootGroup.add(pierInst, capInst);
     }
 
     if (stations.length > 0) {
@@ -887,6 +1283,50 @@ export async function loadChennaiMacroLayer(
     }
   }
 
+  // 4b. Composite concrete river bridges at real OSM crossings over Cooum, Adyar & Buckingham Canal
+  const riverCrossings = findRoadRiverCrossings(decodedRoads, decodedWater, wuPerM, 72);
+  const placedBridgeGlbs = new Set<number>();
+  if (riverCrossings.length > 0) {
+    const bp = buildRiverBridgeParts(trackGeo, trackMat);
+    const deckInst = new THREE.InstancedMesh(bp.deckGeo, bp.deckMat, riverCrossings.length);
+    const parapetInst = new THREE.InstancedMesh(bp.parapetGeo, bp.parapetMat, riverCrossings.length * 2);
+    const pierInst = new THREE.InstancedMesh(bp.pierGeo, bp.pierMat, riverCrossings.length * 2);
+    const bd = new THREE.Object3D();
+    for (let i = 0; i < riverCrossings.length; i++) {
+      const c = riverCrossings[i];
+      const deckY = (c.roadClass === 'arterial' ? 3.1 : 2.15) - 0.85;
+      bd.position.set(c.x, deckY, c.z);
+      bd.rotation.set(0, c.yaw, 0);
+      bd.scale.set(c.widthWu, 1, c.spanWu);
+      bd.updateMatrix();
+      deckInst.setMatrixAt(i, bd.matrix);
+
+      const rx = Math.cos(c.yaw);
+      const rz = -Math.sin(c.yaw);
+      const fx = Math.sin(c.yaw);
+      const fz = Math.cos(c.yaw);
+      for (let side = 0; side < 2; side++) {
+        const sgn = side === 0 ? -1 : 1;
+        bd.position.set(c.x + rx * sgn * (c.widthWu * 0.48), deckY + 2.2, c.z + rz * sgn * (c.widthWu * 0.48));
+        bd.scale.set(16, 1, c.spanWu);
+        bd.updateMatrix();
+        parapetInst.setMatrixAt(i * 2 + side, bd.matrix);
+
+        bd.position.set(c.x + fx * sgn * (c.spanWu * 0.28), deckY - 6.0, c.z + fz * sgn * (c.spanWu * 0.28));
+        bd.scale.set(1, 1, 1);
+        bd.updateMatrix();
+        pierInst.setMatrixAt(i * 2 + side, bd.matrix);
+      }
+    }
+    deckInst.instanceMatrix.needsUpdate = true;
+    deckInst.computeBoundingSphere();
+    parapetInst.instanceMatrix.needsUpdate = true;
+    parapetInst.computeBoundingSphere();
+    pierInst.instanceMatrix.needsUpdate = true;
+    pierInst.computeBoundingSphere();
+    rootGroup.add(deckInst, parapetInst, pierInst);
+  }
+
   // Keep references to decoded rail tracks & stations for custom GLB trains and station hubs
   const decodedRail = railRaw ? decodeRailLayer(railRaw) : { tracks: [], stations: [] };
   const customModelsGroup = new THREE.Group();
@@ -900,6 +1340,8 @@ export async function loadChennaiMacroLayer(
 
   interface LiveChennaiTrain {
     points: Float32Array;
+    cumDist: Float32Array;
+    totalLen: number;
     pointCount: number;
     speedWuPerSec: number;
     dir: 1 | -1;
@@ -909,6 +1351,7 @@ export async function loadChennaiMacroLayer(
     assetId: string;
   }
   const liveTrains: LiveChennaiTrain[] = [];
+  const liveTrafficPositions = new Float32Array(trafficAgents.length * 3); // x, z, radius
 
   // 5. Landmark placement descriptors (composite Three.js fallbacks upgraded cleanly when custom GLBs arrive)
   const landmarks = extractRealLandmarkMatches(meta);
@@ -974,7 +1417,7 @@ export async function loadChennaiMacroLayer(
   if (decodedRoads.length > 0) {
     const heroCenters = landmarks.map((lm) => ({ x: lm.x, z: lm.z }));
     const arterialRoads = decodedRoads.filter((r) => r.roadClass === 'arterial' || r.roadClass === 'collector');
-    for (let i = 0; i < arterialRoads.length && buildingGlbSlots.length < 180; i++) {
+    for (let i = 0; i < arterialRoads.length && buildingGlbSlots.length < 260; i++) {
       const rd = arterialRoads[i];
       if (rd.pointCount < 2) continue;
       const mx = (rd.points[0] + rd.points[2]) * 0.5;
@@ -1063,33 +1506,67 @@ export async function loadChennaiMacroLayer(
       customGlbCount++;
     }
 
-    // 4. Live animated Chennai suburban / MRTS trains using user's train GLBs
-    if (liveTrains.length < 16) {
+    // 4. Live animated Chennai suburban / MRTS coupled trains using user's train GLBs
+    if (liveTrains.length < 24) {
       const wantAssets = ['env_electric_train', 'env_train_loco', 'env_train_coach'];
       const matchesFilter = !filterAssetId || wantAssets.includes(filterAssetId);
       if (matchesFilter) {
         const longTracks = decodedRail.tracks.filter((tr) => tr.pointCount >= 4);
-        for (let i = 0; i < longTracks.length && liveTrains.length < 16; i += Math.max(1, Math.floor(longTracks.length / 16))) {
+        for (let i = 0; i < longTracks.length && liveTrains.length < 24; i += Math.max(1, Math.floor(longTracks.length / 18))) {
           const tr = longTracks[i];
           const preferredId =
             tr.route === 'mrts' || tr.route === 'beach_tambaram' ? 'env_electric_train' : 'env_train_loco';
           if (liveTrains.some((lt) => lt.points === tr.points)) continue;
-          const glb = instantiateGroundedGlb(modelRegistry, preferredId, 18, 95);
-          if (!glb) continue;
-          const elevY = tr.route === 'mrts' ? 14 * wuPerM + 1.5 : 5.2;
-          customModelsGroup.add(glb);
+          const lead = instantiateGroundedGlb(modelRegistry, preferredId, 14, 72);
+          if (!lead) continue;
+          const consist = new THREE.Group();
+          consist.add(lead);
+          const coach = instantiateGroundedGlb(modelRegistry, 'env_train_coach', 13.5, 68);
+          if (coach) {
+            coach.position.set(0, 0, -54);
+            consist.add(coach);
+          }
+          const elevY = tr.route === 'mrts' ? 14 * wuPerM + 0.65 : 4.05;
+          const cumDist = new Float32Array(tr.pointCount);
+          let totalLen = 0;
+          for (let k = 1; k < tr.pointCount; k++) {
+            totalLen += Math.hypot(
+              tr.points[k * 2] - tr.points[(k - 1) * 2],
+              tr.points[k * 2 + 1] - tr.points[(k - 1) * 2 + 1]
+            );
+            cumDist[k] = totalLen;
+          }
+          customModelsGroup.add(consist);
           liveTrains.push({
             points: tr.points,
+            cumDist,
+            totalLen: Math.max(1, totalLen),
             pointCount: tr.pointCount,
             speedWuPerSec: (18 + deterministicSeed(i * 4.1) * 14) * wuPerM * 1.4,
             dir: i % 2 === 0 ? 1 : -1,
             phaseOffset: deterministicSeed(i * 9.3),
             elevY,
-            mesh: glb,
+            mesh: consist,
             assetId: preferredId,
           });
           customGlbCount++;
         }
+      }
+    }
+
+    // 5. Hero river bridge arch GLB upgrades over Cooum / Adyar / Buckingham Canal
+    if (!filterAssetId || filterAssetId === 'env_bridge_arch') {
+      for (let i = 0; i < riverCrossings.length && placedBridgeGlbs.size < 14; i++) {
+        if (placedBridgeGlbs.has(i)) continue;
+        const c = riverCrossings[i];
+        if (c.roadClass !== 'arterial') continue;
+        const glb = instantiateGroundedGlb(modelRegistry, 'env_bridge_arch', 18, c.spanWu);
+        if (!glb) break;
+        glb.position.set(c.x, 1.2, c.z);
+        glb.rotation.y = c.yaw;
+        customModelsGroup.add(glb);
+        placedBridgeGlbs.add(i);
+        customGlbCount++;
       }
     }
   };
@@ -1103,8 +1580,34 @@ export async function loadChennaiMacroLayer(
     return false;
   };
 
-  // 6. Per-archetype InstancedMesh buildings using 8 procedural facade atlases
+  // 6. Per-archetype InstancedMesh buildings + spatial collision grid
   const bldMats: THREE.MeshStandardMaterial[] = [];
+  const buildingGrid = new Map<string, BuildingColliderBox[]>();
+  const BLD_CELL = 250;
+  const addBldCollider = (cx: number, cz: number, halfW: number, halfD: number) => {
+    const box: BuildingColliderBox = {
+      minX: cx - halfW,
+      maxX: cx + halfW,
+      minZ: cz - halfD,
+      maxZ: cz + halfD,
+    };
+    const cMinX = Math.floor(box.minX / BLD_CELL);
+    const cMaxX = Math.floor(box.maxX / BLD_CELL);
+    const cMinZ = Math.floor(box.minZ / BLD_CELL);
+    const cMaxZ = Math.floor(box.maxZ / BLD_CELL);
+    for (let gx = cMinX; gx <= cMaxX; gx++) {
+      for (let gz = cMinZ; gz <= cMaxZ; gz++) {
+        const k = `${gx},${gz}`;
+        let arr = buildingGrid.get(k);
+        if (!arr) {
+          arr = [];
+          buildingGrid.set(k, arr);
+        }
+        arr.push(box);
+      }
+    }
+  };
+
   if (bldRaw) {
     const extruded = buildExtrudedOsmBuildings(decodeBuildingsLayer(bldRaw), wuPerM);
     const buckets = new Map<FacadeAtlasKind, ExtrudedOsmBuilding[]>();
@@ -1116,6 +1619,7 @@ export async function loadChennaiMacroLayer(
       const list = buckets.get(atlasKey) ?? [];
       list.push(b);
       buckets.set(atlasKey, list);
+      addBldCollider(b.cx, b.cz, b.w * 0.48, b.d * 0.48);
       buildingCount++;
     }
 
@@ -1295,7 +1799,12 @@ export async function loadChennaiMacroLayer(
     for (let i = 0; i < beaconMeshes.length; i++) {
       beaconMeshes[i].rotation.y = worldTime * 1.4;
     }
-    if (trafficInst) {
+    if (trafficBodyInst && trafficCabinInst && trafficHeadlightInst && trafficTaillightInst && trafficWheelInst) {
+      const hlMat = trafficHeadlightInst.material as THREE.MeshStandardMaterial;
+      hlMat.emissiveIntensity = 0.25 + clampedNight * 1.4;
+      const tlMat = trafficTaillightInst.material as THREE.MeshStandardMaterial;
+      tlMat.emissiveIntensity = 0.35 + clampedNight * 1.2;
+
       for (let i = 0; i < trafficAgents.length; i++) {
         const a = trafficAgents[i];
         const segCount = a.pointCount - 1;
@@ -1304,28 +1813,76 @@ export async function loadChennaiMacroLayer(
         const p0z = a.points[a.segIdx * 2 + 1];
         const p1x = a.points[(a.segIdx + 1) * 2];
         const p1z = a.points[(a.segIdx + 1) * 2 + 1];
-        const segLen = Math.max(1, Math.hypot(p1x - p0x, p1z - p0z));
+        const dx = p1x - p0x;
+        const dz = p1z - p0z;
+        const segLen = Math.max(1, Math.hypot(dx, dz));
         const prog = (((a.t + (worldTime * a.speedWuPerSec) / segLen) % 1) + 1) % 1;
         const u = a.dir === 1 ? prog : 1 - prog;
-        const x = p0x + (p1x - p0x) * u;
-        const z = p0z + (p1z - p0z) * u;
-        const yaw = Math.atan2(p1x - p0x, p1z - p0z) + (a.dir === 1 ? 0 : Math.PI);
-        agentDummy.position.set(x, 5.2, z);
+        const nx = -dz / segLen;
+        const nz = dx / segLen;
+        const x = p0x + dx * u + nx * a.laneOffsetWu;
+        const z = p0z + dz * u + nz * a.laneOffsetWu;
+        liveTrafficPositions[i * 3] = x;
+        liveTrafficPositions[i * 3 + 1] = z;
+        liveTrafficPositions[i * 3 + 2] = a.scaleZ > 1.5 ? 7.5 : a.scaleZ < 0.75 ? 3.2 : 4.8;
+        const yaw = Math.atan2(dx, dz) + (a.dir === 1 ? 0 : Math.PI);
+        const fx = Math.sin(yaw);
+        const fz = Math.cos(yaw);
+
+        // Lower chassis body
+        agentDummy.position.set(x, a.roadY + 1.55 * a.scaleY, z);
         agentDummy.rotation.set(0, yaw, 0);
-        agentDummy.scale.set(1, 1, 1);
+        agentDummy.scale.set(a.scaleX, a.scaleY, a.scaleZ);
         agentDummy.updateMatrix();
-        trafficInst.setMatrixAt(i, agentDummy.matrix);
+        trafficBodyInst.setMatrixAt(i, agentDummy.matrix);
+
+        // Upper cabin / greenhouse
+        agentDummy.position.set(x - fx * 0.4 * a.scaleZ, a.roadY + 3.05 * a.scaleY, z - fz * 0.4 * a.scaleZ);
+        agentDummy.scale.set(a.scaleX, a.scaleY, a.scaleZ * (a.scaleZ > 1.5 ? 1.05 : 1.0));
+        agentDummy.updateMatrix();
+        trafficCabinInst.setMatrixAt(i, agentDummy.matrix);
+
+        // Headlights (front)
+        agentDummy.position.set(x + fx * 5.7 * a.scaleZ, a.roadY + 1.5 * a.scaleY, z + fz * 5.7 * a.scaleZ);
+        agentDummy.scale.set(a.scaleX, 1, 1);
+        agentDummy.updateMatrix();
+        trafficHeadlightInst.setMatrixAt(i, agentDummy.matrix);
+
+        // Taillights (rear)
+        agentDummy.position.set(x - fx * 5.7 * a.scaleZ, a.roadY + 1.5 * a.scaleY, z - fz * 5.7 * a.scaleZ);
+        agentDummy.scale.set(a.scaleX, 1, 1);
+        agentDummy.updateMatrix();
+        trafficTaillightInst.setMatrixAt(i, agentDummy.matrix);
+
+        // Front & rear axle wheel pairs
+        agentDummy.position.set(x + fx * 3.2 * a.scaleZ, a.roadY + 0.65, z + fz * 3.2 * a.scaleZ);
+        agentDummy.scale.set(a.scaleX, 1, 1);
+        agentDummy.updateMatrix();
+        trafficWheelInst.setMatrixAt(i * 2, agentDummy.matrix);
+
+        agentDummy.position.set(x - fx * 3.2 * a.scaleZ, a.roadY + 0.65, z - fz * 3.2 * a.scaleZ);
+        agentDummy.scale.set(a.scaleX, 1, 1);
+        agentDummy.updateMatrix();
+        trafficWheelInst.setMatrixAt(i * 2 + 1, agentDummy.matrix);
       }
-      trafficInst.instanceMatrix.needsUpdate = true;
+      trafficBodyInst.instanceMatrix.needsUpdate = true;
+      trafficCabinInst.instanceMatrix.needsUpdate = true;
+      trafficHeadlightInst.instanceMatrix.needsUpdate = true;
+      trafficTaillightInst.instanceMatrix.needsUpdate = true;
+      trafficWheelInst.instanceMatrix.needsUpdate = true;
     }
     for (let i = 0; i < liveTrains.length; i++) {
       const tr = liveTrains[i];
       const segCount = tr.pointCount - 1;
       if (segCount < 1) continue;
-      const totalProg = (((tr.phaseOffset + worldTime * 0.018) % 1) + 1) % 1;
-      const uAll = (tr.dir === 1 ? totalProg : 1 - totalProg) * segCount;
-      const si = Math.min(segCount - 1, Math.max(0, Math.floor(uAll)));
-      const localT = uAll - si;
+      // Constant physical arc-length speed so trains glide smoothly across both short & long tracks
+      const distNorm = (((tr.phaseOffset + (worldTime * tr.speedWuPerSec) / tr.totalLen) % 1) + 1) % 1;
+      const targetDist = (tr.dir === 1 ? distNorm : 1 - distNorm) * tr.totalLen;
+      let si = 0;
+      while (si < segCount - 1 && tr.cumDist[si + 1] < targetDist) si++;
+      const d0 = tr.cumDist[si];
+      const d1 = tr.cumDist[si + 1];
+      const localT = d1 > d0 + 0.001 ? (targetDist - d0) / (d1 - d0) : 0;
       const p0x = tr.points[si * 2];
       const p0z = tr.points[si * 2 + 1];
       const p1x = tr.points[(si + 1) * 2];
@@ -1368,6 +1925,218 @@ export async function loadChennaiMacroLayer(
     for (const m of trackedMats) m.dispose();
   };
 
+  const roadGridRef = ((rootGroup.userData as Record<string, unknown>).__roadGrid as
+    | Map<string, RoadSegmentRecord[]>
+    | undefined) ?? new Map<string, RoadSegmentRecord[]>();
+
+  const closestPointOnSeg = (
+    px: number,
+    pz: number,
+    seg: RoadSegmentRecord
+  ): { x: number; z: number; distSq: number } => {
+    const dx = seg.x1 - seg.x0;
+    const dz = seg.z1 - seg.z0;
+    const lenSq = dx * dx + dz * dz;
+    const t = lenSq > 0.0001 ? Math.max(0, Math.min(1, ((px - seg.x0) * dx + (pz - seg.z0) * dz) / lenSq)) : 0;
+    const cx = seg.x0 + dx * t;
+    const cz = seg.z0 + dz * t;
+    const ex = px - cx;
+    const ez = pz - cz;
+    return { x: cx, z: cz, distSq: ex * ex + ez * ez };
+  };
+
+  const getSurfaceInfo = (x: number, z: number): ChennaiSurfaceInfo => {
+    const gx = Math.floor(x / 250);
+    const gz = Math.floor(z / 250);
+    let bestY = -Infinity;
+    let bestClass: 'arterial' | 'collector' | 'local' | null = null;
+    let bestName = '';
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const list = roadGridRef.get(`${gx + ox},${gz + oz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const seg = list[i];
+          const cp = closestPointOnSeg(x, z, seg);
+          if (cp.distSq <= seg.halfWidth * seg.halfWidth && seg.y > bestY) {
+            bestY = seg.y;
+            bestClass = seg.roadClass;
+            bestName = seg.name;
+          }
+        }
+      }
+    }
+    if (bestClass !== null) {
+      return { y: bestY, onRoad: true, roadClass: bestClass, roadName: bestName };
+    }
+    return { y: Math.max(0, getMacroGroundHeight(x, z)), onRoad: false, roadClass: null, roadName: '' };
+  };
+
+  const findNearestRoadPoint = (x: number, z: number, maxSearchDist = 1400): ChennaiRoadSpawnSlot => {
+    const cellR = Math.min(6, Math.ceil(maxSearchDist / 250));
+    const gx0 = Math.floor(x / 250);
+    const gz0 = Math.floor(z / 250);
+    let bestDistSq = maxSearchDist * maxSearchDist;
+    let best: ChennaiRoadSpawnSlot | null = null;
+    for (let r = 0; r <= cellR; r++) {
+      for (let ox = -r; ox <= r; ox++) {
+        for (let oz = -r; oz <= r; oz++) {
+          if (Math.abs(ox) !== r && Math.abs(oz) !== r) continue;
+          const list = roadGridRef.get(`${gx0 + ox},${gz0 + oz}`);
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const seg = list[i];
+            const cp = closestPointOnSeg(x, z, seg);
+            if (cp.distSq < bestDistSq) {
+              bestDistSq = cp.distSq;
+              best = {
+                x: cp.x,
+                z: cp.z,
+                y: seg.y,
+                yaw: Math.atan2(seg.x1 - seg.x0, seg.z1 - seg.z0),
+                roadName: seg.name,
+                roadClass: seg.roadClass,
+              };
+            }
+          }
+        }
+      }
+      if (best && bestDistSq < 180 * 180) break;
+    }
+    return (
+      best ?? {
+        x,
+        z,
+        y: 3.1,
+        yaw: 0,
+        roadName: 'Chennai Road',
+        roadClass: 'arterial',
+      }
+    );
+  };
+
+  const getRoadSpawnSlots = (
+    centerX: number,
+    centerZ: number,
+    count: number,
+    maxDist = 520
+  ): ChennaiRoadSpawnSlot[] => {
+    const out: ChennaiRoadSpawnSlot[] = [];
+    const cellR = Math.max(1, Math.min(4, Math.ceil(maxDist / 250)));
+    const gx0 = Math.floor(centerX / 250);
+    const gz0 = Math.floor(centerZ / 250);
+    const candidates: ChennaiRoadSpawnSlot[] = [];
+    for (let ox = -cellR; ox <= cellR; ox++) {
+      for (let oz = -cellR; oz <= cellR; oz++) {
+        const list = roadGridRef.get(`${gx0 + ox},${gz0 + oz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const seg = list[i];
+          const mx = (seg.x0 + seg.x1) * 0.5;
+          const mz = (seg.z0 + seg.z1) * 0.5;
+          const d = Math.hypot(mx - centerX, mz - centerZ);
+          if (d < 16 || d > maxDist) continue;
+          const len = Math.hypot(seg.x1 - seg.x0, seg.z1 - seg.z0) || 1;
+          const nx = -(seg.z1 - seg.z0) / len;
+          const nz = (seg.x1 - seg.x0) / len;
+          const side = (candidates.length % 2 === 0 ? 1 : -1) * Math.min(seg.halfWidth * 0.48, 6.2);
+          candidates.push({
+            x: mx + nx * side,
+            z: mz + nz * side,
+            y: seg.y,
+            yaw: Math.atan2(seg.x1 - seg.x0, seg.z1 - seg.z0) + (side < 0 ? Math.PI : 0),
+            roadName: seg.name,
+            roadClass: seg.roadClass,
+          });
+        }
+      }
+    }
+    const used: ChennaiRoadSpawnSlot[] = [];
+    const stride = Math.max(1, Math.floor(candidates.length / Math.max(1, count * 2)));
+    for (let i = 0; i < candidates.length && out.length < count; i += stride) {
+      const c = candidates[i];
+      if (used.some((u) => Math.hypot(u.x - c.x, u.z - c.z) < 28)) continue;
+      used.push(c);
+      out.push(c);
+    }
+    return out;
+  };
+
+  const resolveBuildingCollision = (
+    x: number,
+    z: number,
+    radius: number
+  ): { x: number; z: number; collided: boolean } => {
+    let rx = x;
+    let rz = z;
+    let collided = false;
+    const gx = Math.floor(x / BLD_CELL);
+    const gz = Math.floor(z / BLD_CELL);
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const list = buildingGrid.get(`${gx + ox},${gz + oz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const b = list[i];
+          const clampedX = Math.max(b.minX, Math.min(b.maxX, rx));
+          const clampedZ = Math.max(b.minZ, Math.min(b.maxZ, rz));
+          const dx = rx - clampedX;
+          const dz = rz - clampedZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < radius * radius) {
+            collided = true;
+            if (distSq > 0.0001) {
+              const dist = Math.sqrt(distSq);
+              const push = radius - dist;
+              rx += (dx / dist) * push;
+              rz += (dz / dist) * push;
+            } else {
+              const toLeft = rx - b.minX;
+              const toRight = b.maxX - rx;
+              const toTop = rz - b.minZ;
+              const toBottom = b.maxZ - rz;
+              const m = Math.min(toLeft, toRight, toTop, toBottom);
+              if (m === toLeft) rx = b.minX - radius;
+              else if (m === toRight) rx = b.maxX + radius;
+              else if (m === toTop) rz = b.minZ - radius;
+              else rz = b.maxZ + radius;
+            }
+          }
+        }
+      }
+    }
+    return { x: rx, z: rz, collided };
+  };
+
+  const resolveTrafficCollision = (
+    x: number,
+    z: number,
+    radius: number
+  ): { x: number; z: number; collided: boolean } => {
+    let rx = x;
+    let rz = z;
+    let collided = false;
+    const count = trafficAgents.length;
+    for (let i = 0; i < count; i++) {
+      const tx = liveTrafficPositions[i * 3];
+      const tz = liveTrafficPositions[i * 3 + 1];
+      const tr = liveTrafficPositions[i * 3 + 2];
+      if (tr <= 0) continue;
+      const dx = rx - tx;
+      const dz = rz - tz;
+      const minD = radius + tr;
+      const dSq = dx * dx + dz * dz;
+      if (dSq < minD * minD) {
+        collided = true;
+        const d = Math.sqrt(Math.max(0.001, dSq));
+        const push = minD - d;
+        rx += (dx / d) * push;
+        rz += (dz / d) * push;
+      }
+    }
+    return { x: rx, z: rz, collided };
+  };
+
   return {
     rootGroup,
     floatingOrigin,
@@ -1378,6 +2147,11 @@ export async function loadChennaiMacroLayer(
     getTelemetry,
     updateFocus,
     updateAnimation,
+    getSurfaceInfo,
+    findNearestRoadPoint,
+    getRoadSpawnSlots,
+    resolveBuildingCollision,
+    resolveTrafficCollision,
     dispose,
   };
 }

@@ -377,7 +377,7 @@ export default function App() {
         REAL_CHENNAI_POIS.marinaBeach.lat,
         REAL_CHENNAI_POIS.marinaBeach.lon
       );
-      engine.setChennaiMacroFocus(marina.x, marina.z, 2_200);
+      engine.teleportPlayableChennai(marina.x, marina.z, false);
       void engine.enableRealChennaiGeoData('./geo');
       void engine.ensureChennaiMacroLoaded();
       setLoadingProgress({ stage: 'Welcome to Chennai City', percent: 100 });
@@ -509,7 +509,7 @@ export default function App() {
     setFocusMacro({ x: marina.x, z: marina.z });
     engineRef.current?.startFreeRoam();
     engineRef.current?.setChennaiMacroMode(true);
-    engineRef.current?.setChennaiMacroFocus(marina.x, marina.z, 540);
+    engineRef.current?.teleportPlayableChennai(marina.x, marina.z, false);
     engineRef.current?.setMode('PLAYING');
     setScreen('PLAYING');
   }, []);
@@ -518,24 +518,24 @@ export default function App() {
     setChennaiOverview((prev) => {
       const next = !prev;
       engineRef.current?.setChennaiMacroMode(true);
+      engineRef.current?.setChennaiOverview(next);
       if (next) {
         setActiveChennaiStop('overview');
-        engineRef.current?.setChennaiMacroFocus(0, 0, 12_000);
       } else {
         setActiveChennaiStop('marina');
-        engineRef.current?.setChennaiMacroFocus(focusMacro.x, focusMacro.z, 540);
       }
       return next;
     });
-  }, [focusMacro.x, focusMacro.z]);
+  }, []);
 
   const handleJumpToChennaiSpot = useCallback((x: number, z: number, dist = 1_400) => {
     audioRef.current?.unlock();
-    setChennaiOverview(dist >= 8_000);
-    setActiveChennaiStop('custom');
+    const isOverview = dist >= 8_000;
+    setChennaiOverview(isOverview);
+    setActiveChennaiStop(isOverview ? 'overview' : 'custom');
     setFocusMacro({ x, z });
     engineRef.current?.setChennaiMacroMode(true);
-    engineRef.current?.setChennaiMacroFocus(x, z, dist);
+    engineRef.current?.teleportPlayableChennai(x, z, isOverview);
     engineRef.current?.setMode('PLAYING');
     setScreen('PLAYING');
   }, []);
@@ -753,7 +753,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Interactive pan & scroll-zoom controls across Real Greater Chennai (443.9 km² offline map)
+  // Interactive camera controls: C toggles Street Chase Cam vs Aerial City Overview.
+  // WASD/Arrows pan ONLY in Aerial City Overview so street gameplay drives Kai & vehicles.
   useEffect(() => {
     if (screen !== 'PLAYING') return;
     const onWheel = (e: WheelEvent) => {
@@ -761,6 +762,12 @@ export default function App() {
       engineRef.current?.zoomChennaiMacro(e.deltaY > 0 ? 1.14 : 0.88);
     };
     const onKey = (e: KeyboardEvent) => {
+      if (e.repeat) return;
+      if (e.code === 'KeyC') {
+        handleToggleChennaiView();
+        return;
+      }
+      if (!chennaiOverview) return;
       const step = 420;
       if (e.code === 'KeyW' || e.code === 'ArrowUp') {
         setFocusMacro((p) => ({ x: p.x, z: p.z - step }));
@@ -786,7 +793,7 @@ export default function App() {
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKey);
     };
-  }, [screen]);
+  }, [screen, chennaiOverview, handleToggleChennaiView]);
 
   // Poll GPU & solar telemetry at 4 Hz only when the F3 overlay is open
   useEffect(() => {
@@ -892,8 +899,8 @@ export default function App() {
             onWeaponWheelToggle={handleWeaponWheelToggle}
             realChennaiActive={realChennaiMode}
             chennaiOverview={chennaiOverview}
-            focusMacroX={focusMacro.x}
-            focusMacroZ={focusMacro.z}
+            focusMacroX={chennaiOverview ? focusMacro.x : undefined}
+            focusMacroZ={chennaiOverview ? focusMacro.z : undefined}
             onToggleRealChennai={handleToggleChennaiView}
           />
           {!benchOpen && (
@@ -905,12 +912,13 @@ export default function App() {
                       key={stop.id}
                       type="button"
                       onClick={() => {
+                        const isOverview = stop.id === 'overview';
                         setActiveChennaiStop(stop.id);
-                        setChennaiOverview(stop.id === 'overview');
-                        if (stop.id !== 'overview') {
+                        setChennaiOverview(isOverview);
+                        if (!isOverview) {
                           setFocusMacro({ x: stop.x, z: stop.z });
                         }
-                        engineRef.current?.setChennaiMacroFocus(stop.x, stop.z, stop.dist);
+                        engineRef.current?.teleportPlayableChennai(stop.x, stop.z, isOverview);
                       }}
                       className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         activeChennaiStop === stop.id
