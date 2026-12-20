@@ -1,59 +1,40 @@
-# Marina Nights (1987 Madras) — Real-World Scale & Realism Contract
+# Marina Nights — Greater Chennai Scale & Coordinate Contract
 
-## 1. Unified Scale Contract
+## 1. Coordinate Spaces & Metric Mapping
 
-Marina Nights operates on a deterministic 2D/3D simulation coordinate space (`4200 × 3000` world units) mapped directly to real-world metric dimensions via `/src/game/scale.ts`:
+Marina Nights simulates **Contemporary Realistic Greater Chennai** (`443.94 km²` real OpenStreetMap geodata, Indian Left-Hand Traffic).
 
-| Quantity | Formula / Constant | Metric Value |
+| Space | Units per Metre | Purpose |
 | --- | --- | --- |
-| World Units per Metre | `WORLD_UNITS_PER_METER = 13.5` | `1.0 m = 13.5 world units` |
-| Metres per World Unit | `METERS_PER_WORLD_UNIT = 1 / 13.5` | `1 unit ≈ 0.0741 m` |
-| Playable City Footprint | `4200 × 3000` units | `311.1 m × 222.2 m` vertical slice |
-| Standard Floor Height | `STOREY_HEIGHT_M = 3.2 m` | `43.2 world units` per storey |
-| Character Height (Kai / NPCs) | `1.74 m` (doorway clearance `2.10 m`) | `~23.5 world units` |
-| 1987 Madras Max Skyline Cap | `MADRAS_1987_MAX_SKYLINE_M = 54.0 m` | 1959 LIC Building (Mount Road, 14 storeys) |
-| Speed Conversion | `worldSpeedToKmh(v)` | `(v / 13.5) × 3.6` km/h |
+| **Real Metric (`1 wu = 1 m`)** | `1.0 wu/m` | Target canonical contract for GLB assets (`public/models/custom/`), vehicle physics specs, character heights, and UI metric displays (`m`, `km`, `km/h`). |
+| **Greater Chennai Macro World** | `1.35 wu/m` | Active 3D OSM city geometry (`public/geo/*.bin`), roads, railways, Cooum/Adyar rivers, Marina coast, and `ChennaiPlayableController`. |
+| **Legacy Core Sim Compatibility** | `13.5 wu/m` (`10×` macro) | Internal 2D simulation modules (`worldData.ts`, `combat.ts`, `vehiclePhysics.ts`, `trafficGraph.ts`). Bridge helpers `coreToMacroWorld()` / `macroToCoreWorld()` and `CORE_TO_MACRO_SCALE = 0.1` (`src/game/render/chennaiMap2D.ts`) keep Radar, HUD, and gameplay coordinates locked together. |
 
-### Period-Authentic 1987 Madras Vehicle Dimensions (Metres)
+### Key Contemporary Chennai Dimensions (Metres)
 
-| Vehicle Class | 1987 Madras Prototype | Length | Width | Height | Wheelbase |
-| --- | --- | --- | --- | --- | --- |
-| `sedan` / `rusty_sedan` / `taxi` | Hindustan Ambassador Mark 4 | `4.32 m` | `1.68 m` | `1.60 m` | `2.46 m` |
-| `compact` | Premier Padmini 1100 | `3.93 m` | `1.46 m` | `1.47 m` | `2.34 m` |
-| `police` | TN Police Ambassador / Jeep | `4.36 m` | `1.70 m` | `1.66 m` | `2.46 m` |
-| `auto` | Bajaj RE 3-Wheeler Auto | `2.63 m` | `1.30 m` | `1.71 m` | `2.00 m` |
-| `van` / `truck` | Tata 407 / Matador Van | `4.85 m` | `1.92 m` | `2.28 m` | `2.75 m` |
-| `sports` / `boss_car` | Standard 2000 / Imported Coupe | `4.46 m` | `1.74 m` | `1.34 m` | `2.58 m` |
-| `boat` | Coastal Harbour Launch | `6.10 m` | `2.20 m` | `1.45 m` | — |
+| Entity | Real-World Reference | Dimensions |
+| --- | --- | --- |
+| Player / Pedestrian / Police | Humanoid Rig (`char_*`) | `1.74 m` tall (`2.10 m` doorway clearance) |
+| Standard Storey Height | Mid-rise / Shophouse | `3.2 m` per floor |
+| `veh_porsche_992` | GT Sports Coupe | `4.57 m × 1.90 m × 1.28 m` |
+| `veh_alfa_stradale` | Classic Coupe | `4.00 m × 1.71 m × 1.00 m` |
+| `veh_police_cruiser` | TN Police Patrol SUV/Sedan | `4.46 m × 1.80 m × 1.62 m` |
+| `veh_tuktuk` | Chennai Auto-Rickshaw | `2.65 m × 1.32 m × 1.72 m` |
+| `veh_city_car_1..4` | Contemporary Hatch / Sedan / Taxi | `3.95–4.45 m × 1.70–1.78 m` |
+| `veh_nmax_scooter` / Motorbikes | Urban Commuter / Cruiser | `1.95–2.20 m × 0.76–0.85 m` |
+| `env_electric_train` / `loco` / `coach` | Chennai Suburban / MRTS | Broad-gauge rolling stock |
 
----
+## 2. GLB Asset Budget & Strict CI Gate (`tools/ci_inspect_glbs.mjs`)
 
-## 2. 1987 Madras Architectural Typologies
+- Every custom asset in `public/models/custom/` is verified by `node tools/ci_inspect_glbs.mjs --strict` against:
+  - Zero NaN/Inf vertices and strict SHA-256 manifest integrity
+  - Category triangle and file-size budgets
+  - **Monotonic LODs**: `lod1` must never exceed `lod0` in triangles or significantly exceed `lod0` in file size
+  - **Topology & non-manifold ceilings** (tightened for repaired assets)
+- Note: Source files inside `3d models/` are stored via Git LFS pointers in shallow clones; `tools/process_3d_models.py` explicitly guards against pointer files and aborts with a clear message instead of crashing with `Invalid GLB header`.
 
-Each of the 67 city blocks in `/src/game/worldData.ts` is deterministically classified by `classifyMadrasBuilding()` in `/src/game/render/cityBuilder.ts`:
+## 3. Astronomical Sky, Tone Mapping & Performance Guardrails
 
-1. **Indo-Saracenic Heritage (`indo_saracenic`)**: Red-brick and lime-plaster civic landmarks (Central Jail, Port Office, Police HQ) featuring ribbed `LatheGeometry` onion domes, brass finials, and 4 corner *chatri* pavilions.
-2. **1959 LIC-Style Skyline Anchor (`lic_tower`)**: The single tallest Modernist tower in 1987 Madras (`<= 54 m`), with vertical *brise-soleil* concrete fins, cantilevered roof canopy, and red aviation beacon.
-3. **Dravidian Temple Gopuram (`temple_gopuram`)**: Mylapore-style 6-tier stepped stone gateway tower topped with a barrel-vaulted *sala* crest and 5 gilded *kalasams*.
-4. **Tamil Cinema Halls (`cinema_hall`)**: Art-Deco stepped parapets with giant hand-painted 1987 cinema hoarding billboards mounted on steel trusses.
-5. **Harbour Warehouses & Portal Cranes (`warehouse`)**: Pitched corrugated-iron godown roofs paired with 3 steel dockyard portal cranes along Harbour Row.
-6. **Madras Shophouses & Apartments (`shophouse`, `apartment`)**: Projecting concrete *chajja* monsoon sunshades, wrought-iron balcony railings, rooftop Doordarshan Yagi TV antennas, sagging catenary electric wires, and wooden *kattumaram* catamarans along Marina Beach.
-
----
-
-## 3. Astronomical Sky, Lighting & Tone Mapping
-
-- **Location & Epoch**: Madras (`13.0827° N, 80.2707° E`, IST `UTC+5:30`), default `Day 288` (15 October 1987, Northeast Monsoon).
-- **Solver**: NOAA / Jean Meeus declination & equation-of-time solar calculator (`/src/game/render/solarPosition.ts`) driving Three.js physical `Sky` (`SkyAtmosphere`) and periodic PMREM IBL reflection probes.
-- **Coordinate Orientation**: `+X = East` (Bay of Bengal sunrise), `-X = West` (inland sunset), `+Z = South`, `-Z = North`, `+Y = Up`.
-- **Colour Pipeline**: `THREE.AgXToneMapping` with smooth daylight/night eye adaptation (`0.84..1.18`), natural Kelvin colour temperatures (`2100 K` twilight to `7200 K` monsoon overcast), and 24-hour dynamic fog.
-
----
-
-## 4. Quality Presets & Performance Guardrails
-
-Controlled in Pause → Settings → `3D Graphics Quality` (`AUTO / LOW / MEDIUM / HIGH / ULTRA`) and inspectable live via `F3`:
-
-- **Auto**: Selects `High` (`>= 8` cores), `Medium` (`>= 4` cores), or `Low` (`< 4` cores).
-- **Software WebGL Safety**: SwiftShader / llvmpipe automatically locks shadows, MSAA, bloom, and dynamic sky IBL off while preserving full gameplay and architectural geometry.
-- **GLB Asset Pipeline**: Optional external glTF 2.0 `.glb` models in `/public/models/` (generated by `/tools/blender/build_assets.py`) load through `ModelRegistry` with guaranteed synchronous procedural fallback and zero 404 errors offline.
+- **Location**: Greater Chennai (`13.0827° N, 80.2707° E`, IST `UTC+5:30`).
+- **Tone Mapping**: `THREE.AgXToneMapping` (`threeRenderer.ts`) with smooth eye-adaptation exposure.
+- **Offline PWA**: All geometry, audio, and models are served locally with zero external runtime URLs. Workbox caches up to `240` GLB entries so all custom & core assets remain available offline.

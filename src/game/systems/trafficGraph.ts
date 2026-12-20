@@ -24,10 +24,12 @@ export interface TrafficLaneEdge {
   endX: number;
   endY: number;
   length: number;
+  /** Signed perpendicular lane offset from avenue centerline (wu). */
+  laneOffset: number;
   roadName: string;
 }
 
-const LANE_OFFSET = 24; // 1987 India left-hand traffic lane offset from avenue centerline
+const LANE_OFFSET = 24; // Default left-hand traffic lane offset from avenue centerline
 const SIGNAL_CYCLE = 16; // 16s cycle: 0..6.5 E-W green, 6.5..8 all-red, 8..14.5 N-S green, 14.5..16 all-red
 
 /**
@@ -110,6 +112,7 @@ export class TrafficGraph {
         endX: to.x + nx * laneOff,
         endY: to.y + nz * laneOff,
         length: len,
+        laneOffset: laneOff,
         roadName,
       };
       graph.edges.push(edge);
@@ -249,6 +252,7 @@ export class TrafficGraph {
         endX,
         endY,
         length,
+        laneOffset,
         roadName,
       };
       this.edges.push(edge);
@@ -438,13 +442,14 @@ export class TrafficGraph {
     }
 
     if (!bestEdge) return null;
-    // Shift back from lane centerline to avenue centerline so the roadblock spans both lanes
-    let cx = bestPt.x;
-    let cy = bestPt.y;
-    if (bestEdge.dir === 0) cy += LANE_OFFSET;
-    else if (bestEdge.dir === 2) cy -= LANE_OFFSET;
-    else if (bestEdge.dir === 1) cx -= LANE_OFFSET;
-    else if (bestEdge.dir === 3) cx += LANE_OFFSET;
+    // Shift back from lane centerline to avenue centerline using actual per-edge laneOffset
+    const ex = bestEdge.endX - bestEdge.startX;
+    const ey = bestEdge.endY - bestEdge.startY;
+    const len = Math.hypot(ex, ey) || 1;
+    const edgeOff = bestEdge.laneOffset ?? LANE_OFFSET;
+    // Left-hand offset normal matches addEdge / addOsmEdge: (+ey/len, -ex/len)
+    const cx = bestPt.x - (ey / len) * edgeOff;
+    const cy = bestPt.y + (ex / len) * edgeOff;
 
     const roadAngle = bestEdge.orientation === 'h' ? 0 : Math.PI / 2;
     const crossAngle = roadAngle + Math.PI / 2;

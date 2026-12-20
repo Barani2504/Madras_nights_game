@@ -54,7 +54,14 @@ import {
   buildChennaiFlowField,
   type ChennaiFlowField,
 } from './systems/chennaiPedestrianFlow';
-import { CombatHooks, CombatSystem } from './systems/combat';
+import {
+  CombatHooks,
+  CombatSystem,
+  ensurePlayerWeaponAmmo,
+  grantPlayerAmmo,
+  startPlayerReload,
+  updatePlayerReload,
+} from './systems/combat';
 import { CutsceneDirector } from './systems/cutsceneDirector';
 import { EnvironmentState, EnvironmentSystem } from './systems/environment';
 import { InputManager } from './systems/input';
@@ -205,6 +212,7 @@ export class MarinaEngine {
   private mode: EngineMode = 'TITLE_DEMO';
   private settings: GameSettings;
   private save: SaveState;
+  private collectedReelSet: Set<string> = new Set();
   private envState: EnvironmentState;
 
   private readonly player: PlayerState = {
@@ -233,6 +241,13 @@ export class MarinaEngine {
     dodgeDirY: 0,
     trainMode: 'none',
     boardedTrainId: null,
+    ammoInClip: {},
+    reserveAmmo: {},
+    reloadTimer: 0,
+    reloadingWeapon: null,
+    stamina: 100,
+    maxStamina: 100,
+    exhaustedTimer: 0,
   };
 
   private readonly cam: CameraState = {
@@ -322,6 +337,7 @@ export class MarinaEngine {
     this.audio = audio;
     this.callbacks = callbacks;
     this.save = { ...initialSave };
+    this.collectedReelSet = new Set(this.save.collectedReels);
     this.settings = { ...initialSettings, cameraMode: 'third_person' };
 
     this.rng = new SeededRng(seed);
@@ -373,7 +389,18 @@ export class MarinaEngine {
         },
         onTogglePause: () => this.callbacks.onTogglePause(),
         onToggleMap: () => this.callbacks.onToggleMap(),
-        onCycleRadio: () => this.cycleRadio(),
+        onCycleRadio: () => {
+          if (
+            this.player.vehicleId === null &&
+            WEAPONS[this.player.weapon].ammoPerClip > 0 &&
+            !WEAPONS[this.player.weapon].isMelee &&
+            startPlayerReload(this.player)
+          ) {
+            this.showToast(`Reloading ${WEAPONS[this.player.weapon].name}...`);
+            return;
+          }
+          this.cycleRadio();
+        },
         onHorn: () => {
           if (this.renderer.getChennaiMacroMode?.() && !this.renderer.getChennaiOverview?.()) {
             this.renderer.honkChennaiVehicle?.();
@@ -505,6 +532,7 @@ export class MarinaEngine {
 
   public updateSave(save: SaveState): void {
     this.save = { ...save };
+    this.collectedReelSet = new Set(this.save.collectedReels);
     if (!this.save.unlockedWeapons.includes(this.player.weapon)) {
       this.player.weapon = this.save.unlockedWeapons[0] || 'fists';
     }
@@ -736,14 +764,25 @@ export class MarinaEngine {
       this.save = { ...this.save, cash: this.save.cash - cost };
       this.showToast('Monsoon Medkit Applied · Health 100%');
     } else {
-      if (this.save.unlockedWeapons.includes(item)) return;
-      this.save = {
-        ...this.save,
-        cash: this.save.cash - cost,
-        unlockedWeapons: [...this.save.unlockedWeapons, item],
-      };
-      this.player.weapon = item;
-      this.showToast(`Purchased ${WEAPONS[item].name}`);
+      if (this.save.unlockedWeapons.includes(item)) {
+        // Already owned: top up reserve ammo / thrown stack cleanly
+        if (WEAPONS[item].ammoPerClip > 0) {
+          this.save = { ...this.save, cash: this.save.cash - Math.round(cost * 0.4) };
+          grantPlayerAmmo(this.player, item, WEAPONS[item].ammoPerClip * 3);
+          this.showToast(`Ammo Refilled · ${WEAPONS[item].name}`);
+        } else {
+          return;
+        }
+      } else {
+        this.save = {
+          ...this.save,
+          cash: this.save.cash - cost,
+          unlockedWeapons: [...this.save.unlockedWeapons, item],
+        };
+        this.player.weapon = item;
+        ensurePlayerWeaponAmmo(this.player, item);
+        this.showToast(`Purchased ${WEAPONS[item].name}`);
+      }
     }
 
     this.audio.playPickup();
@@ -886,8 +925,8 @@ export class MarinaEngine {
     this.emergencyDispatchCooldown = 14;
     this.showToast(
       kind === 'fire_engine'
-        ? 'Madras Fire Brigade Dispatched!'
-        : '1987 Madras Ambulance En Route!'
+        ? 'Chennai Fire Brigade Dispatched!'
+        : 'Chennai Ambulance En Route!'
     );
   }
 
@@ -1427,6 +1466,9 @@ export class MarinaEngine {
     this.audio.setDistrictAmbience(getDistrictAt(this.cam.x, this.cam.y));
     this.envState = this.environment.update(dt * 0.15, this.settings);
     this.audio.setWeatherAudio(this.envState.rainAudioGain, this.envState.rainAudioFreq);
+    this.renderer.setChennaiRaining?.(
+      this.envState.weather === 'drizzle' || this.envState.weather === 'heavy_monsoon'
+    );
     if (this.envState.thunderTriggerIntensity > 0) {
       this.audio.playThunder(this.envState.thunderTriggerIntensity);
     }
@@ -1502,6 +1544,9 @@ export class MarinaEngine {
     this.audio.setDistrictAmbience(getDistrictAt(this.player.x, this.player.y));
     this.audio.setMusicIntensity(this.computeMusicIntensity());
     this.audio.setWeatherAudio(this.envState.rainAudioGain, this.envState.rainAudioFreq);
+    this.renderer.setChennaiRaining?.(
+      this.envState.weather === 'drizzle' || this.envState.weather === 'heavy_monsoon'
+    );
     if (this.envState.thunderTriggerIntensity > 0) {
       this.audio.playThunder(this.envState.thunderTriggerIntensity);
     }
@@ -1575,6 +1620,23 @@ export class MarinaEngine {
           if (veh.driverIsPlayer) {
             this.showToast('SPIKE STRIP! Tires Punctured — Visit Marina Custom Garage');
             this.showSubtitle('POLICE DISPATCH', 'Target tires spiked! Move in for the arrest.', 4.0);
+          }
+        },
+        onVehicleDestroyed: (veh, byPlayer) => {
+          this.audio.playExplosion();
+          this.spawnBurst(veh.x, veh.y, '#ff9e3d', 22, 220, 'spark');
+          this.spawnBurst(veh.x, veh.y, '#475569', 14, 120, 'smoke');
+          if (veh.id === this.player.vehicleId) {
+            this.player.vehicleId = null;
+          }
+          if (byPlayer) {
+            this.reportCrime(
+              veh.isPolice ? 'destroy_police_vehicle' : 'vehicle_explosion',
+              veh.x,
+              veh.y,
+              true,
+              veh.isPolice
+            );
           }
         },
       },
@@ -1746,7 +1808,15 @@ export class MarinaEngine {
         streamFocusZ: this.cam.y,
       }
     );
-    this.combat.updateBullets(dt, this.player, this.cam, this.npcs, this.bullets, combatHooks);
+    this.combat.updateBullets(
+      dt,
+      this.player,
+      this.cam,
+      this.npcs,
+      this.bullets,
+      combatHooks,
+      this.vehicles
+    );
     this.combat.updateThrownAndFire(
       dt,
       this.player,
@@ -1754,7 +1824,8 @@ export class MarinaEngine {
       this.npcs,
       this.thrownProjectiles,
       this.fireZones,
-      combatHooks
+      combatHooks,
+      this.vehicles
     );
     this.updateParticles(dt);
     this.updateEffects(rawDt);
@@ -2005,7 +2076,25 @@ export class MarinaEngine {
       this.player.vy = (this.player.dodgeDirY ?? Math.sin(this.player.angle)) * 395;
       this.player.walkCycle += dt * 18;
     } else {
-      const sprinting = this.input.isActionHeld('sprint') && !isAiming;
+      // Light arcade sprint stamina + weapon reload tick
+      const maxStamina = this.player.maxStamina ?? 100;
+      let stamina = this.player.stamina ?? maxStamina;
+      let exhausted = Math.max(0, (this.player.exhaustedTimer ?? 0) - dt);
+      const isMoving = Math.hypot(ix, iy) > 0.1;
+      const wantsSprint = this.input.isActionHeld('sprint') && !isAiming && isMoving && exhausted <= 0;
+      const sprinting = wantsSprint && stamina > 1;
+      if (sprinting) {
+        stamina = Math.max(0, stamina - 22 * dt);
+        if (stamina <= 0) exhausted = 0.6;
+      } else {
+        stamina = Math.min(maxStamina, stamina + (isMoving ? 34 : 48) * dt);
+      }
+      this.player.stamina = stamina;
+      this.player.maxStamina = maxStamina;
+      this.player.exhaustedTimer = exhausted;
+
+      updatePlayerReload(dt, this.player);
+
       stepOnFootMovementCurve(
         {
           curVx: this.player.vx,
@@ -2066,13 +2155,40 @@ export class MarinaEngine {
         this.npcs,
         this.bullets,
         combatHooks,
-        this.thrownProjectiles
+        this.thrownProjectiles,
+        this.vehicles
       );
     }
   }
 
   private handleInteractOrVehicle(): void {
     if (this.renderer.getChennaiMacroMode?.() && !this.renderer.getChennaiOverview?.()) {
+      const svc = this.renderer.triggerChennaiService?.();
+      if (svc) {
+        if (svc.kind === 'safehouse') {
+          this.player.hp = this.player.maxHp;
+          this.player.armour = this.player.maxArmour;
+          this.player.stamina = this.player.maxStamina ?? 100;
+          this.wanted.reset();
+          this.autosavePulse = 2.6;
+          this.callbacks.onAutosave?.({ ...this.save });
+        } else if (svc.kind === 'tea_stall') {
+          this.player.hp = this.player.maxHp;
+          this.player.stamina = this.player.maxStamina ?? 100;
+        } else if (svc.kind === 'garage' && svc.repairedVehicle) {
+          this.wanted.reset();
+        } else if (svc.kind === 'arms') {
+          for (const wid of this.save.unlockedWeapons) {
+            if (wid === 'fists' || wid === 'pipe') continue;
+            const clip = WEAPONS[wid].ammoPerClip;
+            grantPlayerAmmo(this.player, wid, clip * 4);
+          }
+        }
+        this.audio.playPickup();
+        this.showToast(svc.message);
+        this.emitHud();
+        return;
+      }
       this.toggleChennaiVehicle();
       return;
     }
@@ -2293,8 +2409,9 @@ export class MarinaEngine {
 
   private updateCollectiblesAndStunts(): void {
     for (const reel of FILM_REELS) {
-      if (this.save.collectedReels.includes(reel.id)) continue;
+      if (this.collectedReelSet.has(reel.id)) continue;
       if (Math.hypot(this.player.x - reel.x, this.player.y - reel.y) < 34) {
+        this.collectedReelSet.add(reel.id);
         this.save = {
           ...this.save,
           collectedReels: [...this.save.collectedReels, reel.id],
@@ -2549,7 +2666,19 @@ export class MarinaEngine {
                   ? 'enemy_guard'
                   : 'civilian_a');
         this.downedBodies.push({ x: npc.x, y: npc.y, variant, life: 12, maxLife: 12 });
+        if (npc.role === 'enemy' || npc.role === 'boss') {
+          const dropWeapon = this.player.weapon;
+          if (WEAPONS[dropWeapon].ammoPerClip > 0 && !WEAPONS[dropWeapon].isMelee) {
+            grantPlayerAmmo(this.player, dropWeapon, WEAPONS[dropWeapon].ammoPerClip);
+          }
+        }
         this.spawner.releaseNpc(npc);
+      },
+      hasLineOfSight: (x1, y1, x2, y2) => this.hasBuildingLineOfSight(x1, y1, x2, y2),
+      onVehicleDestroyed: (veh) => {
+        if (veh.id === this.player.vehicleId) {
+          this.player.vehicleId = null;
+        }
       },
       onVipKilled: (vip) => {
         this.missionRunner.notifyVipKilled(vip, this.getMissionHooks());
@@ -2933,7 +3062,7 @@ export class MarinaEngine {
       }
     }
     for (const r of FILM_REELS) {
-      if (!this.save.collectedReels.includes(r.id)) {
+      if (!this.collectedReelSet.has(r.id)) {
         blips.push({ x: r.x, y: r.y, kind: 'reel' });
       }
     }

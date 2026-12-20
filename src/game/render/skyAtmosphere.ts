@@ -19,7 +19,7 @@ export interface SkyAtmosphereState {
 
 /**
  * Physical atmospheric scattering sky + layered monsoon cloud deck + night starfield + moon.
- * Uses Three.js's Preetham/Hosek-Wilkie `Sky` shader driven by the real 1987 Madras NOAA sun vector,
+ * Uses Three.js's Preetham/Hosek-Wilkie `Sky` shader driven by the real Greater Chennai NOAA sun vector,
  * and regenerates a PMREM IBL cube map periodically (every ~12 in-game minutes) so puddles and
  * clearcoat vehicles reflect the actual dawn/noon/dusk/night sky without per-frame stalls.
  */

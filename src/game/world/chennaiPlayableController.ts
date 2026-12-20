@@ -4,6 +4,76 @@ import type { ModelRegistry } from '../render/modelRegistry';
 import { getNearestRealChennaiArea } from '../render/chennaiMap2D';
 import { instantiateGroundedGlb } from '../render/chennaiCustomModels';
 import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
+import { SpatialHashGrid } from '../spatialGrid';
+
+export type ChennaiServiceKind = 'safehouse' | 'tea_stall' | 'garage' | 'arms';
+
+export interface ChennaiServicePoi {
+  readonly id: string;
+  readonly lat: number;
+  readonly lon: number;
+  readonly kind: ChennaiServiceKind;
+  readonly radarKind: 'hideout' | 'ally';
+  readonly label: string;
+  readonly prompt: string;
+}
+
+export interface ChennaiServiceResult {
+  kind: ChennaiServiceKind;
+  label: string;
+  message: string;
+  repairedVehicle?: boolean;
+}
+
+export const CHENNAI_SERVICE_POIS: readonly ChennaiServicePoi[] = [
+  {
+    id: 'marina_safehouse',
+    lat: 13.0500,
+    lon: 80.2824,
+    kind: 'safehouse',
+    radarKind: 'hideout',
+    label: 'Marina Promenade Safehouse',
+    prompt: 'Press F · Rest, Save & Clear Heat',
+  },
+  {
+    id: 'mylapore_tea_stall',
+    lat: 13.0338,
+    lon: 80.2698,
+    kind: 'tea_stall',
+    radarKind: 'ally',
+    label: 'Mylapore Tea Stall & Rest',
+    prompt: 'Press F · Chai & Full Health',
+  },
+  {
+    id: 'tnagar_garage',
+    lat: 13.0418,
+    lon: 80.2341,
+    kind: 'garage',
+    radarKind: 'ally',
+    label: 'T. Nagar Pay-n-Spray Garage',
+    prompt: 'Press F · Repair, Respray & Clear Heat',
+  },
+  {
+    id: 'georgetown_arms',
+    lat: 13.0906,
+    lon: 80.2856,
+    kind: 'arms',
+    radarKind: 'ally',
+    label: 'George Town Arms Supply',
+    prompt: 'Press F · Refill All Ammo',
+  },
+  {
+    id: 'omr_garage',
+    lat: 12.9788,
+    lon: 80.2508,
+    kind: 'garage',
+    radarKind: 'hideout',
+    label: 'OMR IT Corridor Garage',
+    prompt: 'Press F · Repair, Respray & Clear Heat',
+  },
+] as const;
+
+const RESPRAY_COLORS = [0x0ea5e9, 0xef4444, 0x10b981, 0xf59e0b, 0xf8fafc, 0x334155, 0x6366f1];
 
 /**
  * chennaiPlayableController.ts — Real-time playable GTA-style avatar & vehicle controller
@@ -67,7 +137,7 @@ export const CHENNAI_DRIVABLE_CATALOG: readonly ChennaiVehicleSpec[] = [
   },
   {
     assetId: 'veh_tuktuk',
-    displayName: 'Madras Auto-Rickshaw',
+    displayName: 'Chennai Auto-Rickshaw',
     kind: 'auto',
     targetHeightWu: 4.5,
     maxFootprintWu: 8.2,
@@ -122,7 +192,7 @@ export const CHENNAI_DRIVABLE_CATALOG: readonly ChennaiVehicleSpec[] = [
   },
   {
     assetId: 'veh_rusty_sedan',
-    displayName: 'Classic Ambassador',
+    displayName: 'Classic Heritage Sedan',
     kind: 'car',
     targetHeightWu: 4.0,
     maxFootprintWu: 12.2,
@@ -203,7 +273,7 @@ export interface PlayableChennaiRadarBlip {
   x: number;
   z: number;
   yaw?: number;
-  kind: 'vehicle' | 'police' | 'target';
+  kind: 'vehicle' | 'police' | 'target' | 'hideout' | 'ally';
 }
 
 export interface PlayableChennaiHudState {
@@ -243,6 +313,7 @@ interface DrivableVehicleInstance {
 }
 
 interface PedestrianNpc {
+  id: string;
   x: number;
   y: number;
   z: number;
@@ -252,8 +323,10 @@ interface PedestrianNpc {
   walkTimer: number;
   isPoliceOfficer: boolean;
   policeGlbMounted: boolean;
+  citizenGlbMounted: boolean;
   group: THREE.Group;
   fallbackBody: THREE.Group;
+  umbrella: THREE.Group;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
   armL: THREE.Mesh;
@@ -416,6 +489,7 @@ function buildFallbackVehicleMesh(spec: ChennaiVehicleSpec): {
 
 function buildPlayableKaiFallback(): {
   group: THREE.Group;
+  fallbackBody: THREE.Group;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
   armL: THREE.Mesh;
@@ -424,6 +498,8 @@ function buildPlayableKaiFallback(): {
   const grp = new THREE.Group();
   grp.name = 'chennai_playable_kai';
   grp.add(createContactShadow(1.45, 1.45));
+  const fallbackBody = new THREE.Group();
+  grp.add(fallbackBody);
 
   const skinMat = new THREE.MeshStandardMaterial({ color: 0x8d5524, roughness: 0.72 });
   const jacketMat = new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.56, metalness: 0.14 });
@@ -467,11 +543,11 @@ function buildPlayableKaiFallback(): {
   const hair = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.36, 1.08), hairMat);
   hair.position.set(0, 5.18, -0.02);
 
-  grp.add(legL, legR, belt, torso, tee, backpack, armL, armR, head, shades, hair);
-  return { group: grp, legL, legR, armL, armR };
+  fallbackBody.add(legL, legR, belt, torso, tee, backpack, armL, armR, head, shades, hair);
+  return { group: grp, fallbackBody, legL, legR, armL, armR };
 }
 
-function buildPedestrianNpc(colorHex: number, isPoliceOfficer = false): PedestrianNpc {
+function buildPedestrianNpc(id: string, colorHex: number, isPoliceOfficer = false): PedestrianNpc {
   const grp = new THREE.Group();
   grp.add(createContactShadow(1.15, 1.15));
   const fallbackBody = new THREE.Group();
@@ -496,7 +572,27 @@ function buildPedestrianNpc(colorHex: number, isPoliceOfficer = false): Pedestri
   head.position.set(0, 4.02, 0);
   fallbackBody.add(legL, legR, torso, armL, armR, head);
   grp.add(fallbackBody);
+
+  // Monsoon rain umbrella (toggled visible during drizzle / heavy_monsoon)
+  const umbrella = new THREE.Group();
+  const canopyMat = new THREE.MeshStandardMaterial({
+    color: isPoliceOfficer ? 0x1e293b : colorHex,
+    roughness: 0.45,
+    side: THREE.DoubleSide,
+  });
+  const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.55, 0.65, 8, 1, true), canopyMat);
+  canopy.position.set(0.2, 5.25, 0.15);
+  const shaft = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 2.0, 6),
+    new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.4 })
+  );
+  shaft.position.set(0.2, 4.3, 0.15);
+  umbrella.add(canopy, shaft);
+  umbrella.visible = false;
+  grp.add(umbrella);
+
   return {
+    id,
     x: 0,
     y: 2.65,
     z: 0,
@@ -506,8 +602,10 @@ function buildPedestrianNpc(colorHex: number, isPoliceOfficer = false): Pedestri
     walkTimer: 2,
     isPoliceOfficer,
     policeGlbMounted: false,
+    citizenGlbMounted: false,
     group: grp,
     fallbackBody,
+    umbrella,
     legL,
     legR,
     armL,
@@ -587,6 +685,14 @@ export class ChennaiPlayableController {
   public areaLabel = 'Marina Beach';
   private hornPulse = 0;
   private waypoint: { x: number; z: number } | null = null;
+  private readonly pedGrid = new SpatialHashGrid<{ id: string; x: number; y: number; w: number; h: number; idx: number }>(64);
+  private readonly serviceWorldPois = CHENNAI_SERVICE_POIS.map((sp) => {
+    const m = chennaiLatLonToMacroWorld(sp.lat, sp.lon);
+    return { ...sp, x: m.x, z: m.z };
+  });
+  private playerGlbMounted = false;
+  private isRaining = false;
+  private resprayIdx = 0;
   private lastSpawnCenterX = Number.NaN;
   private lastSpawnCenterZ = Number.NaN;
 
@@ -608,7 +714,7 @@ export class ChennaiPlayableController {
     const pedPalette = [0xf59e0b, 0xec4899, 0x14b8a6, 0xe11d48, 0x3b82f6, 0x84cc16, 0xf97316, 0xa855f7];
     for (let i = 0; i < 24; i++) {
       const isPoliceOfficer = i % 4 === 0;
-      const ped = buildPedestrianNpc(pedPalette[i % pedPalette.length], isPoliceOfficer);
+      const ped = buildPedestrianNpc(`ped_${i}`, pedPalette[i % pedPalette.length], isPoliceOfficer);
       ped.group.visible = false;
       this.pedestrians.push(ped);
       this.pedsGroup.add(ped.group);
@@ -679,17 +785,47 @@ export class ChennaiPlayableController {
       this.teleportTo(this.x, this.z, true);
     } else {
       this.upgradeVehicleGlbs();
+      this.upgradePlayerGlb();
       this.upgradePoliceOfficerGlbs();
+      this.upgradeCitizenGlbs();
     }
   }
 
   public onAssetLoaded(assetId: string): void {
+    if (assetId === 'char_kai') {
+      this.upgradePlayerGlb();
+      return;
+    }
     if (assetId === 'char_police_fuse') {
       this.upgradePoliceOfficerGlbs();
       return;
     }
+    if (assetId === 'char_madras_citizen' || assetId === 'char_citizen_b') {
+      this.upgradeCitizenGlbs(assetId);
+      return;
+    }
     if (!assetId.startsWith('veh_')) return;
     this.upgradeVehicleGlbs(assetId);
+  }
+
+  public setRaining(raining: boolean): void {
+    if (this.isRaining === raining) return;
+    this.isRaining = raining;
+    for (const p of this.pedestrians) {
+      p.umbrella.visible = raining;
+    }
+  }
+
+  private upgradePlayerGlb(): void {
+    if (!this.registry || this.playerGlbMounted) return;
+    const glb = instantiateGroundedGlb(this.registry, 'char_kai', 5.1, 5.2, {
+      blendMode: 'character',
+      castShadow: true,
+    });
+    if (!glb) return;
+    this.playerBuilt.fallbackBody.visible = false;
+    this.playerBuilt.group.add(glb);
+    this.playerGlbMounted = true;
   }
 
   private upgradeVehicleGlbs(filterAssetId?: string): void {
@@ -728,6 +864,89 @@ export class ChennaiPlayableController {
       p.group.add(glb);
       p.policeGlbMounted = true;
     }
+  }
+
+  private upgradeCitizenGlbs(filterAssetId?: string): void {
+    if (!this.registry) return;
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (p.isPoliceOfficer || p.citizenGlbMounted) continue;
+      const assetId = i % 2 === 0 ? 'char_madras_citizen' : 'char_citizen_b';
+      if (filterAssetId && filterAssetId !== assetId) continue;
+      const glb = instantiateGroundedGlb(this.registry, assetId, 4.75, 5.0, {
+        blendMode: 'character',
+        castShadow: true,
+      });
+      if (!glb) continue;
+      p.fallbackBody.visible = false;
+      p.group.add(glb);
+      p.citizenGlbMounted = true;
+    }
+  }
+
+  public triggerNearbyService(radius = 28): ChennaiServiceResult | null {
+    let best: (typeof this.serviceWorldPois)[number] | null = null;
+    let bestDist = radius;
+    for (const sp of this.serviceWorldPois) {
+      const d = Math.hypot(sp.x - this.x, sp.z - this.z);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = sp;
+      }
+    }
+    if (!best) return null;
+
+    if (best.kind === 'garage') {
+      const activeVeh =
+        this.activeVehicleId !== null
+          ? this.vehicles.find((v) => v.id === this.activeVehicleId) ?? null
+          : null;
+      if (activeVeh) {
+        activeVeh.hp = 100;
+        const paint = RESPRAY_COLORS[this.resprayIdx % RESPRAY_COLORS.length];
+        this.resprayIdx++;
+        activeVeh.fallbackGroup.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (!m.isMesh) return;
+          const mat = m.material as THREE.MeshStandardMaterial;
+          if (mat && mat.color && !mat.transparent && mat.roughness < 0.65 && mat.metalness > 0.05) {
+            mat.color.setHex(paint);
+          }
+        });
+        return {
+          kind: 'garage',
+          label: best.label,
+          message: `${best.label}: ${activeVeh.spec.displayName} repaired & resprayed!`,
+          repairedVehicle: true,
+        };
+      }
+      return {
+        kind: 'garage',
+        label: best.label,
+        message: `${best.label}: Drive a vehicle inside to repair & respray`,
+        repairedVehicle: false,
+      };
+    }
+
+    if (best.kind === 'safehouse') {
+      return {
+        kind: 'safehouse',
+        label: best.label,
+        message: `${best.label}: Rested, saved & wanted heat cleared`,
+      };
+    }
+    if (best.kind === 'tea_stall') {
+      return {
+        kind: 'tea_stall',
+        label: best.label,
+        message: `${best.label}: Hot filter chai · Health & stamina restored`,
+      };
+    }
+    return {
+      kind: 'arms',
+      label: best.label,
+      message: `${best.label}: Magazines & reserve ammo topped up`,
+    };
   }
 
   public setWaypoint(pt: { x: number; z: number } | null): void {
@@ -986,7 +1205,41 @@ export class ChennaiPlayableController {
           activeVeh.z = tHit.z;
           if ((bHit.collided || tHit.collided) && Math.abs(activeVeh.speed) > 18) {
             activeVeh.speed *= 0.42;
-            activeVeh.hp = Math.max(15, activeVeh.hp - (bHit.collided ? 3 : 1));
+            activeVeh.hp = Math.max(0, activeVeh.hp - (bHit.collided ? 6 : 2));
+          }
+          // Engine smoke when critically damaged; wreck & eject at 0 HP
+          if (activeVeh.hp <= 30 && activeVeh.hp > 0) {
+            this.smokeTimer -= dt * 1.4;
+            if (this.smokeTimer <= 0) {
+              this.smokeTimer = 0.08;
+              const puff = this.smokePuffs.find((p) => !p.active);
+              if (puff) {
+                puff.active = true;
+                puff.age = 0;
+                puff.maxAge = 0.7;
+                puff.vx = (Math.random() - 0.5) * 3;
+                puff.vy = 3.6 + Math.random() * 1.8;
+                puff.vz = (Math.random() - 0.5) * 3;
+                puff.mesh.position.set(
+                  activeVeh.x + Math.sin(activeVeh.yaw) * 3.8,
+                  activeVeh.y + 1.8,
+                  activeVeh.z + Math.cos(activeVeh.yaw) * 3.8
+                );
+                puff.mesh.scale.setScalar(0.9);
+                puff.mesh.visible = true;
+              }
+            }
+          }
+          if (activeVeh.hp <= 0) {
+            const rx = Math.cos(activeVeh.yaw);
+            const rz = -Math.sin(activeVeh.yaw);
+            this.x = activeVeh.x + rx * 5.6;
+            this.z = activeVeh.z + rz * 5.6;
+            this.y = activeVeh.y;
+            activeVeh.speed = 0;
+            activeVeh.hp = 100; // Respawn fresh vehicle hull after clearing wreck beat
+            this.activeVehicleId = null;
+            this.speed = 0;
           }
           const surf = this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z);
           activeVeh.y = surf.y;
@@ -1105,21 +1358,53 @@ export class ChennaiPlayableController {
       }
     }
 
-    // Step walking Chennai pedestrians smoothly
+    // Rebuild O(N) pedestrian spatial hash and scatter only nearby pedestrians from horns / speeding cars
+    this.pedGrid.clear();
     for (let i = 0; i < this.pedestrians.length; i++) {
       const p = this.pedestrians[i];
       if (!p.group.visible) continue;
-      p.walkTimer -= dt;
-      if (p.walkTimer <= 0) {
-        p.walkTimer = 4 + (i % 5) * 1.6;
-        p.yaw += Math.PI;
+      this.pedGrid.insert({ id: p.id, x: p.x - 1, y: p.z - 1, w: 2, h: 2, idx: i });
+    }
+    const alertRadius = this.hornPulse > 0.1 ? 44 : activeVeh && Math.abs(this.speed) > 22 ? 24 : 0;
+    if (alertRadius > 0) {
+      const nearby = this.pedGrid.queryRect(
+        this.x - alertRadius,
+        this.z - alertRadius,
+        alertRadius * 2,
+        alertRadius * 2
+      );
+      for (const hit of nearby) {
+        const p = this.pedestrians[hit.idx];
+        const dxP = p.x - this.x;
+        const dzP = p.z - this.z;
+        const dP = Math.hypot(dxP, dzP);
+        if (dP > 0.2 && dP < alertRadius) {
+          p.yaw = Math.atan2(dxP, dzP);
+          p.walkTimer = 1.6;
+        }
       }
-      p.x += Math.sin(p.yaw) * p.speed * dt;
-      p.z += Math.cos(p.yaw) * p.speed * dt;
-      p.phase += dt * 7.2;
+    }
+
+    for (let i = 0; i < this.pedestrians.length; i++) {
+      const p = this.pedestrians[i];
+      if (!p.group.visible) continue;
+      const fleeing = p.walkTimer > 0 && p.walkTimer < 1.65 && Math.hypot(p.x - this.x, p.z - this.z) < 48;
+      const stepSpd = fleeing ? p.speed * 2.25 : p.speed;
+      if (!fleeing) {
+        p.walkTimer -= dt;
+        if (p.walkTimer <= 0) {
+          p.walkTimer = 4 + (i % 5) * 1.6;
+          p.yaw += Math.PI;
+        }
+      } else {
+        p.walkTimer -= dt;
+      }
+      p.x += Math.sin(p.yaw) * stepSpd * dt;
+      p.z += Math.cos(p.yaw) * stepSpd * dt;
+      p.phase += dt * (fleeing ? 11.5 : 7.2);
       p.group.position.set(p.x, p.y, p.z);
       p.group.rotation.y = p.yaw;
-      const ps = Math.sin(p.phase) * 0.58;
+      const ps = Math.sin(p.phase) * (fleeing ? 0.78 : 0.58);
       p.legL.rotation.x = ps;
       p.legR.rotation.x = -ps;
       p.armL.rotation.x = -ps * 0.7;
@@ -1238,6 +1523,14 @@ export class ChennaiPlayableController {
         kind: 'police',
       });
     }
+    // Emit Greater Chennai district service POIs (Safehouse, Garage, Arms Supply, Tea Stall)
+    for (const sp of this.serviceWorldPois) {
+      radarBlips.push({ x: sp.x, z: sp.z, kind: sp.radarKind });
+      if (!nearbyPrompt && Math.hypot(sp.x - this.x, sp.z - this.z) < 28) {
+        nearbyPrompt = `${sp.label} · ${sp.prompt}`;
+      }
+    }
+
     if (this.waypoint) {
       radarBlips.push({
         x: this.waypoint.x,

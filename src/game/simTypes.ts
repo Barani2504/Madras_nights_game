@@ -49,9 +49,22 @@ export interface PlayerState {
   vehicleInteractTimer?: number;
   /** True while concealed from police inside a hiding spot or walk-in interior refuge. */
   isHidden?: boolean;
-  /** Active Madras Suburban Railway ride/drive mode. */
+  /** Active Chennai Suburban Railway ride/drive mode. */
   trainMode?: 'none' | 'passenger' | 'driver';
   boardedTrainId?: string | null;
+  /** Magazine/clip ammo currently loaded per firearm weapon. */
+  ammoInClip?: Partial<Record<WeaponId, number>>;
+  /** Reserve ammo pool per firearm/thrown weapon. */
+  reserveAmmo?: Partial<Record<WeaponId, number>>;
+  /** Seconds remaining on active weapon reload (>0 blocks firing). */
+  reloadTimer?: number;
+  /** Weapon currently being reloaded. */
+  reloadingWeapon?: WeaponId | null;
+  /** Light arcade sprint stamina (0..maxStamina). */
+  stamina?: number;
+  maxStamina?: number;
+  /** Brief recovery breather if stamina fully depletes. */
+  exhaustedTimer?: number;
 }
 
 export interface CameraState {
@@ -138,6 +151,10 @@ export interface VehicleEntity {
   burnoutSpin?: number;
   /** Independent deterministic wobble phase for popped/deflated tyres. */
   poppedWobblePhase?: number;
+  /** True once HP hits 0 and the vehicle has exploded into a scorched wreck. */
+  isWrecked?: boolean;
+  /** Countdown seconds while engine is engulfed in flames (<=25% HP) before detonation. */
+  burningTimer?: number;
 }
 
 export interface NpcEntity {

@@ -495,7 +495,7 @@ export class ThreeRenderer implements Renderer {
       });
     }
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    // AgX preserves rich 1987 Madras hues and bright neon/headlights without crushing blacks
+    // AgX preserves Contemporary Greater Chennai daylight, coastal highlights, and night signage without crushing blacks
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.setPixelRatio(Math.min(this.baseDpr, this.activeQuality.pixelRatioCap));
@@ -3227,8 +3227,10 @@ export class ThreeRenderer implements Renderer {
     }
 
     // 5. Sync Collectibles, Ramps, Shops, Neon Signs, Waypoint & Lighthouse
+    const collectedReelSet = new Set(state.save.collectedReels);
+    const completedJumpSet = new Set(state.save.completedJumps);
     for (const rl of this.reelMeshes) {
-      const collected = state.save.collectedReels.includes(rl.id);
+      const collected = collectedReelSet.has(rl.id);
       rl.mesh.visible = !collected;
       if (!collected) {
         rl.mesh.rotation.y = state.worldTime * 2.2;
@@ -3236,7 +3238,7 @@ export class ThreeRenderer implements Renderer {
       }
     }
     for (const rm of this.rampMats) {
-      const done = state.save.completedJumps.includes(rm.id);
+      const done = completedJumpSet.has(rm.id);
       rm.mat.color.setHex(done ? 0x268599 : 0xd97b29);
       rm.mat.emissive.setHex(done ? 0x0b4c5c : 0x7a3808);
     }
@@ -4626,6 +4628,14 @@ export class ThreeRenderer implements Renderer {
 
   public setPlayableChennaiWaypoint(pt: { x: number; z: number } | null): void {
     this.chennaiPlayable?.setWaypoint(pt);
+  }
+
+  public triggerChennaiService() {
+    return this.chennaiPlayable?.triggerNearbyService() ?? null;
+  }
+
+  public setChennaiRaining(raining: boolean): void {
+    this.chennaiPlayable?.setRaining(raining);
   }
 
   public getPlayableChennaiHud(): PlayableChennaiHudState | null {

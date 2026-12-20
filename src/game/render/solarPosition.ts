@@ -1,11 +1,11 @@
 /**
- * Astronomical Solar & Lunar Position Calculator for Madras (Chennai), India — 1987
+ * Astronomical Solar & Lunar Position Calculator for Greater Chennai, India
  *
  * Uses the NOAA / Jean Meeus simplified solar equations:
  *  - Latitude:  13.0827° N
  *  - Longitude: 80.2707° E
  *  - Timezone:  IST (UTC +5:30)
- *  - Default Date: 15 October 1987 (Northeast Monsoon season, Day-of-Year 288)
+ *  - Default Date: 15 October (Northeast Monsoon season, Day-of-Year 288)
  *
  * World coordinate convention in ThreeRenderer:
  *  - +X = East (Bay of Bengal coast, sunrise rises over the eastern bay)
@@ -18,7 +18,7 @@
 export const MADRAS_LAT_DEG = 13.0827;
 export const MADRAS_LON_DEG = 80.2707;
 export const MADRAS_TZ_OFFSET_HOURS = 5.5; // IST UTC+5:30
-export const MADRAS_DEFAULT_DAY_OF_YEAR = 288; // 15 October 1987 (NE Monsoon)
+export const MADRAS_DEFAULT_DAY_OF_YEAR = 288; // 15 October (NE Monsoon)
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;

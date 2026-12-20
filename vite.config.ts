@@ -51,7 +51,13 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,json,bin,geojson,woff2}'],
-          globIgnores: ['**/geo/raw_osm_*.json'],
+          globIgnores: [
+            '**/geo/raw_osm_*.json',
+            '**/geo/chennai_wards.geojson',
+            '**/geo/chennai_zones.geojson',
+            '**/assets/aistudio/**',
+            '**/*.md',
+          ],
           runtimeCaching: [
             {
               urlPattern: /\/geo\/.*\.(bin|json|geojson)$/i,
@@ -73,7 +79,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'marina-3d-models',
                 expiration: {
-                  maxEntries: 160,
+                  maxEntries: 240,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {

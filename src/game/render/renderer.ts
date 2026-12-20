@@ -64,6 +64,15 @@ export interface Renderer {
   teleportPlayableChennai?(x: number, z: number, overview?: boolean): void;
   /** Sets or clears the golden 3D sky waypoint beacon in Real Chennai mode. */
   setPlayableChennaiWaypoint?(pt: { x: number; z: number } | null): void;
+  /** Triggers a nearby Greater Chennai service POI (safehouse, tea stall, Pay-n-Spray, arms supply). */
+  triggerChennaiService?(): {
+    kind: 'safehouse' | 'tea_stall' | 'garage' | 'arms';
+    label: string;
+    message: string;
+    repairedVehicle?: boolean;
+  } | null;
+  /** Updates monsoon rain state for Greater Chennai pedestrians (umbrellas). */
+  setChennaiRaining?(raining: boolean): void;
   /** Returns live HUD snapshot data for the playable Real Chennai controller. */
   getPlayableChennaiHud?(): PlayableChennaiHudState | null;
 }

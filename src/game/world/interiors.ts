@@ -92,7 +92,7 @@ export const INTERIOR_CELL_SPECS: Record<ShopKind, InteriorCellSpec> = {
     floorColorHex: 0x4f433a,
     accentColorHex: 0x2f8a7d,
     keeperName: 'Master Tailor',
-    counterActionLabel: 'Browse 1987 Madras Outfits',
+    counterActionLabel: 'Browse Chennai Streetwear',
   },
   safehouse: {
     shopKind: 'safehouse',

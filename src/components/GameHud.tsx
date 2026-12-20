@@ -680,7 +680,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
         </div>
 
-        {/* Bottom-Right: Madras Railways Console / Car Cockpit Cluster / Status Readout */}
+        {/* Bottom-Right: Chennai Railways Console / Car Cockpit Cluster / Status Readout */}
         <div className="hidden md:flex flex-col items-end justify-end min-w-[256px] text-right">
           {hud.trainStatus ? (
             <div

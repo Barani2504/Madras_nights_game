@@ -242,12 +242,17 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
         if (id3) wpnEquipped.add(id3);
       }
     }
-    expect(wpnEquipped.has('wpn_tommy_gun')).toBe(true);
-    expect(wpnEquipped.has('wpn_mp40')).toBe(true);
-    expect(wpnEquipped.has('wpn_vickers_mg')).toBe(true);
-    expect(wpnEquipped.has('wpn_persian_sword')).toBe(true);
-    expect(wpnEquipped.has('wpn_rlyeh_dagger')).toBe(true);
     expect(wpnEquipped.has('wpn_pack_pistol')).toBe(true);
+    expect(wpnEquipped.has('wpn_pack_1')).toBe(true);
+    expect(wpnEquipped.has('wpn_pack_2')).toBe(true);
+    expect(wpnEquipped.has('wpn_pack_3')).toBe(true);
+    expect(wpnEquipped.has('wpn_pack_4')).toBe(true);
+    // Legacy fantasy & WWII weapon models must not be equipped in Contemporary Greater Chennai
+    expect(wpnEquipped.has('wpn_tommy_gun')).toBe(false);
+    expect(wpnEquipped.has('wpn_mp40')).toBe(false);
+    expect(wpnEquipped.has('wpn_vickers_mg')).toBe(false);
+    expect(wpnEquipped.has('wpn_persian_sword')).toBe(false);
+    expect(wpnEquipped.has('wpn_rlyeh_dagger')).toBe(false);
     expect(ALL_CUSTOM_WEAPON_ASSET_IDS.length).toBe(17);
   });
 
@@ -591,13 +596,14 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
     expect(decalMat.map?.wrapS).toBe(THREE.ClampToEdgeWrapping);
     expect(decalMat.depthWrite).toBe(false);
     expect(decalMat.alphaTest).toBeCloseTo(0.01);
+    expect(decalMat.polygonOffset).toBe(true);
+    expect(decalMat.polygonOffsetFactor).toBe(-1);
+    expect(decalMat.polygonOffsetUnits).toBe(-1);
 
     expect(wallMat.map?.wrapS).toBe(THREE.RepeatWrapping);
     expect(wallMat.depthWrite).toBe(true);
     expect(wallMat.depthTest).toBe(true);
-    expect(wallMat.polygonOffset).toBe(true);
-    expect(wallMat.polygonOffsetFactor).toBe(1);
-    expect(wallMat.polygonOffsetUnits).toBe(1);
+    expect(wallMat.polygonOffset).toBe(false);
     expect(wallMat.aoMap?.colorSpace).toBe(THREE.NoColorSpace);
     expect(wallMat.normalMap?.colorSpace).toBe(THREE.NoColorSpace);
     expect(wallMat.roughnessMap?.colorSpace).toBe(THREE.NoColorSpace);
@@ -606,7 +612,9 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
     expect(foliageMat.alphaTest).toBeCloseTo(0.5);
     expect(foliageMat.depthWrite).toBe(false);
     expect(glassMat.depthWrite).toBe(false);
-    expect(glassMat.opacity).toBeLessThanOrEqual(0.45);
+    expect(glassMat.transparent).toBe(true);
+    expect(glassMat.alphaTest).toBe(0);
+    expect(glassMat.opacity).toBeLessThanOrEqual(0.55);
     expect(mGlass.renderOrder).toBeGreaterThanOrEqual(3);
 
     // Oversized slab validation excludes >2x footprint meshes

@@ -5,7 +5,7 @@ import { computeFrameJitterR2, getSharedBlueNoiseTexture } from './postFxUtils';
 
 /**
  * Modern Filmic Color Grading + Subtle Edge Vignette + Blue-Noise Film Grain + Velocity Chromatic Fringe.
- * Runs AFTER ACES Filmic OutputPass in sRGB display space at virtually zero GPU cost.
+ * Runs AFTER AgX OutputPass in sRGB display space at virtually zero GPU cost.
  */
 const ModernFilmicGradeShader = {
   uniforms: {

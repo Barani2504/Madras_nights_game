@@ -6,9 +6,11 @@ import {
   NpcEntity,
   PlayerState,
   ThrownProjectile,
+  VehicleEntity,
   WorldCollision,
 } from '../simTypes';
-import { WEAPONS } from '../worldData';
+import type { WeaponId } from '../types';
+import { VEHICLE_SPECS, WEAPONS } from '../worldData';
 import type { CrimeKind } from './policeRules';
 
 export interface CombatHooks {
@@ -41,6 +43,8 @@ export interface CombatHooks {
   onMissionTargetKilled: () => void;
   onCashEarned: (amount: number) => void;
   onPlayerWasted: () => void;
+  onVehicleDestroyed?: (vehicle: VehicleEntity, byPlayer: boolean) => void;
+  hasLineOfSight?: (x1: number, y1: number, x2: number, y2: number) => boolean;
 }
 
 export interface NpcBulletOptions {
@@ -48,6 +52,75 @@ export interface NpcBulletOptions {
   damage?: number;
   color?: string;
   life?: number;
+}
+
+export const DEFAULT_RESERVE_MAGS = 5;
+
+export function getWeaponReloadDuration(weaponId: WeaponId): number {
+  switch (weaponId) {
+    case 'pistol':
+      return 1.1;
+    case 'smg':
+      return 1.45;
+    case 'shotgun':
+      return 1.75;
+    default:
+      return 0;
+  }
+}
+
+export function ensurePlayerWeaponAmmo(player: PlayerState, weaponId: WeaponId): void {
+  const spec = WEAPONS[weaponId];
+  if (!spec || spec.ammoPerClip <= 0 || spec.isMelee) return;
+  if (!player.ammoInClip) player.ammoInClip = {};
+  if (!player.reserveAmmo) player.reserveAmmo = {};
+  if (player.ammoInClip[weaponId] === undefined) {
+    player.ammoInClip[weaponId] = spec.ammoPerClip;
+  }
+  if (player.reserveAmmo[weaponId] === undefined) {
+    player.reserveAmmo[weaponId] = spec.ammoPerClip * DEFAULT_RESERVE_MAGS;
+  }
+}
+
+export function startPlayerReload(player: PlayerState, weaponId: WeaponId = player.weapon): boolean {
+  const spec = WEAPONS[weaponId];
+  if (!spec || spec.ammoPerClip <= 0 || spec.isMelee || spec.isThrown) return false;
+  ensurePlayerWeaponAmmo(player, weaponId);
+  if ((player.reloadTimer ?? 0) > 0) return false;
+  const inClip = player.ammoInClip![weaponId] ?? 0;
+  const reserve = player.reserveAmmo![weaponId] ?? 0;
+  if (inClip >= spec.ammoPerClip || reserve <= 0) return false;
+  player.reloadTimer = getWeaponReloadDuration(weaponId);
+  player.reloadingWeapon = weaponId;
+  return true;
+}
+
+export function updatePlayerReload(dt: number, player: PlayerState): boolean {
+  if ((player.reloadTimer ?? 0) <= 0) return false;
+  player.reloadTimer = Math.max(0, (player.reloadTimer ?? 0) - dt);
+  if (player.reloadTimer > 0) return false;
+  const wid = player.reloadingWeapon ?? player.weapon;
+  player.reloadingWeapon = null;
+  const spec = WEAPONS[wid];
+  if (!spec || spec.ammoPerClip <= 0) return false;
+  ensurePlayerWeaponAmmo(player, wid);
+  const inClip = player.ammoInClip![wid] ?? 0;
+  const reserve = player.reserveAmmo![wid] ?? 0;
+  const needed = Math.max(0, spec.ammoPerClip - inClip);
+  const taken = Math.min(needed, reserve);
+  player.ammoInClip![wid] = inClip + taken;
+  player.reserveAmmo![wid] = reserve - taken;
+  return true;
+}
+
+export function grantPlayerAmmo(player: PlayerState, weaponId: WeaponId, amount: number): void {
+  const spec = WEAPONS[weaponId];
+  if (!spec || spec.ammoPerClip <= 0 || amount <= 0) return;
+  ensurePlayerWeaponAmmo(player, weaponId);
+  player.reserveAmmo![weaponId] = Math.min(
+    spec.ammoPerClip * 20,
+    (player.reserveAmmo![weaponId] ?? 0) + Math.round(amount)
+  );
 }
 
 export class CombatSystem {
@@ -65,9 +138,26 @@ export class CombatSystem {
     npcs: NpcEntity[],
     bullets: BulletEntity[],
     hooks: CombatHooks,
-    thrownProjectiles?: ThrownProjectile[]
+    thrownProjectiles?: ThrownProjectile[],
+    vehicles?: VehicleEntity[]
   ): void {
     const spec = WEAPONS[player.weapon];
+
+    // Enforce reload lock & magazine ammo when ammo tracking is active
+    if (!spec.isMelee && spec.ammoPerClip > 0 && player.ammoInClip) {
+      if ((player.reloadTimer ?? 0) > 0) return;
+      ensurePlayerWeaponAmmo(player, spec.id);
+      const inClip = player.ammoInClip[spec.id] ?? 0;
+      if (inClip <= 0) {
+        if (!spec.isThrown) startPlayerReload(player, spec.id);
+        return;
+      }
+      player.ammoInClip[spec.id] = inClip - 1;
+      if (player.ammoInClip[spec.id] === 0 && !spec.isThrown && (player.reserveAmmo?.[spec.id] ?? 0) > 0) {
+        startPlayerReload(player, spec.id);
+      }
+    }
+
     player.attackCooldown = spec.cooldown;
 
     if (spec.isMelee) {
@@ -144,14 +234,27 @@ export class CombatSystem {
     hooks.onSpawnBurst(flashX, flashY, '#ffd166', pellets > 1 ? 8 : 4, 130, 'spark');
     cam.shake = Math.max(cam.shake, spec.id === 'shotgun' ? 6.4 : spec.id === 'smg' ? 2.8 : 4.2);
 
-    const closeCop = npcs.some(
-      (n) => n.role === 'police' && Math.hypot(n.x - player.x, n.y - player.y) < 340
+    const canSeePlayer = (ox: number, oy: number, range: number): boolean => {
+      if (Math.hypot(ox - player.x, oy - player.y) >= range) return false;
+      return hooks.hasLineOfSight ? hooks.hasLineOfSight(ox, oy, player.x, player.y) : true;
+    };
+
+    const closeCopNpc = npcs.some(
+      (n) => n.role === 'police' && canSeePlayer(n.x, n.y, 340)
     );
+    const closeCopCruiser =
+      vehicles?.some(
+        (v) => v.isPolice && !v.driverIsPlayer && !v.isWrecked && canSeePlayer(v.x, v.y, 440)
+      ) ?? false;
+    const closeCop = closeCopNpc || closeCopCruiser;
     if (closeCop) {
       if (wantedLevel === 1) {
-        const arrestingCopClose = npcs.some(
-          (n) => n.role === 'police' && Math.hypot(n.x - player.x, n.y - player.y) < 250
-        );
+        const arrestingCopClose =
+          npcs.some((n) => n.role === 'police' && canSeePlayer(n.x, n.y, 250)) ||
+          (vehicles?.some(
+            (v) => v.isPolice && !v.driverIsPlayer && !v.isWrecked && canSeePlayer(v.x, v.y, 300)
+          ) ??
+            false);
         if (arrestingCopClose) {
           if (hooks.onReportCrime) {
             hooks.onReportCrime('resist_arrest', player.x, player.y, true, true);
@@ -201,7 +304,8 @@ export class CombatSystem {
     npcs: NpcEntity[],
     thrownProjectiles: ThrownProjectile[],
     fireZones: FireZone[],
-    hooks: CombatHooks
+    hooks: CombatHooks,
+    vehicles?: VehicleEntity[]
   ): void {
     // 1. Update airborne / bouncing thrown projectiles
     for (let i = thrownProjectiles.length - 1; i >= 0; i--) {
@@ -288,6 +392,25 @@ export class CombatSystem {
               this.damageNpc(npc, Math.round(WEAPONS.grenade.damage * falloff), pr.fromPlayer, cam, npcs, hooks);
             }
           }
+          if (vehicles) {
+            for (const veh of vehicles) {
+              if (veh.isWrecked) continue;
+              const d = Math.hypot(veh.x - pr.x, veh.y - pr.y);
+              if (d <= blastRadius + 24) {
+                const falloff = 1 - (d / (blastRadius + 24)) * 0.5;
+                this.damageVehicle(
+                  veh,
+                  Math.round(WEAPONS.grenade.damage * 1.15 * falloff),
+                  pr.fromPlayer,
+                  player,
+                  cam,
+                  npcs,
+                  vehicles,
+                  hooks
+                );
+              }
+            }
+          }
           const playerDist = Math.hypot(player.x - pr.x, player.y - pr.y);
           if (playerDist <= blastRadius) {
             const selfScale = pr.fromPlayer ? 0.45 : 0.75;
@@ -323,8 +446,31 @@ export class CombatSystem {
             this.damageNpc(npc, 14, fz.fromPlayer, cam, npcs, hooks);
           }
         }
+        if (vehicles) {
+          for (const veh of vehicles) {
+            if (veh.isWrecked) continue;
+            if (Math.hypot(veh.x - fz.x, veh.y - fz.y) <= fz.radius + 18) {
+              this.damageVehicle(veh, 18, fz.fromPlayer, player, cam, npcs, vehicles, hooks);
+            }
+          }
+        }
         if (Math.hypot(player.x - fz.x, player.y - fz.y) <= fz.radius) {
           this.damagePlayer(player, cam, fz.fromPlayer ? 6 : 11, hooks);
+        }
+      }
+    }
+    // Step burning vehicles (<=25% HP slowly ignite toward detonation)
+    if (vehicles) {
+      for (const veh of vehicles) {
+        if (veh.isWrecked) continue;
+        if (veh.hp > 0 && veh.hp <= veh.maxHp * 0.25) {
+          veh.burningTimer = (veh.burningTimer ?? 4.2) - dt;
+          if (this.rng.chance(dt * 14)) {
+            hooks.onSpawnBurst(veh.x, veh.y, '#ff6b35', 1, 55, 'smoke');
+          }
+          if (veh.burningTimer <= 0) {
+            this.damageVehicle(veh, veh.hp + 10, true, player, cam, npcs, vehicles, hooks);
+          }
         }
       }
     }
@@ -366,7 +512,8 @@ export class CombatSystem {
     cam: CameraState,
     npcs: NpcEntity[],
     bullets: BulletEntity[],
-    hooks: CombatHooks
+    hooks: CombatHooks,
+    vehicles?: VehicleEntity[]
   ): void {
     for (let i = bullets.length - 1; i >= 0; i--) {
       const b = bullets[i];
@@ -395,6 +542,19 @@ export class CombatSystem {
             break;
           }
         }
+        if (!hit && vehicles) {
+          for (let j = 0; j < vehicles.length; j++) {
+            const veh = vehicles[j];
+            if (veh.isWrecked || veh.driverIsPlayer) continue;
+            const sp = VEHICLE_SPECS[veh.kind];
+            const hitR = Math.max(sp.width, sp.length) * 0.45;
+            if (Math.hypot(veh.x - b.x, veh.y - b.y) < hitR) {
+              this.damageVehicle(veh, b.damage, true, player, cam, npcs, vehicles, hooks);
+              hit = true;
+              break;
+            }
+          }
+        }
       } else {
         const playerRadius = player.vehicleId !== null ? 24 : 15;
         if (Math.hypot(player.x - b.x, player.y - b.y) < playerRadius) {
@@ -416,6 +576,71 @@ export class CombatSystem {
       }
 
       if (hit) bullets.splice(i, 1);
+    }
+  }
+
+  public damageVehicle(
+    v: VehicleEntity,
+    dmg: number,
+    byPlayer: boolean,
+    player: PlayerState,
+    cam: CameraState,
+    npcs: NpcEntity[],
+    vehicles: VehicleEntity[],
+    hooks: CombatHooks
+  ): void {
+    if (v.isWrecked || dmg <= 0) return;
+    v.hp = Math.max(0, v.hp - dmg);
+    v.hitFlash = 0.14;
+    hooks.onSpawnBurst(v.x, v.y, '#ffd166', 4, 120, 'spark');
+
+    // Low HP tyre puncture & smoke warning
+    if (!v.tiresPopped && v.hp > 0 && v.hp <= v.maxHp * 0.45 && this.rng.chance(0.28)) {
+      v.tiresPopped = true;
+      hooks.onSpawnBurst(v.x, v.y, '#cbd5e1', 6, 80, 'smoke');
+    }
+
+    if (v.hp <= 0) {
+      v.isWrecked = true;
+      v.driverIsPlayer = false;
+      v.vx = 0;
+      v.vy = 0;
+      v.tiresPopped = true;
+      hooks.onExplosionAudio();
+      hooks.onHitstop(0.06);
+      hooks.onMuzzleFlash?.(v.x, v.y, '#ff9e3d', 200);
+      hooks.onSpawnBurst(v.x, v.y, '#ffd166', 26, 250, 'spark');
+      hooks.onSpawnBurst(v.x, v.y, '#475569', 16, 130, 'smoke');
+      cam.shake = Math.max(cam.shake, 12);
+      hooks.onVehicleDestroyed?.(v, byPlayer);
+
+      if (byPlayer && hooks.onReportCrime) {
+        const policeNear =
+          v.isPolice ||
+          npcs.some((n) => n.role === 'police' && Math.hypot(n.x - v.x, n.y - v.y) < 520) ||
+          vehicles.some((o) => o.id !== v.id && o.isPolice && !o.isWrecked && Math.hypot(o.x - v.x, o.y - v.y) < 520);
+        hooks.onReportCrime(
+          v.isPolice ? 'destroy_police_vehicle' : 'vehicle_explosion',
+          v.x,
+          v.y,
+          true,
+          policeNear
+        );
+      }
+
+      // Blast shockwave damages nearby NPCs, player, and adjacent vehicles
+      const blastR = 115;
+      for (let j = npcs.length - 1; j >= 0; j--) {
+        const npc = npcs[j];
+        const d = Math.hypot(npc.x - v.x, npc.y - v.y);
+        if (d <= blastR) {
+          this.damageNpc(npc, Math.round(95 * (1 - d / (blastR * 1.25))), byPlayer, cam, npcs, hooks);
+        }
+      }
+      const pd = Math.hypot(player.x - v.x, player.y - v.y);
+      if (pd <= blastR) {
+        this.damagePlayer(player, cam, Math.round(45 * (1 - pd / (blastR * 1.2))), hooks);
+      }
     }
   }
 

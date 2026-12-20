@@ -68,6 +68,13 @@ NCOMP_MAP = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
 def read_glb(path: str) -> Tuple[dict, bytes]:
     with open(path, "rb") as f:
         data = f.read()
+    if data[:40].startswith(b"version https://git-lfs.github.com/spec"):
+        raise RuntimeError(
+            f"Git LFS pointer detected in {path} ({len(data)} bytes). "
+            "Run `git lfs pull` to fetch binary source assets, or optimize directly from public/models/custom/."
+        )
+    if len(data) < 12:
+        raise ValueError(f"Truncated GLB file ({len(data)} bytes): {path}")
     magic, _version, _length = struct.unpack_from("<III", data, 0)
     if magic != 0x46546C67:
         raise ValueError(f"Invalid GLB header in {path}")

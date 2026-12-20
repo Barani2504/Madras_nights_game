@@ -136,7 +136,7 @@ describe('Phase 1 Audit Fixes — Behavioral & Invariant Verification', () => {
     const match = viteCfg.match(/cacheName:\s*'marina-3d-models'[\s\S]*?maxEntries:\s*(\d+)/);
     expect(match).not.toBeNull();
     const maxEntries = Number(match?.[1] ?? 0);
-    expect(maxEntries).toBeGreaterThanOrEqual(160);
+    expect(maxEntries).toBeGreaterThanOrEqual(240);
   });
 
   it('ErrorBoundary Safe Mode clears graphicsEffects overrides, Radar renders Real Chennai blips, and CutsceneOverlay uses stable listeners', () => {

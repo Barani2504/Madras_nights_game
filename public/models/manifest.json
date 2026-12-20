@@ -2,7 +2,7 @@
   "version": 3,
   "unitsPerMeter": 13.5,
   "orientation": "Y-up, +Z forward, ground-pivoted",
-  "notes": "Drop optional glTF 2.0 (.glb) assets into /public/models/ (or generate them via `blender --background --python tools/blender/build_assets.py`) and set available: true alongside a 64-char sha256 checksum & license metadata. Missing files automatically fall back to built-in 1987 Madras procedural 3D rigs with zero 404 requests.",
+  "notes": "Drop optional glTF 2.0 (.glb) assets into /public/models/ (or generate them via `blender --background --python tools/blender/build_assets.py`) and set available: true alongside a 64-char sha256 checksum & license metadata. Missing files automatically fall back to built-in Contemporary Greater Chennai procedural 3D rigs with zero 404 requests.",
   "assets": {
     "char_kai": {
       "id": "char_kai",

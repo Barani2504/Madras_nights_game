@@ -234,7 +234,8 @@ export function normalizeGlbMaterials(
             phys.thickness = phys.thickness > 0 ? phys.thickness : 0.12;
             phys.depthWrite = false;
             phys.depthTest = true;
-            phys.transparent = false;
+            phys.transparent = true;
+            phys.opacity = Math.min(0.85, Math.max(0.28, Number.isFinite(phys.opacity) ? phys.opacity : 0.55));
             if (phys !== std) {
               nextMats[mi] = phys;
               std = phys;
@@ -244,10 +245,10 @@ export function normalizeGlbMaterials(
             mesh.renderOrder = Math.max(mesh.renderOrder, 3);
           } else {
             std.transparent = true;
-            std.opacity = Math.min(0.45, Math.max(0.18, Number.isFinite(std.opacity) ? std.opacity : 0.36));
+            std.opacity = Math.min(0.55, Math.max(0.22, Number.isFinite(std.opacity) ? std.opacity : 0.38));
             std.depthWrite = false;
             std.depthTest = true;
-            std.alphaTest = 0.01;
+            std.alphaTest = 0;
             mesh.renderOrder = Math.max(mesh.renderOrder, 3);
           }
         } else if (std.transparent && !isLampGlow && !isDecalOrUi && !isFoliage && (std.opacity >= 0.95 || isMatteTrim)) {
@@ -270,11 +271,13 @@ export function normalizeGlbMaterials(
           std.depthTest = true;
         }
 
-        // Prevent coplanar z-fighting on overlapping building/landmark facades
-        if (isArchFace && !std.transparent) {
+        // Prevent coplanar z-fighting ONLY on road decals/markings (not every building wall)
+        if (isDecalOrUi) {
           std.polygonOffset = true;
-          std.polygonOffsetFactor = 1;
-          std.polygonOffsetUnits = 1;
+          std.polygonOffsetFactor = -1;
+          std.polygonOffsetUnits = -1;
+        } else if (isArchFace) {
+          std.polygonOffset = false;
         }
 
         if (typeof std.envMapIntensity === 'number') {

@@ -15,6 +15,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -44,8 +45,6 @@ const BUDGETS = {
   ]),
   repairedMaxTopoNonManifoldRatio: 0.02,
   repairedMaxTrueDuplicateVertRatio: 0.01,
-  // Legacy baseline ceiling for pre-existing assets compiled prior to tools/geometry_repair.py;
-  // ratchet down as remaining source GLBs are rebuilt through the QEM pipeline.
   legacyMaxTopoNonManifoldRatio: 0.25,
   legacyMaxTrueDuplicateVertRatio: 0.50,
 };
@@ -62,6 +61,7 @@ function readVecAttribute(gltf, bin, accIdx, components) {
 
 function parseGlbTopology(filePath) {
   const buf = fs.readFileSync(filePath);
+  const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
   let off = 12;
   let gltf = null;
   let bin = Buffer.alloc(0);
@@ -80,8 +80,22 @@ function parseGlbTopology(filePath) {
   let trueDupVerts = 0;
   let seamSplits = 0;
   let nanVerts = 0;
+  let badNormals = 0;
+  let globalMinY = Infinity;
+  let wheelMinY = Infinity;
+  let hasWheels = false;
 
-  for (const mesh of gltf?.meshes ?? []) {
+  const wheelMeshIdx = new Set();
+  for (const node of gltf?.nodes ?? []) {
+    if (node.mesh !== undefined && /^wheel[_-]/i.test(node.name ?? '')) {
+      wheelMeshIdx.add({ mesh: node.mesh, ty: node.translation?.[1] ?? 0 });
+      hasWheels = true;
+    }
+  }
+
+  const meshList = gltf?.meshes ?? [];
+  for (let mi = 0; mi < meshList.length; mi++) {
+    const mesh = meshList[mi];
     for (const pr of mesh.primitives ?? []) {
       if ((pr.mode ?? 4) !== 4 || pr.attributes?.POSITION === undefined) continue;
       const posInfo = readVecAttribute(gltf, bin, pr.attributes.POSITION, 3);
@@ -93,6 +107,7 @@ function parseGlbTopology(filePath) {
       const seenFull = new Map();
       const canonFull = new Int32Array(posInfo.count);
       let uniqueFull = 0;
+      let primMinY = Infinity;
 
       for (let i = 0; i < posInfo.count; i++) {
         const qp = posInfo.base + i * posInfo.stride;
@@ -104,11 +119,19 @@ function parseGlbTopology(filePath) {
           canonFull[i] = i;
           continue;
         }
+        if (py < primMinY) primMinY = py;
         const pk = `${Math.round(px * 10000)},${Math.round(py * 10000)},${Math.round(pz * 10000)}`;
         let nk = '';
         if (nrmInfo && i < nrmInfo.count) {
           const qn = nrmInfo.base + i * nrmInfo.stride;
-          nk = `${Math.round(bin.readFloatLE(qn) * 1000)},${Math.round(bin.readFloatLE(qn + 4) * 1000)},${Math.round(bin.readFloatLE(qn + 8) * 1000)}`;
+          const nx = bin.readFloatLE(qn);
+          const ny = bin.readFloatLE(qn + 4);
+          const nz = bin.readFloatLE(qn + 8);
+          const nlen = Math.hypot(nx, ny, nz);
+          if (!Number.isFinite(nlen) || nlen <= 0.5) {
+            badNormals++;
+          }
+          nk = `${Math.round(nx * 1000)},${Math.round(ny * 1000)},${Math.round(nz * 1000)}`;
         }
         let uk = '';
         if (uvInfo && i < uvInfo.count) {
@@ -132,6 +155,13 @@ function parseGlbTopology(filePath) {
         canonFull[i] = id;
       }
       totalVerts += posInfo.count;
+
+      if (primMinY < globalMinY) globalMinY = primMinY;
+      for (const wm of wheelMeshIdx) {
+        if (wm.mesh === mi && primMinY + wm.ty < wheelMinY) {
+          wheelMinY = primMinY + wm.ty;
+        }
+      }
 
       if (pr.indices === undefined) continue;
       const iAcc = gltf.accessors[pr.indices];
@@ -169,12 +199,16 @@ function parseGlbTopology(filePath) {
 
   return {
     sizeBytes: buf.length,
+    sha256,
     totalVerts,
     totalTris,
     topoNonManifold,
     trueDupVerts,
     seamSplits,
     nanVerts,
+    badNormals,
+    globalMinY: Number.isFinite(globalMinY) ? globalMinY : 0,
+    wheelMinY: hasWheels && Number.isFinite(wheelMinY) ? wheelMinY : null,
   };
 }
 
@@ -229,12 +263,19 @@ function main() {
     if (stats.nanVerts > 0) {
       issues.push(`${stats.nanVerts} NaN/Inf vertices`);
     }
+    if (useStrict && stats.badNormals > 0) {
+      issues.push(`${stats.badNormals} degenerate/NaN normals`);
+    }
     if (stats.sizeBytes > BUDGETS.maxFileBytes) {
       issues.push(`size ${(stats.sizeBytes / 1048576).toFixed(1)}MB > ${BUDGETS.maxFileBytes / 1048576}MB`);
     }
     if (stats.totalTris > triBudget) {
       issues.push(`tris ${stats.totalTris} > budget ${triBudget}`);
     }
+    if (useStrict && entry.sha256Lod0 && entry.sha256Lod0 !== stats.sha256) {
+      issues.push(`LOD0 SHA-256 mismatch vs custom_manifest.json`);
+    }
+
     const isRepaired = BUDGETS.repairedAssetIds.has(entry.id);
     const maxNmRatio = isRepaired
       ? BUDGETS.repairedMaxTopoNonManifoldRatio
@@ -249,22 +290,44 @@ function main() {
       issues.push(`true dup verts ${stats.trueDupVerts} (${(dupRatio * 100).toFixed(1)}% > ${(maxDupRatio * 100).toFixed(0)}%)`);
     }
 
+    // Strict monotonic LOD1 check (actual disk bytes + triangles)
+    if (entry.lod1Url) {
+      const lod1Path = path.join(PUBLIC_DIR, entry.lod1Url.replace(/^\//, ''));
+      if (!fs.existsSync(lod1Path)) {
+        issues.push(`missing LOD1 file ${entry.lod1Url}`);
+      } else {
+        const lod1Stats = parseGlbTopology(lod1Path);
+        if (lod1Stats.nanVerts > 0) {
+          issues.push(`LOD1 has ${lod1Stats.nanVerts} NaN/Inf vertices`);
+        }
+        if (useStrict && entry.sha256Lod1 && entry.sha256Lod1 !== lod1Stats.sha256) {
+          issues.push(`LOD1 SHA-256 mismatch vs custom_manifest.json`);
+        }
+        if (useStrict && lod1Stats.badNormals > 0) {
+          issues.push(`LOD1 has ${lod1Stats.badNormals} degenerate/NaN normals`);
+        }
+        if (lod1Stats.totalTris > stats.totalTris) {
+          issues.push(`inverted LOD1 tris (${lod1Stats.totalTris} > LOD0 ${stats.totalTris})`);
+        }
+        if (lod1Stats.sizeBytes > stats.sizeBytes * 1.05) {
+          issues.push(`bloated LOD1 bytes (${(lod1Stats.sizeBytes / 1024).toFixed(0)}KB > LOD0 ${(stats.sizeBytes / 1024).toFixed(0)}KB)`);
+        }
+      }
+    }
+
+    // Wheel grounding check (matches ±0.02 m ground-plane contract)
+    if (stats.wheelMinY !== null && Math.abs(stats.wheelMinY) > 0.02) {
+      console.warn(
+        `  [WARN] ${entry.id}: wheel.minY=${stats.wheelMinY.toFixed(3)}m (expected within ±0.02m of 0.00m)`
+      );
+    }
+
     if (issues.length > 0) {
       console.error(`  [FAIL] ${entry.id}: ${issues.join('; ')}`);
       failed++;
     } else if (stats.topoNonManifold > 0 || stats.trueDupVerts > 0) {
       console.log(
         `  [OK]   ${entry.id.padEnd(26)} tris=${String(stats.totalTris).padStart(7)}  nonManifold=${String(stats.topoNonManifold).padStart(5)}  trueDup=${String(stats.trueDupVerts).padStart(5)}  seams=${String(stats.seamSplits).padStart(6)}  ${(stats.sizeBytes / 1024).toFixed(0)}KB`
-      );
-    }
-
-    if (
-      typeof entry.trianglesLod0 === 'number' &&
-      typeof entry.trianglesLod1 === 'number' &&
-      entry.trianglesLod1 > entry.trianglesLod0
-    ) {
-      console.warn(
-        `  [WARN] ${entry.id}: LOD1 (${entry.trianglesLod1} tris) > LOD0 (${entry.trianglesLod0} tris) — runtime auto-skips bloated LOD1`
       );
     }
   }

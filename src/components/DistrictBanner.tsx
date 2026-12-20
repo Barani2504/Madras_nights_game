@@ -8,13 +8,13 @@ interface DistrictBannerProps {
 
 const MADRAS_TAMIL_SUBTITLES: Record<DistrictId, { tamil: string; vibe: string }> = {
   old_town: { tamil: 'ஜார்ஜ் டவுன் · பஜார்', vibe: 'George Town Spice & Bazaar Quarter' },
-  harbour_row: { tamil: 'துறைமுகம் · ராயபுரம்', vibe: 'Madras Port & Docks Waterfront' },
+  harbour_row: { tamil: 'துறைமுகம் · ராயபுரம்', vibe: 'Chennai Port & Docks Waterfront' },
   film_street: { tamil: 'அண்ணா சாலை · சினிமா', vibe: 'Mount Road Cinema & Studio Strip' },
   marina_hills: { tamil: 'மயிலாப்பூர் · மரீனா', vibe: 'Mylapore Temple & Marina Promenade' },
 };
 
 /**
- * 1987 Madras GTA-style District Reveal Banner
+ * Greater Chennai GTA-style District Reveal Banner
  * Appears smoothly for 3.2 seconds when Kai crosses into a new district, then fades cleanly away.
  */
 export const DistrictBanner: React.FC<DistrictBannerProps> = ({ district, districtLabel }) => {

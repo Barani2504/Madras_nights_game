@@ -117,9 +117,10 @@ export function isCustomTwoWheelerAsset(assetId: string | null | undefined): boo
 }
 
 /**
- * Resolves the preferred custom GLB asset ID for a weapon equipped by Kai or an NPC.
- * Uses every weapon family from `3d models/`: Tommy Gun, MP-40, Vickers MG,
- * Persian Sword, R'lyeh Dagger, and the Low-Poly Guns Pack rifles/shotguns/pistols.
+ * Resolves the preferred contemporary custom GLB asset ID for a weapon equipped by Kai or an NPC.
+ * Uses cohesive modern firearm/tactical models from the weapon pack (`wpn_pack_*`) and excludes
+ * legacy fantasy/WWII models (`wpn_persian_sword`, `wpn_rlyeh_dagger`, `wpn_mp40`, `wpn_vickers_mg`,
+ * `wpn_tommy_gun`) to preserve Contemporary Realistic Greater Chennai visual consistency.
  */
 export function resolveCustomWeaponAssetId(
   weapon: WeaponId,
@@ -128,23 +129,19 @@ export function resolveCustomWeaponAssetId(
 ): string | null {
   switch (weapon) {
     case 'pistol':
-      return 'wpn_pack_pistol';
+      return variant === 'police' ? 'wpn_pack_1' : 'wpn_pack_pistol';
     case 'smg': {
-      if (variant === 'police' || variant === 'ally') {
-        return absMod(seed, 2) === 0 ? 'wpn_mp40' : 'wpn_pack_4';
-      }
-      return absMod(seed, 3) === 0 ? 'wpn_pack_2' : 'wpn_tommy_gun';
-    }
-    case 'shotgun': {
-      const pool = ['wpn_vickers_mg', 'wpn_pack_3', 'wpn_pack_1', 'wpn_pack_5', 'wpn_pack_6'];
+      const pool = variant === 'police' || variant === 'ally'
+        ? ['wpn_pack_4', 'wpn_pack_7', 'wpn_pack_8']
+        : ['wpn_pack_2', 'wpn_pack_9', 'wpn_pack_10'];
       return pool[absMod(seed, pool.length)];
     }
-    case 'pipe': {
-      if (variant === 'kai_stealth' || variant === 'enemy_shark' || variant === 'enemy_zafar') {
-        return 'wpn_rlyeh_dagger';
-      }
-      return 'wpn_persian_sword';
+    case 'shotgun': {
+      const pool = ['wpn_pack_3', 'wpn_pack_5', 'wpn_pack_6', 'wpn_pack_11'];
+      return pool[absMod(seed, pool.length)];
     }
+    case 'pipe':
+      return null; // Uses grounded contemporary steel pipe / baton procedural rig
     case 'fists':
     case 'molotov':
     case 'grenade':

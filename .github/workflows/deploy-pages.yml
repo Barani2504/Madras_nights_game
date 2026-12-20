@@ -28,17 +28,16 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: |
-          if [ -f package-lock.json ]; then
-            npm ci --no-audit --no-fund || npm install --no-audit --no-fund
-          else
-            npm install --no-audit --no-fund
-          fi
+        run: npm ci --no-audit --no-fund
 
-      - name: Inspect custom GLBs with gltf-transform
-        run: |
-          npm install --no-save @gltf-transform/cli@4
-          node tools/ci_inspect_glbs.mjs --strict
+      - name: Type-check (tsc --noEmit)
+        run: npm run lint
+
+      - name: Run unit & invariant tests
+        run: npm test
+
+      - name: Inspect custom GLBs strictly
+        run: node tools/ci_inspect_glbs.mjs --strict
 
       - name: Build production bundle
         run: npm run build

@@ -24,6 +24,80 @@ import {
   isBlockedByLevelCrossing,
   type TrainSimState,
 } from './trainSimulation';
+import { SpatialHashGrid } from '../spatialGrid';
+
+export interface ObbOverlapResult {
+  nx: number;
+  ny: number;
+  depth: number;
+}
+
+/**
+ * 2D Separating Axis Theorem (SAT) overlap test for two oriented vehicle rectangles.
+ * Returns the minimum translation vector (push normal from A toward B + penetration depth)
+ * or null if the vehicles do not overlap. Zero heap allocations when `out` is provided.
+ */
+export function resolveVehicleObbOverlap(
+  ax: number,
+  ay: number,
+  aAngle: number,
+  aLength: number,
+  aWidth: number,
+  bx: number,
+  by: number,
+  bAngle: number,
+  bLength: number,
+  bWidth: number,
+  out?: ObbOverlapResult
+): ObbOverlapResult | null {
+  const ac = Math.cos(aAngle);
+  const as = Math.sin(aAngle);
+  const bc = Math.cos(bAngle);
+  const bs = Math.sin(bAngle);
+  const ahx = aLength * 0.5;
+  const ahy = aWidth * 0.5;
+  const bhx = bLength * 0.5;
+  const bhy = bWidth * 0.5;
+  const dx = bx - ax;
+  const dy = by - ay;
+
+  let minDepth = Infinity;
+  let bestNx = 1;
+  let bestNy = 0;
+
+  const axes = [
+    [ac, as],
+    [-as, ac],
+    [bc, bs],
+    [-bs, bc],
+  ];
+
+  for (let i = 0; i < 4; i++) {
+    const ux = axes[i][0];
+    const uy = axes[i][1];
+    const dist = Math.abs(dx * ux + dy * uy);
+    const ra =
+      ahx * Math.abs(ac * ux + as * uy) + ahy * Math.abs(-as * ux + ac * uy);
+    const rb =
+      bhx * Math.abs(bc * ux + bs * uy) + bhy * Math.abs(-bs * ux + bc * uy);
+    const overlap = ra + rb - dist;
+    if (overlap <= 0) return null;
+    if (overlap < minDepth) {
+      minDepth = overlap;
+      const sign = dx * ux + dy * uy >= 0 ? 1 : -1;
+      bestNx = ux * sign;
+      bestNy = uy * sign;
+    }
+  }
+
+  if (out) {
+    out.nx = bestNx;
+    out.ny = bestNy;
+    out.depth = minDepth;
+    return out;
+  }
+  return { nx: bestNx, ny: bestNy, depth: minDepth };
+}
 
 export interface VehiclePhysicsHooks {
   isKeyHeld: (key: string) => boolean;
@@ -61,6 +135,7 @@ export interface VehiclePhysicsHooks {
   onTrafficHorn?: (x: number, y: number) => void;
   onCrashAlert?: (x: number, y: number) => void;
   onSpikeStripHit?: (vehicle: VehicleEntity) => void;
+  onVehicleDestroyed?: (vehicle: VehicleEntity, byPlayer: boolean) => void;
 }
 
 /**
@@ -82,6 +157,9 @@ export class VehiclePhysicsSystem {
     speedMul: 0.72,
     isIntercept: false,
   };
+  private readonly vehicleGrid = new SpatialHashGrid<{ id: string; x: number; y: number; w: number; h: number; idx: number }>(128);
+  private readonly npcGrid = new SpatialHashGrid<{ id: string; x: number; y: number; w: number; h: number; idx: number }>(96);
+  private readonly obbScratch: ObbOverlapResult = { nx: 1, ny: 0, depth: 0 };
 
   constructor(
     private readonly rng: SeededRng,
@@ -122,6 +200,16 @@ export class VehiclePhysicsSystem {
       }
       if (v.isPolice) v.sirenPhase += dt * 11;
       if (v.airTimer > 0) v.airTimer = Math.max(0, v.airTimer - dt);
+
+      if (v.isWrecked) {
+        v.vx *= Math.exp(-6.0 * dt);
+        v.vy *= Math.exp(-6.0 * dt);
+        v.driverIsPlayer = false;
+        v.handbrakeActive = true;
+        v.wheelSlip = 0;
+        v.burnoutSpin = 0;
+        continue;
+      }
 
       if (v.driverIsPlayer) {
         this.stepPlayerVehicle(dt, v, spec, hooks, rainIntensity);
@@ -215,54 +303,95 @@ export class VehiclePhysicsSystem {
           }
         }
       }
+    }
 
-      // Vehicle-to-NPC ramming at high speed
+    // Build O(N) spatial hash grids once per tick for vehicle-to-NPC & vehicle-to-vehicle checks
+    this.npcGrid.clear();
+    for (let i = 0; i < npcs.length; i++) {
+      const npc = npcs[i];
+      this.npcGrid.insert({ id: String(npc.id), x: npc.x - 14, y: npc.y - 14, w: 28, h: 28, idx: i });
+    }
+    this.vehicleGrid.clear();
+    for (let i = 0; i < vehicles.length; i++) {
+      const veh = vehicles[i];
+      const sp = VEHICLE_SPECS[veh.kind];
+      const half = Math.max(sp.length, sp.width) * 0.55;
+      this.vehicleGrid.insert({ id: String(veh.id), x: veh.x - half, y: veh.y - half, w: half * 2, h: half * 2, idx: i });
+    }
+
+    // Vehicle-to-NPC ramming via spatial grid (player vehicles only, reverse index-safe)
+    const hitNpcIds = new Set<number>();
+    for (let i = 0; i < vehicles.length; i++) {
+      const v = vehicles[i];
+      if (v.isWrecked || !v.driverIsPlayer || v.airTimer > 0) continue;
       const speed = Math.hypot(v.vx, v.vy);
-      if (v.driverIsPlayer && speed > 135 && v.airTimer <= 0) {
-        for (let i = npcs.length - 1; i >= 0; i--) {
-          const npc = npcs[i];
-          if (npc.role === 'ally') continue;
-          if (Math.hypot(npc.x - v.x, npc.y - v.y) < radius + 14) {
-            // Note: onDamageNpc already reports assault/kill crimes cleanly via CombatSystem (no double heat!)
-            hooks.onDamageNpc(npc, 75, true);
-            cam.shake = Math.max(cam.shake, 4.5);
-            hooks.onCrashAlert?.(v.x, v.y);
-          }
+      if (speed <= 135) continue;
+      const sp = VEHICLE_SPECS[v.kind];
+      const half = Math.max(sp.length, sp.width) * 0.55 + 16;
+      const nearNpcs = this.npcGrid.queryRect(v.x - half, v.y - half, half * 2, half * 2);
+      for (let k = 0; k < nearNpcs.length; k++) {
+        const npc = npcs[nearNpcs[k].idx];
+        if (!npc || npc.role === 'ally' || hitNpcIds.has(npc.id)) continue;
+        if (Math.hypot(npc.x - v.x, npc.y - v.y) < sp.width * 0.55 + 14) {
+          hitNpcIds.add(npc.id);
+          hooks.onDamageNpc(npc, 75, true);
+          cam.shake = Math.max(cam.shake, 4.5);
+          hooks.onCrashAlert?.(v.x, v.y);
         }
       }
     }
 
-    // Vehicle-to-vehicle soft separation
+    // Vehicle-to-vehicle 2D SAT OBB separation via spatial hash grid (O(N))
     for (let i = 0; i < vehicles.length; i++) {
-      for (let j = i + 1; j < vehicles.length; j++) {
-        const a = vehicles[i];
+      const a = vehicles[i];
+      const spA = VEHICLE_SPECS[a.kind];
+      const halfA = Math.max(spA.length, spA.width) * 0.55 + 24;
+      const neighbors = this.vehicleGrid.queryRect(a.x - halfA, a.y - halfA, halfA * 2, halfA * 2);
+      for (let k = 0; k < neighbors.length; k++) {
+        const j = neighbors[k].idx;
+        if (j <= i) continue;
         const b = vehicles[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.hypot(dx, dy);
-        const minDist = 36;
-        if (dist > 0.01 && dist < minDist) {
-          const push = (minDist - dist) * 0.5;
-          const ux = dx / dist;
-          const uy = dy / dist;
-          a.x -= ux * push;
-          a.y -= uy * push;
-          b.x += ux * push;
-          b.y += uy * push;
+        const spB = VEHICLE_SPECS[b.kind];
+        const hit = resolveVehicleObbOverlap(
+          a.x,
+          a.y,
+          a.angle,
+          spA.length,
+          spA.width,
+          b.x,
+          b.y,
+          b.angle,
+          spB.length,
+          spB.width,
+          this.obbScratch
+        );
+        if (!hit) continue;
+        const push = hit.depth * 0.5;
+        if (!a.isWrecked) {
+          a.x -= hit.nx * push;
+          a.y -= hit.ny * push;
+        }
+        if (!b.isWrecked) {
+          b.x += hit.nx * push;
+          b.y += hit.ny * push;
+        }
 
-          const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
-          if ((a.driverIsPlayer || b.driverIsPlayer) && relSpeed > 130) {
-            this.handleCrash(a.driverIsPlayer ? a : b, relSpeed * 0.7, cam, hooks);
-            if (a.isPolice || b.isPolice) {
-              if (hooks.onReportCrime) {
-                hooks.onReportCrime('ram_police_vehicle', player.x, player.y, true, true);
-              } else {
-                hooks.onAddWantedHeat(24);
-              }
+        const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
+        if ((a.driverIsPlayer || b.driverIsPlayer) && relSpeed > 130) {
+          this.handleCrash(a.driverIsPlayer ? a : b, relSpeed * 0.7, cam, hooks);
+          if ((a.isPolice || b.isPolice) && !a.isWrecked && !b.isWrecked) {
+            if (hooks.onReportCrime) {
+              hooks.onReportCrime('ram_police_vehicle', player.x, player.y, true, true);
+            } else {
+              hooks.onAddWantedHeat(24);
             }
           }
+        }
+        if (!a.isWrecked) {
           a.vx *= 0.65;
           a.vy *= 0.65;
+        }
+        if (!b.isWrecked) {
           b.vx *= 0.65;
           b.vy *= 0.65;
         }
@@ -772,7 +901,12 @@ export class VehiclePhysicsSystem {
     }
     hooks.onSpawnBurst(v.x, v.y, '#ff9e3d', 10, 165, 'spark');
     hooks.onSpawnBurst(v.x, v.y, '#8fa6b5', 5, 75, 'smoke');
-    v.hp = Math.max(10, v.hp - intensity * 9);
+    v.hp = Math.max(0, v.hp - intensity * 9);
     v.hitFlash = 0.12;
+    if (v.hp <= 0 && !v.isWrecked) {
+      v.isWrecked = true;
+      v.driverIsPlayer = false;
+      hooks.onVehicleDestroyed?.(v, true);
+    }
   }
 }

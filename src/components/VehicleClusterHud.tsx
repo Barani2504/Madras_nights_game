@@ -33,7 +33,7 @@ function describeArc(cx: number, cy: number, r: number, startDeg: number, endDeg
 const TRACK_PATH = describeArc(GAUGE_CX, GAUGE_CY, GAUGE_R, ARC_START_DEG, ARC_START_DEG + ARC_SWEEP_DEG);
 
 /**
- * Animated 1987 retro-modern vehicle cockpit cluster HUD:
+ * Animated Greater Chennai vehicle cockpit cluster HUD:
  *  - Sweeping 220° SVG radial tachometer arc & rotating needle
  *  - Active 5-speed transmission gear badge with crisp upshift pop
  *  - Directional steer chevrons, DRIFT / HBK / BRK cockpit indicator lamps
