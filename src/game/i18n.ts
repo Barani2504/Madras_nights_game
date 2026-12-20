@@ -28,7 +28,7 @@ export function getTextSpeedConfig(speed: TextSpeed = 'normal'): TextSpeedConfig
 
 export const STRINGS_EN = {
   // Title Screen
-  'title.eyebrow': 'MARINA COAST · 1987 · NEON MONSOON',
+  'title.eyebrow': 'GREATER CHENNAI · NEON MONSOON',
   'title.soundOn': 'Sound On',
   'title.soundOff': 'Sound Off',
   'title.blurb':
@@ -156,7 +156,7 @@ export const STRINGS_EN = {
   'radio.sub.radio_marina':
     'Meena (Radio Marina 98.4): "Rain is rolling past Sundari Pier tonight, Marina. Stay dry, stay sharp."',
   'radio.sub.film_street':
-    'DJ Prakash (Film Street FM 101.2): "Neon is burning bright down Regal Cinema — spinning 1987 synth disco!"',
+    'DJ Prakash (Film Street FM 101.2): "Neon is burning bright down Anna Salai — spinning late-night coastal grooves!"',
   'radio.sub.harbour_bass':
     'DJ Kaveri (Harbour Bass 93.5): "Heavy monsoon swells on the docks. Watch your mirrors on Coastal Road."',
   'radio.sub.off': 'Radio switched off — coastal monsoon ambience active.',
@@ -169,7 +169,7 @@ export type I18nKey = keyof typeof STRINGS_EN;
  * Any missing key gracefully falls back to English.
  */
 export const STRINGS_TA: Partial<Record<I18nKey, string>> = {
-  'title.eyebrow': 'மரீனா கடற்கரை · 1987 · நியான் பருவமழை',
+  'title.eyebrow': 'சென்னை பெருநகரம் · நியான் பருவமழை',
   'title.soundOn': 'ஒலி இயக்கம்',
   'title.soundOff': 'ஒலி நிறுத்தம்',
   'title.continueStory': 'கதையைத் தொடரவும்',
@@ -198,7 +198,7 @@ export const STRINGS_TA: Partial<Record<I18nKey, string>> = {
  * Any missing key gracefully falls back to English.
  */
 export const STRINGS_HI: Partial<Record<I18nKey, string>> = {
-  'title.eyebrow': 'मरीना तट · 1987 · नियॉन मानसून',
+  'title.eyebrow': 'ग्रेटर चेन्नई · नियॉन मानसून',
   'title.soundOn': 'ध्वनि चालू',
   'title.soundOff': 'ध्वनि बंद',
   'title.continueStory': 'कहानी जारी रखें',

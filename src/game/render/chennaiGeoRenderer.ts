@@ -47,7 +47,7 @@ import {
   buildTempleTankFallback,
   buildTrafficSignalGeos,
   deterministicSeed,
-  instantiateGroundedGlb,
+  instantiateGroundedGlbDetailed,
 } from './chennaiCustomModels';
 
 /**
@@ -1012,7 +1012,7 @@ export async function loadChennaiMacroLayer(
         t: seededRand(i * 9.7),
         speedWuPerSec: (isBus ? 11 : 15 + seededRand(i * 3.3) * 16) * wuPerM * 1.9,
         dir,
-        laneOffsetWu: dir * (isArterial ? 6.5 : 3.6),
+        laneOffsetWu: -dir * (isArterial ? 6.5 : 3.6), // Indian Left-Hand Traffic (LHT)
         roadY: isArterial ? 3.1 : 2.15,
         scaleX: isBus ? 1.18 : isAuto ? 0.72 : 1.0,
         scaleY: isBus ? 1.65 : isAuto ? 1.18 : 1.0,
@@ -1286,11 +1286,17 @@ export async function loadChennaiMacroLayer(
   // 4b. Composite concrete river bridges at real OSM crossings over Cooum, Adyar & Buckingham Canal
   const riverCrossings = findRoadRiverCrossings(decodedRoads, decodedWater, wuPerM, 72);
   const placedBridgeGlbs = new Set<number>();
+  let bridgeDeckInst: THREE.InstancedMesh | null = null;
+  let bridgeParapetInst: THREE.InstancedMesh | null = null;
+  let bridgePierInst: THREE.InstancedMesh | null = null;
   if (riverCrossings.length > 0) {
     const bp = buildRiverBridgeParts(trackGeo, trackMat);
     const deckInst = new THREE.InstancedMesh(bp.deckGeo, bp.deckMat, riverCrossings.length);
     const parapetInst = new THREE.InstancedMesh(bp.parapetGeo, bp.parapetMat, riverCrossings.length * 2);
     const pierInst = new THREE.InstancedMesh(bp.pierGeo, bp.pierMat, riverCrossings.length * 2);
+    bridgeDeckInst = deckInst;
+    bridgeParapetInst = parapetInst;
+    bridgePierInst = pierInst;
     const bd = new THREE.Object3D();
     for (let i = 0; i < riverCrossings.length; i++) {
       const c = riverCrossings[i];
@@ -1336,6 +1342,12 @@ export async function loadChennaiMacroLayer(
   const placedLandmarkGlbs = new Set<string>();
   const placedStationGlbs = new Set<number>();
   const placedClusterGlbs = new Set<number>();
+  const placedRailYardGlbs = new Set<number>();
+  const placedDetailTrackGlbs = new Set<number>();
+  const placedPropGlbs = new Set<string>();
+  const placedInfraGlbs = new Set<string>();
+  const customGlbEmissiveMats: THREE.MeshStandardMaterial[] = [];
+  const reservedGlbFootprints: Array<{ x: number; z: number; r: number }> = [];
   let customGlbCount = 0;
 
   interface LiveChennaiTrain {
@@ -1448,44 +1460,69 @@ export async function loadChennaiMacroLayer(
         assetId,
       });
     }
+    // Reserve building GLB slot footprints so extruded OSM boxes never overlap custom 3D buildings
+    for (let i = 0; i < buildingGlbSlots.length; i++) {
+      const s = buildingGlbSlots[i];
+      reservedGlbFootprints.push({ x: s.x, z: s.z, r: 44 });
+    }
+  }
+  // Also reserve major station hub footprints so extruded boxes stay clear of rail station GLBs
+  for (let i = 0; i < decodedRail.stations.length; i++) {
+    const st = decodedRail.stations[i];
+    const lower = st.name.toLowerCase();
+    if (MAJOR_STATION_HUB_KEYWORDS.some((kw) => lower.includes(kw))) {
+      reservedGlbFootprints.push({ x: st.x, z: st.z, r: 78 });
+    }
   }
 
-  // Upgrade Chennai landmarks, major rail stations, hero street clusters & live trains with real GLBs
+  // Upgrade Chennai landmarks, major rail stations, hero street clusters, yards, bridges, tunnels, props & live trains
+  const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   const populateCustomAssets = (filterAssetId?: string): void => {
     if (!modelRegistry) return;
 
-    // 1. Hero landmarks
+    // 1. Hero landmarks (note: omr_corridor keeps its glass IT towers)
     for (const [key, info] of landmarkAnchorGroups.entries()) {
       const targetId = CHENNAI_LANDMARK_GLB_MAP[key];
       if (!targetId || placedLandmarkGlbs.has(key)) continue;
       if (filterAssetId && filterAssetId !== targetId) continue;
       const targetH =
         key === 'kapaleeshwarar' ? 195 : key === 'egmore' ? 120 : key === 'marina_beach_real' ? 135 : 95;
-      const glb = instantiateGroundedGlb(modelRegistry, targetId, targetH, 290);
-      if (!glb) continue;
+      const res = instantiateGroundedGlbDetailed(modelRegistry, targetId, targetH, 290, {
+        blendMode: 'landmark',
+        addPlinth: key !== 'marina_beach_real',
+        addContactShadow: true,
+        castShadow: true,
+      });
+      if (!res) continue;
       if (key === 'marina_beach_real') {
         // Keep the composite Marina Beach Lighthouse & place the broadcast tower GLB beside it
-        glb.position.set(160, 0, -60);
+        res.group.position.set(160, 0, -60);
       } else {
         info.fallback.visible = false;
       }
-      info.holder.add(glb);
+      info.holder.add(res.group);
+      customGlbEmissiveMats.push(...res.emissiveMats);
       placedLandmarkGlbs.add(key);
       customGlbCount++;
     }
 
-    // 2. Major Chennai railway stations -> env_dao_train_station GLB
+    // 2. Major Chennai railway stations -> env_dao_train_station GLB (with plinth & night glow)
     if (!filterAssetId || filterAssetId === 'env_dao_train_station') {
       for (let i = 0; i < decodedRail.stations.length; i++) {
         if (placedStationGlbs.has(i)) continue;
         const st = decodedRail.stations[i];
         const lower = st.name.toLowerCase();
         if (!MAJOR_STATION_HUB_KEYWORDS.some((kw) => lower.includes(kw))) continue;
-        const glb = instantiateGroundedGlb(modelRegistry, 'env_dao_train_station', 46, 150);
-        if (!glb) break;
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_dao_train_station', 46, 150, {
+          blendMode: 'landmark',
+          addPlinth: true,
+          addContactShadow: true,
+        });
+        if (!res) break;
         const baseY = st.route === 'mrts' ? 14 * wuPerM : Math.max(0, getMacroGroundHeight(st.x, st.z));
-        glb.position.set(st.x, baseY, st.z);
-        customModelsGroup.add(glb);
+        res.group.position.set(st.x, baseY, st.z);
+        customModelsGroup.add(res.group);
+        customGlbEmissiveMats.push(...res.emissiveMats);
         placedStationGlbs.add(i);
         customGlbCount++;
       }
@@ -1496,17 +1533,69 @@ export async function loadChennaiMacroLayer(
       if (placedClusterGlbs.has(i)) continue;
       const slot = buildingGlbSlots[i];
       if (filterAssetId && filterAssetId !== slot.assetId) continue;
-      const glb = instantiateGroundedGlb(modelRegistry, slot.assetId, slot.heightWu, 140);
-      if (!glb) continue;
+      const isWaterTower = slot.assetId === 'env_dao_water_tower';
+      const res = instantiateGroundedGlbDetailed(modelRegistry, slot.assetId, isWaterTower ? 92 : slot.heightWu, 140, {
+        blendMode: isWaterTower ? 'prop' : 'building',
+        preferLighterLod: slot.assetId === 'env_old_residential',
+        addPlinth: !isWaterTower,
+        addContactShadow: true,
+      });
+      if (!res) continue;
       const groundY = Math.max(0, getMacroGroundHeight(slot.x, slot.z));
-      glb.position.set(slot.x, groundY, slot.z);
-      glb.rotation.y = slot.yaw;
-      customModelsGroup.add(glb);
+      res.group.position.set(slot.x, groundY, slot.z);
+      res.group.rotation.y = slot.yaw;
+      customModelsGroup.add(res.group);
+      customGlbEmissiveMats.push(...res.emissiveMats);
       placedClusterGlbs.add(i);
       customGlbCount++;
     }
 
-    // 4. Live animated Chennai suburban / MRTS coupled trains using user's train GLBs
+    // 3b. Railway yards (Perambur, Central, Egmore, Royapuram) & foreground track sections
+    const yardKeywords = ['perambur', 'central', 'egmore', 'royapuram', 'chennai beach'];
+    if (!filterAssetId || filterAssetId === 'env_train_track_yard') {
+      for (let i = 0; i < decodedRail.stations.length && placedRailYardGlbs.size < 6; i++) {
+        if (placedRailYardGlbs.has(i)) continue;
+        const st = decodedRail.stations[i];
+        const lower = st.name.toLowerCase();
+        if (!yardKeywords.some((kw) => lower.includes(kw))) continue;
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_train_track_yard', 6, 220, {
+          blendMode: 'bridge',
+          preferLighterLod: true,
+          fitToSize: { x: 185, y: 2.2, z: 210 },
+        });
+        if (!res) break;
+        res.group.position.set(st.x + 115, 3.65, st.z);
+        customModelsGroup.add(res.group);
+        placedRailYardGlbs.add(i);
+        customGlbCount++;
+      }
+    }
+    if (!filterAssetId || filterAssetId === 'env_train_track') {
+      const surfaceTracks = decodedRail.tracks.filter((tr) => tr.route !== 'mrts' && tr.pointCount >= 3);
+      for (let i = 0; i < surfaceTracks.length && placedDetailTrackGlbs.size < 20; i += Math.max(1, Math.floor(surfaceTracks.length / 18))) {
+        if (placedDetailTrackGlbs.has(i)) continue;
+        const tr = surfaceTracks[i];
+        const x0 = tr.points[0];
+        const z0 = tr.points[1];
+        const x1 = tr.points[2];
+        const z1 = tr.points[3];
+        const segLen = Math.hypot(x1 - x0, z1 - z0);
+        if (segLen < 40) continue;
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_train_track', 1.6, 90, {
+          blendMode: 'bridge',
+          preferLighterLod: true,
+          fitToSize: { x: 11.5, y: 1.5, z: Math.min(90, segLen) },
+        });
+        if (!res) break;
+        res.group.position.set((x0 + x1) * 0.5, 3.58, (z0 + z1) * 0.5);
+        res.group.rotation.y = Math.atan2(x1 - x0, z1 - z0);
+        customModelsGroup.add(res.group);
+        placedDetailTrackGlbs.add(i);
+        customGlbCount++;
+      }
+    }
+
+    // 4. Live animated Chennai suburban / MRTS trains with exact bumper-to-bumper coupling
     if (liveTrains.length < 24) {
       const wantAssets = ['env_electric_train', 'env_train_loco', 'env_train_coach'];
       const matchesFilter = !filterAssetId || wantAssets.includes(filterAssetId);
@@ -1514,17 +1603,40 @@ export async function loadChennaiMacroLayer(
         const longTracks = decodedRail.tracks.filter((tr) => tr.pointCount >= 4);
         for (let i = 0; i < longTracks.length && liveTrains.length < 24; i += Math.max(1, Math.floor(longTracks.length / 18))) {
           const tr = longTracks[i];
-          const preferredId =
-            tr.route === 'mrts' || tr.route === 'beach_tambaram' ? 'env_electric_train' : 'env_train_loco';
+          const isElectric = tr.route === 'mrts' || tr.route === 'beach_tambaram';
+          const preferredId = isElectric ? 'env_electric_train' : 'env_train_loco';
           if (liveTrains.some((lt) => lt.points === tr.points)) continue;
-          const lead = instantiateGroundedGlb(modelRegistry, preferredId, 14, 72);
-          if (!lead) continue;
           const consist = new THREE.Group();
-          consist.add(lead);
-          const coach = instantiateGroundedGlb(modelRegistry, 'env_train_coach', 13.5, 68);
-          if (coach) {
-            coach.position.set(0, 0, -54);
-            consist.add(coach);
+          if (isElectric) {
+            // Single articulated 4-car electric EMU trainset (do NOT overlap an extra coach on top!)
+            const emu = instantiateGroundedGlbDetailed(modelRegistry, 'env_electric_train', 9.2, 130, {
+              blendMode: 'train',
+              preferLighterLod: true,
+              fitToSize: { x: 6.4, y: 9.2, z: 112 },
+              castShadow: true,
+            });
+            if (!emu) continue;
+            consist.add(emu.group);
+          } else {
+            const loco = instantiateGroundedGlbDetailed(modelRegistry, 'env_train_loco', 8.8, 52, {
+              blendMode: 'train',
+              preferLighterLod: true,
+              castShadow: true,
+            });
+            if (!loco) continue;
+            consist.add(loco.group);
+            let rearZ = -loco.lengthZ * 0.5;
+            for (let ci = 0; ci < 2; ci++) {
+              const coach = instantiateGroundedGlbDetailed(modelRegistry, 'env_train_coach', 8.6, 52, {
+                blendMode: 'train',
+                preferLighterLod: true,
+              });
+              if (!coach) break;
+              const offsetZ = rearZ - coach.lengthZ * 0.5 - 0.9;
+              coach.group.position.set(0, 0, offsetZ);
+              consist.add(coach.group);
+              rearZ = offsetZ - coach.lengthZ * 0.5;
+            }
           }
           const elevY = tr.route === 'mrts' ? 14 * wuPerM + 0.65 : 4.05;
           const cumDist = new Float32Array(tr.pointCount);
@@ -1554,18 +1666,151 @@ export async function loadChennaiMacroLayer(
       }
     }
 
-    // 5. Hero river bridge arch GLB upgrades over Cooum / Adyar / Buckingham Canal
+    // 5. Hero arch river bridge GLB upgrades (fix X->Z +PI/2 axis & hide overlapping fallback deck/parapets)
     if (!filterAssetId || filterAssetId === 'env_bridge_arch') {
-      for (let i = 0; i < riverCrossings.length && placedBridgeGlbs.size < 14; i++) {
+      for (let i = 0; i < riverCrossings.length && placedBridgeGlbs.size < 16; i++) {
         if (placedBridgeGlbs.has(i)) continue;
         const c = riverCrossings[i];
         if (c.roadClass !== 'arterial') continue;
-        const glb = instantiateGroundedGlb(modelRegistry, 'env_bridge_arch', 18, c.spanWu);
-        if (!glb) break;
-        glb.position.set(c.x, 1.2, c.z);
-        glb.rotation.y = c.yaw;
-        customModelsGroup.add(glb);
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_bridge_arch', 24, c.spanWu + 24, {
+          blendMode: 'bridge',
+          rotationOffsetY: Math.PI * 0.5,
+          fitToSize: { x: c.widthWu + 8, y: 26, z: c.spanWu + 18 },
+        });
+        if (!res) break;
+        res.group.position.set(c.x, 1.0, c.z);
+        res.group.rotation.y = c.yaw;
+        customModelsGroup.add(res.group);
+        // Hide the fallback concrete box deck/parapet/piers so zero geometry z-fights with the arch bridge
+        if (bridgeDeckInst && bridgeParapetInst && bridgePierInst) {
+          bridgeDeckInst.setMatrixAt(i, zeroMat);
+          bridgeParapetInst.setMatrixAt(i * 2, zeroMat);
+          bridgeParapetInst.setMatrixAt(i * 2 + 1, zeroMat);
+          bridgePierInst.setMatrixAt(i * 2, zeroMat);
+          bridgePierInst.setMatrixAt(i * 2 + 1, zeroMat);
+          bridgeDeckInst.instanceMatrix.needsUpdate = true;
+          bridgeParapetInst.instanceMatrix.needsUpdate = true;
+          bridgePierInst.instanceMatrix.needsUpdate = true;
+        }
         placedBridgeGlbs.add(i);
+        customGlbCount++;
+      }
+    }
+
+    // 5b. Modular flyover / bridge kits & arterial road tunnel infrastructure
+    if (!filterAssetId || filterAssetId === 'env_mod_bridge_straight' || filterAssetId === 'env_mod_bridge_ramp' || filterAssetId === 'env_mod_bridge_short') {
+      for (let i = 0; i < riverCrossings.length && i < 36; i++) {
+        const key = `mod_br_${i}`;
+        if (placedInfraGlbs.has(key) || placedBridgeGlbs.has(i)) continue;
+        const c = riverCrossings[i];
+        const assetId = c.roadClass === 'collector' ? 'env_mod_bridge_straight' : 'env_mod_bridge_short';
+        if (filterAssetId && filterAssetId !== assetId) continue;
+        const res = instantiateGroundedGlbDetailed(modelRegistry, assetId, 8, c.spanWu + 12, {
+          blendMode: 'bridge',
+          rotationOffsetY: Math.PI * 0.5,
+          fitToSize: { x: c.widthWu + 4, y: 7.5, z: c.spanWu + 8 },
+        });
+        if (!res) continue;
+        res.group.position.set(c.x, 1.4, c.z);
+        res.group.rotation.y = c.yaw;
+        customModelsGroup.add(res.group);
+        placedInfraGlbs.add(key);
+        customGlbCount++;
+
+        // Add subtle approach ramp at each end on collector bridges
+        if (c.roadClass === 'collector' && (!filterAssetId || filterAssetId === 'env_mod_bridge_ramp')) {
+          const rKey = `mod_ramp_${i}`;
+          if (!placedInfraGlbs.has(rKey)) {
+            const ramp = instantiateGroundedGlbDetailed(modelRegistry, 'env_mod_bridge_ramp', 6, 34, {
+              blendMode: 'bridge',
+              rotationOffsetY: Math.PI * 0.5,
+              fitToSize: { x: c.widthWu + 2, y: 5.2, z: 22 },
+            });
+            if (ramp) {
+              const fx = Math.sin(c.yaw);
+              const fz = Math.cos(c.yaw);
+              ramp.group.position.set(c.x + fx * (c.spanWu * 0.5 + 10), 1.35, c.z + fz * (c.spanWu * 0.5 + 10));
+              ramp.group.rotation.y = c.yaw;
+              customModelsGroup.add(ramp.group);
+              placedInfraGlbs.add(rKey);
+              customGlbCount++;
+            }
+          }
+        }
+      }
+    }
+
+    if (!filterAssetId || filterAssetId === 'env_mod_bridge_corner' || filterAssetId === 'env_mod_bridge_junction') {
+      const arterials = decodedRoads.filter((r) => r.roadClass === 'arterial' && r.pointCount >= 3);
+      for (let i = 0; i < arterials.length && i < 6; i++) {
+        const assetId = i % 2 === 0 ? 'env_mod_bridge_junction' : 'env_mod_bridge_corner';
+        const key = `mod_int_${i}`;
+        if (placedInfraGlbs.has(key) || (filterAssetId && filterAssetId !== assetId)) continue;
+        const rd = arterials[Math.floor((i * arterials.length) / 6)];
+        const mid = Math.floor(rd.pointCount / 2);
+        const mx = rd.points[mid * 2];
+        const mz = rd.points[mid * 2 + 1];
+        const res = instantiateGroundedGlbDetailed(modelRegistry, assetId, 8, 64, {
+          blendMode: 'bridge',
+        });
+        if (!res) continue;
+        res.group.position.set(mx, 2.2, mz);
+        customModelsGroup.add(res.group);
+        placedInfraGlbs.add(key);
+        customGlbCount++;
+      }
+    }
+
+    if (!filterAssetId || filterAssetId === 'env_road_tunnel') {
+      const longArterials = decodedRoads.filter((r) => r.roadClass === 'arterial' && r.pointCount >= 2);
+      for (let i = 0; i < longArterials.length && i < 4; i++) {
+        const key = `road_tunnel_${i}`;
+        if (placedInfraGlbs.has(key)) continue;
+        const rd = longArterials[Math.floor((i * longArterials.length) / 4)];
+        const x0 = rd.points[0];
+        const z0 = rd.points[1];
+        const x1 = rd.points[2];
+        const z1 = rd.points[3];
+        const len = Math.hypot(x1 - x0, z1 - z0);
+        if (len < 130) continue;
+        const widthWu = Math.max(rd.widthMeters * 0.58, 13) * wuPerM * 2 + 8;
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_road_tunnel', 16, 150, {
+          blendMode: 'bridge',
+          preferLighterLod: true,
+          fitToSize: { x: widthWu, y: 15, z: 120 },
+        });
+        if (!res) break;
+        res.group.position.set((x0 + x1) * 0.5, 2.9, (z0 + z1) * 0.5);
+        res.group.rotation.y = Math.atan2(x1 - x0, z1 - z0);
+        customModelsGroup.add(res.group);
+        placedInfraGlbs.add(key);
+        customGlbCount++;
+      }
+    }
+
+    // 6. Street props (phoneboxes, notice boards, generators & water towers) around stations & plazas
+    const propSpecs: Array<{ id: string; h: number; maxFoot: number; offsetX: number; offsetZ: number; step: number }> = [
+      { id: 'env_dao_phonebox', h: 5.8, maxFoot: 4, offsetX: 28, offsetZ: 22, step: 4 },
+      { id: 'env_dao_bountyboard', h: 5.5, maxFoot: 5, offsetX: -26, offsetZ: 20, step: 5 },
+      { id: 'env_dao_generator', h: 6.5, maxFoot: 11, offsetX: 36, offsetZ: -24, step: 6 },
+      { id: 'env_dao_water_tower', h: 64, maxFoot: 28, offsetX: -48, offsetZ: -38, step: 9 },
+    ];
+    for (const ps of propSpecs) {
+      if (filterAssetId && filterAssetId !== ps.id) continue;
+      for (let i = 0; i < decodedRail.stations.length; i += ps.step) {
+        const key = `${ps.id}_${i}`;
+        if (placedPropGlbs.has(key)) continue;
+        const st = decodedRail.stations[i];
+        const res = instantiateGroundedGlbDetailed(modelRegistry, ps.id, ps.h, ps.maxFoot, {
+          blendMode: 'prop',
+          addContactShadow: true,
+        });
+        if (!res) break;
+        const baseY = st.route === 'mrts' ? 14 * wuPerM : Math.max(0, getMacroGroundHeight(st.x + ps.offsetX, st.z + ps.offsetZ));
+        res.group.position.set(st.x + ps.offsetX, baseY, st.z + ps.offsetZ);
+        res.group.rotation.y = deterministicSeed(i * 7.1) * Math.PI * 2;
+        customModelsGroup.add(res.group);
+        placedPropGlbs.add(key);
         customGlbCount++;
       }
     }
@@ -1576,6 +1821,10 @@ export async function loadChennaiMacroLayer(
     for (let i = 0; i < landmarks.length; i++) {
       const lm = landmarks[i];
       if (Math.hypot(x - lm.x, z - lm.z) < lm.courtyardRadius) return true;
+    }
+    for (let i = 0; i < reservedGlbFootprints.length; i++) {
+      const fp = reservedGlbFootprints[i];
+      if (Math.hypot(x - fp.x, z - fp.z) < fp.r) return true;
     }
     return false;
   };
@@ -1788,6 +2037,9 @@ export async function loadChennaiMacroLayer(
     for (let i = 0; i < bldMats.length; i++) {
       bldMats[i].emissiveIntensity = 0.06 + clampedNight * 0.92;
     }
+    for (let i = 0; i < customGlbEmissiveMats.length; i++) {
+      customGlbEmissiveMats[i].emissiveIntensity = 0.03 + clampedNight * 0.34;
+    }
     if (streetLampInst) {
       const m = streetLampInst.material as THREE.MeshStandardMaterial;
       m.emissiveIntensity = 0.12 + clampedNight * 1.1;
@@ -1878,17 +2130,29 @@ export async function loadChennaiMacroLayer(
       // Constant physical arc-length speed so trains glide smoothly across both short & long tracks
       const distNorm = (((tr.phaseOffset + (worldTime * tr.speedWuPerSec) / tr.totalLen) % 1) + 1) % 1;
       const targetDist = (tr.dir === 1 ? distNorm : 1 - distNorm) * tr.totalLen;
-      let si = 0;
-      while (si < segCount - 1 && tr.cumDist[si + 1] < targetDist) si++;
-      const d0 = tr.cumDist[si];
-      const d1 = tr.cumDist[si + 1];
-      const localT = d1 > d0 + 0.001 ? (targetDist - d0) / (d1 - d0) : 0;
-      const p0x = tr.points[si * 2];
-      const p0z = tr.points[si * 2 + 1];
-      const p1x = tr.points[(si + 1) * 2];
-      const p1z = tr.points[(si + 1) * 2 + 1];
-      tr.mesh.position.set(p0x + (p1x - p0x) * localT, tr.elevY, p0z + (p1z - p0z) * localT);
-      tr.mesh.rotation.y = Math.atan2(p1x - p0x, p1z - p0z) + (tr.dir === 1 ? 0 : Math.PI);
+      const samplePosOnTrack = (dist: number): [number, number] => {
+        const clamped = Math.max(0, Math.min(tr.totalLen, dist));
+        let si = 0;
+        while (si < segCount - 1 && tr.cumDist[si + 1] < clamped) si++;
+        const d0 = tr.cumDist[si];
+        const d1 = tr.cumDist[si + 1];
+        const lt = d1 > d0 + 0.001 ? (clamped - d0) / (d1 - d0) : 0;
+        return [
+          tr.points[si * 2] + (tr.points[(si + 1) * 2] - tr.points[si * 2]) * lt,
+          tr.points[si * 2 + 1] + (tr.points[(si + 1) * 2 + 1] - tr.points[si * 2 + 1]) * lt,
+        ];
+      };
+      const [cx, cz] = samplePosOnTrack(targetDist);
+      const ahead = tr.dir === 1 ? targetDist + 16 : targetDist - 16;
+      const behind = tr.dir === 1 ? targetDist - 16 : targetDist + 16;
+      const [ax, az] = samplePosOnTrack(ahead);
+      const [bx, bz] = samplePosOnTrack(behind);
+      tr.mesh.position.set(cx, tr.elevY, cz);
+      const tx = ax - bx;
+      const tz = az - bz;
+      if (tx * tx + tz * tz > 0.001) {
+        tr.mesh.rotation.y = Math.atan2(tx, tz);
+      }
     }
   };
 

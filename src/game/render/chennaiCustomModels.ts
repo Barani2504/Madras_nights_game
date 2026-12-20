@@ -98,8 +98,8 @@ export const CHENNAI_LANDMARK_GLB_MAP: Readonly<Record<string, string>> = {
   egmore: 'env_dao_train_station',
   guindy: 'env_dao_factory',
   george_town: 'env_dao_red',
-  omr_corridor: 'env_old_residential',
   marina_beach_real: 'env_dao_m3tv',
+  // Note: omr_corridor intentionally preserves its tall reflective glass IT towers!
 };
 
 /** Custom GLB pool used for real Chennai commercial, residential, and heritage street clusters. */
@@ -128,6 +128,34 @@ export const CHENNAI_BUILDING_GLB_POOL: readonly string[] = [
   'env_dao_water_tower',
 ];
 
+/** Street props from `custom_manifest.json` placed along sidewalks, station plazas & yards. */
+export const CHENNAI_PROP_GLB_IDS: readonly string[] = [
+  'env_dao_phonebox',
+  'env_dao_bountyboard',
+  'env_dao_generator',
+  'env_dao_water_tower',
+];
+
+/** Modular bridges & tunnel infrastructure GLBs placed on Chennai arterial corridors. */
+export const CHENNAI_INFRA_GLB_IDS: readonly string[] = [
+  'env_bridge_arch',
+  'env_mod_bridge_straight',
+  'env_mod_bridge_short',
+  'env_mod_bridge_corner',
+  'env_mod_bridge_junction',
+  'env_mod_bridge_ramp',
+  'env_road_tunnel',
+];
+
+/** Railway track & rolling stock GLBs from `custom_manifest.json`. */
+export const CHENNAI_RAIL_GLB_IDS: readonly string[] = [
+  'env_train_track',
+  'env_train_track_yard',
+  'env_electric_train',
+  'env_train_loco',
+  'env_train_coach',
+];
+
 /** Keywords identifying major Chennai rail hubs that receive the full `env_dao_train_station` GLB. */
 export const MAJOR_STATION_HUB_KEYWORDS: readonly string[] = [
   'central',
@@ -147,6 +175,251 @@ export const MAJOR_STATION_HUB_KEYWORDS: readonly string[] = [
   'royapuram',
 ];
 
+export type ChennaiGlbBlendMode =
+  | 'building'
+  | 'landmark'
+  | 'vehicle'
+  | 'train'
+  | 'bridge'
+  | 'prop'
+  | 'character';
+
+export interface GroundGlbOptions {
+  /** Select `lod1` ONLY when it exists and actually has fewer triangles than `lod0`. */
+  preferLighterLod?: boolean;
+  /** Y-axis rotation applied inside the wrapper (e.g. `Math.PI / 2` for X-axis bridges). */
+  rotationOffsetY?: number;
+  /** Optional non-uniform fit dimensions (applied after rotationOffsetY) for spans/tunnels/yards. */
+  fitToSize?: { x?: number; y?: number; z?: number };
+  /** Tailored PBR material harmonization preset so custom GLBs match Chennai lighting & fog. */
+  blendMode?: ChennaiGlbBlendMode;
+  /** Adds a subtle grounded contact shadow disc flush on Y = 0.08. */
+  addContactShadow?: boolean;
+  /** Adds a subtle stone/concrete foundation plinth skirt under buildings/stations/landmarks. */
+  addPlinth?: boolean;
+  /** Enable real shadow casting for hero foreground assets (cars, officers, close landmarks). */
+  castShadow?: boolean;
+}
+
+export interface InstantiatedGlbResult {
+  group: THREE.Group;
+  widthX: number;
+  heightY: number;
+  lengthZ: number;
+  footprintRadius: number;
+  emissiveMats: THREE.MeshStandardMaterial[];
+}
+
+function harmonizeGlbMaterial(
+  mat: THREE.Material,
+  blendMode: ChennaiGlbBlendMode,
+  emissiveOut: THREE.MeshStandardMaterial[]
+): THREE.Material {
+  const cloned = mat.clone();
+  // Always participate in coastal atmospheric fog so distant GLBs blend smoothly into haze
+  (cloned as THREE.Material & { fog?: boolean }).fog = true;
+
+  const std = cloned as THREE.MeshStandardMaterial;
+  if (std.map) {
+    std.map.colorSpace = THREE.SRGBColorSpace;
+  }
+  if (std.emissiveMap) {
+    std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+  }
+
+  if (std.isMeshStandardMaterial || (std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
+    // Clamp harsh dark/blown-out albedo extremes gently toward Chennai sunlit atmosphere
+    if (std.color) {
+      const lum = std.color.r * 0.2126 + std.color.g * 0.7152 + std.color.b * 0.0722;
+      if (blendMode === 'building' || blendMode === 'landmark' || blendMode === 'bridge') {
+        if (lum > 0.92 && !std.map) {
+          std.color.multiplyScalar(0.86);
+        } else if (lum < 0.05 && !std.map) {
+          std.color.setRGB(0.08, 0.085, 0.095);
+        }
+        std.roughness = Math.max(0.58, Number.isFinite(std.roughness) ? std.roughness : 0.78);
+        std.metalness = Math.min(0.42, Number.isFinite(std.metalness) ? std.metalness : 0.08);
+        std.envMapIntensity = blendMode === 'landmark' ? 0.85 : 0.65;
+        // Subtle warm coastal night interior glow for buildings & stations without glowing walls in daylight
+        if (blendMode === 'building' || blendMode === 'landmark') {
+          if (!std.emissive || (std.emissive.r === 0 && std.emissive.g === 0 && std.emissive.b === 0)) {
+            std.emissive = new THREE.Color(blendMode === 'landmark' ? 0xffcf88 : 0xffd599);
+            std.emissiveIntensity = 0.03;
+            emissiveOut.push(std);
+          } else {
+            emissiveOut.push(std);
+          }
+        }
+      } else if (blendMode === 'vehicle') {
+        std.roughness = Math.max(0.18, Number.isFinite(std.roughness) ? std.roughness : 0.34);
+        std.metalness = Math.min(0.92, Number.isFinite(std.metalness) ? std.metalness : 0.42);
+        std.envMapIntensity = 1.05;
+      } else if (blendMode === 'train') {
+        std.roughness = Math.max(0.32, Number.isFinite(std.roughness) ? std.roughness : 0.48);
+        std.envMapIntensity = 0.88;
+      } else {
+        // prop / character
+        std.roughness = Math.max(0.48, Number.isFinite(std.roughness) ? std.roughness : 0.72);
+        std.envMapIntensity = 0.72;
+      }
+    }
+  }
+  return cloned;
+}
+
+function createGroundedContactDisc(rx: number, rz: number, opacity = 0.34): THREE.Mesh {
+  const geo = new THREE.CircleGeometry(1, 20);
+  geo.rotateX(-Math.PI * 0.5);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x050911,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.scale.set(rx, 1, rz);
+  mesh.position.y = 0.08;
+  return mesh;
+}
+
+/**
+ * Full-featured custom GLB instantiator with safe lighter-LOD picking, exact axis rotation,
+ * non-uniform span fitting, PBR blending, grounded plinth/contact shadow, and measured bounds.
+ */
+export function instantiateGroundedGlbDetailed(
+  registry: ModelRegistry | null | undefined,
+  assetId: string,
+  targetHeightWu: number,
+  maxFootprintWu = 260,
+  options: GroundGlbOptions = {}
+): InstantiatedGlbResult | null {
+  if (!registry) return null;
+  const cached = registry.getCachedAsset(assetId);
+  if (!cached) return null;
+
+  // Safely choose LOD1 ONLY when it genuinely has fewer triangles than LOD0
+  const meta = registry.getManifestEntry(assetId) as
+    | { trianglesLod0?: number; trianglesLod1?: number }
+    | undefined;
+  const canUseLighterLod1 =
+    Boolean(options.preferLighterLod) &&
+    Boolean(cached.lod1) &&
+    typeof meta?.trianglesLod0 === 'number' &&
+    typeof meta?.trianglesLod1 === 'number' &&
+    meta.trianglesLod1 > 0 &&
+    meta.trianglesLod1 < meta.trianglesLod0;
+
+  const sourceRoot = canUseLighterLod1 && cached.lod1 ? cached.lod1 : cached.lod0;
+  const clone = sourceRoot.clone(true);
+  clone.name = `chennai_glb_${assetId}`;
+
+  const blendMode = options.blendMode ?? 'building';
+  const emissiveMats: THREE.MeshStandardMaterial[] = [];
+
+  clone.traverse((child) => {
+    if ((child as THREE.Mesh).isMesh) {
+      const m = child as THREE.Mesh;
+      m.castShadow = Boolean(options.castShadow);
+      m.receiveShadow = true;
+      if (m.material) {
+        if (Array.isArray(m.material)) {
+          m.material = m.material.map((sub) => harmonizeGlbMaterial(sub, blendMode, emissiveMats));
+        } else {
+          m.material = harmonizeGlbMaterial(m.material, blendMode, emissiveMats);
+        }
+      }
+    }
+  });
+
+  // Inner pivot rotates the model before measuring bounds so X-axis bridges become Z-axis cleanly
+  const oriented = new THREE.Group();
+  oriented.name = `chennai_orient_${assetId}`;
+  if (options.rotationOffsetY) {
+    clone.rotation.y = options.rotationOffsetY;
+  }
+  oriented.add(clone);
+
+  oriented.updateMatrixWorld(true);
+  const rawBox = new THREE.Box3().setFromObject(oriented);
+  if (rawBox.isEmpty()) return null;
+
+  const rawSize = new THREE.Vector3();
+  const rawCenter = new THREE.Vector3();
+  rawBox.getSize(rawSize);
+  rawBox.getCenter(rawCenter);
+
+  if (!Number.isFinite(rawSize.y) || rawSize.y <= 0.001) return null;
+
+  let sx = 1;
+  let sy = 1;
+  let sz = 1;
+  if (options.fitToSize) {
+    const baseS =
+      options.fitToSize.y !== undefined
+        ? options.fitToSize.y / rawSize.y
+        : targetHeightWu / rawSize.y;
+    sy = baseS;
+    sx = options.fitToSize.x !== undefined && rawSize.x > 0.001 ? options.fitToSize.x / rawSize.x : baseS;
+    sz = options.fitToSize.z !== undefined && rawSize.z > 0.001 ? options.fitToSize.z / rawSize.z : baseS;
+  } else {
+    let s = targetHeightWu / rawSize.y;
+    const horizMax = Math.max(rawSize.x, rawSize.z) * s;
+    if (horizMax > maxFootprintWu && horizMax > 0.001) {
+      s *= maxFootprintWu / horizMax;
+    }
+    sx = s;
+    sy = s;
+    sz = s;
+  }
+
+  oriented.scale.set(sx, sy, sz);
+  oriented.position.set(-rawCenter.x * sx, -rawBox.min.y * sy, -rawCenter.z * sz);
+
+  const widthX = rawSize.x * sx;
+  const heightY = rawSize.y * sy;
+  const lengthZ = rawSize.z * sz;
+  const footprintRadius = Math.hypot(widthX * 0.5, lengthZ * 0.5);
+
+  const wrapper = new THREE.Group();
+  wrapper.name = `chennai_slot_${assetId}`;
+  wrapper.add(oriented);
+
+  if (options.addPlinth) {
+    const padX = widthX + 8;
+    const padZ = lengthZ + 8;
+    const plinthGeo = new THREE.BoxGeometry(padX, 2.2, padZ);
+    const plinthMat = new THREE.MeshStandardMaterial({
+      color: 0x8b867d,
+      roughness: 0.92,
+      metalness: 0.04,
+      fog: true,
+    });
+    const plinth = new THREE.Mesh(plinthGeo, plinthMat);
+    plinth.position.y = -0.75;
+    plinth.receiveShadow = true;
+    wrapper.add(plinth);
+  }
+
+  if (options.addContactShadow) {
+    const rx = Math.max(2.5, widthX * 0.62);
+    const rz = Math.max(2.5, lengthZ * 0.62);
+    wrapper.add(createGroundedContactDisc(rx, rz, blendMode === 'vehicle' ? 0.42 : 0.28));
+  }
+
+  wrapper.userData.customAssetId = assetId;
+  return {
+    group: wrapper,
+    widthX,
+    heightY,
+    lengthZ,
+    footprintRadius,
+    emissiveMats,
+  };
+}
+
 /**
  * Clones a cached custom GLB from `ModelRegistry`, scales it cleanly to a target height (in wu),
  * and grounds its bottom-center pivot flush on Y = 0.
@@ -155,45 +428,10 @@ export function instantiateGroundedGlb(
   registry: ModelRegistry | null | undefined,
   assetId: string,
   targetHeightWu: number,
-  maxFootprintWu = 260
+  maxFootprintWu = 260,
+  options?: GroundGlbOptions
 ): THREE.Group | null {
-  if (!registry) return null;
-  const cached = registry.getCachedAsset(assetId);
-  if (!cached) return null;
-  const clone = cached.lod0.clone(true);
-  clone.name = `chennai_glb_${assetId}`;
-  clone.traverse((child) => {
-    if ((child as THREE.Mesh).isMesh) {
-      const m = child as THREE.Mesh;
-      m.castShadow = false;
-      m.receiveShadow = true;
-    }
-  });
-
-  const wrapper = new THREE.Group();
-  wrapper.name = `chennai_slot_${assetId}`;
-  wrapper.add(clone);
-
-  clone.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(clone);
-  if (box.isEmpty()) return null;
-
-  const size = new THREE.Vector3();
-  const center = new THREE.Vector3();
-  box.getSize(size);
-  box.getCenter(center);
-
-  if (!Number.isFinite(size.y) || size.y <= 0.001) return null;
-  let s = targetHeightWu / size.y;
-  const horizMax = Math.max(size.x, size.z) * s;
-  if (horizMax > maxFootprintWu && horizMax > 0.001) {
-    s *= maxFootprintWu / horizMax;
-  }
-
-  clone.scale.multiplyScalar(s);
-  clone.position.set(-center.x * s, -box.min.y * s, -center.z * s);
-  wrapper.userData.customAssetId = assetId;
-  return wrapper;
+  return instantiateGroundedGlbDetailed(registry, assetId, targetHeightWu, maxFootprintWu, options)?.group ?? null;
 }
 
 /** Composite 8-part Three.js Marina Beach Lighthouse (stand-in for missing GLB). */

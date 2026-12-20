@@ -16,10 +16,10 @@ export default defineConfig(() => {
         includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
         manifest: {
           id: './',
-          name: 'Marina Nights — 1987 Madras',
+          name: 'Marina Nights — Greater Chennai',
           short_name: 'MarinaNights',
           description:
-            'A realistic 3D open-world crime and railway game set along the monsoon-lit coast of 1987 Madras.',
+            'A realistic 3D open-world driving and exploration game set across Greater Chennai.',
           theme_color: '#060a10',
           background_color: '#060a10',
           display: 'standalone',
@@ -73,7 +73,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'marina-3d-models',
                 expiration: {
-                  maxEntries: 80,
+                  maxEntries: 160,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {

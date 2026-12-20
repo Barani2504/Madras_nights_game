@@ -257,6 +257,16 @@ function main() {
         `  [OK]   ${entry.id.padEnd(26)} tris=${String(stats.totalTris).padStart(7)}  nonManifold=${String(stats.topoNonManifold).padStart(5)}  trueDup=${String(stats.trueDupVerts).padStart(5)}  seams=${String(stats.seamSplits).padStart(6)}  ${(stats.sizeBytes / 1024).toFixed(0)}KB`
       );
     }
+
+    if (
+      typeof entry.trianglesLod0 === 'number' &&
+      typeof entry.trianglesLod1 === 'number' &&
+      entry.trianglesLod1 > entry.trianglesLod0
+    ) {
+      console.warn(
+        `  [WARN] ${entry.id}: LOD1 (${entry.trianglesLod1} tris) > LOD0 (${entry.trianglesLod0} tris) — runtime auto-skips bloated LOD1`
+      );
+    }
   }
 
   if (failed > 0) {

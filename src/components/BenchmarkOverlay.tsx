@@ -172,7 +172,7 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
           const finalReport: BenchmarkReport = {
             schemaVersion: 1,
             app: 'Marina Nights',
-            stage: 'stage1_screenshot_harness',
+            stage: 'chennai_open_world_shots',
             generatedAtIso: new Date().toISOString(),
             seed: config.seed,
             viewport: {
@@ -325,7 +325,7 @@ export const BenchmarkOverlay: React.FC<BenchmarkOverlayProps> = ({
           const finalReport: BenchmarkReport = {
             schemaVersion: 1,
             app: 'Marina Nights',
-            stage: 'stage1_artifact_fixes',
+            stage: 'chennai_open_world',
             generatedAtIso: new Date().toISOString(),
             seed: config.seed,
             viewport: {

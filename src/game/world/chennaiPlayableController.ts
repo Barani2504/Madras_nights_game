@@ -175,6 +175,17 @@ export const CHENNAI_DRIVABLE_CATALOG: readonly ChennaiVehicleSpec[] = [
     turnRate: 2.8,
     bodyColor: 0x1d4ed8,
   },
+  {
+    assetId: 'veh_raider_moto',
+    displayName: 'Coastal Scrambler',
+    kind: 'bike',
+    targetHeightWu: 3.3,
+    maxFootprintWu: 6.5,
+    maxSpeedWu: 94,
+    accelWu: 74,
+    turnRate: 2.9,
+    bodyColor: 0x64748b,
+  },
 ];
 
 export interface PlayableChennaiInput {
@@ -186,6 +197,13 @@ export interface PlayableChennaiInput {
   handbrake: boolean;
   stickX?: number;
   stickY?: number;
+}
+
+export interface PlayableChennaiRadarBlip {
+  x: number;
+  z: number;
+  yaw?: number;
+  kind: 'vehicle' | 'police' | 'target';
 }
 
 export interface PlayableChennaiHudState {
@@ -203,6 +221,7 @@ export interface PlayableChennaiHudState {
   vehicleCount: number;
   overview: boolean;
   hornPulse: number;
+  radarBlips: PlayableChennaiRadarBlip[];
 }
 
 interface DrivableVehicleInstance {
@@ -214,6 +233,8 @@ interface DrivableVehicleInstance {
   yaw: number;
   speed: number;
   hp: number;
+  bodyPitch: number;
+  bodyRoll: number;
   group: THREE.Group;
   fallbackGroup: THREE.Group;
   glbMounted: boolean;
@@ -229,7 +250,10 @@ interface PedestrianNpc {
   speed: number;
   phase: number;
   walkTimer: number;
+  isPoliceOfficer: boolean;
+  policeGlbMounted: boolean;
   group: THREE.Group;
+  fallbackBody: THREE.Group;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
   armL: THREE.Mesh;
@@ -305,7 +329,6 @@ function buildFallbackVehicleMesh(spec: ChennaiVehicleSpec): {
   });
 
   if (spec.kind === 'bike') {
-    grp.add(createContactShadow(1.6, 3.6));
     const frame = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.4, 4.6), bodyMat);
     frame.position.y = 1.6;
     const seat = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 2.2), tyreMat);
@@ -330,7 +353,6 @@ function buildFallbackVehicleMesh(spec: ChennaiVehicleSpec): {
   const w = isAuto ? 3.8 : 5.2;
   const l = isAuto ? 7.2 : 11.4;
   const h = isAuto ? 1.9 : 1.7;
-  grp.add(createContactShadow(w * 0.68, l * 0.58));
 
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), bodyMat);
   chassis.position.y = 0.8 + h * 0.5;
@@ -449,12 +471,13 @@ function buildPlayableKaiFallback(): {
   return { group: grp, legL, legR, armL, armR };
 }
 
-function buildPedestrianNpc(colorHex: number): PedestrianNpc {
+function buildPedestrianNpc(colorHex: number, isPoliceOfficer = false): PedestrianNpc {
   const grp = new THREE.Group();
-  grp.add(createContactShadow(1.1, 1.1));
+  grp.add(createContactShadow(1.15, 1.15));
+  const fallbackBody = new THREE.Group();
   const skinMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.78 });
-  const clothMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.72 });
-  const bottomMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+  const clothMat = new THREE.MeshStandardMaterial({ color: isPoliceOfficer ? 0x9c8256 : colorHex, roughness: 0.72 });
+  const bottomMat = new THREE.MeshStandardMaterial({ color: isPoliceOfficer ? 0x5c4b30 : 0x1e293b, roughness: 0.85 });
   const legGeo = new THREE.BoxGeometry(0.48, 1.7, 0.48);
   legGeo.translate(0, -0.85, 0);
   const legL = new THREE.Mesh(legGeo, bottomMat);
@@ -471,8 +494,25 @@ function buildPedestrianNpc(colorHex: number): PedestrianNpc {
   armR.position.set(0.9, 3.35, 0);
   const head = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.84, 0.84), skinMat);
   head.position.set(0, 4.02, 0);
-  grp.add(legL, legR, torso, armL, armR, head);
-  return { x: 0, y: 2.65, z: 0, yaw: 0, speed: 6, phase: 0, walkTimer: 2, group: grp, legL, legR, armL, armR };
+  fallbackBody.add(legL, legR, torso, armL, armR, head);
+  grp.add(fallbackBody);
+  return {
+    x: 0,
+    y: 2.65,
+    z: 0,
+    yaw: 0,
+    speed: 6,
+    phase: 0,
+    walkTimer: 2,
+    isPoliceOfficer,
+    policeGlbMounted: false,
+    group: grp,
+    fallbackBody,
+    legL,
+    legR,
+    armL,
+    armR,
+  };
 }
 
 /** Pure physics helper exported for Vitest unit tests. */
@@ -564,10 +604,11 @@ export class ChennaiPlayableController {
     this.fxGroup.name = 'chennai_playable_fx';
     this.group.add(this.vehiclesGroup, this.pedsGroup, this.fxGroup, this.playerBuilt.group);
 
-    // Pooled walking Chennai pedestrians in vibrant street attire
+    // Pooled walking Chennai pedestrians + 6 uniformed patrol officers (upgraded by char_police_fuse GLB)
     const pedPalette = [0xf59e0b, 0xec4899, 0x14b8a6, 0xe11d48, 0x3b82f6, 0x84cc16, 0xf97316, 0xa855f7];
     for (let i = 0; i < 24; i++) {
-      const ped = buildPedestrianNpc(pedPalette[i % pedPalette.length]);
+      const isPoliceOfficer = i % 4 === 0;
+      const ped = buildPedestrianNpc(pedPalette[i % pedPalette.length], isPoliceOfficer);
       ped.group.visible = false;
       this.pedestrians.push(ped);
       this.pedsGroup.add(ped.group);
@@ -638,10 +679,15 @@ export class ChennaiPlayableController {
       this.teleportTo(this.x, this.z, true);
     } else {
       this.upgradeVehicleGlbs();
+      this.upgradePoliceOfficerGlbs();
     }
   }
 
   public onAssetLoaded(assetId: string): void {
+    if (assetId === 'char_police_fuse') {
+      this.upgradePoliceOfficerGlbs();
+      return;
+    }
     if (!assetId.startsWith('veh_')) return;
     this.upgradeVehicleGlbs(assetId);
   }
@@ -655,12 +701,32 @@ export class ChennaiPlayableController {
         this.registry,
         v.spec.assetId,
         v.spec.targetHeightWu,
-        v.spec.maxFootprintWu
+        v.spec.maxFootprintWu,
+        {
+          blendMode: 'vehicle',
+          preferLighterLod: true,
+          castShadow: true,
+        }
       );
       if (!glb) continue;
       v.fallbackGroup.visible = false;
       v.group.add(glb);
       v.glbMounted = true;
+    }
+  }
+
+  private upgradePoliceOfficerGlbs(): void {
+    if (!this.registry) return;
+    for (const p of this.pedestrians) {
+      if (!p.isPoliceOfficer || p.policeGlbMounted) continue;
+      const glb = instantiateGroundedGlb(this.registry, 'char_police_fuse', 4.9, 5.2, {
+        blendMode: 'character',
+        castShadow: true,
+      });
+      if (!glb) break;
+      p.fallbackBody.visible = false;
+      p.group.add(glb);
+      p.policeGlbMounted = true;
     }
   }
 
@@ -724,6 +790,25 @@ export class ChennaiPlayableController {
       if (this.vehicles.some((v) => Math.hypot(v.x - s.x, v.z - s.z) < 20)) continue;
       const spec = CHENNAI_DRIVABLE_CATALOG[(this.nextVehId + i) % CHENNAI_DRIVABLE_CATALOG.length];
       const grp = new THREE.Group();
+      // Always mount the grounded contact shadow on the outer group so GLB cars keep their shadow!
+      const shadowRx = spec.kind === 'bike' ? 1.6 : spec.kind === 'auto' ? 2.5 : 3.5;
+      const shadowRz = spec.kind === 'bike' ? 3.6 : spec.kind === 'auto' ? 4.2 : 6.6;
+      grp.add(createContactShadow(shadowRx, shadowRz));
+      // Subtle grounded headlight light-pool cone projecting ahead on wet Chennai asphalt
+      const beamW = spec.kind === 'bike' ? 2.4 : spec.kind === 'auto' ? 3.6 : 5.4;
+      const beamL = spec.kind === 'bike' ? 11 : 15;
+      const beamGeo = new THREE.PlaneGeometry(beamW, beamL);
+      beamGeo.rotateX(-Math.PI / 2);
+      const beamMat = new THREE.MeshBasicMaterial({
+        color: spec.kind === 'police' ? 0xdbeafe : 0xfff3c4,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+      beamMesh.position.set(0, 0.14, shadowRz + beamL * 0.42);
+      grp.add(beamMesh);
       const built = buildFallbackVehicleMesh(spec);
       grp.add(built.group);
       grp.position.set(s.x, s.y, s.z);
@@ -739,6 +824,8 @@ export class ChennaiPlayableController {
         yaw: s.yaw,
         speed: 0,
         hp: 100,
+        bodyPitch: 0,
+        bodyRoll: 0,
         group: grp,
         fallbackGroup: built.group,
         glbMounted: false,
@@ -748,6 +835,7 @@ export class ChennaiPlayableController {
       this.vehicles.push(inst);
     }
     this.upgradeVehicleGlbs();
+    this.upgradePoliceOfficerGlbs();
     this.spawnPedestriansAround(centerX, centerZ, forceReset);
   }
 
@@ -882,6 +970,7 @@ export class ChennaiPlayableController {
           turnRate: activeVeh.spec.turnRate,
           dt,
         });
+        const prevSpeed = activeVeh.speed;
         activeVeh.speed = next.speed;
         activeVeh.yaw = next.yaw;
 
@@ -907,7 +996,16 @@ export class ChennaiPlayableController {
           activeVeh.z = nz;
         }
 
-        // Spin wheels & brighten brake lights during reverse/handbrake
+        // Spin wheels, smooth spring-like chassis squat/dive/roll, & brighten brake lights
+        const speedDelta = activeVeh.speed - prevSpeed;
+        const accelFactor = Math.max(-1, Math.min(1, speedDelta / Math.max(0.01, activeVeh.spec.accelWu * dt)));
+        const targetPitch = input.handbrake ? 0.045 : -accelFactor * (activeVeh.spec.kind === 'bike' ? 0.05 : 0.032);
+        const speedNorm = Math.min(1, Math.abs(activeVeh.speed) / Math.max(1, activeVeh.spec.maxSpeedWu));
+        const targetRoll = steer * speedNorm * (activeVeh.spec.kind === 'bike' ? -0.22 : 0.055);
+        const damp = 1 - Math.exp(-9 * dt);
+        activeVeh.bodyPitch += (targetPitch - activeVeh.bodyPitch) * damp;
+        activeVeh.bodyRoll += (targetRoll - activeVeh.bodyRoll) * damp;
+
         this.wheelSpinAngle += (activeVeh.speed * dt) / 0.85;
         for (let wi = 0; wi < activeVeh.wheels.length; wi++) {
           activeVeh.wheels[wi].rotation.x = this.wheelSpinAngle;
@@ -1080,7 +1178,15 @@ export class ChennaiPlayableController {
     for (const v of this.vehicles) {
       v.group.visible = true;
       v.group.position.set(v.x, v.y, v.z);
+      v.group.rotation.order = 'YXZ';
       v.group.rotation.y = v.yaw;
+      // Gently relax unseated vehicle suspension back to flat
+      if (v.id !== this.activeVehicleId) {
+        v.bodyPitch *= 0.88;
+        v.bodyRoll *= 0.88;
+      }
+      v.group.rotation.x = v.bodyPitch;
+      v.group.rotation.z = v.bodyRoll;
     }
 
     if (this.waypoint && this.waypointBeacon.visible) {
@@ -1110,6 +1216,36 @@ export class ChennaiPlayableController {
       }
     }
 
+    // Emit live radar blips in macro world coordinates so Radar.tsx stays aligned 1:1 with OSM streets
+    const radarBlips: PlayableChennaiRadarBlip[] = [];
+    for (const v of this.vehicles) {
+      if (v.id === this.activeVehicleId) continue;
+      if (Math.hypot(v.x - this.x, v.z - this.z) > 620) continue;
+      radarBlips.push({
+        x: v.x,
+        z: v.z,
+        yaw: v.yaw,
+        kind: v.spec.kind === 'police' ? 'police' : 'vehicle',
+      });
+    }
+    for (const p of this.pedestrians) {
+      if (!p.group.visible || !p.isPoliceOfficer) continue;
+      if (Math.hypot(p.x - this.x, p.z - this.z) > 360) continue;
+      radarBlips.push({
+        x: p.x,
+        z: p.z,
+        yaw: p.yaw,
+        kind: 'police',
+      });
+    }
+    if (this.waypoint) {
+      radarBlips.push({
+        x: this.waypoint.x,
+        z: this.waypoint.z,
+        kind: 'target',
+      });
+    }
+
     return {
       x: this.x,
       z: this.z,
@@ -1125,6 +1261,7 @@ export class ChennaiPlayableController {
       vehicleCount: this.vehicles.length,
       overview: this.overview,
       hornPulse: this.hornPulse,
+      radarBlips,
     };
   }
 

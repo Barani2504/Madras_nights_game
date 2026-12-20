@@ -38,16 +38,35 @@ export const TouchControls: React.FC<TouchControlsProps> = ({
 
   const visible = mode === 'on' || (mode === 'auto' && touchDevice);
 
+  const releaseAllRef = useRef<() => void>(() => {});
+  releaseAllRef.current = () => {
+    stickPointerId.current = null;
+    setKnobOffset({ x: 0, y: 0 });
+    onStickChange(0, 0);
+    onHoldAction('fire', false);
+    onHoldAction('sprint', false);
+    onHoldAction('handbrake', false);
+    onHoldAction('moveUp', false);
+    onHoldAction('moveDown', false);
+  };
+
   useEffect(() => {
     if (!visible) {
-      onStickChange(0, 0);
-      onHoldAction('fire', false);
-      onHoldAction('sprint', false);
-      onHoldAction('handbrake', false);
-      onHoldAction('moveUp', false);
-      onHoldAction('moveDown', false);
+      releaseAllRef.current();
     }
-  }, [visible, onStickChange, onHoldAction]);
+  }, [visible]);
+
+  useEffect(() => {
+    // Switching between on-foot and vehicle changes button bindings (GAS/FIRE, DRIFT/RUN, REV hidden)
+    // so release any held action immediately to prevent stuck throttle/fire inputs.
+    releaseAllRef.current();
+  }, [inVehicle]);
+
+  useEffect(() => {
+    return () => {
+      releaseAllRef.current();
+    };
+  }, []);
 
   if (!visible) return null;
 

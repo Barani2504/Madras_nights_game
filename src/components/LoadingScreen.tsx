@@ -13,7 +13,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ progress }) => {
       <div className="w-full max-w-md space-y-6">
         <div className="space-y-2">
           <p className="text-xs font-mono-num tracking-[0.28em] uppercase text-[#00e5ff]">
-            NEON MONSOON · 1987
+            GREATER CHENNAI · 3D OPEN WORLD
           </p>
           <h1 className="font-pixel text-3xl md:text-4xl tracking-wider text-[#e6f1f5]">
             MARINA <span className="text-[#ff2e88]">NIGHTS</span>

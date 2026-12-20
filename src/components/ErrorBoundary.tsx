@@ -42,7 +42,12 @@ export class ErrorBoundary extends React.Component<
       const parsed = raw ? JSON.parse(raw) : {};
       localStorage.setItem(
         SETTINGS_KEY,
-        JSON.stringify({ ...parsed, qualityPreset: 'low', crtScanlines: false })
+        JSON.stringify({
+          ...parsed,
+          qualityPreset: 'low',
+          crtScanlines: false,
+          graphicsEffects: {},
+        })
       );
     } catch {
       // ignore

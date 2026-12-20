@@ -39,6 +39,7 @@ interface GameHudProps {
   chennaiOverview?: boolean;
   focusMacroX?: number;
   focusMacroZ?: number;
+  disableShortcuts?: boolean;
   onToggleRealChennai?: () => void;
 }
 
@@ -57,6 +58,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   chennaiOverview = false,
   focusMacroX,
   focusMacroZ,
+  disableShortcuts = false,
   onToggleRealChennai,
 }) => {
   const locale = settings?.locale ?? 'en';
@@ -103,6 +105,10 @@ export const GameHud: React.FC<GameHudProps> = ({
   }, [wheelOpen, onWeaponWheelToggle]);
 
   useEffect(() => {
+    if (disableShortcuts) {
+      setWheelOpen(false);
+      return;
+    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'Tab' && !e.repeat) {
         e.preventDefault();
@@ -113,7 +119,7 @@ export const GameHud: React.FC<GameHudProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [wheelOpen]);
+  }, [wheelOpen, disableShortcuts]);
 
   // Brief damage border flash when player takes health/armour damage
   const [damageFlash, setDamageFlash] = useState(false);
@@ -771,7 +777,7 @@ export const GameHud: React.FC<GameHudProps> = ({
         />
       )}
 
-      {/* Bilingual 1987 Madras District Reveal Banner */}
+      {/* Bilingual Chennai District Reveal Banner */}
       <DistrictBanner district={hud.district} districtLabel={hud.districtLabel} />
 
       {/* Interactive Radial Weapon Wheel */}

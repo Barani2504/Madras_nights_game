@@ -134,6 +134,16 @@ const INITIAL_HUD: HudSnapshot = {
   toastText: null,
   bossHpPct: null,
   bossName: null,
+  wantedPhase: 'clear',
+  arrestProgress: 0,
+  completionPct: 0,
+  clockLabel: '21:15',
+  weatherLabel: 'Monsoon Mist',
+  rendererKind: 'webgl3d',
+  isSoftwareGl: false,
+  cameraMode: 'third_person',
+  cameraPreset: 'chase_close',
+  cameraYaw: 0,
 };
 
 interface ActiveCutscene {
@@ -177,7 +187,7 @@ export default function App() {
     hasCheckpoint: boolean;
   }>({ hasCheckpoint: false });
   const [loadingProgress, setLoadingProgress] = useState<AssetPreloadProgress>({
-    stage: 'Initializing Neon Monsoon 1987...',
+    stage: 'Initializing Greater Chennai 3D...',
     percent: 4,
   });
   const [assetsReady, setAssetsReady] = useState(false);
@@ -188,13 +198,6 @@ export default function App() {
   const [chennaiOverview, setChennaiOverview] = useState<boolean>(false);
   const [chennaiDockOpen, setChennaiDockOpen] = useState<boolean>(false);
   const [activeChennaiStop, setActiveChennaiStop] = useState<string>('marina');
-  const [focusMacro, setFocusMacro] = useState<{ x: number; z: number }>(() => {
-    const p = chennaiLatLonToMacroWorld(
-      REAL_CHENNAI_POIS.marinaBeach.lat,
-      REAL_CHENNAI_POIS.marinaBeach.lon
-    );
-    return { x: p.x, z: p.z };
-  });
   const [rendererStatus, setRendererStatus] = useState<{
     kind: 'webgl3d';
     isSoftwareGl: boolean;
@@ -243,14 +246,14 @@ export default function App() {
     let engineInstance: MarinaEngine | null = null;
     let audioInstance: MarinaAudio | null = null;
 
-    const boot = () => {
+    const boot = async () => {
       const rect = canvas.parentElement?.getBoundingClientRect();
       const w = Math.max(320, Math.floor(rect?.width ?? window.innerWidth));
       const h = Math.max(240, Math.floor(rect?.height ?? window.innerHeight));
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
       setThreeError(null);
-      setLoadingProgress({ stage: 'Loading Greater Chennai 3D City...', percent: 65 });
+      setLoadingProgress({ stage: 'Initializing WebGL2 renderer...', percent: 25 });
 
       let activeRenderer: ThreeRenderer;
       try {
@@ -351,6 +354,7 @@ export default function App() {
           },
           onOpenShop: (shop) => {
             if (screenRef.current === 'PLAYING') {
+              engine.setMode('PAUSED');
               setActiveShop(shop);
               setShopViewState(engine.getShopViewState());
             }
@@ -371,20 +375,43 @@ export default function App() {
 
       engineRef.current = engine;
       engineInstance = engine;
-      // Always boot straight into Real Greater Chennai 3D City
+      // Always boot straight into Real Greater Chennai 3D City and honestly await geodata + macro layer
       engine.setChennaiMacroMode(true);
       const marina = chennaiLatLonToMacroWorld(
         REAL_CHENNAI_POIS.marinaBeach.lat,
         REAL_CHENNAI_POIS.marinaBeach.lon
       );
       engine.teleportPlayableChennai(marina.x, marina.z, false);
-      void engine.enableRealChennaiGeoData('./geo');
-      void engine.ensureChennaiMacroLoaded();
-      setLoadingProgress({ stage: 'Welcome to Chennai City', percent: 100 });
+
+      let geoOk = false;
+      let macroOk = false;
+      try {
+        setLoadingProgress({ stage: 'Loading Chennai roads, coastline & rail...', percent: 58 });
+        geoOk = await engine.enableRealChennaiGeoData('./geo');
+      } catch (err) {
+        console.warn('[Marina Nights] Geo data fallback:', err);
+      }
+      if (cancelled) return;
+
+      try {
+        setLoadingProgress({ stage: 'Streaming Chennai 3D buildings & landmarks...', percent: 82 });
+        macroOk = await engine.ensureChennaiMacroLoaded();
+      } catch (err) {
+        console.warn('[Marina Nights] Macro world fallback:', err);
+      }
+      if (cancelled) return;
+
+      setLoadingProgress({
+        stage:
+          geoOk && macroOk
+            ? 'Welcome to Greater Chennai'
+            : 'Offline fallback map ready',
+        percent: 100,
+      });
       setAssetsReady(true);
     };
 
-    boot();
+    void boot();
 
     return () => {
       cancelled = true;
@@ -430,6 +457,11 @@ export default function App() {
         storedVehicles: ['rusty_sedan'],
         ownedOutfits: ['kai'],
       };
+      setActiveShop(null);
+      setShopViewState(null);
+      setActiveCutscene(null);
+      setPassedInfo(null);
+      setChennaiOverview(false);
       setActiveSlot(targetSlot);
       setActiveSlotId(targetSlot);
       saveToSlot(targetSlot, fresh);
@@ -446,6 +478,11 @@ export default function App() {
     (slotId: SaveSlotId) => {
       audioRef.current?.unlock();
       const loaded = loadSlotSave(slotId);
+      setActiveShop(null);
+      setShopViewState(null);
+      setActiveCutscene(null);
+      setPassedInfo(null);
+      setChennaiOverview(false);
       setActiveSlot(slotId);
       setActiveSlotId(slotId);
       setSave(loaded);
@@ -493,23 +530,34 @@ export default function App() {
 
   const handleContinueStory = useCallback(() => {
     audioRef.current?.unlock();
+    setActiveShop(null);
+    setShopViewState(null);
+    setActiveCutscene(null);
+    setPassedInfo(null);
+    setChennaiOverview(false);
     const idx = Math.min(MAIN_MISSIONS.length - 1, save.currentMissionIndex);
     launchMission(MAIN_MISSIONS[idx]);
   }, [launchMission, save.currentMissionIndex]);
 
-  const handleFreeRoam = useCallback(() => {
+  const handleFreeRoam = useCallback((preservePosition = false) => {
     audioRef.current?.unlock();
+    setActiveShop(null);
+    setShopViewState(null);
+    setActiveCutscene(null);
+    setPassedInfo(null);
     setLastMission(null);
-    const marina = chennaiLatLonToMacroWorld(
-      REAL_CHENNAI_POIS.marinaBeach.lat,
-      REAL_CHENNAI_POIS.marinaBeach.lon
-    );
     setChennaiOverview(false);
-    setActiveChennaiStop('marina');
-    setFocusMacro({ x: marina.x, z: marina.z });
     engineRef.current?.startFreeRoam();
     engineRef.current?.setChennaiMacroMode(true);
-    engineRef.current?.teleportPlayableChennai(marina.x, marina.z, false);
+    engineRef.current?.setChennaiOverview(false);
+    if (!preservePosition) {
+      const marina = chennaiLatLonToMacroWorld(
+        REAL_CHENNAI_POIS.marinaBeach.lat,
+        REAL_CHENNAI_POIS.marinaBeach.lon
+      );
+      setActiveChennaiStop('marina');
+      engineRef.current?.teleportPlayableChennai(marina.x, marina.z, false);
+    }
     engineRef.current?.setMode('PLAYING');
     setScreen('PLAYING');
   }, []);
@@ -519,11 +567,7 @@ export default function App() {
       const next = !prev;
       engineRef.current?.setChennaiMacroMode(true);
       engineRef.current?.setChennaiOverview(next);
-      if (next) {
-        setActiveChennaiStop('overview');
-      } else {
-        setActiveChennaiStop('marina');
-      }
+      setActiveChennaiStop(next ? 'overview' : 'marina');
       return next;
     });
   }, []);
@@ -533,7 +577,6 @@ export default function App() {
     const isOverview = dist >= 8_000;
     setChennaiOverview(isOverview);
     setActiveChennaiStop(isOverview ? 'overview' : 'custom');
-    setFocusMacro({ x, z });
     engineRef.current?.setChennaiMacroMode(true);
     engineRef.current?.teleportPlayableChennai(x, z, isOverview);
     engineRef.current?.setMode('PLAYING');
@@ -684,6 +727,7 @@ export default function App() {
   const handleResetSave = useCallback(() => {
     const slotToClear = activeSlotRef.current;
     deleteSlotSave(slotToClear);
+    deleteSlotSave('autosave');
     const fresh: SaveState = {
       ...DEFAULT_SAVE,
       completedMissionIds: [],
@@ -695,12 +739,19 @@ export default function App() {
       storedVehicles: ['rusty_sedan'],
       ownedOutfits: ['kai'],
     };
+    const persistSlot: SaveSlotId = slotToClear === 'autosave' ? 'slot_1' : slotToClear;
+    saveToSlot(persistSlot, fresh);
+    setActiveShop(null);
+    setShopViewState(null);
+    setActiveCutscene(null);
+    setPassedInfo(null);
     setSave(fresh);
-    refreshSlots();
+    setSaveSlots(listSaveSlots());
+    setHasSave(hasAnySavedSlot());
     engineRef.current?.updateSave(fresh);
     engineRef.current?.setMode('TITLE_DEMO');
     setScreen('TITLE');
-  }, [refreshSlots]);
+  }, []);
 
   const handleReturnTitle = useCallback(() => {
     engineRef.current?.setMode('TITLE_DEMO');
@@ -754,9 +805,9 @@ export default function App() {
   }, []);
 
   // Interactive camera controls: C toggles Street Chase Cam vs Aerial City Overview.
-  // WASD/Arrows pan ONLY in Aerial City Overview so street gameplay drives Kai & vehicles.
+  // WASD/Arrows pan ONLY in Aerial City Overview and never fire while a shop modal is open.
   useEffect(() => {
-    if (screen !== 'PLAYING') return;
+    if (screen !== 'PLAYING' || activeShop !== null) return;
     const onWheel = (e: WheelEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest('button, input, select')) return;
       engineRef.current?.zoomChennaiMacro(e.deltaY > 0 ? 1.14 : 0.88);
@@ -770,16 +821,12 @@ export default function App() {
       if (!chennaiOverview) return;
       const step = 420;
       if (e.code === 'KeyW' || e.code === 'ArrowUp') {
-        setFocusMacro((p) => ({ x: p.x, z: p.z - step }));
         engineRef.current?.panChennaiMacro(0, -step);
       } else if (e.code === 'KeyS' || e.code === 'ArrowDown') {
-        setFocusMacro((p) => ({ x: p.x, z: p.z + step }));
         engineRef.current?.panChennaiMacro(0, step);
       } else if (e.code === 'KeyA' || e.code === 'ArrowLeft') {
-        setFocusMacro((p) => ({ x: p.x - step, z: p.z }));
         engineRef.current?.panChennaiMacro(-step, 0);
       } else if (e.code === 'KeyD' || e.code === 'ArrowRight') {
-        setFocusMacro((p) => ({ x: p.x + step, z: p.z }));
         engineRef.current?.panChennaiMacro(step, 0);
       } else if (e.code === 'Equal' || e.code === 'NumpadAdd') {
         engineRef.current?.zoomChennaiMacro(0.82);
@@ -793,7 +840,7 @@ export default function App() {
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKey);
     };
-  }, [screen, chennaiOverview, handleToggleChennaiView]);
+  }, [screen, activeShop, chennaiOverview, handleToggleChennaiView]);
 
   // Poll GPU & solar telemetry at 4 Hz only when the F3 overlay is open
   useEffect(() => {
@@ -899,8 +946,7 @@ export default function App() {
             onWeaponWheelToggle={handleWeaponWheelToggle}
             realChennaiActive={realChennaiMode}
             chennaiOverview={chennaiOverview}
-            focusMacroX={chennaiOverview ? focusMacro.x : undefined}
-            focusMacroZ={chennaiOverview ? focusMacro.z : undefined}
+            disableShortcuts={activeShop !== null}
             onToggleRealChennai={handleToggleChennaiView}
           />
           {!benchOpen && (
@@ -915,9 +961,6 @@ export default function App() {
                         const isOverview = stop.id === 'overview';
                         setActiveChennaiStop(stop.id);
                         setChennaiOverview(isOverview);
-                        if (!isOverview) {
-                          setFocusMacro({ x: stop.x, z: stop.z });
-                        }
                         engineRef.current?.teleportPlayableChennai(stop.x, stop.z, isOverview);
                       }}
                       className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
@@ -996,7 +1039,7 @@ export default function App() {
           saveSlots={saveSlots}
           onClose={handleResume}
           onStartMission={(m) => launchMission(m)}
-          onFreeRoam={handleFreeRoam}
+          onFreeRoam={() => handleFreeRoam(true)}
           onSetCustomWaypoint={(pt) => engineRef.current?.setCustomWaypoint(pt)}
           onUpdateSettings={handleUpdateSettings}
           onSaveToSlot={handleSaveToSlot}

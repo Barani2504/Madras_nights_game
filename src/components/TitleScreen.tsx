@@ -68,6 +68,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         return;
       }
       if (e.key === 'Enter' || e.key === ' ') {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === 'BUTTON' ||
+          tag === 'INPUT' ||
+          tag === 'SELECT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'A'
+        ) {
+          return;
+        }
         e.preventDefault();
         if (hasSave) onContinue();
         else onNewGame();

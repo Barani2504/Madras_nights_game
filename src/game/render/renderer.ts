@@ -44,6 +44,8 @@ export interface Renderer {
   ensureChennaiMacroLoaded?(): Promise<boolean>;
   /** Moves the Real Chennai macro camera target to world coordinates (optionally setting orbit distance). */
   setChennaiMacroFocus?(x: number, z: number, distance?: number): void;
+  /** Returns the current Real Chennai macro camera focus target (single source of truth). */
+  getChennaiMacroFocus?(): { x: number; z: number; distance: number };
   /** Pans the Real Chennai macro camera target by camera-relative delta (wu). */
   panChennaiMacro?(dx: number, dz: number): void;
   /** Scales the Real Chennai macro camera orbit distance by a multiplier. */

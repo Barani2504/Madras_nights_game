@@ -4556,6 +4556,14 @@ export class ThreeRenderer implements Renderer {
     }
   }
 
+  public getChennaiMacroFocus(): { x: number; z: number; distance: number } {
+    return {
+      x: this.chennaiMacroTargetX,
+      z: this.chennaiMacroTargetZ,
+      distance: this.chennaiMacroDistance,
+    };
+  }
+
   public panChennaiMacro(dx: number, dz: number): void {
     const scale = Math.max(0.2, this.chennaiMacroDistance / 4200);
     this.setChennaiMacroFocus(

@@ -87,7 +87,7 @@ export const DebugOverlay: React.FC<DebugOverlayProps> = ({
   return (
     <div className="fixed top-14 left-3 z-40 pointer-events-auto bg-[#050c14]/92 border border-[#00e5ff]/35 px-3 py-2 text-[11px] font-mono-num text-[#d8e9f2] tabular-nums w-[316px] max-h-[84vh] overflow-y-auto shadow-xl">
       <div className="flex items-center justify-between text-[#00e5ff] font-bold pb-1 mb-1 border-b border-[#00e5ff]/20">
-        <span>MADRAS 1987 · 3D TELEMETRY (F3)</span>
+        <span>GREATER CHENNAI · 3D TELEMETRY (F3)</span>
         <span>{stats ? stats.preset : rendererKind.toUpperCase()}</span>
       </div>
 

@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Compass, Minus, Plus, RotateCcw } from 'lucide-react';
 import {
+  type ChennaiMapBounds,
   type ChennaiMapViewTransform,
   type RealChennaiMapData,
+  CHENNAI_NEIGHBOURHOODS,
   RAIL_ROUTE_COLORS,
   RAIL_ROUTE_LABELS,
   drawRealChennaiVectorLayer,
@@ -13,6 +15,18 @@ import {
   mapPxToMacro,
 } from '../game/render/chennaiMap2D';
 import type { OsmRailRouteId } from '../game/world/chennaiGeoLoader';
+
+export function clampChennaiPanCenter(
+  cx: number,
+  cz: number,
+  bounds: ChennaiMapBounds,
+  marginWu = 4_000
+): { cx: number; cz: number } {
+  return {
+    cx: Math.max(bounds.minX - marginWu, Math.min(bounds.maxX + marginWu, cx)),
+    cz: Math.max(bounds.minZ - marginWu, Math.min(bounds.maxZ + marginWu, cz)),
+  };
+}
 
 export interface RealChennaiMapFocusRequest {
   x: number;
@@ -123,9 +137,10 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
 
   useEffect(() => {
     if (!focusRequest || !mapData) return;
+    const clamped = clampChennaiPanCenter(focusRequest.x, focusRequest.z, mapData.bounds);
     setCamera({
-      cx: focusRequest.x,
-      cz: focusRequest.z,
+      cx: clamped.cx,
+      cz: clamped.cz,
       zoom: Math.max(1, Math.min(18, focusRequest.zoom)),
     });
   }, [focusRequest, mapData]);
@@ -329,10 +344,15 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
     }
     if (dragRef.current.moved) {
       const view = getCurrentView(mapData, size.w, size.h, cameraRef.current);
+      const clamped = clampChennaiPanCenter(
+        dragRef.current.startCx - dx / view.scale,
+        dragRef.current.startCz - dy / view.scale,
+        mapData.bounds
+      );
       setCamera((prev) => ({
         ...prev,
-        cx: dragRef.current.startCx - dx / view.scale,
-        cz: dragRef.current.startCz - dy / view.scale,
+        cx: clamped.cx,
+        cz: clamped.cz,
       }));
     }
   };
@@ -351,27 +371,41 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault();
-    if (!mapData) return;
-    const factor = e.deltaY < 0 ? 1.25 : 0.8;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const curView = getCurrentView(mapData, size.w, size.h, cameraRef.current);
-    const anchor = mapPxToMacro(px, py, curView);
+  // Native { passive: false } wheel listener so zooming never triggers Chrome passive warnings or scrolls PauseModal
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !mapData) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const factor = e.deltaY < 0 ? 1.25 : 0.8;
+      const rect = canvas.getBoundingClientRect();
+      const px = e.clientX - rect.left;
+      const py = e.clientY - rect.top;
+      const curView = getCurrentView(mapData, size.w, size.h, cameraRef.current);
+      const anchor = mapPxToMacro(px, py, curView);
 
-    setCamera((prev) => {
-      const nextZoom = Math.max(0.85, Math.min(18, prev.zoom * factor));
-      const fit = getFitViewTransform(mapData.bounds, size.w, size.h);
-      const nextScale = fit.scale * nextZoom;
-      return {
-        zoom: nextZoom,
-        cx: anchor.x - (px - size.w * 0.5) / nextScale,
-        cz: anchor.z - (py - size.h * 0.5) / nextScale,
-      };
-    });
-  };
+      setCamera((prev) => {
+        const nextZoom = Math.max(0.85, Math.min(18, prev.zoom * factor));
+        const fit = getFitViewTransform(mapData.bounds, size.w, size.h);
+        const nextScale = fit.scale * nextZoom;
+        const clamped = clampChennaiPanCenter(
+          anchor.x - (px - size.w * 0.5) / nextScale,
+          anchor.z - (py - size.h * 0.5) / nextScale,
+          mapData.bounds
+        );
+        return {
+          zoom: nextZoom,
+          cx: clamped.cx,
+          cz: clamped.cz,
+        };
+      });
+    };
+    canvas.addEventListener('wheel', onNativeWheel, { passive: false });
+    return () => {
+      canvas.removeEventListener('wheel', onNativeWheel);
+    };
+  }, [mapData, size.w, size.h, getCurrentView]);
 
   const resetView = () => {
     if (!mapData) return;
@@ -393,7 +427,7 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
     <div className="flex flex-col gap-2">
       <div
         ref={containerRef}
-        className="relative w-full h-[500px] sm:h-[560px] border border-[#00e5ff]/35 bg-[#051523] overflow-hidden select-none"
+        className="relative w-full h-[500px] sm:h-[560px] border border-[#00e5ff]/35 bg-[#051523] overflow-hidden select-none overscroll-contain"
       >
         <canvas
           ref={canvasRef}
@@ -403,7 +437,6 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
           onPointerCancel={() => {
             dragRef.current.active = false;
           }}
-          onWheel={handleWheel}
           className="w-full h-full block cursor-grab active:cursor-grabbing touch-none"
         />
 
@@ -485,27 +518,42 @@ function drawOverlayLabelsAndPins(
   w: number,
   h: number
 ): void {
-  const labels: ReadonlyArray<[string, number, number, boolean?]> = [
-    ['GEORGE TOWN', 7_732, -5_019],
-    ['EGMORE', 3_804, -2_606],
-    ['MARINA BEACH', 7_571, 1_826],
-    ['MYLAPORE', 5_743, 4_260],
-    ['GUINDY', -1_476, 8_326],
-    ['OMR CORRIDOR', 1_657, 16_847],
-    ['BAY OF BENGAL', 13_400, 1_826, true],
-    ['PUZHAL', -5_950, -14_500],
-    ['AMBATTUR', -10_400, -7_700],
-    ['SHOLINGANALLUR', -450, 24_200],
-  ];
+  const labels: Array<{ text: string; wx: number; wz: number; isSea?: boolean }> = [];
+  const usedCoords: Array<[number, number]> = [];
+
+  for (const area of CHENNAI_NEIGHBOURHOODS) {
+    labels.push({
+      text: area.name.split(' & ')[0].toUpperCase(),
+      wx: area.x,
+      wz: area.z,
+    });
+  }
+  for (const lm of Object.values(data.meta.landmarks)) {
+    const shortName = lm.name.toUpperCase();
+    if (!labels.some((l) => Math.hypot(l.wx - lm.x, l.wz - lm.z) < 1_600)) {
+      labels.push({ text: shortName, wx: lm.x, wz: lm.z });
+    }
+  }
+  // Place Bay of Bengal label east of the loaded city bounds shoreline
+  labels.push({
+    text: 'BAY OF BENGAL',
+    wx: data.bounds.maxX - 1_100,
+    wz: (data.bounds.minZ + data.bounds.maxZ) * 0.5,
+    isSea: true,
+  });
 
   ctx.save();
   ctx.font = '700 9.5px "JetBrains Mono", monospace';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   for (let i = 0; i < labels.length; i++) {
-    const [text, wx, wz, isSea] = labels[i];
+    const { text, wx, wz, isSea } = labels[i];
     const p = macroToMapPx(wx, wz, view);
-    if (p.x < 10 || p.x > w - 10 || p.y < 10 || p.y > h - 10) continue;
+    if (p.x < 16 || p.x > w - 16 || p.y < 14 || p.y > h - 14) continue;
+    if (usedCoords.some(([ux, uy]) => Math.abs(ux - p.x) < 68 && Math.abs(uy - p.y) < 16)) {
+      continue;
+    }
+    usedCoords.push([p.x, p.y]);
     ctx.fillStyle = 'rgba(4, 12, 20, 0.85)';
     ctx.fillText(text, p.x + 1, p.y + 1);
     ctx.fillStyle = isSea ? 'rgba(56, 189, 248, 0.78)' : 'rgba(220, 236, 244, 0.84)';

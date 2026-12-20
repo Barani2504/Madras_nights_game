@@ -447,5 +447,53 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(geoSrc).toContain('env_bridge_arch');
     expect(geoSrc).toContain('buildTrafficSignalGeos');
   });
+
+  it('wires all custom 3D model categories with blending, proper axes, coupled trains, and preserved OMR glass towers', async () => {
+    const custom = await import('../render/chennaiCustomModels');
+    const playable = await import('../world/chennaiPlayableController');
+
+    // OMR IT Corridor must NOT be replaced by env_old_residential so glass towers stay visible
+    expect(custom.CHENNAI_LANDMARK_GLB_MAP.omr_corridor).toBeUndefined();
+    expect(custom.CHENNAI_PROP_GLB_IDS).toEqual(
+      expect.arrayContaining(['env_dao_phonebox', 'env_dao_bountyboard', 'env_dao_generator', 'env_dao_water_tower'])
+    );
+    expect(custom.CHENNAI_INFRA_GLB_IDS).toEqual(
+      expect.arrayContaining(['env_bridge_arch', 'env_mod_bridge_straight', 'env_mod_bridge_ramp', 'env_road_tunnel'])
+    );
+    expect(custom.CHENNAI_RAIL_GLB_IDS).toEqual(
+      expect.arrayContaining(['env_train_track', 'env_train_track_yard', 'env_electric_train', 'env_train_loco', 'env_train_coach'])
+    );
+
+    // All 14 custom vehicle GLBs are drivable (including veh_raider_moto)
+    expect(playable.CHENNAI_DRIVABLE_CATALOG.length).toBe(14);
+    expect(playable.CHENNAI_DRIVABLE_CATALOG.some((v) => v.assetId === 'veh_raider_moto')).toBe(true);
+
+    const geoSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'render', 'chennaiGeoRenderer.ts'), 'utf8');
+    const playableSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'world', 'chennaiPlayableController.ts'), 'utf8');
+    const regSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'render', 'modelRegistry.ts'), 'utf8');
+
+    // X-axis bridge rotated by PI/2, coupled train spacing, yards, tunnel, props, footprint suppression & night glow
+    expect(geoSrc).toContain('rotationOffsetY: Math.PI * 0.5');
+    expect(geoSrc).toContain('env_train_track_yard');
+    expect(geoSrc).toContain('env_train_track');
+    expect(geoSrc).toContain('env_road_tunnel');
+    expect(geoSrc).toContain('env_mod_bridge_straight');
+    expect(geoSrc).toContain('env_mod_bridge_ramp');
+    expect(geoSrc).toContain('env_dao_phonebox');
+    expect(geoSrc).toContain('env_dao_bountyboard');
+    expect(geoSrc).toContain('env_dao_generator');
+    expect(geoSrc).toContain('reservedGlbFootprints');
+    expect(geoSrc).toContain('customGlbEmissiveMats');
+    expect(geoSrc).toContain('samplePosOnTrack');
+
+    // Contact shadows live on outer vehicle group; officers upgrade to char_police_fuse
+    expect(playableSrc).toContain('char_police_fuse');
+    expect(playableSrc).toContain('upgradePoliceOfficerGlbs');
+    expect(playableSrc).toContain("blendMode: 'vehicle'");
+    expect(playableSrc).toContain('preferLighterLod: true');
+
+    // Priority streaming loads vehicles & city architecture ahead of heavy showcase cars & weapons
+    expect(regSrc).toContain('HEAVY_VEHICLES');
+  });
 });
 

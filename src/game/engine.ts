@@ -1303,6 +1303,10 @@ export class MarinaEngine {
     this.renderer.setChennaiMacroFocus?.(x, z, distance);
   }
 
+  public getChennaiMacroFocus(): { x: number; z: number; distance: number } | null {
+    return this.renderer.getChennaiMacroFocus?.() ?? null;
+  }
+
   public panChennaiMacro(dx: number, dz: number): void {
     this.renderer.panChennaiMacro?.(dx, dz);
   }
@@ -3084,7 +3088,15 @@ export class MarinaEngine {
         waypointX: this.customWaypoint?.x ?? null,
         waypointY: this.customWaypoint?.y ?? null,
         customWaypoint: this.customWaypoint,
-        minimapBlips: [],
+        minimapBlips: playable.radarBlips.map((b) => {
+          const coreBlip = macroToCoreWorld(b.x, b.z);
+          return {
+            x: coreBlip.x,
+            y: coreBlip.y,
+            angle: typeof b.yaw === 'number' ? Math.PI / 2 - b.yaw : undefined,
+            kind: b.kind,
+          };
+        }),
         reelsCount: this.save.collectedReels.length,
         totalReels: FILM_REELS.length,
         jumpsCount: this.save.completedJumps.length,

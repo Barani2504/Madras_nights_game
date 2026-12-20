@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { AccessiblePalette } from '../game/accessibility';
 import {
   type RealChennaiMapData,
+  CORE_TO_MACRO_SCALE,
   coreToMacroWorld,
   drawRealChennaiVectorLayer,
   getNearestRealChennaiArea,
@@ -27,6 +28,64 @@ interface RadarProps {
  * - Preserves colourblind-safe shaped blips, police cones & search perimeter,
  *   edge-clamped waypoint arrow, North compass pip, and curved Health + Armour rim arcs.
  */
+export interface RadarTransform {
+  macroScale: number;
+  coreScale: number;
+  mapRotateDeg: number;
+  mapRotateRad: number;
+  cosR: number;
+  sinR: number;
+}
+
+/**
+ * Computes a single unified projection transform shared by the vector map canvas
+ * and ALL SVG overlays (player arrow, blips, search perimeter, waypoint pin, North rim pip).
+ * Guarantees zero scale drift at any driving speed and exact alignment across all 4 cardinal directions.
+ */
+export function computeRadarTransform(params: {
+  is3d: boolean;
+  chennaiOverview: boolean;
+  inVehicle: boolean;
+  vehicleSpeedKmh: number;
+  cameraYaw: number;
+}): RadarTransform {
+  const { is3d, chennaiOverview, inVehicle, vehicleSpeedKmh, cameraYaw } = params;
+  const speedFactor = inVehicle ? Math.min(1, Math.max(0, vehicleSpeedKmh) / 110) : 0;
+  // Single canonical macro scale (macro wu -> radar logical px) applied to canvas AND overlays
+  const macroScale = chennaiOverview ? 0.028 : 0.24 - speedFactor * 0.068;
+  const coreScale = macroScale * CORE_TO_MACRO_SCALE;
+  // Rotate map so the camera's forward look vector points straight UP (-90 deg)
+  const mapRotateDeg = chennaiOverview ? 0 : is3d ? -((cameraYaw * 180) / Math.PI) - 90 : 0;
+  const mapRotateRad = (mapRotateDeg * Math.PI) / 180;
+  return {
+    macroScale,
+    coreScale,
+    mapRotateDeg,
+    mapRotateRad,
+    cosR: Math.cos(mapRotateRad),
+    sinR: Math.sin(mapRotateRad),
+  };
+}
+
+export function projectCorePointToRadar(
+  wx: number,
+  wy: number,
+  centerMacroX: number,
+  centerMacroZ: number,
+  transform: RadarTransform
+): { x: number; y: number; distMacroWu: number } {
+  const m = coreToMacroWorld(wx, wy);
+  const dmx = m.x - centerMacroX;
+  const dmz = m.z - centerMacroZ;
+  const dx = dmx * transform.macroScale;
+  const dz = dmz * transform.macroScale;
+  return {
+    x: dx * transform.cosR - dz * transform.sinR,
+    y: dx * transform.sinR + dz * transform.cosR,
+    distMacroWu: Math.hypot(dmx, dmz),
+  };
+}
+
 export const Radar: React.FC<RadarProps> = ({
   hud,
   palette,
@@ -53,19 +112,17 @@ export const Radar: React.FC<RadarProps> = ({
   }, []);
 
   const is3d = hud.rendererKind === 'webgl3d';
-  // Dynamic speed zoom: tight on foot, wider when driving fast
-  const speedFactor = hud.inVehicle ? Math.min(1, hud.vehicleSpeedKmh / 110) : 0;
-  const scale = 0.088 - speedFactor * 0.026; // core wu -> radar logical px
-  const macroScale = chennaiOverview ? 0.028 : 0.24;
   const cx = 80;
   const cy = 80;
-
-  // In 3D mode, rotate the map so the camera's forward look vector points straight UP (-90 deg)
   const camYaw = is3d ? (hud.cameraYaw ?? hud.playerAngle) : -Math.PI / 2;
-  const mapRotateDeg = chennaiOverview ? 0 : is3d ? -((camYaw * 180) / Math.PI) - 90 : 0;
-  const mapRotateRad = (mapRotateDeg * Math.PI) / 180;
-  const cosR = Math.cos(mapRotateRad);
-  const sinR = Math.sin(mapRotateRad);
+  const xform = computeRadarTransform({
+    is3d,
+    chennaiOverview,
+    inVehicle: hud.inVehicle,
+    vehicleSpeedKmh: hud.vehicleSpeedKmh,
+    cameraYaw: camYaw,
+  });
+  const { macroScale, coreScale, mapRotateDeg, mapRotateRad } = xform;
 
   const playerMacro = coreToMacroWorld(hud.playerX, hud.playerY);
   const centerMacroX = chennaiOverview
@@ -117,20 +174,14 @@ export const Radar: React.FC<RadarProps> = ({
     ctx.restore();
   }, [chennaiData, centerMacroX, centerMacroZ, macroScale, mapRotateRad, chennaiOverview, realChennaiActive]);
 
-  // Project a world delta into rotated radar SVG coordinates
-  const projectDelta = (wx: number, wy: number) => {
-    const dx = (wx - hud.playerX) * scale;
-    const dy = (wy - hud.playerY) * scale;
-    return {
-      x: dx * cosR - dy * sinR,
-      y: dx * sinR + dy * cosR,
-    };
-  };
+  // Project a core world coordinate into rotated radar SVG coordinates using the exact same macroScale
+  const projectPoint = (wx: number, wy: number) =>
+    projectCorePointToRadar(wx, wy, centerMacroX, centerMacroZ, xform);
 
   // Edge-clamped mission or custom waypoint
   let wpPin: { x: number; y: number; distWu: number; clamped: boolean; angleDeg: number } | null = null;
   if (hud.waypointX !== null && hud.waypointY !== null) {
-    const d = projectDelta(hud.waypointX, hud.waypointY);
+    const d = projectPoint(hud.waypointX, hud.waypointY);
     const distPx = Math.hypot(d.x, d.y);
     const distWu = Math.hypot(hud.waypointX - hud.playerX, hud.waypointY - hud.playerY);
     const maxR = 64;
@@ -170,10 +221,11 @@ export const Radar: React.FC<RadarProps> = ({
   return (
     <div className="flex flex-col items-center gap-1.5 shrink-0">
       <div className="relative w-36 h-36 md:w-44 md:h-44 rounded-full overflow-hidden border-2 border-[#00e5ff]/55 bg-[#06131f] shadow-[0_8px_28px_rgba(0,0,0,0.65)]">
-        {/* Live Rotating Real Greater Chennai Vector Map Canvas */}
+        {/* Live Rotating Real Greater Chennai Vector Map Canvas — full-bleed 1:1 with SVG viewBox 160x160 */}
         <canvas
           ref={canvasRef}
-          className="absolute inset-[5%] w-[90%] h-[90%] rounded-full pointer-events-none"
+          className="absolute inset-0 w-full h-full rounded-full pointer-events-none"
+          style={{ clipPath: 'circle(45% at 50% 50%)' }}
         />
 
         {/* Crisp SVG Overlays: Blips, Police Cones, Waypoint, Player Arrow, Rim Arcs & North Pip */}
@@ -190,8 +242,8 @@ export const Radar: React.FC<RadarProps> = ({
 
             {/* GTA V-style Last-Known-Position Police Search Perimeter Ring */}
             {hud.wantedLevel > 0 && hud.policeSearchZone?.active && (() => {
-              const sz = projectDelta(hud.policeSearchZone.x, hud.policeSearchZone.y);
-              const rPx = hud.policeSearchZone.radius * scale;
+              const sz = projectPoint(hud.policeSearchZone.x, hud.policeSearchZone.y);
+              const rPx = hud.policeSearchZone.radius * coreScale;
               return (
                 <circle
                   cx={cx + sz.x}
@@ -206,97 +258,112 @@ export const Radar: React.FC<RadarProps> = ({
               );
             })()}
 
-            {/* Colourblind-safe Shaped Blips (Circles / Triangles / Diamonds) */}
-            {!realChennaiActive &&
-              hud.minimapBlips.map((b, idx) => {
-                const p = projectDelta(b.x, b.y);
-                if (Math.hypot(p.x, p.y) > 68) return null;
-                const bx = cx + p.x;
-                const by = cy + p.y;
-                if (b.kind === 'police') {
-                  const coneRad = (b.angle ?? 0) + mapRotateRad;
-                  const coneLen = 22;
-                  const halfSpread = 0.88;
-                  const lx = bx + Math.cos(coneRad - halfSpread) * coneLen;
-                  const ly = by + Math.sin(coneRad - halfSpread) * coneLen;
-                  const rx = bx + Math.cos(coneRad + halfSpread) * coneLen;
-                  const ry = by + Math.sin(coneRad + halfSpread) * coneLen;
-                  return (
-                    <g key={idx}>
-                      {hud.wantedLevel > 0 && b.angle !== undefined && (
-                        <polygon
-                          points={`${bx},${by} ${lx},${ly} ${rx},${ry}`}
-                          fill={
-                            hud.wantedPhase === 'pursuit'
-                              ? 'rgba(244, 63, 94, 0.24)'
-                              : hud.wantedPhase === 'dispatching'
-                                ? 'rgba(251, 191, 36, 0.22)'
-                                : 'rgba(56, 189, 248, 0.26)'
-                          }
-                        />
-                      )}
+            {/* Colourblind-safe Shaped Blips (enabled in Real Greater Chennai mode) */}
+            {hud.minimapBlips.map((b, idx) => {
+              const p = projectPoint(b.x, b.y);
+              if (Math.hypot(p.x, p.y) > 68) return null;
+              const bx = cx + p.x;
+              const by = cy + p.y;
+              if (b.kind === 'police') {
+                const coneRad = (b.angle ?? 0) + mapRotateRad;
+                const coneLen = 22;
+                const halfSpread = 0.88;
+                const lx = bx + Math.cos(coneRad - halfSpread) * coneLen;
+                const ly = by + Math.sin(coneRad - halfSpread) * coneLen;
+                const rx = bx + Math.cos(coneRad + halfSpread) * coneLen;
+                const ry = by + Math.sin(coneRad + halfSpread) * coneLen;
+                return (
+                  <g key={idx}>
+                    {hud.wantedLevel > 0 && b.angle !== undefined && (
                       <polygon
-                        points={`${bx},${by - 4} ${bx + 3.6},${by + 3} ${bx - 3.6},${by + 3}`}
-                        fill={palette.police}
-                        stroke="#06131f"
-                        strokeWidth="0.8"
+                        points={`${bx},${by} ${lx},${ly} ${rx},${ry}`}
+                        fill={
+                          hud.wantedPhase === 'pursuit'
+                            ? 'rgba(244, 63, 94, 0.24)'
+                            : hud.wantedPhase === 'dispatching'
+                              ? 'rgba(251, 191, 36, 0.22)'
+                              : 'rgba(56, 189, 248, 0.26)'
+                        }
                       />
-                    </g>
-                  );
-                }
-                if (b.kind === 'enemy') {
-                  return (
-                    <rect
-                      key={idx}
-                      x={bx - 2.6}
-                      y={by - 2.6}
-                      width="5.2"
-                      height="5.2"
-                      transform={`rotate(45 ${bx} ${by})`}
-                      fill={palette.enemy}
+                    )}
+                    <polygon
+                      points={`${bx},${by - 4} ${bx + 3.6},${by + 3} ${bx - 3.6},${by + 3}`}
+                      fill={palette.police}
                       stroke="#06131f"
                       strokeWidth="0.8"
                     />
-                  );
-                }
-                if (b.kind === 'hideout') {
-                  return (
-                    <g key={idx}>
-                      <circle
-                        cx={bx}
-                        cy={by}
-                        r="4.2"
-                        fill="#064e3b"
-                        stroke="#34d399"
-                        strokeWidth="1.05"
-                      />
-                      <text
-                        x={bx}
-                        y={by + 2.1}
-                        textAnchor="middle"
-                        fill="#a7f3d0"
-                        fontSize="5.8"
-                        fontWeight="bold"
-                        fontFamily="JetBrains Mono, monospace"
-                      >
-                        H
-                      </text>
-                    </g>
-                  );
-                }
-                const fill = b.kind === 'ally' ? palette.ally : palette.target;
+                  </g>
+                );
+              }
+              if (b.kind === 'enemy') {
                 return (
-                  <circle
+                  <rect
                     key={idx}
-                    cx={bx}
-                    cy={by}
-                    r={b.kind === 'reel' ? 2.2 : 3.2}
-                    fill={fill}
+                    x={bx - 2.6}
+                    y={by - 2.6}
+                    width="5.2"
+                    height="5.2"
+                    transform={`rotate(45 ${bx} ${by})`}
+                    fill={palette.enemy}
+                    stroke="#06131f"
+                    strokeWidth="0.8"
+                  />
+                );
+              }
+              if (b.kind === 'vehicle') {
+                return (
+                  <rect
+                    key={idx}
+                    x={bx - 2.1}
+                    y={by - 2.1}
+                    width="4.2"
+                    height="4.2"
+                    rx="1"
+                    fill="#93c5fd"
+                    fillOpacity="0.9"
                     stroke="#06131f"
                     strokeWidth="0.7"
                   />
                 );
-              })}
+              }
+              if (b.kind === 'hideout') {
+                return (
+                  <g key={idx}>
+                    <circle
+                      cx={bx}
+                      cy={by}
+                      r="4.2"
+                      fill="#064e3b"
+                      stroke="#34d399"
+                      strokeWidth="1.05"
+                    />
+                    <text
+                      x={bx}
+                      y={by + 2.1}
+                      textAnchor="middle"
+                      fill="#a7f3d0"
+                      fontSize="5.8"
+                      fontWeight="bold"
+                      fontFamily="JetBrains Mono, monospace"
+                    >
+                      H
+                    </text>
+                  </g>
+                );
+              }
+              const fill = b.kind === 'ally' ? palette.ally : palette.target;
+              return (
+                <circle
+                  key={idx}
+                  cx={bx}
+                  cy={by}
+                  r={b.kind === 'reel' ? 2.2 : 3.2}
+                  fill={fill}
+                  stroke="#06131f"
+                  strokeWidth="0.7"
+                />
+              );
+            })}
 
             {/* Mission / Waypoint Pin with Off-Screen Arrow */}
             {wpPin && (

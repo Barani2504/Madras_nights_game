@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Download,
@@ -180,7 +180,19 @@ export const PauseModal: React.FC<PauseModalProps> = ({
     setMapFocusReq((prev) => ({ x, z, zoom, seq: (prev?.seq ?? 0) + 1 }));
   };
 
-  const filteredStations = (() => {
+  // Keep local picked pin synchronized with external waypoint clears/updates
+  useEffect(() => {
+    if (!hud.customWaypoint) {
+      setPickedMacroWp(null);
+      return;
+    }
+    const next = coreToMacroWorld(hud.customWaypoint.x, hud.customWaypoint.y);
+    setPickedMacroWp((prev) =>
+      prev && Math.hypot(prev.x - next.x, prev.z - next.z) < 0.5 ? prev : next
+    );
+  }, [hud.customWaypoint]);
+
+  const filteredStations = useMemo(() => {
     const all = chennaiData?.railStations ?? [];
     const q = stationSearch.trim().toLowerCase();
     const list = q
@@ -192,7 +204,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           return a.name.localeCompare(b.name);
         });
     return q ? list.slice(0, 40) : list.slice(0, 14);
-  })();
+  }, [chennaiData, stationSearch]);
 
   const playerMacro = coreToMacroWorld(hud.playerX, hud.playerY);
   const waypointMacro =
@@ -1139,8 +1151,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                       },
                       {
                         key: 'colorLut',
-                        label: '1987 Madras 3D LUT & Anamorphic Lens',
-                        desc: 'Kodak night/golden-coast/day 3D color grading + horizontal neon & headlight lens streaks',
+                        label: 'Chennai Filmic 3D LUT & Anamorphic Lens',
+                        desc: 'Coastal monsoon/golden-hour/day 3D color grading + horizontal neon & headlight lens streaks',
                         active: resolved.colorLutEnabled,
                       },
                       {
@@ -1238,7 +1250,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   <div>
                     <div className="text-sm font-semibold text-[#eef6f8]">CRT Broadcast Shader</div>
                     <div className="text-xs text-[#8aa4b5]">
-                      1987 scanlines, phosphor curvature &amp; vignette overlay
+                      Optional retro scanlines, phosphor curvature &amp; vignette overlay
                     </div>
                   </div>
                   <button

@@ -1554,10 +1554,26 @@ export class ModelRegistry {
         this.customAssets[e.id] = e;
       }
 
-      // Priority order: vehicles, weapons, character first, then map landmarks & buildings
-      const priority = (cat?: string) =>
-        cat === 'vehicle' ? 0 : cat === 'weapon' ? 1 : cat === 'character' ? 2 : cat === 'railway' || cat === 'landmark' || cat === 'infrastructure' ? 3 : 4;
-      entries.sort((a, b) => priority(a.category) - priority(b.category));
+      // Priority order:
+      // 0 = lightweight drivable vehicles (instant street presence)
+      // 1 = hero landmarks, railway, stations, bridges & tunnels
+      // 2 = lightweight city buildings, street props & police character
+      // 3 = ultra-heavy showcase vehicles (alfa stradale, nmax, harley)
+      // 4 = weapons (lowest priority for open-world street roam)
+      const HEAVY_VEHICLES = new Set(['veh_alfa_stradale', 'veh_nmax_scooter', 'veh_police_harley']);
+      const priority = (entry: { id: string; category?: string }) => {
+        if (entry.category === 'vehicle') {
+          return HEAVY_VEHICLES.has(entry.id) ? 3 : 0;
+        }
+        if (entry.category === 'landmark' || entry.category === 'railway' || entry.category === 'infrastructure') {
+          return 1;
+        }
+        if (entry.category === 'building' || entry.category === 'prop' || entry.category === 'character') {
+          return 2;
+        }
+        return 4;
+      };
+      entries.sort((a, b) => priority(a) - priority(b));
 
       let loadedCount = 0;
       const BATCH_SIZE = 3;

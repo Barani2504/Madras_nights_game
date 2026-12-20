@@ -37,6 +37,13 @@ export const CutsceneOverlay: React.FC<CutsceneOverlayProps> = ({
   const line = lines[idx];
   const isFinishedTyping = !line || charCount >= line.text.length;
 
+  const onLineChangeRef = React.useRef(onLineChange);
+  onLineChangeRef.current = onLineChange;
+  const onTypeTickRef = React.useRef(onTypeTick);
+  onTypeTickRef.current = onTypeTick;
+  const onCompleteRef = React.useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
   useEffect(() => {
     setIdx(0);
     setCharCount(0);
@@ -45,7 +52,7 @@ export const CutsceneOverlay: React.FC<CutsceneOverlayProps> = ({
   // Trigger live camera pan, screen shake, scripted NPC choreography, and transition veil
   useEffect(() => {
     if (!line) return;
-    onLineChange?.(line);
+    onLineChangeRef.current?.(line);
     if (line.transition === 'fade' || line.transition === 'flash') {
       const safeVeil = reducedFlashing && line.transition === 'flash' ? 'fade' : line.transition;
       setTransitionVeil(safeVeil);
@@ -56,7 +63,7 @@ export const CutsceneOverlay: React.FC<CutsceneOverlayProps> = ({
       return () => window.clearTimeout(clearId);
     }
     setTransitionVeil('none');
-  }, [idx, line, onLineChange, reducedFlashing]);
+  }, [idx, line, reducedFlashing]);
 
   // Typewriter reveal synced to user's textSpeed preference
   useEffect(() => {
@@ -71,7 +78,7 @@ export const CutsceneOverlay: React.FC<CutsceneOverlayProps> = ({
       setCharCount((prev) => {
         const next = prev + cfg.charsPerTick;
         if (next % 6 < cfg.charsPerTick && next < line.text.length) {
-          onTypeTick();
+          onTypeTickRef.current();
         }
         if (next >= line.text.length) {
           window.clearInterval(id);
@@ -81,11 +88,11 @@ export const CutsceneOverlay: React.FC<CutsceneOverlayProps> = ({
       });
     }, cfg.intervalMs);
     return () => window.clearInterval(id);
-  }, [idx, line, textSpeed, subtitlesEnabled, onTypeTick]);
+  }, [idx, line, textSpeed, subtitlesEnabled]);
 
   const handleAdvance = () => {
     if (!line) {
-      onComplete();
+      onCompleteRef.current();
       return;
     }
     if (!isFinishedTyping) {
@@ -95,23 +102,26 @@ export const CutsceneOverlay: React.FC<CutsceneOverlayProps> = ({
     if (idx + 1 < lines.length) {
       setIdx(idx + 1);
     } else {
-      onComplete();
+      onCompleteRef.current();
     }
   };
+
+  const handleAdvanceRef = React.useRef(handleAdvance);
+  handleAdvanceRef.current = handleAdvance;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === ' ' || e.key === 'Enter') {
         e.preventDefault();
-        handleAdvance();
+        handleAdvanceRef.current();
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        onComplete();
+        onCompleteRef.current();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, []);
 
   if (!line) return null;
 
