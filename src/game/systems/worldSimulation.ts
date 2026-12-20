@@ -1,8 +1,9 @@
 import type { EmergencyResponderKind, NpcEntity, SocialActivity, VehicleEntity } from '../simTypes';
+import { SpatialHashGrid } from '../spatialGrid';
 import { BAY_EAST_X, LANDMARKS, SEA_START_Y } from '../worldData';
 
 /**
- * worldSimulation.ts — Stage 5 Living 1987 Madras World Simulation
+ * worldSimulation.ts — Living Contemporary Greater Chennai World Simulation
  *
  * Pure, deterministic (zero Math.random, zero per-frame allocations) modules for:
  *  1. Adaptive population budgets & distance-based AI LOD classification:
@@ -328,9 +329,11 @@ export function selectEmergencyResponderKind(
   return incidentKind === 'explosion' ? 'fire_engine' : 'ambulance';
 }
 
+const panicGrid = new SpatialHashGrid<{ id: string; x: number; y: number; w: number; h: number; idx: number }>(128);
+
 /**
- * Propagates a secondary panic wave from fleeing civilians to nearby calm onlookers.
- * Zero per-frame allocations; runs on a throttled cadence.
+ * Propagates a secondary panic wave from fleeing civilians to nearby calm onlookers
+ * using an O(N) SpatialHashGrid broadphase. Runs on a throttled cadence.
  */
 export function propagateCivilianPanicWave(
   npcs: NpcEntity[],
@@ -338,13 +341,37 @@ export function propagateCivilianPanicWave(
 ): number {
   let newlyPanicked = 0;
   const rSq = panicSpreadRadius * panicSpreadRadius;
+  let hasFleeing = false;
+  for (let i = 0; i < npcs.length; i++) {
+    const n = npcs[i];
+    if (n.role === 'civilian' && n.pedState === 'flee') {
+      hasFleeing = true;
+      break;
+    }
+  }
+  if (!hasFleeing) return 0;
+
+  panicGrid.clear();
+  for (let i = 0; i < npcs.length; i++) {
+    const n = npcs[i];
+    if (n.role !== 'civilian') continue;
+    if (n.pedState && n.pedState !== 'wander') continue;
+    panicGrid.insert({ id: String(n.id), x: n.x - 1, y: n.y - 1, w: 2, h: 2, idx: i });
+  }
+
   for (let i = 0; i < npcs.length; i++) {
     const src = npcs[i];
     if (src.role !== 'civilian' || src.pedState !== 'flee') continue;
-    for (let j = 0; j < npcs.length; j++) {
-      if (i === j) continue;
-      const dst = npcs[j];
-      if (dst.role !== 'civilian') continue;
+    const candidates = panicGrid.queryRect(
+      src.x - panicSpreadRadius,
+      src.y - panicSpreadRadius,
+      panicSpreadRadius * 2,
+      panicSpreadRadius * 2
+    );
+    for (let c = 0; c < candidates.length; c++) {
+      const dstIdx = candidates[c].idx;
+      if (dstIdx === i) continue;
+      const dst = npcs[dstIdx];
       if (dst.pedState && dst.pedState !== 'wander') continue;
       const dx = dst.x - src.x;
       const dy = dst.y - src.y;

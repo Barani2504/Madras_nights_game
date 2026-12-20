@@ -365,7 +365,7 @@ export const RADIO_STATIONS: RadioStation[] = [
     name: 'Film Street FM',
     freq: '101.2 FM',
     host: 'DJ Vikram · Midnight Marquee',
-    genre: '1987 Retro Cinema Disco',
+    genre: 'Retro Cinema & Indie Disco',
     accent: '#ff2e88',
   },
   {

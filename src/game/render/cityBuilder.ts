@@ -406,7 +406,7 @@ export function buildMadrasArchitecturalDetails(
       { title: 'MARINA KING', sub: 'மரீனா கிங் · 100 DAYS', bg: '#7d1e2b', accent: '#ffd166' },
       { title: 'MONSOON FURY', sub: 'பருவமழை · 70MM STEREO', bg: '#163854', accent: '#ff7043' },
       { title: 'HARBOUR DON', sub: 'துறைமுகம் · EASTMANCOLOR', bg: '#261e47', accent: '#00e5ff' },
-      { title: 'MIDNIGHT EXPRESS', sub: 'நள்ளிரவு · 1987 HIT', bg: '#4f211a', accent: '#f7c948' },
+      { title: 'MIDNIGHT EXPRESS', sub: 'நள்ளிரவு · BLOCKBUSTER', bg: '#4f211a', accent: '#f7c948' },
     ];
     const info = titleList[idx % titleList.length];
     const tex = createHandPaintedHoardingTexture(info.title, info.sub, info.bg, info.accent);
@@ -909,7 +909,7 @@ function createHandPaintedHoardingTexture(
 
     ctx.fillStyle = '#ff6b4a';
     ctx.font = 'bold 14px monospace';
-    ctx.fillText('70MM CINEMASCOPE · MARINA FILM STREET · 1987', 176, 184);
+    ctx.fillText('70MM CINEMASCOPE · MARINA FILM STREET · CHENNAI', 176, 184);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;

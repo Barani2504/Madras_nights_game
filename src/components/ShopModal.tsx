@@ -64,7 +64,7 @@ const OUTFIT_CATALOG: Array<{
   {
     id: 'kai',
     name: 'Harbour Cyan Jacket',
-    desc: 'Kai’s signature 1987 coastal windbreaker',
+    desc: 'Kai’s signature coastal windbreaker',
     cost: 0,
     swatches: ['#00e5ff', '#00a3c4', '#16283b'],
   },

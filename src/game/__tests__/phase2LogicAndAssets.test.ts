@@ -23,6 +23,7 @@ import {
 } from '../systems/combat';
 import { TrafficGraph } from '../systems/trafficGraph';
 import { resolveVehicleObbOverlap, VehiclePhysicsSystem } from '../systems/vehiclePhysics';
+import { propagateCivilianPanicWave } from '../systems/worldSimulation';
 import { WEAPONS } from '../worldData';
 
 function makeOpenCollision(): WorldCollision {
@@ -297,5 +298,52 @@ describe('Phase 2 Core Simulation Bug Fixes & GLB Integrity', () => {
         );
       }
     }
+  });
+
+  it('propagateCivilianPanicWave spreads panic locally via SpatialHashGrid and leaves distant civilians calm', () => {
+    const makeCiv = (id: number, x: number, y: number, pedState: NpcEntity['pedState']): NpcEntity => ({
+      id,
+      role: 'civilian',
+      x,
+      y,
+      prevX: x,
+      prevY: y,
+      vx: pedState === 'flee' ? 120 : 0,
+      vy: 0,
+      angle: 0,
+      prevAngle: 0,
+      hp: 50,
+      maxHp: 50,
+      shirtColor: '#cccccc',
+      hasUmbrella: true,
+      umbrellaColor: '#2563eb',
+      weapon: 'fists',
+      fireCooldown: 0,
+      aiTimer: 0,
+      windupTimer: 0,
+      hitFlash: 0,
+      targetX: x,
+      targetY: y,
+      pedState,
+      pedStateTimer: pedState === 'flee' ? 3 : 0,
+    });
+
+    const fleeing = makeCiv(1, 500, 500, 'flee');
+    const nearby = makeCiv(2, 560, 520, 'wander');
+    const distant = makeCiv(3, 1200, 1200, 'wander');
+    const crowd: NpcEntity[] = [fleeing, nearby, distant];
+    for (let i = 4; i <= 600; i++) {
+      crowd.push(makeCiv(i, 2000 + (i % 30) * 60, 2000 + Math.floor(i / 30) * 60, 'wander'));
+    }
+
+    const t0 = performance.now();
+    const panicked = propagateCivilianPanicWave(crowd, 115);
+    const elapsedMs = performance.now() - t0;
+
+    expect(panicked).toBe(1);
+    expect(nearby.pedState).toBe('flee');
+    expect(nearby.hasUmbrella).toBe(false);
+    expect(distant.pedState).toBe('wander');
+    expect(elapsedMs).toBeLessThan(25);
   });
 });
