@@ -161,9 +161,9 @@ export function applyMonsoonSurfaceMaterials(
 export function buildMacroWaterMaterial(
   kind: 'ocean' | 'river' | 'lake'
 ): THREE.ShaderMaterial {
-  const deepHex = kind === 'ocean' ? 0x062c44 : kind === 'river' ? 0x1a3e44 : 0x0d4c66;
-  const shallowHex = kind === 'ocean' ? 0x16789c : kind === 'river' ? 0x2f5e64 : 0x2286a6;
-  const monsoonHex = 0x4a5c5e;
+  const deepHex = kind === 'ocean' ? 0x052840 : kind === 'river' ? 0x19383e : 0x0c445c;
+  const shallowHex = kind === 'ocean' ? 0x136e8f : kind === 'river' ? 0x2c565c : 0x1d7c9c;
+  const monsoonHex = 0x3e5259;
 
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -173,7 +173,8 @@ export function buildMacroWaterMaterial(
       uDeepColor: { value: new THREE.Color(deepHex) },
       uShallowColor: { value: new THREE.Color(shallowHex) },
       uMonsoonColor: { value: new THREE.Color(monsoonHex) },
-      uSunDir: { value: new THREE.Vector3(0.65, 0.45, -0.35).normalize() },
+      uSkyColor: { value: new THREE.Color(0x6b92c4) },
+      uSunDir: { value: new THREE.Vector3(0.88, 0.25, -0.18).normalize() },
       uKind: { value: kind === 'ocean' ? 0 : kind === 'river' ? 1 : 2 },
     },
     vertexShader: /* glsl */ `
@@ -183,11 +184,10 @@ export function buildMacroWaterMaterial(
       varying vec2 vUv;
       void main() {
         vUv = uv;
-        vec3 p = position;
-        vec4 wp = modelMatrix * vec4(p, 1.0);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
         if (uKind < 0.5) {
-          float w1 = sin(wp.x * 0.0022 + wp.z * 0.0014 + uTime * 1.15) * 0.85;
-          float w2 = cos(wp.x * 0.0035 - wp.z * 0.0028 + uTime * 1.65) * 0.45;
+          float w1 = sin(wp.x * 0.0085 + wp.z * 0.0032 + uTime * 1.25) * 0.72;
+          float w2 = cos(wp.x * 0.014 - wp.z * 0.009 + uTime * 1.75) * 0.36;
           wp.y += w1 + w2;
         }
         vWorldPos = wp.xyz;
@@ -201,37 +201,59 @@ export function buildMacroWaterMaterial(
       uniform vec3 uDeepColor;
       uniform vec3 uShallowColor;
       uniform vec3 uMonsoonColor;
+      uniform vec3 uSkyColor;
       uniform vec3 uSunDir;
       uniform float uKind;
       varying vec3 vWorldPos;
       varying vec2 vUv;
 
+      float waveHeight(vec2 p, float t) {
+        float w = 0.0;
+        w += sin(p.x * 0.022 + p.y * 0.009 + t * 1.35) * 0.42;
+        w += cos(p.x * 0.039 - p.y * 0.027 + t * 1.85) * 0.26;
+        w += sin(p.x * 0.082 + p.y * 0.064 - t * 2.25) * 0.16;
+        w += cos(p.x * 0.145 - p.y * 0.118 + t * 2.75) * 0.10;
+        return w;
+      }
+
       void main() {
-        float waveA = sin(vWorldPos.x * 0.0065 + uTime * 1.4) * 0.5 + 0.5;
-        float waveB = cos(vWorldPos.z * 0.0082 - uTime * 1.1 + (uKind > 0.5 && uKind < 1.5 ? vUv.y * 8.0 : 0.0)) * 0.5 + 0.5;
-        float ripple = waveA * 0.55 + waveB * 0.45;
+        vec2 wp = vWorldPos.xz;
+        float camDist = length(cameraPosition - vWorldPos);
+        float detailFade = 1.0 - smoothstep(420.0, 2200.0, camDist);
+        float eps = 1.6;
+        float hC = waveHeight(wp, uTime);
+        float hX = waveHeight(wp + vec2(eps, 0.0), uTime);
+        float hZ = waveHeight(wp + vec2(0.0, eps), uTime);
+        vec3 nrm = normalize(vec3((hC - hX) * 0.65 * detailFade, 1.0, (hC - hZ) * 0.65 * detailFade));
 
-        vec3 baseCol = mix(uDeepColor, uShallowColor, ripple);
-        baseCol = mix(baseCol, uMonsoonColor, uMonsoonBlend * 0.65);
+        float swell = clamp(hC * 0.55 * detailFade + 0.5, 0.0, 1.0);
+        vec3 waterCol = mix(uDeepColor, uShallowColor, swell);
+        waterCol = mix(waterCol, uMonsoonColor, uMonsoonBlend * 0.58);
 
-        // Subtle surf foam band on ocean waves & river flow highlights
+        // Fresnel sky reflection so ocean mirrors pre-dawn peach, midday blue, or indigo night
+        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        float ndotv = max(dot(nrm, viewDir), 0.0);
+        float fresnel = pow(1.0 - ndotv, 4.0) * 0.72 + 0.08;
+        vec3 skyRefl = mix(uSkyColor, vec3(0.92, 0.66, 0.50), max(0.0, uSunDir.x) * (1.0 - uNightBlend * 0.45) * 0.42);
+        vec3 baseCol = mix(waterCol, skyRefl, fresnel);
+
+        // Animated ocean wave crests / surf foam & river current streaks (faded at overview distance to prevent Moiré)
         if (uKind < 0.5) {
-          float crest = smoothstep(0.84, 0.98, ripple);
-          baseCol = mix(baseCol, vec3(0.76, 0.91, 0.97), crest * 0.42);
+          float foamNoise = sin(wp.x * 0.09 + uTime * 1.4) * cos(wp.y * 0.04 - uTime * 0.8);
+          float crest = smoothstep(0.68, 0.94, swell + foamNoise * 0.16 * detailFade);
+          baseCol = mix(baseCol, vec3(0.84, 0.92, 0.97), crest * 0.34 * detailFade);
         } else if (uKind < 1.5) {
-          float flow = smoothstep(0.72, 0.96, sin(vUv.y * 28.0 - uTime * 2.2) * 0.5 + 0.5);
-          baseCol += vec3(0.08, 0.14, 0.16) * flow;
+          float flow = smoothstep(0.76, 0.96, sin(vUv.y * 28.0 - uTime * 2.2) * 0.5 + 0.5);
+          baseCol += vec3(0.06, 0.12, 0.14) * flow * detailFade;
         }
 
-        // Specular sun / moon glint
-        vec3 nrm = normalize(vec3((waveA - 0.5) * 0.18, 1.0, (waveB - 0.5) * 0.18));
-        vec3 viewDir = normalize(cameraPosition - vWorldPos);
+        // Crisp sun / moon glitter path across rippled Bay of Bengal water
         vec3 halfVec = normalize(uSunDir + viewDir);
-        float spec = pow(max(dot(nrm, halfVec), 0.0), 36.0) * (1.0 - uNightBlend * 0.55);
-        baseCol += vec3(0.95, 0.88, 0.72) * spec * (uKind < 0.5 ? 0.55 : 0.35);
+        float spec = pow(max(dot(nrm, halfVec), 0.0), 64.0) * (1.0 - uNightBlend * 0.45);
+        baseCol += vec3(1.0, 0.88, 0.70) * spec * (uKind < 0.5 ? 0.95 : 0.45);
 
-        // Night darkening with cool coastal sheen
-        baseCol *= mix(1.0, 0.48, uNightBlend);
+        // Subtle night visibility retention (never solid black slab)
+        baseCol *= mix(1.0, 0.68, uNightBlend);
         gl_FragColor = vec4(baseCol, uKind < 0.5 ? 0.98 : 0.94);
       }
     `,

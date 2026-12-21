@@ -384,7 +384,7 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(engineSrc).toContain('stepPlayableChennai');
     expect(engineSrc).toContain('const heading2d = Math.PI / 2 - playable.yaw;');
     expect(appSrc).toContain('if (!chennaiOverview) return;');
-    expect(appSrc).toContain("e.code === 'KeyC'");
+    expect(appSrc).toContain("e.code === 'KeyO'");
 
     // Pure road-river bridge crossing detection
     const geoRen = await import('../render/chennaiGeoRenderer');

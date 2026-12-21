@@ -39,6 +39,9 @@ export interface MacroTextureAtlasSet {
   roadCrosswalk: THREE.CanvasTexture | null;
   medianHedge: THREE.CanvasTexture | null;
   groundGrain: THREE.CanvasTexture | null;
+  sandBeach: THREE.CanvasTexture | null;
+  sidewalkPaver: THREE.CanvasTexture | null;
+  roofConcrete: THREE.CanvasTexture | null;
   dispose: () => void;
 }
 
@@ -130,25 +133,30 @@ function buildFacadePair(
         const y = r * rh + 14;
         const ww = cw - 20;
         const wh = rh - 24;
-        // Recessed balcony or window bay
-        dCtx.fillStyle = '#2a3642';
+        // Dark reflective window glass with subtle diagonal sky sheen
+        dCtx.fillStyle = '#1b2633';
         dCtx.fillRect(x, y, ww, wh);
-        // Grill / louver bars
-        dCtx.fillStyle = '#6f7982';
-        dCtx.fillRect(x, y + wh * 0.56, ww, 3);
+        dCtx.fillStyle = 'rgba(130,170,205,0.16)';
+        dCtx.fillRect(x + 2, y + 2, ww * 0.45, wh * 0.55);
+        // Grill / louver bars & balcony railing
+        dCtx.fillStyle = '#5c6670';
+        dCtx.fillRect(x, y + wh * 0.58, ww, 3);
         dCtx.fillRect(x + ww * 0.5 - 1, y, 2, wh);
         // Sunshade chajja above window
-        dCtx.fillStyle = '#c5b8a8';
+        dCtx.fillStyle = '#b8aa99';
         dCtx.fillRect(x - 4, y - 5, ww + 8, 5);
+        dCtx.fillStyle = 'rgba(0,0,0,0.28)';
+        dCtx.fillRect(x - 2, y, ww + 4, 4);
 
+        // Sparse, varied interior-lit rooms (~22% lit — NOT a solid yellow grid!)
         const lit = seededRand(r * 13.3 + c * 7.7 + 1.2);
-        if (lit > 0.54) {
-          eCtx.fillStyle = lit > 0.8 ? '#ffd28a' : '#ffe8b8';
-          eCtx.fillRect(x + 3, y + 3, ww - 6, wh - 6);
+        if (lit > 0.78) {
+          eCtx.fillStyle = lit > 0.92 ? '#cce5ff' : lit > 0.85 ? '#ffd494' : '#f5d9a8';
+          eCtx.fillRect(x + 4, y + 4, ww - 8, wh - 10);
         }
       }
     }
-    drawWeathering(dCtx, size, size, 11, 0.09);
+    drawWeathering(dCtx, size, size, 11, 0.14);
   } else if (kind === 'shophouse') {
     // Upper residential plaster + vibrant ground-floor shuttered shops & Tamil/English fascia
     dCtx.fillStyle = '#d6c6b0';
@@ -172,9 +180,9 @@ function buildFacadePair(
         dCtx.fillStyle = '#c4a988';
         dCtx.fillRect(x - 4, y - 4, ww + 8, 4);
         const lit = seededRand(r * 21.1 + c * 9.3 + 4.4);
-        if (lit > 0.52) {
-          eCtx.fillStyle = lit > 0.78 ? '#ffd182' : '#d2ecff';
-          eCtx.fillRect(x + 2, y + 2, ww - 4, wh - 4);
+        if (lit > 0.76) {
+          eCtx.fillStyle = lit > 0.9 ? '#c8e6ff' : '#f7d294';
+          eCtx.fillRect(x + 3, y + 3, ww - 6, wh - 8);
         }
       }
     }
@@ -237,9 +245,9 @@ function buildFacadePair(
         dCtx.fillStyle =
           sheen > 0.65 ? 'rgba(148, 210, 240, 0.25)' : 'rgba(12, 26, 40, 0.35)';
         dCtx.fillRect(x, y, ww, wh);
-        if (sheen > 0.52) {
-          eCtx.fillStyle = sheen > 0.85 ? '#d8f1ff' : '#a8d5ff';
-          eCtx.fillRect(x + 2, y + 6, ww - 4, wh - 10);
+        if (sheen > 0.78) {
+          eCtx.fillStyle = sheen > 0.91 ? '#ccebff' : '#96c4f0';
+          eCtx.fillRect(x + 3, y + 6, ww - 6, wh - 12);
         }
       }
     }
@@ -362,13 +370,13 @@ function buildFacadePair(
         dCtx.beginPath();
         dCtx.arc(x + ww * 0.5, y + 10, ww * 0.5, Math.PI, 0);
         dCtx.fill();
-        if (seededRand(r * 9.1 + c * 4.7) > 0.35) {
-          eCtx.fillStyle = '#eaf6ff';
+        if (seededRand(r * 9.1 + c * 4.7) > 0.74) {
+          eCtx.fillStyle = '#dceeff';
           eCtx.fillRect(x + 4, y + 8, ww - 8, wh - 12);
         }
       }
     }
-    drawWeathering(dCtx, size, size, 77, 0.06);
+    drawWeathering(dCtx, size, size, 77, 0.08);
   } else {
     // cinema_hall: Art-Deco 1987 Madras marquee with pink/cyan neon cove & bright posters
     dCtx.fillStyle = '#d4c3b4';
@@ -510,6 +518,101 @@ function buildGroundGrainTexture(
   return tex;
 }
 
+function buildSandBeachTexture(
+  track: (t: THREE.Texture) => void,
+  anisotropy: number
+): THREE.CanvasTexture | null {
+  const res = makeCanvas(256, 256);
+  if (!res) return null;
+  const [c, ctx] = res;
+  ctx.fillStyle = '#c8af84';
+  ctx.fillRect(0, 0, 256, 256);
+  // Soft coastal wind ripples across Marina sand
+  for (let y = 0; y < 256; y += 16) {
+    ctx.fillStyle = 'rgba(155, 126, 86, 0.22)';
+    ctx.fillRect(0, y, 256, 5);
+    ctx.fillStyle = 'rgba(228, 206, 168, 0.18)';
+    ctx.fillRect(0, y + 6, 256, 4);
+  }
+  for (let i = 0; i < 6500; i++) {
+    const x = Math.floor(seededRand(i * 2.13) * 256);
+    const y = Math.floor(seededRand(i * 5.71) * 256);
+    const v = seededRand(i * 8.39);
+    ctx.fillStyle =
+      v > 0.72
+        ? 'rgba(238, 220, 184, 0.36)'
+        : v > 0.38
+          ? 'rgba(168, 138, 96, 0.30)'
+          : 'rgba(118, 96, 68, 0.24)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = configureTexture(c, 28, 28, false, false, anisotropy);
+  track(tex);
+  return tex;
+}
+
+function buildSidewalkPaverTexture(
+  track: (t: THREE.Texture) => void,
+  anisotropy: number
+): THREE.CanvasTexture | null {
+  const res = makeCanvas(256, 256);
+  if (!res) return null;
+  const [c, ctx] = res;
+  ctx.fillStyle = '#9aa19c';
+  ctx.fillRect(0, 0, 256, 256);
+  const rows = 8;
+  const cols = 4;
+  const rh = 256 / rows;
+  const cw = 256 / cols;
+  for (let r = 0; r < rows; r++) {
+    const offset = r % 2 === 0 ? 0 : cw * 0.5;
+    for (let col = -1; col <= cols; col++) {
+      const px = col * cw + offset;
+      const py = r * rh;
+      const tint = 138 + Math.floor(seededRand(r * 7.3 + col * 3.1) * 28);
+      ctx.fillStyle = `rgb(${tint + 4},${tint + 3},${tint})`;
+      ctx.fillRect(px + 2, py + 2, cw - 4, rh - 4);
+      ctx.strokeStyle = 'rgba(48, 52, 50, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 1, py + 1, cw - 2, rh - 2);
+    }
+  }
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.floor(seededRand(i * 3.31) * 256);
+    const y = Math.floor(seededRand(i * 6.17) * 256);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(60,64,62,0.16)' : 'rgba(220,224,220,0.12)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  const tex = configureTexture(c, 1, 1, false, false, anisotropy);
+  track(tex);
+  return tex;
+}
+
+function buildRoofConcreteTexture(
+  track: (t: THREE.Texture) => void,
+  anisotropy: number
+): THREE.CanvasTexture | null {
+  const res = makeCanvas(256, 256);
+  if (!res) return null;
+  const [c, ctx] = res;
+  ctx.fillStyle = '#6f6c66';
+  ctx.fillRect(0, 0, 256, 256);
+  // Subtle concrete parapet rim + damp monsoon patches (ZERO window grids!)
+  ctx.strokeStyle = '#8b877f';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, 242, 242);
+  for (let i = 0; i < 3200; i++) {
+    const x = Math.floor(seededRand(i * 4.91) * 256);
+    const y = Math.floor(seededRand(i * 2.77) * 256);
+    const v = seededRand(i * 7.13);
+    ctx.fillStyle = v > 0.65 ? 'rgba(148,144,136,0.22)' : 'rgba(54,52,48,0.26)';
+    ctx.fillRect(x, y, 3, 3);
+  }
+  const tex = configureTexture(c, 1, 1, false, false, anisotropy);
+  track(tex);
+  return tex;
+}
+
 export function createMacroTextureAtlases(anisotropy = 4): MacroTextureAtlasSet {
   const owned: THREE.Texture[] = [];
   const track = (t: THREE.Texture) => {
@@ -531,6 +634,9 @@ export function createMacroTextureAtlases(anisotropy = 4): MacroTextureAtlasSet 
   const roadCrosswalk = buildCrosswalkTexture(track, anisotropy);
   const medianHedge = buildMedianHedgeTexture(track, anisotropy);
   const groundGrain = buildGroundGrainTexture(track, anisotropy);
+  const sandBeach = buildSandBeachTexture(track, anisotropy);
+  const sidewalkPaver = buildSidewalkPaverTexture(track, anisotropy);
+  const roofConcrete = buildRoofConcreteTexture(track, anisotropy);
 
   return {
     facades,
@@ -538,6 +644,9 @@ export function createMacroTextureAtlases(anisotropy = 4): MacroTextureAtlasSet 
     roadCrosswalk,
     medianHedge,
     groundGrain,
+    sandBeach,
+    sidewalkPaver,
+    roofConcrete,
     dispose: () => {
       for (let i = 0; i < owned.length; i++) {
         owned[i].dispose();

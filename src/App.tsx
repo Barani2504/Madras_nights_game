@@ -804,7 +804,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  // Interactive camera controls: C toggles Street Chase Cam vs Aerial City Overview.
+  // Interactive camera controls: O toggles Street Chase Cam vs Aerial City Overview (C stays Roll/Dodge).
   // WASD/Arrows pan ONLY in Aerial City Overview and never fire while a shop modal is open.
   useEffect(() => {
     if (screen !== 'PLAYING' || activeShop !== null) return;
@@ -814,7 +814,7 @@ export default function App() {
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
-      if (e.code === 'KeyC') {
+      if (e.code === 'KeyO') {
         handleToggleChennaiView();
         return;
       }
@@ -950,7 +950,7 @@ export default function App() {
             onToggleRealChennai={handleToggleChennaiView}
           />
           {!benchOpen && (
-            <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 max-w-[96vw]">
+            <div className="fixed top-14 left-3 sm:left-4 z-20 flex flex-col items-start gap-2 max-w-[92vw]">
               {chennaiDockOpen && (
                 <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#070b12]/92 border border-cyan-400/30 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
                   {REAL_CHENNAI_STOPS.map((stop) => (

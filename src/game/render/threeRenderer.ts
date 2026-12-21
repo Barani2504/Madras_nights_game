@@ -2651,7 +2651,12 @@ export class ThreeRenderer implements Renderer {
           ? this.chennaiPlayable.z
           : this.chennaiMacroTargetZ;
       this.chennaiMacro?.updateFocus(fx, fz);
-      this.chennaiMacro?.updateAnimation(state.worldTime, env.nightLightStrength);
+      this.chennaiMacro?.updateAnimation(
+        state.worldTime,
+        env.nightLightStrength,
+        this.fog.color.getHex(),
+        { x: this.lastSunDirX, y: this.lastSunDirY, z: this.lastSunDirZ }
+      );
     } else {
       this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, env.nightLightStrength);
       this.chennaiMacro?.updateFocus(this.lastFocusX, this.lastFocusZ);
@@ -3765,12 +3770,18 @@ export class ThreeRenderer implements Renderer {
     // Horizon fog matched to physical atmospheric scattering sky & smooth coastal humidity
     // Keep daytime visibility crisp and vibrant; thicken slightly only during heavy monsoon squalls
     this.fog.color.setHex(skyState.fogColorHex);
+    if (this.scene.background instanceof THREE.Color) {
+      this.scene.background.setHex(skyState.fogColorHex);
+    } else {
+      this.scene.background = new THREE.Color(skyState.fogColorHex);
+    }
     const humidity = env.fogHumidity ?? (env.weather === 'heavy_monsoon' ? 0.94 : env.weather === 'drizzle' ? 0.62 : 0.28);
     const dayClarity = skyState.solar.daylight;
     const baseFogDensity =
       (0.00016 + (1 - dayClarity) * 0.00016) +
       humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
-    this.fog.density = this.chennaiMacroMode ? baseFogDensity * 0.045 : baseFogDensity;
+    // Gentle atmospheric aerial perspective across Greater Chennai skyline (never zero fog!)
+    this.fog.density = this.chennaiMacroMode ? baseFogDensity * 0.48 : baseFogDensity;
 
     // Analytical Eye Adaptation (zero synchronous readRenderTargetPixels GPU stall)
     this.lastSkyTargetExposure = skyState.exposure;
@@ -3937,16 +3948,19 @@ export class ThreeRenderer implements Renderer {
         const inCar = playable.activeVehicleId !== null;
         const speedNorm = Math.min(1, Math.abs(playable.speed) / 95);
         const chaseDist = inCar
-          ? Math.max(18, Math.min(54, this.chennaiMacroDistance + speedNorm * 10))
-          : Math.max(14, Math.min(34, this.chennaiMacroDistance * 0.72));
-        const chaseH = inCar ? 9.5 + speedNorm * 2.5 : 8.2;
+          ? Math.max(18, Math.min(48, this.chennaiMacroDistance + speedNorm * 10))
+          : Math.max(13, Math.min(20, this.chennaiMacroDistance * 0.42));
+        const chaseH = inCar ? 8.8 + speedNorm * 2.2 : 6.4;
         const lookYaw = playable.yaw + this.userOrbitOffset;
-        const desiredEyeX = playable.x - foX - Math.sin(lookYaw) * chaseDist;
-        const desiredEyeZ = playable.z - foZ - Math.cos(lookYaw) * chaseDist;
-        const desiredEyeY = playable.y + chaseH + Math.max(-2, this.userPitchOffset * 12);
-        const desiredTgtX = playable.x - foX + Math.sin(playable.yaw) * (inCar ? 8 : 3.5);
-        const desiredTgtZ = playable.z - foZ + Math.cos(playable.yaw) * (inCar ? 8 : 3.5);
-        const desiredTgtY = playable.y + (inCar ? 3.2 : 4.2);
+        const shoulderRight = inCar ? 0 : 1.15;
+        const desiredEyeX =
+          playable.x - foX - Math.sin(lookYaw) * chaseDist - Math.cos(lookYaw) * shoulderRight;
+        const desiredEyeZ =
+          playable.z - foZ - Math.cos(lookYaw) * chaseDist + Math.sin(lookYaw) * shoulderRight;
+        const desiredEyeY = playable.y + chaseH + Math.max(-2, this.userPitchOffset * 10);
+        const desiredTgtX = playable.x - foX + Math.sin(playable.yaw) * (inCar ? 9 : 4.2);
+        const desiredTgtZ = playable.z - foZ + Math.cos(playable.yaw) * (inCar ? 9 : 4.2);
+        const desiredTgtY = playable.y + (inCar ? 3.2 : 3.4);
 
         updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
         this.camera.up.set(0, 1, 0);

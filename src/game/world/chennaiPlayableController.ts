@@ -326,11 +326,76 @@ interface PedestrianNpc {
   citizenGlbMounted: boolean;
   group: THREE.Group;
   fallbackBody: THREE.Group;
+  glbWrapper?: THREE.Object3D;
+  rigBones?: RiggedCharacterBones;
   umbrella: THREE.Group;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
   armL: THREE.Mesh;
   armR: THREE.Mesh;
+}
+
+interface RiggedCharacterBones {
+  armL: THREE.Bone | null;
+  armR: THREE.Bone | null;
+  forearmL: THREE.Bone | null;
+  forearmR: THREE.Bone | null;
+  thighL: THREE.Bone | null;
+  thighR: THREE.Bone | null;
+  spine: THREE.Bone | null;
+}
+
+function bindAndRelaxCharacterRig(root: THREE.Object3D): RiggedCharacterBones {
+  const map = new Map<string, THREE.Bone>();
+  root.traverse((obj) => {
+    const b = obj as THREE.Bone;
+    if (b.isBone && b.name) {
+      map.set(b.name.toLowerCase(), b);
+    }
+  });
+  const bones: RiggedCharacterBones = {
+    armL: map.get('arm_l') ?? null,
+    armR: map.get('arm_r') ?? null,
+    forearmL: map.get('forearm_l') ?? null,
+    forearmR: map.get('forearm_r') ?? null,
+    thighL: map.get('thigh_l') ?? null,
+    thighR: map.get('thigh_r') ?? null,
+    spine: map.get('spine') ?? null,
+  };
+  // Relax T-pose into natural standing posture (GLB arms extend along +/-X)
+  if (bones.armL) {
+    bones.armL.rotation.z = -1.24;
+    bones.armL.rotation.x = 0.08;
+  }
+  if (bones.armR) {
+    bones.armR.rotation.z = 1.24;
+    bones.armR.rotation.x = 0.08;
+  }
+  if (bones.forearmL) {
+    bones.forearmL.rotation.z = -0.14;
+    bones.forearmL.rotation.y = 0.16;
+  }
+  if (bones.forearmR) {
+    bones.forearmR.rotation.z = 0.14;
+    bones.forearmR.rotation.y = -0.16;
+  }
+  return bones;
+}
+
+function animateCharacterRig(bones: RiggedCharacterBones, swing: number, idleBreath = 0): void {
+  if (bones.thighL) bones.thighL.rotation.x = swing;
+  if (bones.thighR) bones.thighR.rotation.x = -swing;
+  if (bones.armL) {
+    bones.armL.rotation.z = -1.24;
+    bones.armL.rotation.x = 0.08 - swing * 0.62 + idleBreath * 0.04;
+  }
+  if (bones.armR) {
+    bones.armR.rotation.z = 1.24;
+    bones.armR.rotation.x = 0.08 + swing * 0.62 + idleBreath * 0.04;
+  }
+  if (bones.spine) {
+    bones.spine.rotation.x = Math.abs(swing) * 0.08 + idleBreath * 0.02;
+  }
 }
 
 interface SmokePuff {
@@ -691,6 +756,10 @@ export class ChennaiPlayableController {
     return { ...sp, x: m.x, z: m.z };
   });
   private playerGlbMounted = false;
+  private playerGlbWrapper: THREE.Object3D | null = null;
+  private playerRigBones: RiggedCharacterBones | null = null;
+  private readonly serviceMarkersGroup = new THREE.Group();
+  private serviceMarkersBuilt = false;
   private isRaining = false;
   private resprayIdx = 0;
   private lastSpawnCenterX = Number.NaN;
@@ -780,6 +849,7 @@ export class ChennaiPlayableController {
   public attachWorld(macro: ChennaiMacroLayerController, registry: ModelRegistry): void {
     this.macro = macro;
     this.registry = registry;
+    this.ensureServiceWorldMarkers();
     if (!this.initializedSpawn) {
       this.initializedSpawn = true;
       this.teleportTo(this.x, this.z, true);
@@ -789,6 +859,77 @@ export class ChennaiPlayableController {
       this.upgradePoliceOfficerGlbs();
       this.upgradeCitizenGlbs();
     }
+  }
+
+  private ensureServiceWorldMarkers(): void {
+    if (this.serviceMarkersBuilt || !this.macro) return;
+    this.serviceMarkersBuilt = true;
+    this.serviceMarkersGroup.name = 'chennai_service_world_markers';
+    for (const sp of this.serviceWorldPois) {
+      const road = this.macro.findNearestRoadPoint(sp.x, sp.z, 260);
+      // Place compact grounded ring marker cleanly off the player spawn lane so camera never clips inside it
+      const rx = Math.cos(road.yaw);
+      const rz = -Math.sin(road.yaw);
+      const fx = Math.sin(road.yaw);
+      const fz = Math.cos(road.yaw);
+      const mx = sp.id === 'marina_safehouse' ? road.x + rx * 20 + fx * 28 : sp.x;
+      const mz = sp.id === 'marina_safehouse' ? road.z + rz * 20 + fz * 28 : sp.z;
+      const my = sp.id === 'marina_safehouse' ? road.y : this.macro.getSurfaceInfo(sp.x, sp.z).y;
+      if (sp.id === 'marina_safehouse') {
+        sp.x = mx;
+        sp.z = mz;
+      }
+
+      const colorHex =
+        sp.radarKind === 'hideout'
+          ? 0x22c55e
+          : sp.kind === 'garage'
+          ? 0x38bdf8
+          : sp.kind === 'tea_stall'
+          ? 0xf59e0b
+          : 0xef4444;
+
+      const marker = new THREE.Group();
+      marker.position.set(mx, my, mz);
+
+      // Subtle GTA-style glowing ground corona ring (no giant AdditiveBlending wall obscuring the camera!)
+      const ringGeo = new THREE.RingGeometry(2.6, 3.6, 28);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.72,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.position.y = 0.28;
+      marker.add(ring);
+
+      const postGeo = new THREE.CylinderGeometry(0.18, 0.22, 4.4, 8);
+      postGeo.translate(0, 2.2, 0);
+      const postMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        roughness: 0.5,
+        metalness: 0.65,
+      });
+      marker.add(new THREE.Mesh(postGeo, postMat));
+
+      const capGeo = new THREE.OctahedronGeometry(0.85, 0);
+      const capMat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.75,
+        roughness: 0.25,
+        metalness: 0.35,
+      });
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.y = 5.4;
+      marker.add(cap);
+
+      this.serviceMarkersGroup.add(marker);
+    }
+    this.group.add(this.serviceMarkersGroup);
   }
 
   public onAssetLoaded(assetId: string): void {
@@ -818,12 +959,24 @@ export class ChennaiPlayableController {
 
   private upgradePlayerGlb(): void {
     if (!this.registry || this.playerGlbMounted) return;
-    const glb = instantiateGroundedGlb(this.registry, 'char_kai', 5.1, 5.2, {
+    const glb = instantiateGroundedGlb(this.registry, 'char_kai', 5.2, 5.4, {
       blendMode: 'character',
       castShadow: true,
     });
     if (!glb) return;
+    let meshCount = 0;
+    glb.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) {
+        meshCount++;
+        m.visible = true;
+        m.frustumCulled = false;
+      }
+    });
+    if (meshCount === 0) return;
     this.playerBuilt.fallbackBody.visible = false;
+    this.playerGlbWrapper = glb;
+    this.playerRigBones = bindAndRelaxCharacterRig(glb);
     this.playerBuilt.group.add(glb);
     this.playerGlbMounted = true;
   }
@@ -855,12 +1008,14 @@ export class ChennaiPlayableController {
     if (!this.registry) return;
     for (const p of this.pedestrians) {
       if (!p.isPoliceOfficer || p.policeGlbMounted) continue;
-      const glb = instantiateGroundedGlb(this.registry, 'char_police_fuse', 4.9, 5.2, {
+      const glb = instantiateGroundedGlb(this.registry, 'char_police_fuse', 5.0, 5.2, {
         blendMode: 'character',
         castShadow: true,
       });
       if (!glb) break;
       p.fallbackBody.visible = false;
+      p.glbWrapper = glb;
+      p.rigBones = bindAndRelaxCharacterRig(glb);
       p.group.add(glb);
       p.policeGlbMounted = true;
     }
@@ -873,12 +1028,14 @@ export class ChennaiPlayableController {
       if (p.isPoliceOfficer || p.citizenGlbMounted) continue;
       const assetId = i % 2 === 0 ? 'char_madras_citizen' : 'char_citizen_b';
       if (filterAssetId && filterAssetId !== assetId) continue;
-      const glb = instantiateGroundedGlb(this.registry, assetId, 4.75, 5.0, {
+      const glb = instantiateGroundedGlb(this.registry, assetId, 4.85, 5.0, {
         blendMode: 'character',
         castShadow: true,
       });
       if (!glb) continue;
       p.fallbackBody.visible = false;
+      p.glbWrapper = glb;
+      p.rigBones = bindAndRelaxCharacterRig(glb);
       p.group.add(glb);
       p.citizenGlbMounted = true;
     }
@@ -1006,7 +1163,7 @@ export class ChennaiPlayableController {
 
     for (let i = 0; i < slots.length && this.vehicles.length < desired; i++) {
       const s = slots[i];
-      if (this.vehicles.some((v) => Math.hypot(v.x - s.x, v.z - s.z) < 20)) continue;
+      if (this.vehicles.some((v) => Math.hypot(v.x - s.x, v.z - s.z) < 30)) continue;
       const spec = CHENNAI_DRIVABLE_CATALOG[(this.nextVehId + i) % CHENNAI_DRIVABLE_CATALOG.length];
       const grp = new THREE.Group();
       // Always mount the grounded contact shadow on the outer group so GLB cars keep their shadow!
@@ -1409,6 +1566,14 @@ export class ChennaiPlayableController {
       p.legR.rotation.x = -ps;
       p.armL.rotation.x = -ps * 0.7;
       p.armR.rotation.x = ps * 0.7;
+      // Relaxed arms + procedural skeleton walk cycle for SkinnedMesh GLB NPCs
+      if (p.rigBones) {
+        animateCharacterRig(p.rigBones, ps * 0.85, 0);
+      }
+      if (p.glbWrapper) {
+        p.glbWrapper.position.y = Math.abs(Math.sin(p.phase)) * (fleeing ? 0.28 : 0.14);
+        p.glbWrapper.rotation.z = Math.sin(p.phase) * (fleeing ? 0.06 : 0.025);
+      }
     }
 
     // Step drift smoke puffs
@@ -1459,6 +1624,19 @@ export class ChennaiPlayableController {
     this.playerBuilt.legR.rotation.x = -swing;
     this.playerBuilt.armL.rotation.x = -swing * 0.7;
     this.playerBuilt.armR.rotation.x = swing * 0.7;
+    if (this.playerRigBones) {
+      const idleBreath = this.speed > 1 ? 0 : Math.sin(performance.now() * 0.0022);
+      animateCharacterRig(this.playerRigBones, swing * 0.9, idleBreath);
+    }
+    if (this.playerGlbWrapper) {
+      if (this.speed > 1) {
+        this.playerGlbWrapper.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.22;
+        this.playerGlbWrapper.rotation.z = Math.sin(this.walkPhase) * 0.04;
+      } else {
+        this.playerGlbWrapper.position.y = Math.sin(performance.now() * 0.0022) * 0.03;
+        this.playerGlbWrapper.rotation.z = 0;
+      }
+    }
 
     for (const v of this.vehicles) {
       v.group.visible = true;

@@ -24,9 +24,11 @@ import { WorldQuadtree, type QuadtreeStreamingPlan } from '../world/quadtreeStre
 import { TrafficGraph } from '../systems/trafficGraph';
 import { getMacroGroundHeight, getMacroTerrainMaterial } from '../world/terrainHeight';
 import {
+  chennaiLatLonToMacroWorld,
   createFloatingOriginState,
   type FloatingOriginState,
   rebaseFloatingOrigin,
+  REAL_CHENNAI_POIS,
 } from '../world/worldCoords';
 import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';
 import { createMacroMaterialPalette } from './macroMaterials';
@@ -46,6 +48,9 @@ import {
   buildStreetLampGeometrySet,
   buildTempleTankFallback,
   buildTrafficSignalGeos,
+  createLeafClusterTexture,
+  createPalmFrondTexture,
+  createTreeBarkTexture,
   deterministicSeed,
   instantiateGroundedGlbDetailed,
 } from './chennaiCustomModels';
@@ -116,7 +121,12 @@ export interface ChennaiMacroLayerController {
   onAssetLoaded: (assetId: string) => void;
   getTelemetry: () => ChennaiMacroTelemetry;
   updateFocus: (focusX: number, focusZ: number) => void;
-  updateAnimation: (worldTime: number, nightLightStrength: number) => void;
+  updateAnimation: (
+    worldTime: number,
+    nightLightStrength: number,
+    skyColorHex?: number,
+    sunDir?: { x: number; y: number; z: number }
+  ) => void;
   getSurfaceInfo: (x: number, z: number) => ChennaiSurfaceInfo;
   findNearestRoadPoint: (x: number, z: number, maxSearchDist?: number) => ChennaiRoadSpawnSlot;
   getRoadSpawnSlots: (centerX: number, centerZ: number, count: number, maxDist?: number) => ChennaiRoadSpawnSlot[];
@@ -554,6 +564,7 @@ export async function loadChennaiMacroLayer(
   rootGroup.name = 'chennai_macro_geodata';
   const trackedGeos: THREE.BufferGeometry[] = [];
   const trackedMats: THREE.Material[] = [];
+  const trackedTextures: THREE.Texture[] = [];
 
   const trackGeo = <T extends THREE.BufferGeometry>(g: T): T => {
     trackedGeos.push(g);
@@ -563,10 +574,73 @@ export async function loadChennaiMacroLayer(
     trackedMats.push(m);
     return m;
   };
+  const trackTex = <T extends THREE.Texture | null>(t: T): T => {
+    if (t) trackedTextures.push(t);
+    return t;
+  };
+
+  // Helper textures (100% offline procedural CanvasTextures)
+  const createWarmLightPoolTex = (): THREE.CanvasTexture | null => {
+    if (typeof document === 'undefined') return null;
+    const size = 128;
+    const c = document.createElement('canvas');
+    c.width = size;
+    c.height = size;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    const g = ctx.createRadialGradient(size / 2, size / 2, 2, size / 2, size / 2, size / 2);
+    g.addColorStop(0, 'rgba(255, 206, 128, 0.72)');
+    g.addColorStop(0.35, 'rgba(255, 178, 86, 0.34)');
+    g.addColorStop(0.7, 'rgba(255, 152, 62, 0.08)');
+    g.addColorStop(1, 'rgba(255, 140, 48, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    return trackTex(tex);
+  };
+  const createSurfFoamTex = (): THREE.CanvasTexture | null => {
+    if (typeof document === 'undefined') return null;
+    const w = 128;
+    const h = 256;
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.clearRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 2) {
+      const wave = Math.sin((y / h) * Math.PI * 6) * 0.14 + Math.cos((y / h) * Math.PI * 10) * 0.08;
+      const g = ctx.createLinearGradient(0, y, w, y);
+      g.addColorStop(0, 'rgba(235, 246, 255, 0.0)');
+      g.addColorStop(Math.max(0.05, Math.min(0.45, 0.25 + wave)), 'rgba(232, 245, 255, 0.42)');
+      g.addColorStop(Math.max(0.35, Math.min(0.75, 0.56 + wave * 0.8)), 'rgba(255, 255, 255, 0.62)');
+      g.addColorStop(Math.max(0.65, Math.min(0.95, 0.78 + wave * 0.5)), 'rgba(180, 224, 240, 0.18)');
+      g.addColorStop(1, 'rgba(180, 224, 240, 0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, y, w, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.needsUpdate = true;
+    return trackTex(tex);
+  };
 
   // Offline procedural atlases & shared PBR material palette
   const atlases = createMacroTextureAtlases(4);
   const palette = createMacroMaterialPalette();
+  const marinaLampPoolMaterials: THREE.MeshBasicMaterial[] = [];
+  const marinaBulbMaterials: THREE.MeshStandardMaterial[] = [];
+  const marinaPointLights: THREE.PointLight[] = [];
+  const surfFoamTex = createSurfFoamTex();
+  const warmPoolTex = createWarmLightPoolTex();
+  const marinaSpawn = chennaiLatLonToMacroWorld(
+    REAL_CHENNAI_POIS.marinaBeach.lat,
+    REAL_CHENNAI_POIS.marinaBeach.lon
+  );
 
   // Animated GLSL water shaders (ocean, river, lake)
   const oceanShaderMat = trackMat(buildMacroWaterMaterial('ocean'));
@@ -629,11 +703,11 @@ export async function loadChennaiMacroLayer(
     rootGroup.add(landMesh);
   }
 
-  // Bay of Bengal ocean plane using animated GLSL shader
+  // Bay of Bengal ocean plane using animated GLSL shader (sits cleanly below landmass to avoid overview z-fighting)
   const seaGeo = trackGeo(new THREE.PlaneGeometry(180_000, 180_000, 32, 32));
   seaGeo.rotateX(-Math.PI / 2);
   const seaMesh = new THREE.Mesh(seaGeo, oceanShaderMat);
-  seaMesh.position.set(22_000, -3.2, 0);
+  seaMesh.position.set(22_000, -5.8, 0);
   rootGroup.add(seaMesh);
 
   if (bPts.length >= 6) {
@@ -661,9 +735,9 @@ export async function loadChennaiMacroLayer(
     const { polygons } = decodeLanduseLayer(landuseRaw);
     decodedLanduse = polygons;
     const buckets = [
-      { list: polygons.filter((p) => p.kind === 'residential'), color: 0x5c5046, y: -0.75, rough: 0.95 },
-      { list: polygons.filter((p) => p.kind === 'commercial' || p.kind === 'retail'), color: 0x3e4c5e, y: -0.6, rough: 0.84 },
-      { list: polygons.filter((p) => p.kind === 'industrial'), color: 0x55524b, y: -0.55, rough: 0.92 },
+      { list: polygons.filter((p) => p.kind === 'residential'), color: 0x5c5046, y: -0.78, rough: 0.95, pOff: -1 },
+      { list: polygons.filter((p) => p.kind === 'commercial' || p.kind === 'retail'), color: 0x3e4c5e, y: -0.58, rough: 0.84, pOff: -2 },
+      { list: polygons.filter((p) => p.kind === 'industrial'), color: 0x55524b, y: -0.46, rough: 0.92, pOff: -3 },
       {
         list: polygons.filter(
           (p) =>
@@ -673,8 +747,9 @@ export async function loadChennaiMacroLayer(
             p.kind === 'recreation_ground'
         ),
         color: 0x2f6b41,
-        y: -0.32,
+        y: -0.22,
         rough: 0.94,
+        pOff: -4,
       },
     ];
     parkCount = buckets[3].list.length;
@@ -689,6 +764,9 @@ export async function loadChennaiMacroLayer(
           roughness: b.rough,
           metalness: 0.02,
           side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: b.pOff,
+          polygonOffsetUnits: b.pOff,
         })
       );
       rootGroup.add(new THREE.Mesh(geo, mat));
@@ -718,22 +796,52 @@ export async function loadChennaiMacroLayer(
     }
     const coastRaw = decodedWater.filter((w) => w.kind === 'coastline');
     if (coastRaw.length > 0) {
+      if (atlases.sandBeach) {
+        atlases.sandBeach.repeat.set(6, 14);
+        atlases.sandBeach.needsUpdate = true;
+      }
       const sandGeo = trackGeo(
         buildSweptPolylineRibbon(
-          coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 98 * wuPerM })),
-          0.18
+          coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 235 * wuPerM })),
+          0.08,
+          true
         )
       );
-      rootGroup.add(new THREE.Mesh(sandGeo, palette.sand_beach));
+      const sandMat = atlases.sandBeach
+        ? trackMat(
+            new THREE.MeshStandardMaterial({
+              color: 0xe6d3b3,
+              map: atlases.sandBeach,
+              roughness: 0.96,
+              metalness: 0.0,
+              side: THREE.DoubleSide,
+              polygonOffset: true,
+              polygonOffsetFactor: -1,
+              polygonOffsetUnits: -1,
+            })
+          )
+        : palette.sand_beach;
+      rootGroup.add(new THREE.Mesh(sandGeo, sandMat));
 
+      // Feathered shoreline surf foam ribbon (replaces flat opaque cyan slab!)
       const cGeo = trackGeo(
         buildSweptPolylineRibbon(
-          coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 11 * wuPerM })),
-          1.28
+          coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 14 * wuPerM })),
+          0.32,
+          true
         )
       );
       const cMat = trackMat(
-        new THREE.MeshBasicMaterial({ color: 0x9ce6ff, transparent: true, opacity: 0.78, side: THREE.DoubleSide })
+        new THREE.MeshBasicMaterial({
+          color: 0xe6f6ff,
+          map: surfFoamTex ?? undefined,
+          transparent: true,
+          opacity: surfFoamTex ? 0.62 : 0.28,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        })
       );
       rootGroup.add(new THREE.Mesh(cGeo, cMat));
     }
@@ -757,19 +865,35 @@ export async function loadChennaiMacroLayer(
       }
     }
 
-    // Arterial sidewalk apron beneath asphalt
+    // Arterial sidewalk apron beneath asphalt (textured concrete pavers)
     if (byClass.arterial.length > 0) {
+      if (atlases.sidewalkPaver) {
+        atlases.sidewalkPaver.repeat.set(1.5, 4.0);
+        atlases.sidewalkPaver.needsUpdate = true;
+      }
       const sidewalkGeo = trackGeo(
         buildSweptPolylineRibbon(
           byClass.arterial.map((r) => ({
             points: r.points,
             pointCount: r.pointCount,
-            halfWidthWu: (Math.max(r.widthMeters * 0.58, 13) + 3.2) * wuPerM,
+            halfWidthWu: (Math.max(r.widthMeters * 0.58, 13) + 3.8) * wuPerM,
           })),
-          2.65
+          2.68,
+          true
         )
       );
-      rootGroup.add(new THREE.Mesh(sidewalkGeo, palette.concrete_sidewalk));
+      const sidewalkMat = atlases.sidewalkPaver
+        ? trackMat(
+            new THREE.MeshStandardMaterial({
+              color: 0xd9d4ca,
+              map: atlases.sidewalkPaver,
+              roughness: 0.88,
+              metalness: 0.02,
+              side: THREE.DoubleSide,
+            })
+          )
+        : palette.concrete_sidewalk;
+      rootGroup.add(new THREE.Mesh(sidewalkGeo, sidewalkMat));
 
       // Center median hedge ribbon on wider arterials
       const medianGeo = trackGeo(
@@ -998,9 +1122,23 @@ export async function loadChennaiMacroLayer(
 
     // Populate multi-lane Chennai traffic vehicles (cars, taxis, buses, autos)
     const eligible = byClass.arterial.concat(byClass.collector).filter((r) => r.pointCount >= 3);
-    const maxAgents = Math.min(480, eligible.length);
+    // Prioritize arterial/collector segments near Marina Beach so coastal road is alive on frame 1
+    const nearMarina: OsmRoadPolyline[] = [];
+    const restRoads: OsmRoadPolyline[] = [];
+    for (let i = 0; i < eligible.length; i++) {
+      const rd = eligible[i];
+      const rx = rd.points[0];
+      const rz = rd.points[1];
+      if (Math.hypot(rx - marinaSpawn.x, rz - marinaSpawn.z) < 620) nearMarina.push(rd);
+      else restRoads.push(rd);
+    }
+    const localCount = Math.min(24, nearMarina.length * 3);
+    const maxAgents = Math.min(480, eligible.length + localCount);
     for (let i = 0; i < maxAgents; i++) {
-      const rd = eligible[Math.floor((i * eligible.length) / maxAgents)];
+      const useLocal = i < localCount && nearMarina.length > 0;
+      const rd = useLocal
+        ? nearMarina[i % nearMarina.length]
+        : restRoads[Math.floor(((i - localCount) * restRoads.length) / Math.max(1, maxAgents - localCount))] ?? eligible[i % eligible.length];
       const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
       const isBus = i % 11 === 0;
       const isAuto = !isBus && i % 5 === 0;
@@ -1008,8 +1146,8 @@ export async function loadChennaiMacroLayer(
       trafficAgents.push({
         points: rd.points,
         pointCount: rd.pointCount,
-        segIdx: Math.floor(seededRand(i * 5.1) * (rd.pointCount - 1)),
-        t: seededRand(i * 9.7),
+        segIdx: useLocal ? Math.min(rd.pointCount - 2, i % Math.max(1, rd.pointCount - 1)) : Math.floor(seededRand(i * 5.1) * (rd.pointCount - 1)),
+        t: useLocal ? (i * 0.27) % 1 : seededRand(i * 9.7),
         speedWuPerSec: (isBus ? 11 : 15 + seededRand(i * 3.3) * 16) * wuPerM * 1.9,
         dir,
         laneOffsetWu: -dir * (isArterial ? 6.5 : 3.6), // Indian Left-Hand Traffic (LHT)
@@ -1018,6 +1156,326 @@ export async function loadChennaiMacroLayer(
         scaleY: isBus ? 1.65 : isAuto ? 1.18 : 1.0,
         scaleZ: isBus ? 1.85 : isAuto ? 0.62 : 1.0,
       });
+    }
+
+    // Marina Beach Promenade & Kamarajar Salai hero street-dressing slice (grounded off traffic lanes)
+    let nearestRd: { x: number; z: number; yaw: number; halfWidth: number; y: number } | null = null;
+    let bestDSq = Infinity;
+    for (let i = 0; i < byClass.arterial.length; i++) {
+      const rd = byClass.arterial[i];
+      for (let s = 0; s < rd.pointCount - 1; s++) {
+        const x0 = rd.points[s * 2];
+        const z0 = rd.points[s * 2 + 1];
+        const x1 = rd.points[(s + 1) * 2];
+        const z1 = rd.points[(s + 1) * 2 + 1];
+        const mx = (x0 + x1) * 0.5;
+        const mz = (z0 + z1) * 0.5;
+        const dSq = (mx - marinaSpawn.x) ** 2 + (mz - marinaSpawn.z) ** 2;
+        if (dSq < bestDSq) {
+          bestDSq = dSq;
+          nearestRd = {
+            x: mx,
+            z: mz,
+            yaw: Math.atan2(x1 - x0, z1 - z0),
+            halfWidth: Math.max(rd.widthMeters * 0.58, 13) * wuPerM,
+            y: 3.1,
+          };
+        }
+      }
+    }
+    if (nearestRd && bestDSq < 600 * 600) {
+      const promGroup = new THREE.Group();
+      promGroup.name = 'marina_promenade_dressing';
+      const fx = Math.sin(nearestRd.yaw);
+      const fz = Math.cos(nearestRd.yaw);
+      // Orient seaward (+X) so sand/boats/railings always sit east of Kamarajar Salai
+      let nx = Math.cos(nearestRd.yaw);
+      let nz = -Math.sin(nearestRd.yaw);
+      if (nx < 0) {
+        nx = -nx;
+        nz = -nz;
+      }
+      const roadEdgeDist = nearestRd.halfWidth + 4.0;
+      const promLen = 360;
+      const promW = 14;
+      const promMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xd8cfc2,
+          map: atlases.sidewalkPaver ?? undefined,
+          roughness: 0.86,
+          metalness: 0.03,
+        })
+      );
+      const kerbMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x9aa2ab, roughness: 0.82, metalness: 0.05 })
+      );
+      const railMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.42, metalness: 0.65 })
+      );
+      const benchMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x8b6f4e, roughness: 0.82, metalness: 0.05 })
+      );
+      const poleMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x3b4656, roughness: 0.42, metalness: 0.72 })
+      );
+      const bulbMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xfff3c4,
+          emissive: 0xffb347,
+          emissiveIntensity: 1.0,
+          roughness: 0.2,
+        })
+      );
+      marinaBulbMaterials.push(bulbMat);
+
+      const deckGeo = trackGeo(new THREE.BoxGeometry(promW, 0.9, promLen));
+      const deckMesh = new THREE.Mesh(deckGeo, promMat);
+      deckMesh.position.set(
+        nearestRd.x + nx * (roadEdgeDist + promW * 0.5),
+        nearestRd.y - 0.12,
+        nearestRd.z + nz * (roadEdgeDist + promW * 0.5)
+      );
+      deckMesh.rotation.y = nearestRd.yaw;
+      promGroup.add(deckMesh);
+
+      // Raised kerbs & seaward coastal parapet railing
+      const kerbGeo = trackGeo(new THREE.BoxGeometry(1.1, 0.95, promLen));
+      const kerbRoad = new THREE.Mesh(kerbGeo, kerbMat);
+      kerbRoad.position.set(
+        nearestRd.x + nx * (roadEdgeDist + 0.3),
+        nearestRd.y + 0.22,
+        nearestRd.z + nz * (roadEdgeDist + 0.3)
+      );
+      kerbRoad.rotation.y = nearestRd.yaw;
+      const railGeo = trackGeo(new THREE.BoxGeometry(0.42, 0.28, promLen));
+      const topRail = new THREE.Mesh(railGeo, railMat);
+      topRail.position.set(
+        nearestRd.x + nx * (roadEdgeDist + promW - 0.4),
+        nearestRd.y + 2.35,
+        nearestRd.z + nz * (roadEdgeDist + promW - 0.4)
+      );
+      topRail.rotation.y = nearestRd.yaw;
+      const midRail = new THREE.Mesh(railGeo, railMat);
+      midRail.position.set(
+        nearestRd.x + nx * (roadEdgeDist + promW - 0.4),
+        nearestRd.y + 1.45,
+        nearestRd.z + nz * (roadEdgeDist + promW - 0.4)
+      );
+      midRail.rotation.y = nearestRd.yaw;
+      promGroup.add(kerbRoad, topRail, midRail);
+
+      // Parapet posts, bollards, benches, and warm coastal streetlamps with ground light pools
+      const postGeo = trackGeo(new THREE.BoxGeometry(0.65, 2.2, 0.65));
+      const benchSeatGeo = trackGeo(new THREE.BoxGeometry(1.8, 0.32, 5.2));
+      const benchLegGeo = trackGeo(new THREE.BoxGeometry(1.5, 0.95, 0.45));
+      const { poleGeo: mPoleGeo, headGeo: mHeadGeo } = buildStreetLampGeometrySet(trackGeo);
+      const poolGeo = trackGeo(new THREE.PlaneGeometry(34, 34));
+      poolGeo.rotateX(-Math.PI / 2);
+
+      for (let d = -160; d <= 160; d += 32) {
+        const bx = nearestRd.x + fx * d;
+        const bz = nearestRd.z + fz * d;
+
+        // Seaward post
+        const post = new THREE.Mesh(postGeo, kerbMat);
+        post.position.set(bx + nx * (roadEdgeDist + promW - 0.4), nearestRd.y + 1.25, bz + nz * (roadEdgeDist + promW - 0.4));
+        promGroup.add(post);
+
+        // Coastal streetlamp on both sides of Kamarajar Salai + warm sodium light pool decal
+        for (const side of [1, -1]) {
+          const lx = bx + nx * side * (roadEdgeDist + 0.8);
+          const lz = bz + nz * side * (roadEdgeDist + 0.8);
+          const armYaw = Math.atan2(side * nz, -side * nx);
+          const pMesh = new THREE.Mesh(mPoleGeo, poleMat);
+          pMesh.position.set(lx, nearestRd.y - 0.2, lz);
+          pMesh.rotation.y = armYaw;
+          pMesh.scale.setScalar(0.68);
+          const hMesh = new THREE.Mesh(mHeadGeo, bulbMat);
+          hMesh.position.set(lx, nearestRd.y - 0.2, lz);
+          hMesh.rotation.y = armYaw;
+          hMesh.scale.setScalar(0.68);
+          promGroup.add(pMesh, hMesh);
+
+          if (warmPoolTex) {
+            const pMat = trackMat(
+              new THREE.MeshBasicMaterial({
+                map: warmPoolTex,
+                transparent: true,
+                opacity: 0.42,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+                polygonOffset: true,
+                polygonOffsetFactor: -1,
+              })
+            );
+            marinaLampPoolMaterials.push(pMat);
+            const pool = new THREE.Mesh(poolGeo, pMat);
+            pool.position.set(bx + nx * side * (roadEdgeDist - 6), nearestRd.y + 0.14, bz + nz * side * (roadEdgeDist - 6));
+            promGroup.add(pool);
+          }
+        }
+
+        // Real warm point light for hero street section (max 3 for crisp GPU cost)
+        if (Math.abs(d) === 0 || Math.abs(d) === 96) {
+          const ptLight = new THREE.PointLight(0xffb866, 26, 95, 1.45);
+          ptLight.position.set(bx + nx * (roadEdgeDist - 2), nearestRd.y + 22, bz + nz * (roadEdgeDist - 2));
+          promGroup.add(ptLight);
+          marinaPointLights.push(ptLight);
+        }
+
+        // Wooden promenade benches facing the Bay of Bengal
+        if (Math.abs(d) % 64 === 0) {
+          const seatX = bx + nx * (roadEdgeDist + promW - 3.6);
+          const seatZ = bz + nz * (roadEdgeDist + promW - 3.6);
+          const seat = new THREE.Mesh(benchSeatGeo, benchMat);
+          seat.position.set(seatX, nearestRd.y + 1.4, seatZ);
+          seat.rotation.y = nearestRd.yaw;
+          const leg1 = new THREE.Mesh(benchLegGeo, kerbMat);
+          leg1.position.set(seatX + fx * 1.9, nearestRd.y + 0.85, seatZ + fz * 1.9);
+          leg1.rotation.y = nearestRd.yaw;
+          const leg2 = new THREE.Mesh(benchLegGeo, kerbMat);
+          leg2.position.set(seatX - fx * 1.9, nearestRd.y + 0.85, seatZ - fz * 1.9);
+          leg2.rotation.y = nearestRd.yaw;
+          promGroup.add(seat, leg1, leg2);
+        }
+      }
+
+      // Beachfront tea stall pavilion + warm hanging bulb + colorful tarp
+      const stallX = nearestRd.x + nx * (roadEdgeDist + 8.5) + fx * 42;
+      const stallZ = nearestRd.z + nz * (roadEdgeDist + 8.5) + fz * 42;
+      const stallBase = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(6.8, 3.2, 9.6)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0xe2c799, roughness: 0.85 }))
+      );
+      stallBase.position.set(stallX, nearestRd.y + 1.9, stallZ);
+      stallBase.rotation.y = nearestRd.yaw;
+      const stallAwning = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(8.6, 0.42, 11.2)),
+        trackMat(new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55 }))
+      );
+      stallAwning.position.set(stallX, nearestRd.y + 5.6, stallZ);
+      stallAwning.rotation.y = nearestRd.yaw;
+      const stallPostGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.16, 5.5, 6));
+      for (const sx of [-3.6, 3.6]) {
+        for (const sz of [-4.8, 4.8]) {
+          const sp = new THREE.Mesh(stallPostGeo, poleMat);
+          sp.position.set(
+            stallX + nx * sx + fx * sz,
+            nearestRd.y + 2.85,
+            stallZ + nz * sx + fz * sz
+          );
+          promGroup.add(sp);
+        }
+      }
+      const stallCounter = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(7.2, 0.28, 10.0)),
+        benchMat
+      );
+      stallCounter.position.set(stallX, nearestRd.y + 3.55, stallZ);
+      stallCounter.rotation.y = nearestRd.yaw;
+      const stallBulb = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.45, 8, 6)), bulbMat);
+      stallBulb.position.set(stallX, nearestRd.y + 4.9, stallZ);
+      promGroup.add(stallBase, stallCounter, stallAwning, stallBulb);
+
+      // 4 traditional painted wooden fishing boats (Kattumaram) with tapered bows & cross thwarts
+      const boatColors = [0xd946ef, 0x0ea5e9, 0xeab308, 0xef4444];
+      const boatHullGeo = trackGeo(new THREE.BoxGeometry(2.9, 1.05, 8.8));
+      const boatBowGeo = trackGeo(new THREE.ConeGeometry(1.65, 3.6, 4));
+      boatBowGeo.rotateX(Math.PI / 2);
+      boatBowGeo.rotateZ(Math.PI / 4);
+      const thwartGeo = trackGeo(new THREE.BoxGeometry(2.6, 0.22, 0.85));
+      for (let bi = 0; bi < boatColors.length; bi++) {
+        const boatGrp = new THREE.Group();
+        const hullMat = trackMat(new THREE.MeshStandardMaterial({ color: boatColors[bi], roughness: 0.72 }));
+        const hull = new THREE.Mesh(boatHullGeo, hullMat);
+        const bow = new THREE.Mesh(boatBowGeo, hullMat);
+        bow.position.z = 6.1;
+        bow.scale.set(1.0, 0.48, 1.0);
+        const bench1 = new THREE.Mesh(thwartGeo, benchMat);
+        bench1.position.set(0, 0.56, -1.6);
+        const bench2 = new THREE.Mesh(thwartGeo, benchMat);
+        bench2.position.set(0, 0.56, 1.8);
+        boatGrp.add(hull, bow, bench1, bench2);
+        const bd = -92 + bi * 58;
+        const sandOff = roadEdgeDist + promW + 30 + (bi % 2) * 14;
+        boatGrp.position.set(nearestRd.x + fx * bd + nx * sandOff, 1.25, nearestRd.z + fz * bd + nz * sandOff);
+        boatGrp.rotation.y = nearestRd.yaw + 0.35 + bi * 0.14;
+        promGroup.add(boatGrp);
+      }
+
+      // Seamless continuous sloping beach apron from promenade edge through lighthouse to Bay of Bengal surf
+      const beachW = 340;
+      const beachL = 1280;
+      const marinaSandGeo = trackGeo(new THREE.PlaneGeometry(beachW, beachL, 12, 1));
+      marinaSandGeo.rotateX(-Math.PI / 2);
+      const bPos = marinaSandGeo.attributes.position as THREE.BufferAttribute;
+      const bUv = marinaSandGeo.attributes.uv as THREE.BufferAttribute;
+      for (let i = 0; i < bPos.count; i++) {
+        // Local X goes from -beachW/2 (promenade edge) to +beachW/2 (seaward into ocean)
+        const u = (bPos.getX(i) + beachW * 0.5) / beachW;
+        // Tuck firmly beneath promenade (y=1.9), flatten across sand & lighthouse plaza (y=0.55), slope gently under ocean surf (y=-3.2)
+        const slopeY =
+          u < 0.72
+            ? 1.9 - Math.pow(u / 0.72, 0.65) * 1.45
+            : 0.45 - ((u - 0.72) / 0.28) * 3.65;
+        bPos.setY(i, slopeY);
+        bUv.setXY(i, u * 5.0, bUv.getY(i) * 16.0);
+      }
+      marinaSandGeo.computeVertexNormals();
+      const marinaSandMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xdec8a2,
+          map: atlases.sandBeach ?? undefined,
+          roughness: 0.97,
+          metalness: 0.0,
+          side: THREE.DoubleSide,
+        })
+      );
+      const marinaSand = new THREE.Mesh(marinaSandGeo, marinaSandMat);
+      // Orient seaward (+X of local plane matches nx/nz vector toward Bay of Bengal)
+      const seawardYaw = Math.atan2(-nz, nx);
+      marinaSand.position.set(
+        nearestRd.x + nx * (roadEdgeDist + promW + beachW * 0.5 - 6),
+        0.0,
+        nearestRd.z + nz * (roadEdgeDist + promW + beachW * 0.5 - 6)
+      );
+      marinaSand.rotation.y = seawardYaw;
+      promGroup.add(marinaSand);
+
+      // Circular paved lighthouse plaza plinth connecting Marina Lighthouse solidly to the sand
+      const lhPlaza = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(28, 32, 1.8, 24)),
+        promMat
+      );
+      lhPlaza.position.set(
+        nearestRd.x + nx * (roadEdgeDist + promW + 84),
+        0.55,
+        nearestRd.z + nz * (roadEdgeDist + promW + 84)
+      );
+      promGroup.add(lhPlaza);
+
+      // Make sure Kamarajar Salai landside apron never reveals dark ocean under buildings
+      const inlandGeo = trackGeo(new THREE.PlaneGeometry(420, 1400));
+      inlandGeo.rotateX(-Math.PI / 2);
+      const inlandApron = new THREE.Mesh(
+        inlandGeo,
+        trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0x4b5159,
+            roughness: 0.94,
+            metalness: 0.02,
+          })
+        )
+      );
+      inlandApron.position.set(
+        nearestRd.x - nx * 195,
+        -0.42,
+        nearestRd.z - nz * 195
+      );
+      inlandApron.rotation.y = seawardYaw;
+      promGroup.add(inlandApron);
+
+      rootGroup.add(promGroup);
     }
   }
 
@@ -1879,23 +2337,37 @@ export async function loadChennaiMacroLayer(
       0xd9ccb8, 0xcfa987, 0xb9937e, 0xdfe2e0, 0xb8c7c2, 0xccb99a, 0x9bb0c4,
     ];
 
+    const roofMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xb6afa3,
+        map: atlases.roofConcrete ?? undefined,
+        roughness: 0.94,
+        metalness: 0.04,
+      })
+    );
+    const baseMat = trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x6b655c, roughness: 0.95, metalness: 0.02 })
+    );
+
     for (const [atlasKey, list] of buckets.entries()) {
       if (list.length === 0) continue;
       const pair = atlases.facades[atlasKey];
-      const mat = trackMat(
+      const wallMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
           map: pair.map ?? undefined,
-          emissive: atlasKey === 'cinema_hall' ? 0xffffff : 0xffd599,
+          emissive: atlasKey === 'cinema_hall' ? 0xffffff : 0xffcfa0,
           emissiveMap: pair.emissiveMap ?? undefined,
-          emissiveIntensity: atlasKey === 'it_office' ? 0.68 : 0.45,
-          roughness: atlasKey === 'it_office' ? 0.24 : atlasKey === 'warehouse' ? 0.56 : 0.82,
+          emissiveIntensity: atlasKey === 'it_office' ? 0.42 : 0.28,
+          roughness: atlasKey === 'it_office' ? 0.24 : atlasKey === 'warehouse' ? 0.56 : 0.84,
           metalness: atlasKey === 'it_office' ? 0.55 : atlasKey === 'warehouse' ? 0.45 : 0.06,
         })
       );
-      bldMats.push(mat);
+      bldMats.push(wallMat);
 
-      const inst = new THREE.InstancedMesh(boxGeo, mat, list.length);
+      // Separate wall vs roof materials so rooftops never show painted window grids!
+      const cubeMats: THREE.Material[] = [wallMat, wallMat, roofMat, baseMat, wallMat, wallMat];
+      const inst = new THREE.InstancedMesh(boxGeo, cubeMats, list.length);
       for (let i = 0; i < list.length; i++) {
         const b = list[i];
         dummy.position.set(b.cx, b.groundY + b.heightWu * 0.5, b.cz);
@@ -1929,41 +2401,96 @@ export async function loadChennaiMacroLayer(
     const banyanGeos = buildBroadleafTreeGeos(trackGeo, 22, 46);
     const gulmoharGeos = buildBroadleafTreeGeos(trackGeo, 18, 38);
     const neemGeos = buildBroadleafTreeGeos(trackGeo, 16, 36);
+    const palmBarkTex = trackTex(createTreeBarkTexture(true));
+    const treeBarkTex = trackTex(createTreeBarkTexture(false));
+    const palmFrondTex = trackTex(createPalmFrondTexture());
+    const leafClusterTex = trackTex(createLeafClusterTexture(false));
+    const floweringLeafTex = trackTex(createLeafClusterTexture(true));
+    const palmTrunkMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: palmBarkTex ?? undefined,
+        roughness: 0.94,
+        metalness: 0.0,
+      })
+    );
     const trunkMat = trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x6b4f3a, roughness: 0.94, metalness: 0.0 })
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: treeBarkTex ?? undefined,
+        roughness: 0.94,
+        metalness: 0.0,
+      })
     );
     const speciesSpecs: Array<{
       list: typeof vegPlan.coconut_palm;
       trunkGeo: THREE.BufferGeometry;
       canopyGeo: THREE.BufferGeometry;
+      trunkMat: THREE.Material;
+      canopyTex: THREE.CanvasTexture | null;
       doubleSide?: boolean;
     }> = [
-      { list: vegPlan.coconut_palm, trunkGeo: palmGeos.trunkGeo, canopyGeo: palmGeos.crownGeo, doubleSide: true },
-      { list: vegPlan.banyan, ...banyanGeos },
-      { list: vegPlan.gulmohar, ...gulmoharGeos },
-      { list: vegPlan.neem, ...neemGeos },
+      {
+        list: vegPlan.coconut_palm,
+        trunkGeo: palmGeos.trunkGeo,
+        canopyGeo: palmGeos.crownGeo,
+        trunkMat: palmTrunkMat,
+        canopyTex: palmFrondTex,
+        doubleSide: true,
+      },
+      {
+        list: vegPlan.banyan,
+        ...banyanGeos,
+        trunkMat,
+        canopyTex: leafClusterTex,
+        doubleSide: true,
+      },
+      {
+        list: vegPlan.gulmohar,
+        ...gulmoharGeos,
+        trunkMat,
+        canopyTex: floweringLeafTex,
+        doubleSide: true,
+      },
+      {
+        list: vegPlan.neem,
+        ...neemGeos,
+        trunkMat,
+        canopyTex: leafClusterTex,
+        doubleSide: true,
+      },
     ];
     for (const sp of speciesSpecs) {
       if (sp.list.length === 0) continue;
       const canopyMat = trackMat(
         new THREE.MeshStandardMaterial({
           color: 0xffffff,
-          roughness: 0.72,
+          map: sp.canopyTex ?? undefined,
+          alphaTest: sp.canopyTex ? 0.42 : 0.0,
+          transparent: false,
+          roughness: 0.78,
           metalness: 0.0,
           side: sp.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
         })
       );
-      const trunkInst = new THREE.InstancedMesh(sp.trunkGeo, trunkMat, sp.list.length);
+      const trunkInst = new THREE.InstancedMesh(sp.trunkGeo, sp.trunkMat, sp.list.length);
       const canopyInst = new THREE.InstancedMesh(sp.canopyGeo, canopyMat, sp.list.length);
       for (let i = 0; i < sp.list.length; i++) {
         const t = sp.list[i];
-        dummy.position.set(t.x, 0, t.z);
+        const distMarina = Math.hypot(t.x - marinaSpawn.x, t.z - marinaSpawn.z);
+        // Keep oversized broadleaf trunks clear of the Marina Promenade spawn camera sightline
+        const scale =
+          sp.canopyTex !== palmFrondTex && distMarina < 95 ? t.scale * 0.52 : t.scale;
+        const offsetOut =
+          sp.canopyTex !== palmFrondTex && distMarina < 72 ? 85 : 0;
+        const gy = Math.max(0, getMacroGroundHeight(t.x + offsetOut, t.z));
+        dummy.position.set(t.x + offsetOut, gy, t.z);
         dummy.rotation.set(0, t.yaw, 0);
-        dummy.scale.set(t.scale, t.scale, t.scale);
+        dummy.scale.set(scale, scale, scale);
         dummy.updateMatrix();
         trunkInst.setMatrixAt(i, dummy.matrix);
         canopyInst.setMatrixAt(i, dummy.matrix);
-        col.setHex(t.tintHex);
+        col.setHex(sp.canopyTex === floweringLeafTex ? 0xffffff : t.tintHex);
         canopyInst.setColorAt(i, col);
       }
       trunkInst.instanceMatrix.needsUpdate = true;
@@ -2024,7 +2551,12 @@ export async function loadChennaiMacroLayer(
     }
   };
 
-  const updateAnimation = (worldTime: number, nightLightStrength: number): void => {
+  const updateAnimation = (
+    worldTime: number,
+    nightLightStrength: number,
+    skyColorHex?: number,
+    sunDir?: { x: number; y: number; z: number }
+  ): void => {
     if (!macroMode) return;
     const clampedNight = Math.max(0, Math.min(1, nightLightStrength));
     oceanShaderMat.uniforms.uTime.value = worldTime;
@@ -2033,16 +2565,36 @@ export async function loadChennaiMacroLayer(
     riverShaderMat.uniforms.uNightBlend.value = clampedNight;
     lakeShaderMat.uniforms.uTime.value = worldTime;
     lakeShaderMat.uniforms.uNightBlend.value = clampedNight;
+    if (skyColorHex !== undefined) {
+      oceanShaderMat.uniforms.uSkyColor.value.setHex(skyColorHex);
+      riverShaderMat.uniforms.uSkyColor.value.setHex(skyColorHex);
+      lakeShaderMat.uniforms.uSkyColor.value.setHex(skyColorHex);
+    }
+    if (sunDir) {
+      oceanShaderMat.uniforms.uSunDir.value.set(sunDir.x, Math.max(0.05, sunDir.y), sunDir.z).normalize();
+      riverShaderMat.uniforms.uSunDir.value.set(sunDir.x, Math.max(0.05, sunDir.y), sunDir.z).normalize();
+      lakeShaderMat.uniforms.uSunDir.value.set(sunDir.x, Math.max(0.05, sunDir.y), sunDir.z).normalize();
+    }
 
     for (let i = 0; i < bldMats.length; i++) {
-      bldMats[i].emissiveIntensity = 0.06 + clampedNight * 0.92;
+      bldMats[i].emissiveIntensity = 0.04 + clampedNight * 0.56;
     }
     for (let i = 0; i < customGlbEmissiveMats.length; i++) {
       customGlbEmissiveMats[i].emissiveIntensity = 0.03 + clampedNight * 0.34;
     }
+    const lampGlow = 0.25 + clampedNight * 1.15;
     if (streetLampInst) {
       const m = streetLampInst.material as THREE.MeshStandardMaterial;
-      m.emissiveIntensity = 0.12 + clampedNight * 1.1;
+      m.emissiveIntensity = lampGlow;
+    }
+    for (let i = 0; i < marinaBulbMaterials.length; i++) {
+      marinaBulbMaterials[i].emissiveIntensity = lampGlow;
+    }
+    for (let i = 0; i < marinaLampPoolMaterials.length; i++) {
+      marinaLampPoolMaterials[i].opacity = 0.16 + clampedNight * 0.56;
+    }
+    for (let i = 0; i < marinaPointLights.length; i++) {
+      marinaPointLights[i].intensity = clampedNight > 0.1 ? 26 + clampedNight * 34 : 0;
     }
     if (signalInst) {
       const m = signalInst.material as THREE.MeshStandardMaterial;
@@ -2187,6 +2739,7 @@ export async function loadChennaiMacroLayer(
     palette.dispose();
     for (const g of trackedGeos) g.dispose();
     for (const m of trackedMats) m.dispose();
+    for (const t of trackedTextures) t.dispose();
   };
 
   const roadGridRef = ((rootGroup.userData as Record<string, unknown>).__roadGrid as

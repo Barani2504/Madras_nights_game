@@ -228,9 +228,10 @@ export const GameHud: React.FC<GameHudProps> = ({
               )}
             </div>
           ) : (
-            <div className="rounded-lg bg-[#070b12]/72 border border-white/8 px-3.5 py-2 text-xs font-mono-num text-slate-300">
-              Free Roam · {hud.completionPct ?? 0}% · {hud.reelsCount}/{hud.totalReels} Reels ·{' '}
-              {hud.jumpsCount}/{hud.totalJumps} Jumps
+            <div className="rounded-lg bg-[#070b12]/72 border border-white/8 px-3 py-1.5 text-[11px] sm:text-xs font-mono-num text-slate-300 max-w-[260px] sm:max-w-none truncate">
+              {realChennaiActive
+                ? `Free Roam · ${hud.districtLabel || 'Greater Chennai'}`
+                : `Free Roam · ${hud.completionPct ?? 0}% · ${hud.reelsCount}/${hud.totalReels} Reels · ${hud.jumpsCount}/${hud.totalJumps} Jumps`}
             </div>
           )}
 
@@ -355,7 +356,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {hud.toastText && (
-            <div className="rounded-lg bg-[#070b12]/90 border border-amber-400/35 px-4 py-2 text-xs font-medium text-amber-200 tracking-wide">
+            <div className="fixed top-16 left-1/2 -translate-x-1/2 z-20 rounded-lg bg-[#070b12]/90 border border-amber-400/35 px-3.5 py-1.5 text-[11px] sm:text-xs font-medium text-amber-200 tracking-wide whitespace-nowrap max-w-[90vw] truncate pointer-events-none">
               {hud.toastText}
             </div>
           )}
@@ -754,8 +755,8 @@ export const GameHud: React.FC<GameHudProps> = ({
                 <div className="text-[10px] text-cyan-300/80">
                   {realChennaiActive
                     ? chennaiOverview
-                      ? 'WASD Pan · Scroll Zoom · C Street Cam'
-                      : 'WASD Move/Drive · F Car · Shift Boost · Space Drift · H Horn · C Overview'
+                      ? 'WASD Pan · Scroll Zoom · O Street Cam'
+                      : 'WASD Move/Drive · F Car · Shift Boost · Space Drift · H Horn · O Overview'
                     : `Mouse / Q·E Look · V ${VICE_CAMERA_PRESET_LABELS[hud.cameraPreset ?? 'chase_close']} · Tab Wheel`}
                 </div>
               )}

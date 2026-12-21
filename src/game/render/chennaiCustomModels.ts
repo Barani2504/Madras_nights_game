@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import type { ModelRegistry } from './modelRegistry';
 
 /**
@@ -313,17 +314,31 @@ export function instantiateGroundedGlbDetailed(
     meta.trianglesLod1 < meta.trianglesLod0;
 
   const sourceRoot = canUseLighterLod1 && cached.lod1 ? cached.lod1 : cached.lod0;
-  const clone = sourceRoot.clone(true);
+  let hasSkinned = Boolean(cached.isSkinned);
+  if (!hasSkinned) {
+    sourceRoot.traverse((obj) => {
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh) hasSkinned = true;
+    });
+  }
+  // CRITICAL: SkinnedMesh GLBs (char_kai, char_police_fuse, char_madras_citizen, char_citizen_b)
+  // MUST use SkeletonUtils.clone() — Object3D.clone(true) breaks bone bindings and turns actors invisible!
+  const clone = (hasSkinned ? SkeletonUtils.clone(sourceRoot) : sourceRoot.clone(true)) as THREE.Group;
   clone.name = `chennai_glb_${assetId}`;
 
   const blendMode = options.blendMode ?? 'building';
   const emissiveMats: THREE.MeshStandardMaterial[] = [];
 
   clone.traverse((child) => {
+    if ((child as THREE.SkinnedMesh).isSkinnedMesh) {
+      child.frustumCulled = false;
+    }
     if ((child as THREE.Mesh).isMesh) {
       const m = child as THREE.Mesh;
       m.castShadow = Boolean(options.castShadow);
       m.receiveShadow = true;
+      if (hasSkinned) {
+        m.frustumCulled = false;
+      }
       if (m.material) {
         if (Array.isArray(m.material)) {
           m.material = m.material.map((sub) => harmonizeGlbMaterial(sub, blendMode, emissiveMats));
@@ -631,58 +646,264 @@ export function buildStreetLampGeometrySet(trackGeo: <T extends THREE.BufferGeom
   return { poleGeo, headGeo };
 }
 
-/** Builds multi-part coconut palm geometry pair (curved trunk + 7 arched tropical fronds). */
+/** Deterministic helper creating an alpha-cutout palm frond leaflet CanvasTexture (offline-safe). */
+export function createPalmFrondTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, w, h);
+
+  // Central woody rachis / midrib
+  const midX = w * 0.5;
+  ctx.fillStyle = '#4e6f33';
+  ctx.fillRect(midX - 3, 6, 6, h - 10);
+
+  // Layered feathered leaflets along both sides of the frond
+  const pairs = 28;
+  for (let i = 0; i < pairs; i++) {
+    const t = i / (pairs - 1);
+    const y = h - 14 - t * (h - 28);
+    const envelope = Math.sin(Math.pow(t, 0.72) * Math.PI);
+    const leafLen = 14 + envelope * 46;
+    const leafW = 4.2 + (1 - t) * 2.4;
+    for (const side of [-1, 1]) {
+      const shade = i % 3 === 0 ? '#5c8c3e' : i % 2 === 0 ? '#447232' : '#315926';
+      ctx.fillStyle = shade;
+      ctx.beginPath();
+      ctx.moveTo(midX, y + leafW * 0.4);
+      ctx.quadraticCurveTo(
+        midX + side * leafLen * 0.55,
+        y - leafW * 1.15 - t * 8,
+        midX + side * leafLen,
+        y - 10 - t * 12
+      );
+      ctx.quadraticCurveTo(
+        midX + side * leafLen * 0.52,
+        y + leafW * 0.7 - t * 6,
+        midX,
+        y - leafW * 0.3
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Deterministic helper creating an alpha-cutout tropical broadleaf cluster CanvasTexture. */
+export function createLeafClusterTexture(isFlowering = false): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, size, size);
+
+  const leafCount = 92;
+  for (let i = 0; i < leafCount; i++) {
+    const a = i * 2.39996;
+    const rad = Math.sqrt((i + 0.5) / leafCount) * (size * 0.42);
+    const cx = size * 0.5 + Math.cos(a) * rad + (deterministicSeed(i * 3.1) - 0.5) * 18;
+    const cy = size * 0.5 + Math.sin(a) * rad + (deterministicSeed(i * 7.3) - 0.5) * 18;
+    const rx = 14 + deterministicSeed(i * 5.7) * 16;
+    const ry = 7 + deterministicSeed(i * 2.9) * 8;
+    const rot = deterministicSeed(i * 11.1) * Math.PI * 2;
+    const edgeFactor = rad / (size * 0.42);
+    const r = deterministicSeed(i * 9.3);
+
+    if (isFlowering && r > 0.56) {
+      ctx.fillStyle = r > 0.8 ? '#f97316' : r > 0.68 ? '#dc2626' : '#ef4444';
+    } else if (edgeFactor > 0.68) {
+      ctx.fillStyle = r > 0.5 ? '#c8e0b0' : '#a8cc8a';
+    } else if (edgeFactor > 0.35) {
+      ctx.fillStyle = r > 0.5 ? '#88b46d' : '#6c9956';
+    } else {
+      ctx.fillStyle = '#436939';
+    }
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** Deterministic helper creating a ringed coconut-palm / tree bark CanvasTexture. */
+export function createTreeBarkTexture(ringedPalm = false): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  const w = 128;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.fillStyle = ringedPalm ? '#76614d' : '#574333';
+  ctx.fillRect(0, 0, w, h);
+
+  if (ringedPalm) {
+    for (let y = 0; y < h; y += 10) {
+      ctx.fillStyle = y % 20 === 0 ? 'rgba(42,30,20,0.42)' : 'rgba(155,134,108,0.28)';
+      ctx.fillRect(0, y, w, 3);
+      ctx.fillStyle = 'rgba(28,20,12,0.18)';
+      ctx.fillRect(0, y + 3, w, 2);
+    }
+  } else {
+    for (let i = 0; i < 65; i++) {
+      const x = Math.floor(deterministicSeed(i * 4.7) * w);
+      const y = Math.floor(deterministicSeed(i * 8.1) * h);
+      const lh = 22 + Math.floor(deterministicSeed(i * 2.3) * 48);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(32,22,14,0.34)' : 'rgba(120,96,72,0.22)';
+      ctx.fillRect(x, y, 2 + (i % 3), lh);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function appendTaperedBranchTube(
+  positions: number[],
+  normals: number[],
+  uvs: number[],
+  indices: number[],
+  pts: ReadonlyArray<[number, number, number, number]>,
+  radialSegs = 6,
+  vScale = 1
+): void {
+  const baseIdx = positions.length / 3;
+  for (let i = 0; i < pts.length; i++) {
+    const [cx, cy, cz, r] = pts[i];
+    const v = (i / Math.max(1, pts.length - 1)) * vScale;
+    for (let s = 0; s <= radialSegs; s++) {
+      const ang = (s / radialSegs) * Math.PI * 2;
+      const nx = Math.cos(ang);
+      const nz = Math.sin(ang);
+      positions.push(cx + nx * r, cy, cz + nz * r);
+      normals.push(nx, 0.12, nz);
+      uvs.push(s / radialSegs, v);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let i = 0; i < pts.length - 1; i++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const a = baseIdx + i * stride + s;
+      const b = a + 1;
+      const c = a + stride;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+}
+
+/** Builds realistic curved ringed coconut palm (tapered trunk + 13 arched V-bent alpha-cutout fronds with UVs). */
 export function buildCoconutPalmGeos(trackGeo: <T extends THREE.BufferGeometry>(g: T) => T): {
   trunkGeo: THREE.BufferGeometry;
   crownGeo: THREE.BufferGeometry;
 } {
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(1.35, 3.0, 40, 7, 3));
-  const pos = trunkGeo.attributes.position as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) + 20;
-    const t = y / 40;
-    // Gentle coastal wind lean characteristic of Marina Beach palms
-    pos.setX(i, pos.getX(i) + Math.sin(t * Math.PI * 0.65) * 4.2);
-    pos.setY(i, y);
+  const trunkPos: number[] = [];
+  const trunkNrm: number[] = [];
+  const trunkUv: number[] = [];
+  const trunkIdx: number[] = [];
+  const segsY = 8;
+  const pts: Array<[number, number, number, number]> = [];
+  for (let i = 0; i <= segsY; i++) {
+    const t = i / segsY;
+    const x = Math.sin(t * Math.PI * 0.65) * 4.4;
+    const y = t * 42;
+    const r = (1 - t * 0.56) * 2.55 + Math.sin(t * Math.PI * 8) * 0.09;
+    pts.push([x, y, 0, Math.max(0.85, r)]);
   }
+  appendTaperedBranchTube(trunkPos, trunkNrm, trunkUv, trunkIdx, pts, 7, 3);
+  const trunkGeo = trackGeo(new THREE.BufferGeometry());
+  trunkGeo.setAttribute('position', new THREE.Float32BufferAttribute(trunkPos, 3));
+  trunkGeo.setAttribute('normal', new THREE.Float32BufferAttribute(trunkNrm, 3));
+  trunkGeo.setAttribute('uv', new THREE.Float32BufferAttribute(trunkUv, 2));
+  trunkGeo.setIndex(trunkIdx);
   trunkGeo.computeVertexNormals();
 
-  // Merge 7 drooping arched frond blades into a single draw-call-friendly crown geometry
+  // Merge 13 arched V-bent alpha-cutout palm fronds in 2 tiers (upper spray + lower drooping skirt)
   const frondPositions: number[] = [];
+  const frondUvs: number[] = [];
   const frondIndices: number[] = [];
-  const frondCount = 7;
-  const segs = 4;
-  const leanX = Math.sin(Math.PI * 0.65) * 4.2;
-  for (let f = 0; f < frondCount; f++) {
-    const az = (f / frondCount) * Math.PI * 2;
-    const ca = Math.cos(az);
-    const sa = Math.sin(az);
-    const rx = -sa;
-    const rz = ca;
-    const baseIdx = frondPositions.length / 3;
-    for (let s = 0; s <= segs; s++) {
-      const u = s / segs;
-      const dist = 1.2 + u * 21;
-      const droopY = 40 + Math.sin(u * Math.PI * 0.72) * 5.2 - u * u * 11.5;
-      const halfW = (1 - Math.abs(u - 0.35) * 0.9) * 3.1;
-      const cx = leanX + ca * dist;
-      const cz = sa * dist;
-      frondPositions.push(cx - rx * halfW, droopY, cz - rz * halfW);
-      frondPositions.push(cx + rx * halfW, droopY, cz + rz * halfW);
-      if (s < segs) {
-        const v0 = baseIdx + s * 2;
-        frondIndices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
+  const leanX = Math.sin(Math.PI * 0.65) * 4.4;
+  const crownY = 41.2;
+
+  const tiers = [
+    { count: 6, len: 21, rise: 8.5, droop: 8.2, phase: 0.25, width: 5.2 },
+    { count: 7, len: 24, rise: 4.5, droop: 15.8, phase: 0.0, width: 6.2 },
+  ];
+  const segs = 5;
+  for (const tier of tiers) {
+    for (let f = 0; f < tier.count; f++) {
+      const az = (f / tier.count) * Math.PI * 2 + tier.phase + (deterministicSeed(f * 3.7 + tier.count) - 0.5) * 0.25;
+      const ca = Math.cos(az);
+      const sa = Math.sin(az);
+      const rx = -sa;
+      const rz = ca;
+      const baseIdx = frondPositions.length / 3;
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        const dist = 0.8 + u * tier.len;
+        const spineY = crownY + Math.sin(u * Math.PI * 0.62) * tier.rise - u * u * tier.droop;
+        const halfW = (0.35 + Math.sin(u * Math.PI * 0.92) * 0.65) * tier.width;
+        const vFold = -halfW * 0.24; // V-bent cross section for realistic 3D palm silhouette
+        const cx = leanX + ca * dist;
+        const cz = sa * dist;
+        // Left edge, raised center spine, right edge
+        frondPositions.push(cx - rx * halfW, spineY + vFold, cz - rz * halfW);
+        frondPositions.push(cx, spineY, cz);
+        frondPositions.push(cx + rx * halfW, spineY + vFold, cz + rz * halfW);
+        frondUvs.push(0, u, 0.5, u, 1, u);
+        if (s < segs) {
+          const r0 = baseIdx + s * 3;
+          const r1 = r0 + 3;
+          frondIndices.push(r0, r0 + 1, r1, r0 + 1, r1 + 1, r1);
+          frondIndices.push(r0 + 1, r0 + 2, r1 + 1, r0 + 2, r1 + 2, r1 + 1);
+        }
       }
     }
   }
   const crownGeo = trackGeo(new THREE.BufferGeometry());
   crownGeo.setAttribute('position', new THREE.Float32BufferAttribute(frondPositions, 3));
+  crownGeo.setAttribute('uv', new THREE.Float32BufferAttribute(frondUvs, 2));
   crownGeo.setIndex(frondIndices);
   crownGeo.computeVertexNormals();
   return { trunkGeo, crownGeo };
 }
 
-/** Builds multi-part broadleaf tree geometry pair (trunk + layered canopy) for banyan, gulmohar & neem. */
+/**
+ * Builds realistic branching broadleaf tree geometry pair (NO spheres/dodecahedrons!):
+ * - Tapered main trunk splitting into 5 diverging primary limbs
+ * - 18 layered irregular crossed alpha-cutout leaf-cluster cards at branch tips
+ */
 export function buildBroadleafTreeGeos(
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T,
   radius: number,
@@ -691,11 +912,95 @@ export function buildBroadleafTreeGeos(
   trunkGeo: THREE.BufferGeometry;
   canopyGeo: THREE.BufferGeometry;
 } {
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(radius * 0.14, radius * 0.27, height * 0.56, 7));
-  trunkGeo.translate(0, height * 0.28, 0);
-  const canopyGeo = trackGeo(new THREE.DodecahedronGeometry(radius, 1));
-  canopyGeo.scale(1.24, 0.68, 1.16);
-  canopyGeo.translate(0, height * 0.72, 0);
+  const tPos: number[] = [];
+  const tNrm: number[] = [];
+  const tUv: number[] = [];
+  const tIdx: number[] = [];
+
+  // Main gnarled trunk (0 .. 0.48 * height)
+  appendTaperedBranchTube(
+    tPos, tNrm, tUv, tIdx,
+    [
+      [0, 0, 0, radius * 0.24],
+      [radius * 0.04, height * 0.18, -radius * 0.02, radius * 0.16],
+      [-radius * 0.03, height * 0.36, radius * 0.03, radius * 0.13],
+      [0, height * 0.48, 0, radius * 0.10],
+    ],
+    6,
+    2
+  );
+
+  const tips: Array<[number, number, number]> = [[0, height * 0.78, 0]];
+  const limbCount = 5;
+  for (let b = 0; b < limbCount; b++) {
+    const az = (b / limbCount) * Math.PI * 2 + (deterministicSeed(b * 4.1 + radius) - 0.5) * 0.35;
+    const reach = radius * (0.58 + deterministicSeed(b * 7.7) * 0.26);
+    const tipY = height * (0.58 + deterministicSeed(b * 2.9) * 0.2);
+    const tx = Math.cos(az) * reach;
+    const tz = Math.sin(az) * reach;
+    appendTaperedBranchTube(
+      tPos, tNrm, tUv, tIdx,
+      [
+        [0, height * 0.38, 0, radius * 0.095],
+        [tx * 0.55, (height * 0.38 + tipY) * 0.54, tz * 0.55, radius * 0.06],
+        [tx, tipY, tz, radius * 0.035],
+      ],
+      5,
+      1.5
+    );
+    tips.push([tx, tipY + radius * 0.18, tz]);
+  }
+
+  const trunkGeo = trackGeo(new THREE.BufferGeometry());
+  trunkGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+  trunkGeo.setAttribute('normal', new THREE.Float32BufferAttribute(tNrm, 3));
+  trunkGeo.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2));
+  trunkGeo.setIndex(tIdx);
+  trunkGeo.computeVertexNormals();
+
+  // Layered crossed alpha-cutout leaf cluster cards around each branch tip (NO smooth balls!)
+  const cPos: number[] = [];
+  const cUv: number[] = [];
+  const cIdx: number[] = [];
+  const pushCard = (cx: number, cy: number, cz: number, w: number, h: number, yaw: number, tilt: number) => {
+    const base = cPos.length / 3;
+    const cyaw = Math.cos(yaw);
+    const syaw = Math.sin(yaw);
+    const ct = Math.cos(tilt);
+    const st = Math.sin(tilt);
+    const corners: Array<[number, number, number, number, number]> = [
+      [-w * 0.5, -h * 0.5, 0, 0, 0],
+      [w * 0.5, -h * 0.5, 0, 1, 0],
+      [-w * 0.5, h * 0.5, 0, 0, 1],
+      [w * 0.5, h * 0.5, 0, 1, 1],
+    ];
+    for (const [lx, ly, lz, u, v] of corners) {
+      const y1 = ly * ct - lz * st;
+      const z1 = ly * st + lz * ct;
+      const x2 = lx * cyaw + z1 * syaw;
+      const z2 = -lx * syaw + z1 * cyaw;
+      cPos.push(cx + x2, cy + y1, cz + z2);
+      cUv.push(u, v);
+    }
+    cIdx.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+  };
+
+  for (let i = 0; i < tips.length; i++) {
+    const [tx, ty, tz] = tips[i];
+    const cw = radius * (i === 0 ? 1.38 : 1.05 + deterministicSeed(i * 6.3) * 0.25);
+    const ch = cw * 0.72;
+    const yaw0 = deterministicSeed(i * 9.1) * Math.PI;
+    pushCard(tx, ty, tz, cw, ch, yaw0, 0.25);
+    pushCard(tx, ty + radius * 0.12, tz, cw * 0.96, ch, yaw0 + Math.PI * 0.52, -0.2);
+    // Horizontal crown canopy umbrella card for overhead depth from chase cam
+    pushCard(tx, ty + radius * 0.16, tz, cw * 1.12, cw * 1.04, yaw0 + 0.6, Math.PI * 0.44);
+  }
+
+  const canopyGeo = trackGeo(new THREE.BufferGeometry());
+  canopyGeo.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3));
+  canopyGeo.setAttribute('uv', new THREE.Float32BufferAttribute(cUv, 2));
+  canopyGeo.setIndex(cIdx);
+  canopyGeo.computeVertexNormals();
   return { trunkGeo, canopyGeo };
 }
 

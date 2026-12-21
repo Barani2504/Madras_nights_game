@@ -18,13 +18,142 @@ export interface SkyAtmosphereState {
 }
 
 /**
+ * Custom GLSL atmospheric gradient sky dome that NEVER collapses to #000000 at pre-dawn/night
+ * (fixing Three.js Preetham Sky returning zero radiance when solar altitude < 0°).
+ */
+function createAtmosphericGradientDome(): {
+  mesh: THREE.Mesh;
+  mat: THREE.ShaderMaterial;
+  geo: THREE.SphereGeometry;
+} {
+  const geo = new THREE.SphereGeometry(4600, 32, 20);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uZenithColor: { value: new THREE.Color(0x0f1e3d) },
+      uMidColor: { value: new THREE.Color(0x284370) },
+      uHorizonColor: { value: new THREE.Color(0x6b7c96) },
+      uGlowColor: { value: new THREE.Color(0xeb9e70) },
+      uGlowDir: { value: new THREE.Vector3(1, 0.08, 0).normalize() },
+      uGlowStrength: { value: 0.72 },
+      uSunDiscStrength: { value: 0.0 },
+      uTime: { value: 0.0 },
+      uCloudCover: { value: 0.25 },
+      uLightning: { value: 0.0 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorldDir;
+      void main() {
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uZenithColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uGlowColor;
+      uniform vec3 uGlowDir;
+      uniform float uGlowStrength;
+      uniform float uSunDiscStrength;
+      uniform float uTime;
+      uniform float uCloudCover;
+      uniform float uLightning;
+      varying vec3 vWorldDir;
+
+      float hash2(vec2 p) {
+        return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash2(i);
+        float b = hash2(i + vec2(1.0, 0.0));
+        float c = hash2(i + vec2(0.0, 1.0));
+        float d = hash2(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise2(p);
+          p *= 2.03;
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec3 d = normalize(vWorldDir);
+        float h = clamp(d.y, 0.0, 1.0);
+
+        // Smooth 3-stop vertical atmospheric gradient (zenith -> mid -> horizon)
+        vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
+        col = mix(col, uZenithColor, smoothstep(0.22, 0.88, h));
+
+        // Subtle below-horizon coastal reflection so water/camera never reveals a void seam
+        if (d.y < 0.0) {
+          col = mix(uHorizonColor * 0.72, uZenithColor * 0.35, clamp(-d.y * 4.0, 0.0, 1.0));
+        }
+
+        // Directional sunrise/sunset/twilight horizon scattering (Bay of Bengal East at 05:24!)
+        vec3 gDir = normalize(vec3(uGlowDir.x, max(0.02, uGlowDir.y), uGlowDir.z));
+        float azAlign = max(0.0, dot(normalize(vec3(d.x, max(-0.08, d.y), d.z)), gDir));
+        float horizonBand = exp(-max(0.0, d.y) * 5.2);
+        float wideGlow = pow(azAlign, 2.4) * horizonBand * uGlowStrength;
+        float coreGlow = pow(azAlign, 9.0) * exp(-max(0.0, d.y) * 9.0) * uGlowStrength * 0.75;
+        col += uGlowColor * (wideGlow + coreGlow);
+
+        // Crisp sun disc when above horizon
+        if (uSunDiscStrength > 0.01 && d.y > -0.02) {
+          float sunDot = dot(d, normalize(uGlowDir));
+          float disc = smoothstep(0.9985, 0.9994, sunDot);
+          float halo = pow(max(0.0, sunDot), 64.0) * 0.45;
+          col += vec3(1.0, 0.94, 0.82) * (disc * 2.2 + halo) * uSunDiscStrength;
+        }
+
+        // Subtle drifting procedural coastal cloud wisps projected on sky dome
+        if (d.y > 0.02) {
+          vec2 cUv = d.xz / (d.y + 0.18) * 1.45 + vec2(uTime * 0.008, uTime * 0.004);
+          float cMask = smoothstep(0.62 - uCloudCover * 0.38, 0.88 - uCloudCover * 0.18, fbm(cUv));
+          float horizonFade = smoothstep(0.02, 0.22, d.y);
+          vec3 cloudCol = mix(uHorizonColor * 1.15, vec3(0.95, 0.86, 0.78), clamp(azAlign * uGlowStrength + 0.18, 0.0, 1.0));
+          cloudCol = mix(cloudCol, vec3(0.85, 0.93, 1.0), uLightning * 0.65);
+          col = mix(col, cloudCol, cMask * horizonFade * (0.32 + uCloudCover * 0.42));
+        }
+
+        // Lightning ambient sky flash
+        col += vec3(0.32, 0.42, 0.56) * uLightning * 0.45;
+
+        gl_FragColor = vec4(max(col, vec3(0.012, 0.022, 0.045)), 1.0);
+      }
+    `,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'chennai_atmospheric_sky_dome';
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1000;
+  return { mesh, mat, geo };
+}
+
+/**
  * Physical atmospheric scattering sky + layered monsoon cloud deck + night starfield + moon.
- * Uses Three.js's Preetham/Hosek-Wilkie `Sky` shader driven by the real Greater Chennai NOAA sun vector,
- * and regenerates a PMREM IBL cube map periodically (every ~12 in-game minutes) so puddles and
- * clearcoat vehicles reflect the actual dawn/noon/dusk/night sky without per-frame stalls.
+ * Combines a guaranteed non-black GLSL gradient sky dome (for pre-dawn 05:24, dusk, and night)
+ * with Three.js Preetham `Sky` PMREM IBL reflections and periodic sky-env updates.
  */
 export class SkyAtmosphere {
   public readonly group = new THREE.Group();
+  private readonly gradientDome: THREE.Mesh;
+  private readonly gradientMat: THREE.ShaderMaterial;
+  private readonly gradientGeo: THREE.SphereGeometry;
   private readonly sky: Sky;
   private readonly starPoints: THREE.Points;
   private readonly starMat: THREE.PointsMaterial;
@@ -43,9 +172,17 @@ export class SkyAtmosphere {
   private currentEnvRT: THREE.WebGLRenderTarget | null = null;
 
   constructor() {
-    // 1. Physical Sky Dome (Preetham atmospheric scattering)
+    // 0. Guaranteed non-black atmospheric gradient dome (renders behind clouds/stars/moon)
+    const dome = createAtmosphericGradientDome();
+    this.gradientDome = dome.mesh;
+    this.gradientMat = dome.mat;
+    this.gradientGeo = dome.geo;
+    this.group.add(this.gradientDome);
+
+    // 1. Preetham Sky kept disabled in the main scene (used only for daytime PMREM IBL capture)
     this.sky = new Sky();
     this.sky.scale.setScalar(4500);
+    this.sky.visible = false;
     this.sky.frustumCulled = false;
     this.group.add(this.sky);
 
@@ -54,20 +191,19 @@ export class SkyAtmosphere {
     this.pmremSky.scale.setScalar(100);
     this.pmremScene.add(this.pmremSky);
 
-    // 2. Deterministic Night Starfield (visible above Madras when night falls)
-    const starCount = 520;
+    // 2. Deterministic Starfield (crisp at night & gently fading at 05:24 pre-dawn)
+    const starCount = 680;
     const starPositions = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount; i++) {
-      // Deterministic golden-angle hemisphere distribution
       const u = ((i * 0.61803398875) % 1) * Math.PI * 2;
       const v = 0.14 + (((i * 197 + 41) % 997) / 997) * 0.84;
-      const r = 3400;
+      const r = 3900;
       const cosElev = Math.sqrt(Math.max(0, 1 - v * v));
       starPositions[i * 3] = Math.cos(u) * cosElev * r;
       starPositions[i * 3 + 1] = v * r;
       starPositions[i * 3 + 2] = Math.sin(u) * cosElev * r;
-      const tint = (i % 5 === 0) ? 0.92 : (i % 3 === 0) ? 0.82 : 1.0;
+      const tint = i % 5 === 0 ? 0.92 : i % 3 === 0 ? 0.82 : 1.0;
       starColors[i * 3] = tint;
       starColors[i * 3 + 1] = 0.94;
       starColors[i * 3 + 2] = 1.0;
@@ -76,47 +212,51 @@ export class SkyAtmosphere {
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     this.starMat = new THREE.PointsMaterial({
-      size: 16,
+      size: 2.2,
+      sizeAttenuation: false,
       vertexColors: true,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.78,
       depthWrite: false,
       fog: false,
     });
     this.starPoints = new THREE.Points(starGeo, this.starMat);
     this.starPoints.frustumCulled = false;
+    this.starPoints.renderOrder = -950;
     this.group.add(this.starPoints);
 
     // 3. Moon Disc with soft halo
-    const moonGeo = new THREE.SphereGeometry(72, 16, 12);
+    const moonGeo = new THREE.SphereGeometry(76, 16, 12);
     this.moonMat = new THREE.MeshBasicMaterial({
-      color: 0xdce8ff,
+      color: 0xe6f0ff,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.92,
       fog: false,
     });
     this.moonMesh = new THREE.Mesh(moonGeo, this.moonMat);
     this.moonMesh.frustumCulled = false;
+    this.moonMesh.renderOrder = -940;
     this.group.add(this.moonMesh);
 
-    // 4a. High Cumulus / Cirrus Canopy
+    // 4a. High Cumulus / Cirrus Canopy (no fog wash-out!)
     this.cloudTex = createMonsoonCloudTexture(0);
     const cloudGeo = new THREE.PlaneGeometry(7800, 7800);
     cloudGeo.rotateX(Math.PI / 2);
     this.cloudMat = new THREE.MeshBasicMaterial({
       map: this.cloudTex,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.42,
       depthWrite: false,
       side: THREE.DoubleSide,
-      fog: true,
+      fog: false,
     });
     this.cloudDeck = new THREE.Mesh(cloudGeo, this.cloudMat);
-    this.cloudDeck.position.y = 840;
+    this.cloudDeck.position.y = 920;
     this.cloudDeck.frustumCulled = false;
+    this.cloudDeck.renderOrder = -920;
     this.group.add(this.cloudDeck);
 
-    // 4b. Stage 4 Lower Fast-Moving NE Monsoon Squall Base (parallax depth + lightning under-glow)
+    // 4b. Lower Fast-Moving NE Monsoon Squall Base
     this.lowCloudTex = createMonsoonCloudTexture(1987);
     this.lowCloudTex.repeat.set(4, 4);
     const lowCloudGeo = new THREE.PlaneGeometry(7200, 7200);
@@ -127,11 +267,12 @@ export class SkyAtmosphere {
       opacity: 0.0,
       depthWrite: false,
       side: THREE.DoubleSide,
-      fog: true,
+      fog: false,
     });
     this.lowCloudDeck = new THREE.Mesh(lowCloudGeo, this.lowCloudMat);
-    this.lowCloudDeck.position.y = 590;
+    this.lowCloudDeck.position.y = 640;
     this.lowCloudDeck.frustumCulled = false;
+    this.lowCloudDeck.renderOrder = -910;
     this.group.add(this.lowCloudDeck);
   }
 
@@ -159,6 +300,12 @@ export class SkyAtmosphere {
             ? 0.64
             : 0.24;
     const boltGlow = Math.max(0, Math.min(1, lightningIntensity));
+    const h = ((clockHours % 24) + 24) % 24;
+
+    // Detect pre-dawn (04:30-06:30), daytime, golden dusk (17:00-19:30), and luminous tropical night
+    const isPreDawn = h >= 4.2 && h < 6.4;
+    const isDusk = h >= 17.2 && h < 19.6;
+    const isTwilight = isPreDawn || isDusk || (solar.altitudeDeg > -10 && solar.altitudeDeg < 14);
 
     // Center sky dome & clouds smoothly over the camera
     this.group.position.set(cameraPos.x, 0, cameraPos.z);
@@ -169,76 +316,124 @@ export class SkyAtmosphere {
     this.lowCloudTex.offset.x = (worldTime * 0.0096 + 0.31) % 1;
     this.lowCloudTex.offset.y = (worldTime * 0.0054 + 0.17) % 1;
 
-    this.cloudMat.opacity = 0.16 + cover * 0.64;
-    const lowOpacity = Math.max(0, (cover - 0.32) / 0.68) * 0.68;
+    this.cloudMat.opacity = (0.14 + cover * 0.56) * (solar.daylight < 0.12 && !isPreDawn ? 0.55 : 0.85);
+    const lowOpacity = Math.max(0, (cover - 0.32) / 0.68) * 0.65;
     this.lowCloudDeck.visible = lowOpacity > 0.02;
     this.lowCloudMat.opacity = lowOpacity;
 
-    if (solar.daylight < 0.25) {
-      this.cloudMat.color.setHex(heavyStorm ? 0x162230 : 0x1f2e42);
-      this.lowCloudMat.color.setHex(heavyStorm ? 0x0f1924 : 0x182536);
-    } else if (solar.altitudeDeg < 14) {
-      this.cloudMat.color.setHex(0xd48e78); // warm golden-pink monsoon sunset/sunrise clouds
-      this.lowCloudMat.color.setHex(0x8c5652);
+    // Configure atmospheric gradient sky colors per time-of-day (NEVER #000000!)
+    const gu = this.gradientMat.uniforms;
+    let zenithHex = 0x102042;
+    let midHex = 0x243f70;
+    let horizonHex = 0x5c7291;
+    let glowHex = 0xeb9e70;
+    let glowStrength = 0.0;
+    let sunDiscStrength = 0.0;
+    let fogColorHex = 0x1e2c44;
+
+    if (isPreDawn) {
+      // Iconic Chennai 05:24 pre-dawn over the Bay of Bengal: deep indigo zenith -> cobalt mid -> peach/amber East!
+      const t = Math.max(0, Math.min(1, (h - 4.2) / 2.2));
+      zenithHex = lerpHex(0x0c1833, 0x22518c, t);
+      midHex = lerpHex(0x1f3561, 0x4b74a8, t);
+      horizonHex = lerpHex(0x4f6180, 0xd49c82, t);
+      glowHex = 0xf2a36b;
+      glowStrength = 0.55 + Math.sin(t * Math.PI) * 0.55;
+      sunDiscStrength = Math.max(0, (solar.altitudeDeg + 1.0) / 8.0);
+      fogColorHex = lerpHex(0x2d3c56, 0xa88276, t * 0.85);
+      // Orient eastern dawn glow directly toward Bay of Bengal (+X)
+      gu.uGlowDir.value.set(0.96, Math.max(0.03, solar.dirY), -0.18).normalize();
+    } else if (isDusk) {
+      const t = Math.max(0, Math.min(1, (h - 17.2) / 2.4));
+      zenithHex = lerpHex(0x234c88, 0x101c3a, t);
+      midHex = lerpHex(0x63557a, 0x253257, t);
+      horizonHex = lerpHex(0xd48466, 0x444061, t);
+      glowHex = 0xff8c5a;
+      glowStrength = (1 - t * 0.55) * 0.95;
+      sunDiscStrength = Math.max(0, (solar.altitudeDeg + 1.0) / 10.0);
+      fogColorHex = lerpHex(0x9a6b65, 0x222c44, t);
+      gu.uGlowDir.value.set(-0.95, Math.max(0.03, solar.dirY), 0.14).normalize();
+    } else if (solar.daylight >= 0.2) {
+      // Bright tropical Chennai coastal daylight
+      zenithHex = heavyStorm ? 0x3b4d5c : overcast ? 0x4e6e8a : 0x1d68b5;
+      midHex = heavyStorm ? 0x526573 : overcast ? 0x7192aa : 0x58a0df;
+      horizonHex = heavyStorm ? 0x6c7f8c : overcast ? 0x99b3c4 : 0xb8daef;
+      glowHex = heavyStorm ? 0x9fb2bf : 0xfff0cc;
+      glowStrength = heavyStorm ? 0.15 : 0.42;
+      sunDiscStrength = heavyStorm ? 0.0 : 1.0;
+      fogColorHex = heavyStorm ? 0x5e707d : overcast ? 0x89a4b5 : 0xa5cde6;
+      gu.uGlowDir.value.set(solar.dirX, Math.max(0.08, solar.dirY), solar.dirZ).normalize();
     } else {
-      this.cloudMat.color.setHex(heavyStorm ? 0x5c6d7a : 0xdbe6f0);
-      this.lowCloudMat.color.setHex(heavyStorm ? 0x3a4956 : 0x8fa4b5);
+      // Luminous humid Chennai night (rich coastal indigo + horizon city glow — NEVER black)
+      zenithHex = heavyStorm ? 0x101c33 : 0x162b52;
+      midHex = heavyStorm ? 0x1b2f4d : 0x26467a;
+      horizonHex = heavyStorm ? 0x283f5e : 0x426191;
+      glowHex = 0x5c80b3;
+      glowStrength = 0.34;
+      sunDiscStrength = 0.0;
+      fogColorHex = heavyStorm ? 0x1b2a40 : 0x2a4068;
+      gu.uGlowDir.value.set(lunar.dirX, Math.max(0.12, lunar.dirY), lunar.dirZ).normalize();
     }
-    // Under-illuminate monsoon storm cloud base during lightning strikes
+
+    gu.uZenithColor.value.setHex(zenithHex);
+    gu.uMidColor.value.setHex(midHex);
+    gu.uHorizonColor.value.setHex(horizonHex);
+    gu.uGlowColor.value.setHex(glowHex);
+    gu.uGlowStrength.value = glowStrength;
+    gu.uSunDiscStrength.value = sunDiscStrength;
+    gu.uTime.value = worldTime;
+    gu.uCloudCover.value = cover;
+    gu.uLightning.value = boltGlow;
+
+    if (isPreDawn) {
+      this.cloudMat.color.setHex(0xdea082);
+      this.lowCloudMat.color.setHex(0x8e5d56);
+    } else if (isDusk) {
+      this.cloudMat.color.setHex(0xd48e78);
+      this.lowCloudMat.color.setHex(0x8c5652);
+    } else if (solar.daylight < 0.25) {
+      this.cloudMat.color.setHex(heavyStorm ? 0x263447 : 0x3b5273);
+      this.lowCloudMat.color.setHex(heavyStorm ? 0x1a2636 : 0x2a3d59);
+    } else {
+      this.cloudMat.color.setHex(heavyStorm ? 0x627380 : 0xe4eef7);
+      this.lowCloudMat.color.setHex(heavyStorm ? 0x42515e : 0x9ab0c2);
+    }
     if (boltGlow > 0.05) {
       _skyColor.setHex(0xd8ecff);
       this.lowCloudMat.color.lerp(_skyColor, boltGlow * 0.65);
       this.cloudMat.color.lerp(_skyColor, boltGlow * 0.35);
     }
 
-    // Drive physical Sky uniforms
-    // CRITICAL: Disable `showSunDisc` on the PMREM capture sky! Three.js's Preetham Sky shader
-    // emits ~60,800 linear radiance on the solar disc, which PMREMGenerator blurs across every
-    // irradiance mip and turns daytime white shirts, cars, and wet roads into glowing white blobs.
-    const applySkyUniforms = (targetSky: Sky, isPmrem: boolean) => {
+    // Drive PMREM sky uniforms for daytime metallic/wet reflections
+    const applySkyUniforms = (targetSky: Sky) => {
       const uniforms = targetSky.material.uniforms;
-      uniforms['turbidity'].value = isPmrem ? 4.2 + cover * 4.5 : 3.2 + cover * 8.4;
-      uniforms['rayleigh'].value = solar.daylight < 0.15 ? 0.35 : isPmrem ? 1.45 - cover * 0.55 : 2.1 - cover * 0.95;
-      uniforms['mieCoefficient'].value = isPmrem ? 0.003 : 0.0038 + cover * 0.0105;
-      uniforms['mieDirectionalG'].value = isPmrem ? 0.72 : 0.84 - cover * 0.14;
-      if (uniforms['showSunDisc']) {
-        uniforms['showSunDisc'].value = isPmrem || heavyStorm ? 0.0 : 1.0;
-      }
-      if (uniforms['cloudCoverage']) {
-        uniforms['cloudCoverage'].value = isPmrem ? cover * 0.45 : cover * 0.78;
-      }
-      if (uniforms['cloudDensity']) {
-        uniforms['cloudDensity'].value = 0.35 + cover * 0.45;
-      }
-      if (uniforms['cloudElevation']) {
-        uniforms['cloudElevation'].value = 0.52;
-      }
-      if (uniforms['time']) {
-        uniforms['time'].value = worldTime * 0.12;
-      }
-      // Clamp sun direction slightly above -3 deg for clean horizon scattering gradient
-      const skyY = Math.max(-0.04, solar.dirY);
+      uniforms['turbidity'].value = 4.2 + cover * 4.5;
+      uniforms['rayleigh'].value = solar.daylight < 0.15 ? 0.6 : 1.45 - cover * 0.55;
+      uniforms['mieCoefficient'].value = 0.003;
+      uniforms['mieDirectionalG'].value = 0.72;
+      if (uniforms['showSunDisc']) uniforms['showSunDisc'].value = 0.0;
+      const skyY = Math.max(0.06, solar.dirY);
       _sunVec.set(solar.dirX, skyY, solar.dirZ).normalize();
       uniforms['sunPosition'].value.copy(_sunVec);
     };
-    applySkyUniforms(this.sky, false);
 
-    // Night stars & moon visibility
-    const nightVis = Math.max(0, 1 - solar.daylight * 1.45) * Math.max(0.14, 1 - cover * 0.85);
+    // Stars & moon visibility (faint fading stars clearly visible at 05:24 pre-dawn!)
+    const preDawnStars = isPreDawn ? Math.max(0, 1 - (h - 4.2) / 1.8) * 0.72 : 0;
+    const nightVis = Math.max(preDawnStars, Math.max(0, 1 - solar.daylight * 1.45)) * Math.max(0.18, 1 - cover * 0.8);
     this.starPoints.visible = nightVis > 0.04;
-    this.starMat.opacity = nightVis * 0.85;
+    this.starMat.opacity = Math.min(0.92, nightVis * 0.9);
 
     this.moonMesh.visible = nightVis > 0.08;
-    this.moonMat.opacity = nightVis * 0.92;
-    this.moonMesh.position.set(lunar.dirX * 3100, lunar.dirY * 3100, lunar.dirZ * 3100);
+    this.moonMat.opacity = Math.min(0.95, nightVis * 0.92);
+    this.moonMesh.position.set(lunar.dirX * 3200, lunar.dirY * 3200, lunar.dirZ * 3200);
 
-    // Periodic real-sky PMREM IBL refresh (~every 15 in-game minutes, GPU only; guarded against GPU quirks)
+    // Periodic real-sky PMREM IBL refresh (GPU only; skipped during pure dark night so buildings stay lit)
     const iblBucket = Math.floor(clockHours * 4) * 10 + (heavyStorm ? 2 : overcast ? 1 : 0);
     if (enableDynamicIbl && iblBucket !== this.lastIblBucket) {
       this.lastIblBucket = iblBucket;
       const prevRT = renderer.getRenderTarget();
       try {
-        applySkyUniforms(this.pmremSky, true);
+        applySkyUniforms(this.pmremSky);
         const pmrem = new THREE.PMREMGenerator(renderer);
         const nextRT = pmrem.fromScene(this.pmremScene, 0.08);
         pmrem.dispose();
@@ -252,35 +447,43 @@ export class SkyAtmosphere {
       }
     }
 
-    // Physical lighting intensities & Kelvin-calibrated colours
-    const isTwilight = solar.altitudeDeg > -5 && solar.altitudeDeg < 14;
-    const tempK = solar.daylight < 0.12 ? 8400 : overcast && solar.altitudeDeg > 8 ? 6700 : solar.colorTempK;
+    // Physical lighting intensities & Kelvin-calibrated colours (legible at 05:24 dawn AND 22:00 night!)
+    const tempK = isPreDawn
+      ? 3600
+      : isDusk
+        ? 2900
+        : solar.daylight < 0.12
+          ? 7600
+          : overcast && solar.altitudeDeg > 8
+            ? 6700
+            : solar.colorTempK;
     const rgb = kelvinToRgb(tempK);
     _skyColor.setRGB(rgb.r, rgb.g, rgb.b);
     const sunLightHex = _skyColor.getHex();
 
-    let fogColorHex = 0x0f1826;
-    if (solar.daylight < 0.15) {
-      fogColorHex = heavyStorm ? 0x0c141f : 0x101c2d;
-    } else if (isTwilight) {
-      fogColorHex = clockHours < 12 ? 0xa3786c : 0x85535c; // Madras Bay sunrise gold / dusk rose
-    } else {
-      fogColorHex = heavyStorm ? 0x566875 : overcast ? 0x7c97a8 : 0x9ec5de;
-    }
+    const stormAtten = 1.0 - cover * 0.36;
+    const sunIntensity = isPreDawn
+      ? 1.12
+      : solar.daylight < 0.12
+        ? 0.72
+        : (0.85 + solar.daylight * 1.45) * stormAtten;
 
-    const stormAtten = 1.0 - cover * 0.44;
-    const sunIntensity =
-      solar.daylight < 0.12
-        ? 0.48 // cool moonlit key
-        : (0.62 + solar.daylight * 1.38) * stormAtten;
+    const hemiSkyHex = isPreDawn
+      ? 0x6f8cc2
+      : isDusk
+        ? 0xd99b84
+        : solar.daylight < 0.15
+          ? 0x5d7db3
+          : heavyStorm
+            ? 0x7b8f9e
+            : 0xa4d2f5;
+    const hemiGroundHex = solar.daylight < 0.15 && !isPreDawn ? 0x262e3a : 0x5f5446;
+    const hemiIntensity = isPreDawn
+      ? 0.85
+      : (0.62 + solar.daylight * 0.42) * (1.0 - cover * 0.12);
 
-    const hemiSkyHex =
-      solar.daylight < 0.15 ? 0x4b6594 : isTwilight ? 0xd99b84 : heavyStorm ? 0x7b8f9e : 0x9ecdf2;
-    const hemiGroundHex = solar.daylight < 0.15 ? 0x181f29 : 0x52483b;
-    const hemiIntensity = (0.38 + solar.daylight * 0.36) * (1.0 - cover * 0.14);
-
-    // Calibrated AgX eye-adaptation exposure: crisp sunlit daylight without highlight clipping, legible neon nights
-    const exposure = solar.daylight < 0.2 ? 1.04 : isTwilight ? 0.94 : 0.86;
+    // Calibrated AgX exposure: readable pre-dawn/night streets, crisp unblown midday
+    const exposure = isPreDawn ? 1.08 : solar.daylight < 0.2 ? 1.12 : isTwilight ? 0.96 : 0.90;
 
     return {
       solar,
@@ -295,6 +498,8 @@ export class SkyAtmosphere {
   }
 
   public dispose(): void {
+    this.gradientGeo.dispose();
+    this.gradientMat.dispose();
     this.sky.geometry.dispose();
     (this.sky.material as THREE.Material).dispose();
     this.pmremSky.geometry.dispose();
@@ -316,6 +521,20 @@ export class SkyAtmosphere {
   }
 }
 
+function lerpHex(hexA: number, hexB: number, t: number): number {
+  const k = Math.max(0, Math.min(1, t));
+  const ar = (hexA >> 16) & 0xff;
+  const ag = (hexA >> 8) & 0xff;
+  const ab = hexA & 0xff;
+  const br = (hexB >> 16) & 0xff;
+  const bg = (hexB >> 8) & 0xff;
+  const bb = hexB & 0xff;
+  const rr = Math.round(ar + (br - ar) * k);
+  const rg = Math.round(ag + (bg - ag) * k);
+  const rb = Math.round(ab + (bb - ab) * k);
+  return (rr << 16) | (rg << 8) | rb;
+}
+
 function createMonsoonCloudTexture(seedOffset = 0): THREE.CanvasTexture {
   const size = 256;
   const canvas = document.createElement('canvas');
@@ -324,11 +543,10 @@ function createMonsoonCloudTexture(seedOffset = 0): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, size, size);
-    // Deterministic layered soft cumulus/monsoon cloud puffs (tileable across 256x256)
     for (let i = 0; i < 64; i++) {
       const k = i + seedOffset;
-      const cx = ((k * 73 + 19) % size);
-      const cy = ((k * 137 + 53) % size);
+      const cx = (k * 73 + 19) % size;
+      const cy = (k * 137 + 53) % size;
       const r = 24 + ((k * 29) % 44);
       const alpha = 0.08 + ((k * 17) % 10) * 0.014;
       for (const ox of [-size, 0, size]) {
