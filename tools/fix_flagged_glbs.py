@@ -80,9 +80,16 @@ def main() -> None:
             if not fp.exists():
                 continue
             b_ds, a_ds, a_alpha = patch_glb_materials(fp)
+            digest = hashlib.sha256(fp.read_bytes()).hexdigest()
+            fsize = fp.stat().st_size
             if key == "url":
-                entry["bytes"] = fp.stat().st_size
-                entry["sha256"] = hashlib.sha256(fp.read_bytes()).hexdigest()
+                entry["bytes"] = fsize
+                entry["sha256"] = digest
+                entry["bytesLod0"] = fsize
+                entry["sha256Lod0"] = digest
+            elif key == "lod1Url":
+                entry["bytesLod1"] = fsize
+                entry["sha256Lod1"] = digest
             print(f"  {tid} ({key}): doubleSided {b_ds} -> {a_ds}, alphaMats={a_alpha}, bytes={fp.stat().st_size}")
 
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
