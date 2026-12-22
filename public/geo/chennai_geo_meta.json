@@ -2356,6 +2356,11 @@
       "bytes": 19176,
       "lines": 5,
       "stations": 82
+    },
+    "slums": {
+      "file": "/geo/slums.bin",
+      "bytes": 1368,
+      "count": 6
     }
   }
 }

@@ -51,6 +51,11 @@ import {
   synthesizeStreetWall,
 } from '../world/urbanMorphology';
 import { getMtcBusShelterTexture, getShopSignboardAtlas, getSignboardUvRect } from './chennaiSignage';
+import {
+  generateSlumClusterHuts,
+  loadSlumPolygons,
+  type SlumHutSpec,
+} from '../world/chennaiSlums';
 import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';
 import { createMacroMaterialPalette } from './macroMaterials';
 import { buildMacroWaterMaterial } from './waterMonsoon';
@@ -3820,6 +3825,78 @@ export async function loadChennaiMacroLayer(
     busShelterInst.instanceMatrix.needsUpdate = true;
   };
   updateBusSheltersAround(marinaSpawn.x, marinaSpawn.z);
+
+  // Informal settlements / TNSCB tenements (public/geo/slums.bin) — dense tin/asbestos/tarpaulin shanties grounded at y=0
+  void loadSlumPolygons(baseUrl).then((slums) => {
+    if (slums.length === 0) return;
+    const allHuts: SlumHutSpec[] = [];
+    const slumGroundMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x5c4734,
+        roughness: 0.98,
+        metalness: 0.0,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    const slumGroup = new THREE.Group();
+    slumGroup.name = 'chennai_informal_settlements';
+
+    for (let si = 0; si < slums.length; si++) {
+      const sl = slums[si];
+      const w = sl.maxX - sl.minX;
+      const d = sl.maxZ - sl.minZ;
+      const mudPad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(w, d)), slumGroundMat);
+      mudPad.rotation.x = -Math.PI / 2;
+      mudPad.position.set(sl.centroidX, 0.14, sl.centroidZ);
+      slumGroup.add(mudPad);
+
+      const huts = generateSlumClusterHuts(sl, wuPerM, 140);
+      for (let hi = 0; hi < huts.length; hi++) {
+        allHuts.push(huts[hi]);
+      }
+    }
+
+    if (allHuts.length > 0) {
+      const wallGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+      const roofGeo = trackGeo(new THREE.BoxGeometry(1.08, 0.18 * wuPerM, 1.08));
+      const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0.02 }));
+      const roofMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.52, metalness: 0.42 }));
+      const wallInst = new THREE.InstancedMesh(wallGeo, wallMat, allHuts.length);
+      const roofInst = new THREE.InstancedMesh(roofGeo, roofMat, allHuts.length);
+      const hd = new THREE.Object3D();
+      const hc = new THREE.Color();
+      for (let i = 0; i < allHuts.length; i++) {
+        const h = allHuts[i];
+        const ww = h.widthM * wuPerM;
+        const dd = h.depthM * wuPerM;
+        const hh = h.heightM * wuPerM;
+        hd.position.set(h.x, hh * 0.5, h.z);
+        hd.rotation.set(0, h.yawRad, 0);
+        hd.scale.set(ww, hh, dd);
+        hd.updateMatrix();
+        wallInst.setMatrixAt(i, hd.matrix);
+        hc.setHex(h.wallColorHex);
+        wallInst.setColorAt(i, hc);
+
+        hd.position.set(h.x, hh + 0.09 * wuPerM, h.z);
+        hd.scale.set(ww, 1, dd);
+        hd.updateMatrix();
+        roofInst.setMatrixAt(i, hd.matrix);
+        hc.setHex(h.roofColorHex);
+        roofInst.setColorAt(i, hc);
+      }
+      wallInst.instanceMatrix.needsUpdate = true;
+      if (wallInst.instanceColor) wallInst.instanceColor.needsUpdate = true;
+      wallInst.computeBoundingSphere();
+      roofInst.instanceMatrix.needsUpdate = true;
+      if (roofInst.instanceColor) roofInst.instanceColor.needsUpdate = true;
+      roofInst.computeBoundingSphere();
+      slumGroup.add(wallInst, roofInst);
+    }
+    rootGroup.add(slumGroup);
+  });
 
   // 7. Composite 2-part instanced Chennai vegetation (trunk + canopy; stand-in for missing foliage GLBs)
   const vegPlan = buildChennaiVegetationPlan({

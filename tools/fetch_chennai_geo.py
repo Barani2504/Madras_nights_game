@@ -502,6 +502,18 @@ def main() -> None:
         return {"elements": elements, "corridors": [c[0] for c in required_corridors]}
 
     fetch_or_skip("raw_osm_major_corridors.json", fetch_major_corridors)
+
+    # 12. Overpass — Informal settlements / shanties (offline cache tools/cache/slums/)
+    def fetch_slums() -> Dict[str, Any]:
+        ql = """[out:json][timeout:60];
+        (
+          way["residential"~"irregular|slum|informal",i](12.90,80.12,13.18,80.32);
+          way["landuse"="residential"]["name"~"kuppam|slum|tenement|thoppu|medhu",i](12.90,80.12,13.18,80.32);
+        );
+        out geom;"""
+        return overpass_query(ql, timeout=80)
+
+    fetch_or_skip("raw_osm_slums.json", fetch_slums)
     print("[Chennai Geo] Ingestion complete!")
 
 
