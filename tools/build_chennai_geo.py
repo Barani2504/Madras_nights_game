@@ -300,11 +300,45 @@ def main() -> None:
     # Merge optional CMA corridor extract (Fix 5) and upgrade realistic >30.5 m corridor widths
     raw_corridors = load_json_if_exists("raw_osm_roads_corridors.json")
     road_coords: List[float] = []
-    road_meta: List[int] = []  # per polyline: [pointOffset, pointCount, classId, widthCm, onewayFlag]
+    road_meta: List[int] = []  # stride 6: [pointOffset, pointCount, classId, widthCm, onewayFlag, zoneId]
     road_names: List[str] = []
     road_class_counts = {"arterial": 0, "collector": 0, "local": 0}
+    road_char_counts: Dict[str, int] = {}
     corridor_counts: Dict[str, int] = {}
     seen_way = set()
+
+    def assign_zone_id(lat: float, lon: float) -> int:
+        if lat < 12.98 and 80.20 <= lon <= 80.27:
+            return 6  # Z6 OMR IT Corridor
+        if 13.075 <= lat <= 13.115 and 80.270 <= lon <= 80.300:
+            return 1  # Z1 Old City / Bazaar
+        if 13.025 <= lat <= 13.060 and 80.265 <= lon <= 80.295:
+            return 2  # Z2 Coastal / Heritage
+        if 13.065 <= lat <= 13.090 and 80.255 <= lon <= 80.285:
+            return 3  # Z3 Transit Core
+        if 13.035 <= lat <= 13.065 and 80.225 <= lon < 80.265:
+            return 0  # Z0 Central Commercial
+        if 13.065 <= lat <= 13.120 and 80.195 <= lon < 80.255:
+            return 4  # Z4 Planned Residential
+        if 12.980 <= lat < 13.035 and 80.195 <= lon <= 80.275:
+            return 5  # Z5 South-West Mixed / Slums
+        return 7      # Z7 ORR / Fringe
+
+    def classify_chennai_road(name: str, cls: str, w_m: float) -> str:
+        low = name.lower()
+        if cls == "pedestrian":
+            return "PEDESTRIAN_ONLY"
+        if w_m >= 24.0 or any(tok in low for tok in ("orr", "outer ring", "bypass", "omr", "rajiv gandhi", "gst", "grand southern", "gwt", "poonamallee high", "gnt", "grand northern", "ecr", "sh-55", "anna salai", "mount road", "jawaharlal nehru", "inner ring")):
+            return "ARTERIAL_CORRIDOR"
+        if cls == "arterial" or (cls == "collector" and w_m >= 12.0):
+            return "BUS_ROUTE_ROAD"
+        if cls == "collector":
+            return "COLLECTOR"
+        if w_m >= 7.5:
+            return "RESIDENTIAL_STREET"
+        if w_m >= 5.0:
+            return "LANE"
+        return "SERVICE_ALLEY"
 
     def normalize_corridor_name_and_width(raw_name: str, tags: Dict[str, Any], cls: str) -> Tuple[str, float, Optional[str]]:
         base_w = road_width_meters(cls, tags)
@@ -331,6 +365,8 @@ def main() -> None:
             return (raw_name, max(base_w, 18.0), "NSC Bose")
         if "gandhi" in low and "irwin" in low:
             return (raw_name if "-" in raw_name else "Gandhi-Irwin Road", max(base_w, 18.0), "Gandhi-Irwin")
+        if "anna salai" in low or "mount road" in low:
+            return (raw_name, max(base_w, 30.0), "Anna Salai")
         if "jawaharlal nehru" in low or "inner ring" in low:
             return (raw_name if "jawaharlal" in low else "Jawaharlal Nehru Salai (Inner Ring Road)", max(base_w, 32.0), "Jawaharlal Nehru Salai")
         return (raw_name, base_w, None)
@@ -358,8 +394,13 @@ def main() -> None:
                 norm_n, w_m, c_key = normalize_corridor_name_and_width(raw_n, tags, cls)
                 if c_key:
                     corridor_counts[c_key] = corridor_counts.get(c_key, 0) + 1
+                mid_m = run[len(run) // 2]
+                m_lat, m_lon = meters_to_latlon(mid_m[0], mid_m[1])
+                z_id = assign_zone_id(m_lat, m_lon)
+                ch_cls = classify_chennai_road(norm_n, cls, w_m)
+                road_char_counts[ch_cls] = road_char_counts.get(ch_cls, 0) + 1
                 oneway = 1 if tags.get("oneway") in ("yes", "1", "true") else 0
-                road_meta.extend([p_off, len(run), ROAD_CLASS_ID[cls], int(round(w_m * 100)), oneway])
+                road_meta.extend([p_off, len(run), ROAD_CLASS_ID[cls], int(round(w_m * 100)), oneway, z_id])
                 road_names.append(norm_n)
                 road_class_counts[cls] += 1
 
@@ -380,14 +421,18 @@ def main() -> None:
             wx, wz = to_wu(mx, mz)
             road_coords.append(wx)
             road_coords.append(wz)
-        road_meta.extend([p_off, len(c_pts), ROAD_CLASS_ID["arterial"], int(round(c_width * 100)), 0])
+        mid_lat, mid_lon = c_pts[len(c_pts) // 2]
+        z_id = assign_zone_id(mid_lat, mid_lon)
+        ch_cls = classify_chennai_road(c_name, "arterial", c_width)
+        road_char_counts[ch_cls] = road_char_counts.get(ch_cls, 0) + 1
+        road_meta.extend([p_off, len(c_pts), ROAD_CLASS_ID["arterial"], int(round(c_width * 100)), 0, z_id])
         road_names.append(c_name)
         road_class_counts["arterial"] += 1
         corridor_counts[c_key] = 1
 
     roads_sz = write_mng1_binary(
         os.path.join(GEO_DIR, "roads.bin"),
-        {"layer": "roads", "wuPerMeter": wu_per_m, "originMeters": [ox, oz], "counts": road_class_counts, "corridorCounts": corridor_counts, "names": road_names},
+        {"layer": "roads", "wuPerMeter": wu_per_m, "originMeters": [ox, oz], "metaStride": 6, "counts": road_class_counts, "roadCharacterCounts": road_char_counts, "corridorCounts": corridor_counts, "names": road_names},
         road_coords,
         road_meta,
     )
@@ -432,7 +477,7 @@ def main() -> None:
         latlon_to_meters(13.025, 80.290)[1],
     )
     bld_coords: List[float] = []
-    bld_meta: List[int] = []  # [pointOffset, pointCount, levels, heightCm, isCore]
+    bld_meta: List[int] = []  # stride 6: [pointOffset, pointCount, levels, heightCm, isCore, zoneId]
     bld_count = 0
     for e in raw_bld.get("elements", []):
         if e.get("type") != "way":
@@ -478,12 +523,14 @@ def main() -> None:
             wx, wz = to_wu(mx, mz)
             bld_coords.append(wx)
             bld_coords.append(wz)
-        bld_meta.extend([p_off, len(pts_m), levels, int(round(h_m * 100)), 1 if in_core else 0])
+        c_lat, c_lon = meters_to_latlon(cx, cz)
+        z_id = assign_zone_id(c_lat, c_lon)
+        bld_meta.extend([p_off, len(pts_m), levels, int(round(h_m * 100)), 1 if in_core else 0, z_id])
         bld_count += 1
 
     bld_sz = write_mng1_binary(
         os.path.join(GEO_DIR, "buildings.bin"),
-        {"layer": "buildings", "wuPerMeter": wu_per_m, "originMeters": [ox, oz], "buildingCount": bld_count},
+        {"layer": "buildings", "wuPerMeter": wu_per_m, "originMeters": [ox, oz], "metaStride": 6, "buildingCount": bld_count},
         bld_coords,
         bld_meta,
     )

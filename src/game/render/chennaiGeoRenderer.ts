@@ -41,6 +41,13 @@ import {
 } from '../world/chennaiPeriodData';
 import { CHENNAI_METRO_LINES } from '../world/chennaiMetroData';
 import { generateBrrBusShelters, selectBrrRoads } from '../world/chennaiStreetInfill';
+import { getZoneAt, type ChennaiZoneId } from '../world/chennaiRegions';
+import {
+  ROAD_HASH_CELL_SIZE_WU,
+  RoadSpatialHash,
+  classifyChennaiRoadClass,
+  computeRoadCharacter,
+} from '../world/urbanMorphology';
 import { getMtcBusShelterTexture, getShopSignboardAtlas, getSignboardUvRect } from './chennaiSignage';
 import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';
 import { createMacroMaterialPalette } from './macroMaterials';
@@ -1167,7 +1174,8 @@ export async function loadChennaiMacroLayer(
       rootGroup.add(lampPoleInst, streetLampInst);
     }
 
-    // Build spatial road segment grid for exact car/player road snapping & surface height
+    // Build 81 wu O(1) RoadSpatialHash for building yaw, TNCDBR height caps & storefront orientation
+    const roadSpatialHash = new RoadSpatialHash(ROAD_HASH_CELL_SIZE_WU);
     const roadGrid = new Map<string, RoadSegmentRecord[]>();
     const ROAD_CELL = 250;
     const addRoadToGrid = (seg: RoadSegmentRecord) => {
@@ -1200,6 +1208,28 @@ export async function loadChennaiMacroLayer(
           const sz0 = rd.points[i * 2 + 1];
           const sx1 = rd.points[(i + 1) * 2];
           const sz1 = rd.points[(i + 1) * 2 + 1];
+          const tangYaw = Math.atan2(sx1 - sx0, sz1 - sz0);
+          const zId = (typeof rd.zoneId === 'number' ? rd.zoneId : getZoneAt((sx0 + sx1) * 0.5, (sz0 + sz1) * 0.5, wuPerM).id) as ChennaiZoneId;
+          const rdChar = computeRoadCharacter({
+            name: rd.name || spec.cls,
+            osmClass: spec.cls,
+            widthMeters: rd.widthMeters,
+            isOneway: rd.oneway,
+            zoneId: zId,
+          });
+          roadSpatialHash.insert({
+            ax: sx0,
+            az: sz0,
+            bx: sx1,
+            bz: sz1,
+            widthM: rd.widthMeters,
+            roadClass: spec.cls,
+            chennaiClass: rdChar.roadClass,
+            name: rd.name || spec.cls,
+            tangentYaw: tangYaw,
+            surface: rdChar.surface,
+            zoneId: zId,
+          });
           addRoadToGrid({
             x0: sx0,
             z0: sz0,
@@ -1207,7 +1237,7 @@ export async function loadChennaiMacroLayer(
             z1: sz1,
             halfWidth: hw,
             widthMeters: rd.widthMeters,
-            tangYaw: Math.atan2(sx1 - sx0, sz1 - sz0),
+            tangYaw,
             y: spec.y,
             roadClass: spec.cls,
             name: rd.name || spec.cls,
@@ -1221,6 +1251,21 @@ export async function loadChennaiMacroLayer(
       for (let wi = 0; wi < cor.waypoints.length - 1; wi++) {
         const a = chennaiLatLonToMacroWorld(cor.waypoints[wi][0], cor.waypoints[wi][1], wuPerM);
         const b = chennaiLatLonToMacroWorld(cor.waypoints[wi + 1][0], cor.waypoints[wi + 1][1], wuPerM);
+        const cYaw = Math.atan2(b.x - a.x, b.z - a.z);
+        const zId = getZoneAt((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, wuPerM).id;
+        roadSpatialHash.insert({
+          ax: a.x,
+          az: a.z,
+          bx: b.x,
+          bz: b.z,
+          widthM: cor.widthMeters,
+          roadClass: 'arterial',
+          chennaiClass: classifyChennaiRoadClass(cor.name, 'arterial', cor.widthMeters),
+          name: cor.name,
+          tangentYaw: cYaw,
+          surface: 'asphalt',
+          zoneId: zId,
+        });
         addRoadToGrid({
           x0: a.x,
           z0: a.z,
@@ -1228,7 +1273,7 @@ export async function loadChennaiMacroLayer(
           z1: b.z,
           halfWidth: cor.widthMeters * 0.5 * wuPerM,
           widthMeters: cor.widthMeters,
-          tangYaw: Math.atan2(b.x - a.x, b.z - a.z),
+          tangYaw: cYaw,
           y: 3.1,
           roadClass: 'arterial',
           name: cor.name,
@@ -1236,6 +1281,7 @@ export async function loadChennaiMacroLayer(
       }
     }
     (rootGroup.userData as Record<string, unknown>).__roadGrid = roadGrid;
+    (rootGroup.userData as Record<string, unknown>).__roadSpatialHash = roadSpatialHash;
 
     // Populate multi-lane Chennai traffic vehicles (cars, taxis, buses, autos) spaced cleanly with zero pile-ups
     const eligible = byClass.arterial.concat(byClass.collector).filter((r) => r.pointCount >= 3);
@@ -3197,12 +3243,26 @@ export async function loadChennaiMacroLayer(
     }
   };
 
-  // Reusable O(1) road-grid lookup for building extrusion, TNCDBR height cap, yaw alignment & signage
+  // Reusable O(1) RoadSpatialHash (81 wu cells) lookup for building extrusion, TNCDBR height cap, yaw alignment & signage
+  const roadSpatialHashEarly = (rootGroup.userData as Record<string, unknown>).__roadSpatialHash as
+    | RoadSpatialHash
+    | undefined;
   const getNearestRoadForBuilding = (
     cx: number,
     cz: number,
     maxRadiusWu = 120 * wuPerM
   ): { widthMeters: number; yawRad: number; roadClass: 'arterial' | 'collector' | 'local'; name: string } | null => {
+    if (roadSpatialHashEarly) {
+      const m = roadSpatialHashEarly.findNearest(cx, cz, maxRadiusWu);
+      if (!m) return null;
+      const cls = m.roadClass === 'pedestrian' ? 'local' : m.roadClass;
+      return {
+        widthMeters: m.widthM,
+        yawRad: m.tangentYaw,
+        roadClass: cls,
+        name: m.name,
+      };
+    }
     if (!roadGridEarly) return null;
     const gx0 = Math.floor(cx / 250);
     const gz0 = Math.floor(cz / 250);

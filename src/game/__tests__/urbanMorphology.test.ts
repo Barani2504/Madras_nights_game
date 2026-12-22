@@ -1,0 +1,108 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { CHENNAI_ZONES, getZoneAt, zoneForLatLon } from '../world/chennaiRegions';
+import {
+  ROAD_HASH_CELL_SIZE_WU,
+  RoadSpatialHash,
+  classifyChennaiRoadClass,
+  computeRoadCharacter,
+} from '../world/urbanMorphology';
+import { decodeBuildingsLayer, decodeRoadsLayer, parseMng1Binary } from '../world/chennaiGeoLoader';
+import { buildExtrudedOsmBuildings } from '../world/chennaiBuildings';
+import { chennaiLatLonToMacroWorld } from '../world/worldCoords';
+
+const GEO_DIR = path.resolve(process.cwd(), 'public/geo');
+
+function readMng1(name: string) {
+  const raw = fs.readFileSync(path.join(GEO_DIR, name));
+  return parseMng1Binary(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength));
+}
+
+describe('Chennai Regional Partitioning (Z0-Z7) & O(1) RoadSpatialHash', () => {
+  it('classifies T. Nagar (Z0), George Town (Z1), Marina (Z2), and OMR Perungudi (Z6)', () => {
+    expect(CHENNAI_ZONES.length).toBe(8);
+    const tNagar = chennaiLatLonToMacroWorld(13.0418, 80.2341);
+    const georgeTown = chennaiLatLonToMacroWorld(13.0955, 80.2835);
+    const marina = chennaiLatLonToMacroWorld(13.0500, 80.2824);
+    const omrPerungudi = chennaiLatLonToMacroWorld(12.9615, 80.2435);
+
+    expect(getZoneAt(tNagar.x, tNagar.z).id).toBe(0);
+    expect(getZoneAt(georgeTown.x, georgeTown.z).id).toBe(1);
+    expect(getZoneAt(marina.x, marina.z).id).toBe(2);
+    expect(getZoneAt(omrPerungudi.x, omrPerungudi.z).id).toBe(6);
+    expect(zoneForLatLon(13.0780, 80.2616).id).toBe(3); // Egmore Transit Core
+  });
+
+  it('indexes real roads.bin in 81 wu RoadSpatialHash with Usman Road >= 9 m and Anna Salai >= 24 m', () => {
+    expect(ROAD_HASH_CELL_SIZE_WU).toBe(81);
+    const roads = decodeRoadsLayer(readMng1('roads.bin'));
+    const hash = new RoadSpatialHash(81);
+    let usmanMaxW = 0;
+    let annaMaxW = 0;
+
+    for (const r of roads) {
+      const zId = (r.zoneId ?? 0) as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+      const ch = computeRoadCharacter({
+        name: r.name,
+        osmClass: r.roadClass,
+        widthMeters: r.widthMeters,
+        isOneway: r.oneway,
+        zoneId: zId,
+      });
+      if (/usman road/i.test(r.name)) usmanMaxW = Math.max(usmanMaxW, r.widthMeters);
+      if (/anna salai|mount road/i.test(r.name)) annaMaxW = Math.max(annaMaxW, r.widthMeters);
+      for (let i = 0; i < r.pointCount - 1; i++) {
+        const ax = r.points[i * 2];
+        const az = r.points[i * 2 + 1];
+        const bx = r.points[(i + 1) * 2];
+        const bz = r.points[(i + 1) * 2 + 1];
+        hash.insert({
+          ax,
+          az,
+          bx,
+          bz,
+          widthM: r.widthMeters,
+          roadClass: r.roadClass,
+          chennaiClass: ch.roadClass,
+          name: r.name,
+          tangentYaw: Math.atan2(bx - ax, bz - az),
+          surface: ch.surface,
+          zoneId: zId,
+        });
+      }
+    }
+
+    expect(hash.cellCount).toBeGreaterThan(1000);
+    expect(usmanMaxW).toBeGreaterThanOrEqual(9);
+    expect(annaMaxW).toBeGreaterThanOrEqual(24);
+    expect(classifyChennaiRoadClass('ORR | Chennai Outer Ring Road', 'arterial', 122)).toBe('ARTERIAL_CORRIDOR');
+
+    // Buildings near Anna Salai segments must orient yawRad along road tangent (not all 0)
+    const annaRoad = roads.find((r) => /anna salai|mount road/i.test(r.name) && r.pointCount >= 2)!;
+    const buildings = decodeBuildingsLayer(readMng1('buildings.bin'));
+    const nearAnna = buildings.filter((b) => {
+      const m = hash.findNearest(b.centroidX, b.centroidZ, 120 * 1.35);
+      return m !== null && /anna salai|mount road/i.test(m.name);
+    });
+    expect(annaRoad).toBeDefined();
+    expect(nearAnna.length).toBeGreaterThan(5);
+    const extruded = buildExtrudedOsmBuildings(
+      nearAnna.slice(0, 60),
+      1.35,
+      (cx, cz) => {
+        const m = hash.findNearest(cx, cz, 120 * 1.35);
+        if (!m) return null;
+        return {
+          widthMeters: m.widthM,
+          yawRad: m.tangentYaw,
+          roadClass: m.roadClass,
+          name: m.name,
+        };
+      },
+      '1987'
+    );
+    const nonZeroYaw = extruded.filter((b) => Math.abs(b.yawRad) > 0.05).length;
+    expect(nonZeroYaw).toBeGreaterThanOrEqual(Math.min(8, extruded.length));
+  });
+});

@@ -2293,7 +2293,7 @@
   "layers": {
     "roads": {
       "file": "/geo/roads.bin",
-      "bytes": 1856880,
+      "bytes": 1950096,
       "counts": {
         "arterial": 2331,
         "collector": 4074,
@@ -2307,7 +2307,7 @@
     },
     "buildings": {
       "file": "/geo/buildings.bin",
-      "bytes": 2410664,
+      "bytes": 2554776,
       "count": 36024
     },
     "water": {

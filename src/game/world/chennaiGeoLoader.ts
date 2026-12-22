@@ -70,6 +70,8 @@ export interface Mng1Header {
   pois?: OsmCivicPoi[];
   segmentCount?: number;
   buildingCount?: number;
+  metaStride?: number;
+  roadCharacterCounts?: Record<string, number>;
 }
 
 export interface Mng1BinaryLayer {
@@ -85,6 +87,7 @@ export interface OsmRoadPolyline {
   widthMeters: number;
   oneway: boolean;
   name: string;
+  zoneId?: number;
 }
 
 export interface OsmFootpathPolyline {
@@ -101,6 +104,7 @@ export interface OsmBuildingFootprint {
   isCore: boolean;
   centroidX: number;
   centroidZ: number;
+  zoneId?: number;
 }
 
 export interface OsmWaterFeature {
@@ -231,13 +235,14 @@ export function decodeRoadsLayer(layer: Mng1BinaryLayer): OsmRoadPolyline[] {
   const out: OsmRoadPolyline[] = [];
   const { meta, coords, header } = layer;
   const names = header.names ?? [];
-  const stride = 5;
+  const stride = header.metaStride && header.metaStride >= 5 ? header.metaStride : 5;
   for (let i = 0; i + stride - 1 < meta.length; i += stride) {
     const pOff = meta[i];
     const pCount = meta[i + 1];
     const cls = ROAD_CLASSES[meta[i + 2]] ?? 'local';
     const widthMeters = meta[i + 3] / 100;
     const oneway = meta[i + 4] === 1;
+    const zoneId = stride >= 6 ? meta[i + 5] : 0;
     out.push({
       points: coords.subarray(pOff * 2, (pOff + pCount) * 2),
       pointCount: pCount,
@@ -245,6 +250,7 @@ export function decodeRoadsLayer(layer: Mng1BinaryLayer): OsmRoadPolyline[] {
       widthMeters,
       oneway,
       name: names[i / stride] ?? cls,
+      zoneId,
     });
   }
   return out;
@@ -267,8 +273,9 @@ export function decodeFootpathsLayer(layer: Mng1BinaryLayer): OsmFootpathPolylin
 
 export function decodeBuildingsLayer(layer: Mng1BinaryLayer): OsmBuildingFootprint[] {
   const out: OsmBuildingFootprint[] = [];
-  const { meta, coords } = layer;
-  for (let i = 0; i + 4 < meta.length; i += 5) {
+  const { meta, coords, header } = layer;
+  const stride = header.metaStride && header.metaStride >= 5 ? header.metaStride : 5;
+  for (let i = 0; i + stride - 1 < meta.length; i += stride) {
     const pOff = meta[i];
     const pCount = meta[i + 1];
     const pts = coords.subarray(pOff * 2, (pOff + pCount) * 2);
@@ -278,6 +285,7 @@ export function decodeBuildingsLayer(layer: Mng1BinaryLayer): OsmBuildingFootpri
       sx += pts[k * 2];
       sz += pts[k * 2 + 1];
     }
+    const zoneId = stride >= 6 ? meta[i + 5] : 0;
     out.push({
       points: pts,
       pointCount: pCount,
@@ -286,6 +294,7 @@ export function decodeBuildingsLayer(layer: Mng1BinaryLayer): OsmBuildingFootpri
       isCore: meta[i + 4] === 1,
       centroidX: pCount > 0 ? sx / pCount : 0,
       centroidZ: pCount > 0 ? sz / pCount : 0,
+      zoneId,
     });
   }
   return out;
