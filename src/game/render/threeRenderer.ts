@@ -2664,15 +2664,15 @@ export class ThreeRenderer implements Renderer {
         this.postFx?.update(state.worldTime, playerVehSpeedRatio, reducedFlashing);
         this.composer.render();
 
-        // Adaptive frame-time guard in Auto mode: prevent sustained frame-rate collapse on slower GPUs
+        // Adaptive frame-time guard in Auto mode: quickly drop heavy fullscreen passes so mid/integrated GPUs stay fluid
         if (
           this.appliedQualityId === 'auto' &&
           !this.autoLagThrottled &&
-          this.renderFrameIndex > 120
+          this.renderFrameIndex > 45
         ) {
-          if (this.smoothFrameMs > 38) {
+          if (this.smoothFrameMs > 28) {
             this.autoLagFrameStreak++;
-            if (this.autoLagFrameStreak > 45) {
+            if (this.autoLagFrameStreak > 15) {
               this.autoLagThrottled = true;
               const downPr = Math.min(this.baseDpr, 1.0);
               this.renderer.setPixelRatio(downPr);

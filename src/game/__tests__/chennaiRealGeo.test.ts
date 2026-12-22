@@ -492,7 +492,7 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     expect(playableSrc).toContain('char_police_fuse');
     expect(playableSrc).toContain('upgradePoliceOfficerGlbs');
     expect(playableSrc).toContain("blendMode: 'vehicle'");
-    expect(playableSrc).toContain('preferLighterLod: true');
+    expect(playableSrc).toContain("preferLighterLod: v.spec.assetId !== 'veh_porsche_992'");
 
     // Priority streaming loads vehicles & city architecture ahead of heavy showcase cars & weapons
     expect(regSrc).toContain('HEAVY_VEHICLES');

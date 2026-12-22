@@ -414,17 +414,19 @@ export function instantiateGroundedGlbDetailed(
   wrapper.add(oriented);
 
   if (options.addPlinth) {
-    const padX = widthX + 8;
-    const padZ = lengthZ + 8;
-    const plinthGeo = new THREE.BoxGeometry(padX, 2.2, padZ);
+    // Wide flush foundation apron tucked cleanly below y=0 so GLB buildings root into the flat city plane
+    // with zero raised concrete box edge or floating hairline gap.
+    const padX = widthX + 4;
+    const padZ = lengthZ + 4;
+    const plinthGeo = new THREE.BoxGeometry(padX, 3.0, padZ);
     const plinthMat = new THREE.MeshStandardMaterial({
-      color: 0x8b867d,
-      roughness: 0.92,
-      metalness: 0.04,
+      color: 0x4f5459,
+      roughness: 0.94,
+      metalness: 0.02,
       fog: true,
     });
     const plinth = new THREE.Mesh(plinthGeo, plinthMat);
-    plinth.position.y = -0.75;
+    plinth.position.y = -1.45;
     plinth.receiveShadow = true;
     wrapper.add(plinth);
   }

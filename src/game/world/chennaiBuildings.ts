@@ -1,5 +1,4 @@
 import type { ChennaiGeoMeta, OsmBuildingFootprint, OsmRoadPolyline } from './chennaiGeoLoader';
-import { getGroundHeight } from './terrainHeight';
 import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
 
 const HERO_LANDMARK_COORDS = [
@@ -294,7 +293,9 @@ export function buildExtrudedOsmBuildings(
       id: `osm_bld_${i}`,
       cx,
       cz,
-      groundY: fp.isCore ? getGroundHeight(cx, cz) : 0,
+      // Greater Chennai world planes (landMesh, landuse, roads) sit flat at y = -3..+3.1;
+      // never elevate core buildings onto legacy marinaMap terrain hills (causes floating sky-stairways!).
+      groundY: 0,
       w,
       d,
       heightWu: heightM * wuPerMeter,

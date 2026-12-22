@@ -1552,9 +1552,13 @@ export class ModelRegistry {
       const parsed = (await res.json()) as ModelManifest;
       if (!parsed || typeof parsed !== 'object' || !parsed.assets) return 0;
 
-      const entries = Object.values(parsed.assets).filter((e) => e && e.available === true);
-      for (const e of entries) {
-        this.customAssets[e.id] = e;
+      const entries = Object.values(parsed.assets).filter(
+        (e) => e && e.available === true && e.category !== 'weapon'
+      );
+      for (const e of Object.values(parsed.assets)) {
+        if (e && e.available === true) {
+          this.customAssets[e.id] = e;
+        }
       }
 
       // Priority order:
@@ -1579,15 +1583,15 @@ export class ModelRegistry {
       entries.sort((a, b) => priority(a) - priority(b));
 
       let loadedCount = 0;
-      const BATCH_SIZE = 3;
+      const BATCH_SIZE = 2;
       for (let i = 0; i < entries.length; i += BATCH_SIZE) {
         const slice = entries.slice(i, i + BATCH_SIZE);
         const results = await Promise.all(slice.map((e) => this.preloadAsset(e.id)));
         for (const ok of results) {
           if (ok) loadedCount++;
         }
-        // Yield briefly to avoid starving the 60fps main render loop while decoding GLBs
-        await new Promise<void>((resolve) => setTimeout(resolve, 12));
+        // Yield gently between small batches so driving never hitches during GLB decode/texture upload
+        await new Promise<void>((resolve) => setTimeout(resolve, 48));
       }
       return loadedCount;
     } catch {

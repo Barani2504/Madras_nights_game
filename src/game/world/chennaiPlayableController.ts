@@ -993,7 +993,8 @@ export class ChennaiPlayableController {
         v.spec.maxFootprintWu,
         {
           blendMode: 'vehicle',
-          preferLighterLod: true,
+          // Keep intact LOD0 on hero Porsche 992 (its LOD1 decimation left rear-bumper gaps)
+          preferLighterLod: v.spec.assetId !== 'veh_porsche_992',
           castShadow: true,
         }
       );
