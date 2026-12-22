@@ -1,5 +1,7 @@
-import type { OsmRoadClass } from './chennaiGeoLoader';
-import { CHENNAI_ZONES, type ChennaiZoneId } from './chennaiRegions';
+import type { OsmRoadClass, OsmRoadPolyline } from './chennaiGeoLoader';
+import { CHENNAI_ZONES, type ChennaiZoneId, type ChennaiZoneSpec } from './chennaiRegions';
+import { CHENNAI_STOREFRONT_NAMES, type BuildingArchetypeId } from './chennaiBuildings';
+import { frontSetbackMeters } from './tncdbrRules';
 
 /**
  * urbanMorphology.ts — Chennai Road Character Classification & O(1) RoadSpatialHash
@@ -175,4 +177,138 @@ export class RoadSpatialHash {
   public get cellCount(): number {
     return this.cells.size;
   }
+}
+
+export interface SynthesizedStreetBuilding {
+  readonly cx: number;
+  readonly cz: number;
+  readonly w: number; // frontage width along road (wu)
+  readonly d: number; // depth perpendicular to road (wu)
+  readonly heightM: number;
+  readonly heightWu: number;
+  readonly floors: number;
+  readonly yawRad: number; // facing the road normal
+  readonly side: -1 | 1;
+  readonly archetype: BuildingArchetypeId;
+  readonly hasCompoundWall: false;
+  readonly hasSignboard: true;
+  readonly storefrontIndex: number;
+  readonly storefrontName: string;
+  readonly zoneId: ChennaiZoneId;
+  readonly roadName: string;
+}
+
+function hashDet(n: number): number {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+/**
+ * Synthesizes contiguous party-wall shophouse street walls along both sides of roads
+ * in Zones Z0 (Central Commercial), Z1 (Old City / Bazaar), and Z3 (Transit Core).
+ * Never duplicates over real OSM buildings (via `hasExistingBuilding`).
+ */
+export function synthesizeStreetWall(
+  roadPolyline: Pick<OsmRoadPolyline, 'points' | 'pointCount' | 'name' | 'widthMeters'>,
+  roadChar: RoadCharacter,
+  zoneProfile: ChennaiZoneSpec,
+  opts?: {
+    wuPerMeter?: number;
+    hasExistingBuilding?: (x: number, z: number, radiusWu: number) => boolean;
+    maxCount?: number;
+  }
+): SynthesizedStreetBuilding[] {
+  if (zoneProfile.id !== 0 && zoneProfile.id !== 1 && zoneProfile.id !== 3) {
+    return [];
+  }
+  if (roadChar.roadClass === 'PEDESTRIAN_ONLY' || roadChar.roadClass === 'SERVICE_ALLEY') {
+    return [];
+  }
+  const wuPerM = opts?.wuPerMeter ?? 1.35;
+  const maxCount = opts?.maxCount ?? 260;
+  const out: SynthesizedStreetBuilding[] = [];
+  const isArterial =
+    roadChar.roadClass === 'ARTERIAL_CORRIDOR' ||
+    /anna salai|mount road/i.test(roadPolyline.name);
+  const setbackM = frontSetbackMeters(roadChar.widthMeters);
+  const halfRoadM = Math.max(3.5, roadChar.widthMeters * 0.5);
+
+  let seed = roadPolyline.points[0] * 0.13 + roadPolyline.points[1] * 0.29;
+  for (let i = 0; i < roadPolyline.pointCount - 1 && out.length < maxCount; i++) {
+    const ax = roadPolyline.points[i * 2];
+    const az = roadPolyline.points[i * 2 + 1];
+    const bx = roadPolyline.points[(i + 1) * 2];
+    const bz = roadPolyline.points[(i + 1) * 2 + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const segLenWu = Math.hypot(dx, dz);
+    const segLenM = segLenWu / wuPerM;
+    if (segLenM < 6.5) continue;
+
+    const tx = dx / segLenWu;
+    const tz = dz / segLenWu;
+    const nx = -tz;
+    const nz = tx;
+
+    for (const side of [-1, 1] as const) {
+      let cursorM = 0;
+      while (cursorM < segLenM - 3.0 && out.length < maxCount) {
+        seed += 1.37;
+        const r = hashDet(seed);
+        // Party-wall contiguous frontage 6..12 m with zero gaps
+        const frontageM = 6.5 + r * 5.0;
+        const actualFrontM = Math.min(frontageM, segLenM - cursorM);
+        if (actualFrontM < 5.5) break;
+        const depthM = 10.0 + hashDet(seed * 1.9) * 6.0;
+        const midM = cursorM + actualFrontM * 0.5;
+        const distFromCenterWu = (halfRoadM + setbackM + depthM * 0.5) * wuPerM;
+        const cx = ax + tx * (midM * wuPerM) + nx * side * distFromCenterWu;
+        const cz = az + tz * (midM * wuPerM) + nz * side * distFromCenterWu;
+
+        if (opts?.hasExistingBuilding && opts.hasExistingBuilding(cx, cz, 4.0 * wuPerM)) {
+          cursorM += actualFrontM;
+          continue;
+        }
+
+        const r2 = hashDet(seed * 2.71);
+        const floors = isArterial
+          ? 4 + Math.floor(r2 * 5) // G+3 to G+7 (15–30 m)
+          : 2 + Math.floor(r2 * 3); // G+1 to G+3 (7–15 m)
+        const heightM = isArterial
+          ? Math.max(15, Math.min(30, floors * 3.5))
+          : Math.max(7, Math.min(15, floors * 3.4));
+        const archetype: BuildingArchetypeId =
+          isArterial && r2 > 0.88
+            ? 'cinema_marquee_hall'
+            : isArterial && floors >= 6
+              ? 'concrete_apartment_block'
+              : 'shophouse_george_town';
+        const storefrontIndex = Math.floor(hashDet(seed * 4.13) * CHENNAI_STOREFRONT_NAMES.length);
+        // Yaw points local +Z toward road normal (-side * n)
+        const yawRad = Math.atan2(-nx * side, -nz * side);
+
+        out.push({
+          cx,
+          cz,
+          w: actualFrontM * wuPerM,
+          d: depthM * wuPerM,
+          heightM,
+          heightWu: heightM * wuPerM,
+          floors,
+          yawRad,
+          side,
+          archetype,
+          hasCompoundWall: false,
+          hasSignboard: true,
+          storefrontIndex,
+          storefrontName: CHENNAI_STOREFRONT_NAMES[storefrontIndex],
+          zoneId: zoneProfile.id,
+          roadName: roadPolyline.name || 'Chennai High Street',
+        });
+
+        cursorM += actualFrontM;
+      }
+    }
+  }
+  return out;
 }

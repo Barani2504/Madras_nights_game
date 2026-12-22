@@ -47,6 +47,7 @@ import {
   RoadSpatialHash,
   classifyChennaiRoadClass,
   computeRoadCharacter,
+  synthesizeStreetWall,
 } from '../world/urbanMorphology';
 import { getMtcBusShelterTexture, getShopSignboardAtlas, getSignboardUvRect } from './chennaiSignage';
 import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';
@@ -3526,6 +3527,91 @@ export async function loadChennaiMacroLayer(
         });
       }
       buildingCount++;
+    }
+
+    // Synthesize continuous party-wall shophouse walls along Z0 (T. Nagar), Z1 (George Town), and Z3 (Egmore/Central)
+    const wallHubs = [
+      chennaiLatLonToMacroWorld(13.0418, 80.2341, wuPerM), // T. Nagar / Usman Road (Z0)
+      chennaiLatLonToMacroWorld(13.0955, 80.2835, wuPerM), // George Town (Z1)
+      chennaiLatLonToMacroWorld(13.0780, 80.2616, wuPerM), // Egmore / Central (Z3)
+    ];
+    let synthAdded = 0;
+    const maxSynthTotal = 680;
+    for (let ri = 0; ri < decodedRoads.length && synthAdded < maxSynthTotal; ri++) {
+      const rd = decodedRoads[ri];
+      if (rd.pointCount < 2 || (rd.roadClass !== 'arterial' && rd.roadClass !== 'collector')) continue;
+      const mx = rd.points[0];
+      const mz = rd.points[1];
+      const zone = getZoneAt(mx, mz, wuPerM);
+      if (zone.id !== 0 && zone.id !== 1 && zone.id !== 3) continue;
+      if (!wallHubs.some((h) => Math.hypot(mx - h.x, mz - h.z) < 950 * wuPerM)) continue;
+      const rdChar = computeRoadCharacter({
+        name: rd.name,
+        osmClass: rd.roadClass,
+        widthMeters: rd.widthMeters,
+        isOneway: rd.oneway,
+        zoneId: zone.id,
+      });
+      const synthList = synthesizeStreetWall(rd, rdChar, zone, {
+        wuPerMeter: wuPerM,
+        maxCount: Math.min(48, maxSynthTotal - synthAdded),
+        hasExistingBuilding: (sx, sz, rWu) => {
+          const gx = Math.floor(sx / BLD_CELL);
+          const gz = Math.floor(sz / BLD_CELL);
+          const list = buildingGrid.get(`${gx},${gz}`);
+          if (!list) return false;
+          for (let bi = 0; bi < list.length; bi++) {
+            const box = list[bi];
+            if (sx >= box.minX - rWu && sx <= box.maxX + rWu && sz >= box.minZ - rWu && sz <= box.maxZ + rWu) {
+              return true;
+            }
+          }
+          return false;
+        },
+      });
+      for (let si = 0; si < synthList.length; si++) {
+        const sb = synthList[si];
+        if (isInsideLandmarkCourtyard(sb.cx, sb.cz) || overlapsRoadOrRail(sb.cx, sb.cz, 2.0)) continue;
+        const asBld: ExtrudedOsmBuilding = {
+          id: `synth_wall_${synthAdded}`,
+          cx: sb.cx,
+          cz: sb.cz,
+          groundY: 0,
+          w: sb.w,
+          d: sb.d,
+          heightWu: sb.heightWu,
+          heightWu1987: Math.min(54 * wuPerM, sb.heightWu),
+          heightWu2026: sb.heightWu,
+          levels: sb.floors,
+          isCore: true,
+          useReservedCustomLandmark: false,
+          archetype: sb.archetype,
+          yawRad: sb.yawRad,
+          roofVariant: 'flat_parapet',
+          storefrontName: sb.storefrontName,
+          storefrontIndex: sb.storefrontIndex,
+          nearestRoadClass: rd.roadClass,
+          tncdbrCapApplied: false,
+        };
+        const atlasKey = archetypeToAtlas(asBld.archetype);
+        const list = buckets.get(atlasKey) ?? [];
+        list.push(asBld);
+        buckets.set(atlasKey, list);
+        addBldCollider(asBld.cx, asBld.cz, asBld.w * 0.45, asBld.d * 0.45);
+        const fx = Math.sin(asBld.yawRad);
+        const fz = Math.cos(asBld.yawRad);
+        signboardAnchors.push({
+          x: asBld.cx + fx * (asBld.d * 0.5 + 0.3),
+          y: Math.min(asBld.heightWu * 0.45, 2.68 + 2.5 * wuPerM),
+          z: asBld.cz + fz * (asBld.d * 0.5 + 0.3),
+          w: Math.max(2.0 * wuPerM, Math.min(asBld.w - 0.6 * wuPerM, 6 * wuPerM)),
+          h: 2.5 * wuPerM,
+          yaw: asBld.yawRad,
+          storefrontIndex: asBld.storefrontIndex,
+        });
+        synthAdded++;
+        buildingCount++;
+      }
     }
 
     const boxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));

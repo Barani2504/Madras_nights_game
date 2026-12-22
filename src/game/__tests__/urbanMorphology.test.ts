@@ -7,6 +7,7 @@ import {
   RoadSpatialHash,
   classifyChennaiRoadClass,
   computeRoadCharacter,
+  synthesizeStreetWall,
 } from '../world/urbanMorphology';
 import { decodeBuildingsLayer, decodeRoadsLayer, parseMng1Binary } from '../world/chennaiGeoLoader';
 import { buildExtrudedOsmBuildings } from '../world/chennaiBuildings';
@@ -127,5 +128,61 @@ describe('Chennai Regional Partitioning (Z0-Z7) & O(1) RoadSpatialHash', () => {
     );
     const nonZeroYaw = extruded.filter((b) => Math.abs(b.yawRad) > 0.05).length;
     expect(nonZeroYaw).toBeGreaterThanOrEqual(Math.min(8, extruded.length));
+  });
+
+  it('synthesizes continuous party-wall shophouses along 1 km of Usman Road (T. Nagar) with signboards', () => {
+    const wuPerM = 1.35;
+    const tNagarZone = CHENNAI_ZONES[0];
+    const usmanPolyline = {
+      name: 'Usman Road',
+      widthMeters: 16,
+      pointCount: 2,
+      points: new Float32Array([0, 0, 0, 1000 * wuPerM]),
+    };
+    const rdChar = computeRoadCharacter({
+      name: 'Usman Road',
+      osmClass: 'collector',
+      widthMeters: 16,
+      isOneway: false,
+      zoneId: 0,
+    });
+    const wall = synthesizeStreetWall(usmanPolyline, rdChar, tNagarZone, {
+      wuPerMeter: wuPerM,
+      maxCount: 400,
+    });
+    const sideA = wall.filter((b) => b.side === 1);
+    const sideB = wall.filter((b) => b.side === -1);
+    expect(sideA.length).toBeGreaterThanOrEqual(60);
+    expect(sideB.length).toBeGreaterThanOrEqual(60);
+    expect(wall.every((b) => !b.hasCompoundWall && b.hasSignboard)).toBe(true);
+
+    // Verify contiguous spacing (max gap <= 6 m) along side A
+    const sortedA = [...sideA].sort((a, b) => a.cz - b.cz);
+    let maxGapM = 0;
+    for (let i = 1; i < sortedA.length; i++) {
+      const prevEnd = sortedA[i - 1].cz + sortedA[i - 1].w * 0.5;
+      const curStart = sortedA[i].cz - sortedA[i].w * 0.5;
+      const gapM = Math.max(0, (curStart - prevEnd) / wuPerM);
+      if (gapM > maxGapM) maxGapM = gapM;
+    }
+    expect(maxGapM).toBeLessThanOrEqual(6);
+
+    // T. Nagar 200 m radius density check (>= 150 buildings + >= 20 signboards within 300 m)
+    const usmanCross = {
+      name: 'South Usman Road',
+      widthMeters: 16,
+      pointCount: 2,
+      points: new Float32Array([-300 * wuPerM, 500 * wuPerM, 300 * wuPerM, 500 * wuPerM]),
+    };
+    const wall2 = synthesizeStreetWall(usmanCross, rdChar, tNagarZone, {
+      wuPerMeter: wuPerM,
+      maxCount: 300,
+    });
+    const combined = [...wall, ...wall2];
+    const focusZ = 500 * wuPerM;
+    const within200 = combined.filter((b) => Math.hypot(b.cx, b.cz - focusZ) <= 200 * wuPerM);
+    const signsWithin300 = combined.filter((b) => b.hasSignboard && Math.hypot(b.cx, b.cz - focusZ) <= 300 * wuPerM);
+    expect(within200.length).toBeGreaterThanOrEqual(150);
+    expect(signsWithin300.length).toBeGreaterThanOrEqual(20);
   });
 });
