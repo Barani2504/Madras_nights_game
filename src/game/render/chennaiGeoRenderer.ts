@@ -47,6 +47,11 @@ import { CHENNAI_METRO_LINES } from '../world/chennaiMetroData';
 import { generateBrrBusShelters, selectBrrRoads } from '../world/chennaiStreetInfill';
 import { getZoneAt, type ChennaiZoneId } from '../world/chennaiRegions';
 import {
+  CHENNAI_LAYER_Y,
+  ST_THOMAS_MOUNT,
+  sampleChennaiGroundY,
+} from '../world/chennaiSectorElevation';
+import {
   ROAD_HASH_CELL_SIZE_WU,
   RoadSpatialHash,
   classifyChennaiRoadClass,
@@ -737,10 +742,10 @@ export async function loadChennaiMacroLayer(
       uvs[i * 2] = (vx - minX) / spanX;
       uvs[i * 2 + 1] = (vz - minZ) / spanZ;
       const splat = getMacroTerrainMaterial(vx, vz);
-      // Blend beach sand, inland grass, and urban concrete subtle tint (darker so roads/coast/skyline pop in overview)
-      const r = (splat.sand * 0.72 + splat.grass * 0.22 + splat.concrete * 0.28 + splat.waterBed * 0.08) * 0.84;
-      const g = (splat.sand * 0.64 + splat.grass * 0.39 + splat.concrete * 0.30 + splat.waterBed * 0.20) * 0.84;
-      const b = (splat.sand * 0.46 + splat.grass * 0.24 + splat.concrete * 0.31 + splat.waterBed * 0.30) * 0.86;
+      // Blend beach sand, inland grass, and urban concrete so landmass contrasts clearly against Bay of Bengal
+      const r = (splat.sand * 0.80 + splat.grass * 0.28 + splat.concrete * 0.42 + splat.waterBed * 0.14);
+      const g = (splat.sand * 0.72 + splat.grass * 0.46 + splat.concrete * 0.41 + splat.waterBed * 0.24);
+      const b = (splat.sand * 0.52 + splat.grass * 0.30 + splat.concrete * 0.39 + splat.waterBed * 0.32);
       tmpCol.setRGB(r, g, b);
       colors[i * 3] = tmpCol.r;
       colors[i * 3 + 1] = tmpCol.g;
@@ -759,7 +764,7 @@ export async function loadChennaiMacroLayer(
       })
     );
     const landMesh = new THREE.Mesh(landGeo, landMat);
-    landMesh.position.y = -3.0;
+    landMesh.position.y = CHENNAI_LAYER_Y.landBase;
     rootGroup.add(landMesh);
   }
 
@@ -767,7 +772,7 @@ export async function loadChennaiMacroLayer(
   const seaGeo = trackGeo(new THREE.PlaneGeometry(180_000, 180_000, 32, 32));
   seaGeo.rotateX(-Math.PI / 2);
   const seaMesh = new THREE.Mesh(seaGeo, oceanShaderMat);
-  seaMesh.position.set(22_000, -18.0, 0);
+  seaMesh.position.set(22_000, CHENNAI_LAYER_Y.seaLevel, 0);
   rootGroup.add(seaMesh);
 
   if (bPts.length >= 6) {
@@ -795,9 +800,9 @@ export async function loadChennaiMacroLayer(
     const { polygons } = decodeLanduseLayer(landuseRaw);
     decodedLanduse = polygons;
     const buckets = [
-      { list: polygons.filter((p) => p.kind === 'residential'), color: 0x5c5046, y: -1.8, rough: 0.95, pOff: -1 },
-      { list: polygons.filter((p) => p.kind === 'commercial' || p.kind === 'retail'), color: 0x3e4c5e, y: -1.4, rough: 0.84, pOff: -2 },
-      { list: polygons.filter((p) => p.kind === 'industrial'), color: 0x55524b, y: -1.0, rough: 0.92, pOff: -3 },
+      { list: polygons.filter((p) => p.kind === 'residential'), color: 0x5c5046, y: CHENNAI_LAYER_Y.landuseResidential, rough: 0.95, pOff: -1 },
+      { list: polygons.filter((p) => p.kind === 'commercial' || p.kind === 'retail'), color: 0x3e4c5e, y: CHENNAI_LAYER_Y.landuseCommercial, rough: 0.84, pOff: -2 },
+      { list: polygons.filter((p) => p.kind === 'industrial'), color: 0x55524b, y: CHENNAI_LAYER_Y.landuseIndustrial, rough: 0.92, pOff: -3 },
       {
         list: polygons.filter(
           (p) =>
@@ -807,7 +812,7 @@ export async function loadChennaiMacroLayer(
             p.kind === 'recreation_ground'
         ),
         color: 0x2f6b41,
-        y: -0.5,
+        y: CHENNAI_LAYER_Y.landusePark,
         rough: 0.94,
         pOff: -4,
       },
@@ -851,7 +856,7 @@ export async function loadChennaiMacroLayer(
         halfWidthWu: (w.kind === 'river' ? 30 : 13) * wuPerM,
       }));
     if (riverLines.length > 0) {
-      const rGeo = trackGeo(buildSweptPolylineRibbon(riverLines, 0.92, true));
+      const rGeo = trackGeo(buildSweptPolylineRibbon(riverLines, -0.02, true));
       rootGroup.add(new THREE.Mesh(rGeo, riverShaderMat));
     }
     const coastRaw = decodedWater.filter((w) => w.kind === 'coastline');
@@ -863,7 +868,7 @@ export async function loadChennaiMacroLayer(
       const sandGeo = trackGeo(
         buildSweptPolylineRibbon(
           coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 235 * wuPerM })),
-          0.08,
+          -0.04,
           true
         )
       );
@@ -887,7 +892,7 @@ export async function loadChennaiMacroLayer(
       const cGeo = trackGeo(
         buildSweptPolylineRibbon(
           coastRaw.map((w) => ({ points: w.points, pointCount: w.pointCount, halfWidthWu: 14 * wuPerM })),
-          0.32,
+          -0.01,
           true
         )
       );
@@ -938,7 +943,7 @@ export async function loadChennaiMacroLayer(
             pointCount: r.pointCount,
             halfWidthWu: (Math.max(r.widthMeters * 0.58, 13) + 3.8) * wuPerM,
           })),
-          2.68,
+          CHENNAI_LAYER_Y.sidewalkSurface,
           true
         )
       );
@@ -968,7 +973,7 @@ export async function loadChennaiMacroLayer(
             pointCount: r.pointCount,
             halfWidthWu: 0.95 * wuPerM,
           })),
-          3.34,
+          CHENNAI_LAYER_Y.arterialRoad + 0.14,
           true
         )
       );
@@ -989,7 +994,7 @@ export async function loadChennaiMacroLayer(
           byClass.arterial.map((r) => ({ points: r.points, pointCount: r.pointCount })),
           -14.2 * wuPerM,
           0.25 * wuPerM,
-          3.28
+          CHENNAI_LAYER_Y.arterialRoad + 0.10
         )
       );
       const curbR = trackGeo(
@@ -997,7 +1002,7 @@ export async function loadChennaiMacroLayer(
           byClass.arterial.map((r) => ({ points: r.points, pointCount: r.pointCount })),
           14.2 * wuPerM,
           0.25 * wuPerM,
-          3.28
+          CHENNAI_LAYER_Y.arterialRoad + 0.10
         )
       );
       rootGroup.add(new THREE.Mesh(curbL, curbMat), new THREE.Mesh(curbR, curbMat));
@@ -1023,8 +1028,8 @@ export async function loadChennaiMacroLayer(
       );
       const midOnlyArterials = byClass.arterial.filter((r) => r.widthMeters < 18);
       if (midOnlyArterials.length > 0) {
-        const yL = trackGeo(buildOffsetRailRibbon(midOnlyArterials, -0.22 * wuPerM, 0.1 * wuPerM, 3.22));
-        const yR = trackGeo(buildOffsetRailRibbon(midOnlyArterials, 0.22 * wuPerM, 0.1 * wuPerM, 3.22));
+        const yL = trackGeo(buildOffsetRailRibbon(midOnlyArterials, -0.22 * wuPerM, 0.1 * wuPerM, CHENNAI_LAYER_Y.arterialRoad + 0.04));
+        const yR = trackGeo(buildOffsetRailRibbon(midOnlyArterials, 0.22 * wuPerM, 0.1 * wuPerM, CHENNAI_LAYER_Y.arterialRoad + 0.04));
         rootGroup.add(new THREE.Mesh(yL, yellowLineMat), new THREE.Mesh(yR, yellowLineMat));
       }
       // Dashed lane dividers along wide arterials (single merged BufferGeometry, 1 draw call)
@@ -1059,10 +1064,10 @@ export async function loadChennaiMacroLayer(
               const hw = 0.14 * wuPerM;
               const base = dashPos.length / 3;
               dashPos.push(
-                bx - nx * hw, 3.24, bz - nz * hw,
-                bx + nx * hw, 3.24, bz + nz * hw,
-                ex + nx * hw, 3.24, ez + nz * hw,
-                ex - nx * hw, 3.24, ez - nz * hw
+                bx - nx * hw, CHENNAI_LAYER_Y.arterialRoad + 0.05, bz - nz * hw,
+                bx + nx * hw, CHENNAI_LAYER_Y.arterialRoad + 0.05, bz + nz * hw,
+                ex + nx * hw, CHENNAI_LAYER_Y.arterialRoad + 0.05, ez + nz * hw,
+                ex - nx * hw, CHENNAI_LAYER_Y.arterialRoad + 0.05, ez - nz * hw
               );
               dashIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
               dashCount++;
@@ -1082,8 +1087,8 @@ export async function loadChennaiMacroLayer(
     // Open concrete storm drain edge channels along collector (bus route) & residential streets
     const drainSample = byClass.collector.slice(0, 420);
     if (drainSample.length > 0) {
-      const drainL = trackGeo(buildOffsetRailRibbon(drainSample, -9.8 * wuPerM, 0.35 * wuPerM, 1.92));
-      const drainR = trackGeo(buildOffsetRailRibbon(drainSample, 9.8 * wuPerM, 0.35 * wuPerM, 1.92));
+      const drainL = trackGeo(buildOffsetRailRibbon(drainSample, -9.8 * wuPerM, 0.35 * wuPerM, CHENNAI_LAYER_Y.collectorRoad - 0.08));
+      const drainR = trackGeo(buildOffsetRailRibbon(drainSample, 9.8 * wuPerM, 0.35 * wuPerM, CHENNAI_LAYER_Y.collectorRoad - 0.08));
       rootGroup.add(
         new THREE.Mesh(drainL, palette.storm_drain_concrete),
         new THREE.Mesh(drainR, palette.storm_drain_concrete)
@@ -1099,7 +1104,7 @@ export async function loadChennaiMacroLayer(
             pointCount: r.pointCount,
             halfWidthWu: (Math.max(r.widthMeters * 0.58, 8) + 2.6) * wuPerM,
           })),
-          1.78,
+          CHENNAI_LAYER_Y.collectorRoad - 0.04,
           false
         )
       );
@@ -1124,7 +1129,7 @@ export async function loadChennaiMacroLayer(
             pointCount: r.pointCount,
             halfWidthWu: (Math.max(r.widthMeters * 0.58, 4.5) + 1.5) * wuPerM,
           })),
-          1.02,
+          CHENNAI_LAYER_Y.localLane - 0.04,
           false
         )
       );
@@ -1159,9 +1164,9 @@ export async function loadChennaiMacroLayer(
     );
     const collectorMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x2b333f,
-        roughness: 0.84,
-        metalness: 0.05,
+        color: 0x3b4654,
+        roughness: 0.80,
+        metalness: 0.06,
         side: THREE.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -2,
@@ -1170,9 +1175,9 @@ export async function loadChennaiMacroLayer(
     );
     const localMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x2c3440,
-        roughness: 0.90,
-        metalness: 0.03,
+        color: 0x35404d,
+        roughness: 0.86,
+        metalness: 0.04,
         side: THREE.DoubleSide,
         polygonOffset: true,
         polygonOffsetFactor: -3,
@@ -1184,10 +1189,10 @@ export async function loadChennaiMacroLayer(
     const laneList = byClass.local.filter((r) => r.widthMeters < 6.0);
     const streetList = byClass.local.filter((r) => r.widthMeters >= 6.0);
     const configs = [
-      { list: byClass.arterial, y: 3.1, minHalf: 13, mat: arterialMat, uv: true },
-      { list: byClass.collector, y: 2.15, minHalf: 8, mat: collectorMat, uv: false },
-      { list: streetList, y: 1.35, minHalf: 4.5, mat: localMat, uv: false },
-      { list: laneList, y: 1.30, minHalf: 2.6, mat: palette.concrete_road, uv: false },
+      { list: byClass.arterial, y: CHENNAI_LAYER_Y.arterialRoad, minHalf: 13, mat: arterialMat, uv: true },
+      { list: byClass.collector, y: CHENNAI_LAYER_Y.collectorRoad, minHalf: 8, mat: collectorMat, uv: false },
+      { list: streetList, y: CHENNAI_LAYER_Y.localStreet, minHalf: 4.5, mat: localMat, uv: false },
+      { list: laneList, y: CHENNAI_LAYER_Y.localLane, minHalf: 2.6, mat: palette.concrete_road, uv: false },
     ];
     for (const cfg of configs) {
       if (cfg.list.length === 0) continue;
@@ -1246,13 +1251,13 @@ export async function loadChennaiMacroLayer(
       for (let i = 0; i < intersections.length; i++) {
         const node = intersections[i];
         const yaw = (i % 2) * (Math.PI * 0.5);
-        dummy.position.set(node.x, 3.35, node.y);
+        dummy.position.set(node.x, CHENNAI_LAYER_Y.crosswalkSurface, node.y);
         dummy.rotation.set(0, yaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
         cwInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(node.x + 17, 2.65, node.y + 17);
+        dummy.position.set(node.x + 17, CHENNAI_LAYER_Y.sidewalkSurface, node.y + 17);
         dummy.rotation.set(0, yaw + Math.PI, 0);
         dummy.updateMatrix();
         sigPoleInst.setMatrixAt(i, dummy.matrix);
@@ -1303,7 +1308,7 @@ export async function loadChennaiMacroLayer(
         const lz = (z0 + z1) * 0.5 + nz * side * edgeDist;
         // Rotate overhang arm (+X) inward toward road centerline (-side * nx, -side * nz)
         const armYaw = Math.atan2(side * nz, -side * nx);
-        dummy.position.set(lx, 2.65, lz);
+        dummy.position.set(lx, CHENNAI_LAYER_Y.sidewalkSurface, lz);
         dummy.rotation.set(0, armYaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -1339,9 +1344,9 @@ export async function loadChennaiMacroLayer(
       }
     };
     const classSpecs: Array<{ cls: 'arterial' | 'collector' | 'local'; y: number; minHalf: number }> = [
-      { cls: 'arterial', y: 3.1, minHalf: 13 },
-      { cls: 'collector', y: 2.15, minHalf: 8 },
-      { cls: 'local', y: 1.35, minHalf: 4.5 },
+      { cls: 'arterial', y: CHENNAI_LAYER_Y.arterialRoad, minHalf: 13 },
+      { cls: 'collector', y: CHENNAI_LAYER_Y.collectorRoad, minHalf: 8 },
+      { cls: 'local', y: CHENNAI_LAYER_Y.localStreet, minHalf: 4.5 },
     ];
     for (const spec of classSpecs) {
       for (const rd of byClass[spec.cls]) {
@@ -1417,7 +1422,7 @@ export async function loadChennaiMacroLayer(
           halfWidth: cor.widthMeters * 0.5 * wuPerM,
           widthMeters: cor.widthMeters,
           tangYaw: cYaw,
-          y: 3.1,
+          y: CHENNAI_LAYER_Y.arterialRoad,
           roadClass: 'arterial',
           name: cor.name,
         });
@@ -1468,7 +1473,7 @@ export async function loadChennaiMacroLayer(
         speedWuPerSec: (isBus ? 11 : 15 + seededRand(i * 3.3) * 16) * wuPerM * 1.9,
         dir,
         laneOffsetWu: -dir * (isArterial ? 7.2 : 3.8), // Indian Left-Hand Traffic (LHT)
-        roadY: isArterial ? 3.1 : 2.15,
+        roadY: isArterial ? CHENNAI_LAYER_Y.arterialRoad : CHENNAI_LAYER_Y.collectorRoad,
         scaleX: isBus ? 1.18 : isAuto ? 0.72 : 1.0,
         scaleY: isBus ? 1.65 : isAuto ? 1.18 : 1.0,
         scaleZ: isBus ? 1.85 : isAuto ? 0.62 : 1.0,
@@ -1495,7 +1500,7 @@ export async function loadChennaiMacroLayer(
             z: mz,
             yaw: Math.atan2(x1 - x0, z1 - z0),
             halfWidth: Math.max(rd.widthMeters * 0.58, 13) * wuPerM,
-            y: 3.1,
+            y: CHENNAI_LAYER_Y.arterialRoad,
           };
         }
       }
@@ -1908,7 +1913,7 @@ export async function loadChennaiMacroLayer(
       );
       inlandApron.position.set(
         nearestRd.x - nx * 195,
-        -0.42,
+        CHENNAI_LAYER_Y.inlandApron,
         nearestRd.z - nz * 195
       );
       inlandApron.rotation.y = seawardYaw;
@@ -2231,7 +2236,7 @@ export async function loadChennaiMacroLayer(
     const bd = new THREE.Object3D();
     for (let i = 0; i < riverCrossings.length; i++) {
       const c = riverCrossings[i];
-      const deckY = (c.roadClass === 'arterial' ? 3.1 : 2.15) - 0.85;
+      const deckY = (c.roadClass === 'arterial' ? CHENNAI_LAYER_Y.arterialRoad : CHENNAI_LAYER_Y.collectorRoad) - 0.42;
       bd.position.set(c.x, deckY, c.z);
       bd.rotation.set(0, c.yaw, 0);
       bd.scale.set(c.widthWu, 1, c.spanWu);
@@ -2461,6 +2466,29 @@ export async function loadChennaiMacroLayer(
     iconicInfraGroup.add(term);
   }
   rootGroup.add(iconicInfraGroup);
+
+  // Sector Z5 real elevation landmark: St. Thomas Mount (Parangimalai) granite hillock (60 m peak)
+  {
+    const mPos = chennaiLatLonToMacroWorld(ST_THOMAS_MOUNT.lat, ST_THOMAS_MOUNT.lon, wuPerM);
+    const mountGrp = new THREE.Group();
+    mountGrp.name = 'chennai_z5_st_thomas_mount';
+    const rockMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6b6459, roughness: 0.94, metalness: 0.02 }));
+    const scrubMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3f6b3e, roughness: 0.95 }));
+    const shrineMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.65 }));
+    const baseR = ST_THOMAS_MOUNT.radiusMeters * wuPerM * 0.45;
+    const h = ST_THOMAS_MOUNT.meshHeightWu;
+    const baseHill = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(baseR, h, 18, 4)), rockMat);
+    baseHill.position.y = h * 0.5 - 1.2;
+    const crownScrub = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(baseR * 0.34, baseR * 0.52, h * 0.28, 16)), scrubMat);
+    crownScrub.position.y = h * 0.72;
+    const shrine = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(16, 12, 22)), shrineMat);
+    shrine.position.y = h * 0.88 + 5;
+    const tower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(6, 14, 6)), shrineMat);
+    tower.position.set(0, h * 0.88 + 16, 8);
+    mountGrp.add(baseHill, crownScrub, shrine, tower);
+    mountGrp.position.set(mPos.x, 0, mPos.z);
+    rootGroup.add(mountGrp);
+  }
 
   // Authentic 1959 LIC Building on Anna Salai (54 m skyline cap in 1987, heritage landmark in 2026)
   {
@@ -3293,7 +3321,7 @@ export async function loadChennaiMacroLayer(
             if (ramp) {
               const fx = Math.sin(c.yaw);
               const fz = Math.cos(c.yaw);
-              ramp.group.position.set(c.x + fx * (c.spanWu * 0.5 + 10), 1.35, c.z + fz * (c.spanWu * 0.5 + 10));
+              ramp.group.position.set(c.x + fx * (c.spanWu * 0.5 + 10), CHENNAI_LAYER_Y.localStreet, c.z + fz * (c.spanWu * 0.5 + 10));
               ramp.group.rotation.y = c.yaw;
               customModelsGroup.add(ramp.group);
               placedInfraGlbs.add(rKey);
@@ -3574,7 +3602,7 @@ export async function loadChennaiMacroLayer(
         const fz = Math.cos(b.yawRad);
         signboardAnchors.push({
           x: b.cx + fx * (b.d * 0.5 + 0.35),
-          y: Math.min(b.heightWu * 0.48, 2.68 + 2.6 * wuPerM),
+          y: Math.min(b.heightWu * 0.48, CHENNAI_LAYER_Y.sidewalkSurface + 2.6 * wuPerM),
           z: b.cz + fz * (b.d * 0.5 + 0.35),
           w: Math.max(2.0 * wuPerM, Math.min(b.w - 0.6 * wuPerM, 6 * wuPerM)),
           h: 2.6 * wuPerM,
@@ -3658,7 +3686,7 @@ export async function loadChennaiMacroLayer(
         const fz = Math.cos(asBld.yawRad);
         signboardAnchors.push({
           x: asBld.cx + fx * (asBld.d * 0.5 + 0.3),
-          y: Math.min(asBld.heightWu * 0.45, 2.68 + 2.5 * wuPerM),
+          y: Math.min(asBld.heightWu * 0.45, CHENNAI_LAYER_Y.sidewalkSurface + 2.5 * wuPerM),
           z: asBld.cz + fz * (asBld.d * 0.5 + 0.3),
           w: Math.max(2.0 * wuPerM, Math.min(asBld.w - 0.6 * wuPerM, 6 * wuPerM)),
           h: 2.5 * wuPerM,
@@ -3908,7 +3936,7 @@ export async function loadChennaiMacroLayer(
     for (let i = 0; i < busShelters.length && placed < 240; i++) {
       const s = busShelters[i];
       if ((s.x - fx) ** 2 + (s.z - fz) ** 2 > maxRSq) continue;
-      dObj.position.set(s.x, 2.68, s.z);
+      dObj.position.set(s.x, CHENNAI_LAYER_Y.sidewalkSurface, s.z);
       dObj.rotation.set(0, s.yaw, 0);
       dObj.scale.set(1, 1, 1);
       dObj.updateMatrix();
@@ -4005,7 +4033,7 @@ export async function loadChennaiMacroLayer(
       const d = sl.maxZ - sl.minZ;
       const mudPad = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(w, d)), slumGroundMat);
       mudPad.rotation.x = -Math.PI / 2;
-      mudPad.position.set(sl.centroidX, 0.14, sl.centroidZ);
+      mudPad.position.set(sl.centroidX, CHENNAI_LAYER_Y.slumMudPad, sl.centroidZ);
       slumGroup.add(mudPad);
 
       const huts = generateSlumClusterHuts(sl, wuPerM, 140);
@@ -4151,7 +4179,7 @@ export async function loadChennaiMacroLayer(
           sp.canopyTex !== palmFrondTex && distMarina < 140 ? t.scale * 0.68 : t.scale;
         const offsetOut =
           sp.canopyTex !== palmFrondTex && distMarina < 95 ? 110 : 0;
-        const gy = 0;
+        const gy = CHENNAI_LAYER_Y.treeRootY;
         dummy.position.set(t.x + offsetOut, gy, t.z);
         dummy.rotation.set(0, t.yaw, 0);
         dummy.scale.set(scale, scale, scale);
@@ -4525,7 +4553,7 @@ export async function loadChennaiMacroLayer(
     if (bestClass !== null) {
       return { y: bestY, onRoad: true, roadClass: bestClass, roadName: bestName };
     }
-    return { y: 0, onRoad: false, roadClass: null, roadName: '' };
+    return { y: sampleChennaiGroundY(x, z, wuPerM), onRoad: false, roadClass: null, roadName: '' };
   };
 
   const findNearestRoadPoint = (
@@ -4583,7 +4611,7 @@ export async function loadChennaiMacroLayer(
       best ?? {
         x,
         z,
-        y: 3.1,
+        y: CHENNAI_LAYER_Y.arterialRoad,
         yaw: 0,
         roadName: 'Chennai Road',
         roadClass: 'arterial',

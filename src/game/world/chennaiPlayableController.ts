@@ -5,6 +5,7 @@ import { getNearestRealChennaiArea } from '../render/chennaiMap2D';
 import { instantiateGroundedGlb } from '../render/chennaiCustomModels';
 import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
 import { SpatialHashGrid } from '../spatialGrid';
+import { CHENNAI_LAYER_Y } from './chennaiSectorElevation';
 import {
   type AircraftKind,
   buildAeroplaneMesh,
@@ -763,7 +764,7 @@ function buildPedestrianNpc(id: string, colorHex: number, isPoliceOfficer = fals
   return {
     id,
     x: 0,
-    y: 2.65,
+    y: CHENNAI_LAYER_Y.sidewalkSurface,
     z: 0,
     yaw: 0,
     speed: 6,
@@ -844,7 +845,7 @@ export class ChennaiPlayableController {
   // Player state (in Real Chennai macro coordinates, 1.35 wu/m)
   public x = 7_090;
   public z = 1_820;
-  public y = 3.1;
+  public y: number = CHENNAI_LAYER_Y.arterialRoad;
   public yaw = 0;
   public speed = 0;
   public activeVehicleId: number | null = null;
@@ -1432,7 +1433,7 @@ export class ChennaiPlayableController {
           v.vy = 0;
           v.bodyPitch = 0;
           v.bodyRoll = 0;
-          this.y = this.macro ? this.macro.getSurfaceInfo(this.x, this.z).y : 3.1;
+          this.y = this.macro ? this.macro.getSurfaceInfo(this.x, this.z).y : CHENNAI_LAYER_Y.arterialRoad;
         } else {
           this.y = v.y;
         }
@@ -1480,7 +1481,7 @@ export class ChennaiPlayableController {
     if (!this.overview) {
       if (activeVeh) {
         if (activeVeh.spec.kind === 'helicopter' || activeVeh.spec.kind === 'aeroplane') {
-          const groundY = this.macro ? this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z).y : 3.1;
+          const groundY = this.macro ? this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z).y : CHENNAI_LAYER_Y.arterialRoad;
           const fState = {
             kind: activeVeh.spec.kind,
             x: activeVeh.x,
@@ -1919,7 +1920,7 @@ export class ChennaiPlayableController {
     const dist = kind === 'aeroplane' ? 30 : 24;
     const sx = this.x + Math.sin(this.yaw) * dist;
     const sz = this.z + Math.cos(this.yaw) * dist;
-    const sy = this.macro ? this.macro.getSurfaceInfo(sx, sz).y : 3.1;
+    const sy = this.macro ? this.macro.getSurfaceInfo(sx, sz).y : CHENNAI_LAYER_Y.arterialRoad;
     const build = kind === 'helicopter' ? buildHelicopterMesh(0x0ea5e9) : buildAeroplaneMesh(0xf59e0b);
     const displayName = kind === 'helicopter' ? 'Marina Air Chopper' : 'Chennai Sky Plane';
     const spec: ChennaiVehicleSpec = {
