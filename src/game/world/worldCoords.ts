@@ -112,14 +112,28 @@ export function worldToLatLon(
   );
 }
 
-/** Real Chennai hero coordinates (verified OSM POIs). */
+/** Real Chennai hero coordinates (verified against OSM / Wikipedia WGS-84). */
 export const REAL_CHENNAI_POIS = {
   kapaleeshwarar: { lat: 13.03376, lon: 80.2699156, name: 'Sri Kapaleeshwarar Temple' },
   marinaBeach: { lat: 13.0499526, lon: 80.2824026, name: 'Marina Beach' },
-  egmoreStation: { lat: 13.079444, lon: 80.256667, name: 'Chennai Egmore Station' },
-  guindy: { lat: 13.0067, lon: 80.2206, name: 'Guindy' },
-  omrCorridor: { lat: 12.95, lon: 80.242, name: 'OMR Corridor' },
+  egmoreStation: { lat: 13.0780, lon: 80.2616, name: 'Chennai Egmore Station' },
+  guindy: { lat: 13.00806, lon: 80.21944, name: 'Guindy' },
+  omrCorridor: { lat: 12.98969, lon: 80.24873, name: 'Tidel Park / OMR Corridor' },
   georgeTown: { lat: 13.0955, lon: 80.2835, name: 'George Town' },
+} as const;
+
+/** Verified Chennai landmark, rail, bridge & junction WGS-84 coordinates for 3D GLB placement. */
+export const REAL_CHENNAI_VERIFIED_ANCHORS = {
+  chennaiCentral: { lat: 13.0825, lon: 80.2750, name: 'Dr. MGR Chennai Central' },
+  riponBuilding: { lat: 13.0817, lon: 80.2716, name: 'Ripon Building (GCC HQ)' },
+  fortStGeorge: { lat: 13.0797, lon: 80.2869, name: 'Fort St. George' },
+  highCourt: { lat: 13.0869, lon: 80.2879, name: 'Madras High Court' },
+  napierBridge: { lat: 13.06877, lon: 80.28446, name: 'Napier Bridge (Cooum)' },
+  marinaLighthouse: { lat: 13.03963, lon: 80.27942, name: 'Marina Beach Lighthouse' },
+  licBuilding: { lat: 13.06428, lon: 80.26607, name: 'LIC Building (Anna Salai)' },
+  kathipara: { lat: 13.00727, lon: 80.20371, name: 'Kathipara Flyover' },
+  tidelPark: { lat: 12.98969, lon: 80.24873, name: 'Tidel Park (Taramani / OMR)' },
+  santhomeBasilica: { lat: 13.0335, lon: 80.2776, name: 'Santhome Basilica' },
 } as const;
 
 /** Verified Greater Chennai Corporation boundary polygon centroid (OSM relation/1766358). */

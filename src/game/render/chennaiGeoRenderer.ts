@@ -29,7 +29,9 @@ import {
   type FloatingOriginState,
   rebaseFloatingOrigin,
   REAL_CHENNAI_POIS,
+  REAL_CHENNAI_VERIFIED_ANCHORS,
 } from '../world/worldCoords';
+import { frontSetbackMeters } from '../world/tncdbrRules';
 import {
   CHENNAI_MAJOR_CORRIDORS,
   CHENNAI_TALL_BUILDINGS,
@@ -937,6 +939,58 @@ export async function loadChennaiMacroLayer(
       rootGroup.add(new THREE.Mesh(medianGeo, medMat));
     }
 
+    // Collector & Local sidewalk/shoulder aprons so every road blends cleanly into landuse terrain
+    if (byClass.collector.length > 0) {
+      const colShoulderGeo = trackGeo(
+        buildSweptPolylineRibbon(
+          byClass.collector.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            halfWidthWu: (Math.max(r.widthMeters * 0.58, 8) + 2.6) * wuPerM,
+          })),
+          1.78,
+          false
+        )
+      );
+      const colShoulderMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x6f7479,
+          roughness: 0.94,
+          metalness: 0.02,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      rootGroup.add(new THREE.Mesh(colShoulderGeo, colShoulderMat));
+    }
+    if (byClass.local.length > 0) {
+      const locShoulderGeo = trackGeo(
+        buildSweptPolylineRibbon(
+          byClass.local.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            halfWidthWu: (Math.max(r.widthMeters * 0.58, 4.5) + 1.5) * wuPerM,
+          })),
+          1.02,
+          false
+        )
+      );
+      const locShoulderMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x52575e,
+          roughness: 0.96,
+          metalness: 0.01,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      rootGroup.add(new THREE.Mesh(locShoulderGeo, locShoulderMat));
+    }
+
     // Arterial asphalt with markings & wet clearcoat sheen
     const arterialMat = trackMat(
       new THREE.MeshPhysicalMaterial({
@@ -947,15 +1001,31 @@ export async function loadChennaiMacroLayer(
         clearcoat: 0.48,
         clearcoatRoughness: 0.28,
         side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
-    const collectorMat = palette.asphalt_dry;
+    const collectorMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x2b333f,
+        roughness: 0.84,
+        metalness: 0.05,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      })
+    );
     const localMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x20252c,
-        roughness: 0.9,
-        metalness: 0.04,
+        color: 0x222831,
+        roughness: 0.92,
+        metalness: 0.03,
         side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
       })
     );
 
@@ -1961,8 +2031,124 @@ export async function loadChennaiMacroLayer(
     rootGroup.add(deckInst, parapetInst, pierInst);
   }
 
-  // Keep references to decoded rail tracks & stations for custom GLB trains and station hubs
+  // Build fast spatial hash for surface railway tracks + level-crossing apron pads where roads intersect rails
   const decodedRail = railRaw ? decodeRailLayer(railRaw) : { tracks: [], stations: [] };
+  const railGrid = new Map<string, Array<{ x0: number; z0: number; x1: number; z1: number; halfW: number }>>();
+  const RAIL_CELL = 250;
+  const levelCrossings: Array<{ x: number; z: number; yaw: number }> = [];
+  const roadGridEarly = (rootGroup.userData as Record<string, unknown>).__roadGrid as
+    | Map<string, RoadSegmentRecord[]>
+    | undefined;
+  for (let ti = 0; ti < decodedRail.tracks.length; ti++) {
+    const tr = decodedRail.tracks[ti];
+    if (tr.route === 'mrts') continue; // elevated viaduct doesn't collide at street level
+    const halfW = 8.5 * wuPerM;
+    for (let k = 0; k < tr.pointCount - 1; k++) {
+      const x0 = tr.points[k * 2];
+      const z0 = tr.points[k * 2 + 1];
+      const x1 = tr.points[(k + 1) * 2];
+      const z1 = tr.points[(k + 1) * 2 + 1];
+      const seg = { x0, z0, x1, z1, halfW };
+      const cMinX = Math.floor((Math.min(x0, x1) - halfW) / RAIL_CELL);
+      const cMaxX = Math.floor((Math.max(x0, x1) + halfW) / RAIL_CELL);
+      const cMinZ = Math.floor((Math.min(z0, z1) - halfW) / RAIL_CELL);
+      const cMaxZ = Math.floor((Math.max(z0, z1) + halfW) / RAIL_CELL);
+      for (let gx = cMinX; gx <= cMaxX; gx++) {
+        for (let gz = cMinZ; gz <= cMaxZ; gz++) {
+          const key = `${gx},${gz}`;
+          let arr = railGrid.get(key);
+          if (!arr) {
+            arr = [];
+            railGrid.set(key, arr);
+          }
+          arr.push(seg);
+        }
+      }
+      // Detect real road-rail crossings for asphalt/concrete apron blending pads
+      if (roadGridEarly && levelCrossings.length < 180) {
+        const mx = (x0 + x1) * 0.5;
+        const mz = (z0 + z1) * 0.5;
+        const rList = roadGridEarly.get(`${Math.floor(mx / 250)},${Math.floor(mz / 250)}`);
+        if (rList) {
+          for (let ri = 0; ri < rList.length; ri++) {
+            const rs = rList[ri];
+            if (rs.roadClass === 'local') continue;
+            const dSq = ((rs.x0 + rs.x1) * 0.5 - mx) ** 2 + ((rs.z0 + rs.z1) * 0.5 - mz) ** 2;
+            if (dSq < 42 * 42) {
+              if (!levelCrossings.some((lc) => (lc.x - mx) ** 2 + (lc.z - mz) ** 2 < 90 * 90)) {
+                levelCrossings.push({ x: mx, z: mz, yaw: Math.atan2(x1 - x0, z1 - z0) });
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+  }
+  if (levelCrossings.length > 0) {
+    const padGeo = trackGeo(new THREE.BoxGeometry(22, 0.42, 26));
+    const padMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x3b4048,
+        roughness: 0.88,
+        metalness: 0.06,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    const padInst = new THREE.InstancedMesh(padGeo, padMat, levelCrossings.length);
+    const ld = new THREE.Object3D();
+    for (let i = 0; i < levelCrossings.length; i++) {
+      const lc = levelCrossings[i];
+      ld.position.set(lc.x, 3.38, lc.z);
+      ld.rotation.set(0, lc.yaw, 0);
+      ld.updateMatrix();
+      padInst.setMatrixAt(i, ld.matrix);
+    }
+    padInst.instanceMatrix.needsUpdate = true;
+    padInst.computeBoundingSphere();
+    rootGroup.add(padInst);
+  }
+
+  const overlapsRoadOrRail = (x: number, z: number, extraPad = 0): boolean => {
+    const gx = Math.floor(x / 250);
+    const gz = Math.floor(z / 250);
+    if (roadGridEarly) {
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const list = roadGridEarly.get(`${gx + ox},${gz + oz}`);
+          if (!list) continue;
+          for (let i = 0; i < list.length; i++) {
+            const s = list[i];
+            const dx = s.x1 - s.x0;
+            const dz = s.z1 - s.z0;
+            const lenSq = dx * dx + dz * dz;
+            const t = lenSq > 0.0001 ? Math.max(0, Math.min(1, ((x - s.x0) * dx + (z - s.z0) * dz) / lenSq)) : 0;
+            const d = Math.hypot(x - (s.x0 + dx * t), z - (s.z0 + dz * t));
+            if (d < s.halfWidth + extraPad) return true;
+          }
+        }
+      }
+    }
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oz = -1; oz <= 1; oz++) {
+        const list = railGrid.get(`${gx + ox},${gz + oz}`);
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          const dx = s.x1 - s.x0;
+          const dz = s.z1 - s.z0;
+          const lenSq = dx * dx + dz * dz;
+          const t = lenSq > 0.0001 ? Math.max(0, Math.min(1, ((x - s.x0) * dx + (z - s.z0) * dz) / lenSq)) : 0;
+          const d = Math.hypot(x - (s.x0 + dx * t), z - (s.z0 + dz * t));
+          if (d < s.halfW + extraPad) return true;
+        }
+      }
+    }
+    return false;
+  };
+
+  // Keep references to decoded rail tracks & stations for custom GLB trains and station hubs
   const customModelsGroup = new THREE.Group();
   customModelsGroup.name = 'chennai_custom_glb_instances';
   rootGroup.add(customModelsGroup);
@@ -2470,9 +2656,30 @@ export async function loadChennaiMacroLayer(
     }
   }
   if (decodedRoads.length > 0) {
+    // Add verified real-Chennai civic/heritage GLB anchors at exact WGS-84 coordinates
+    const verifiedCivicAnchors: Array<{ key: keyof typeof REAL_CHENNAI_VERIFIED_ANCHORS; assetId: string; h: number; yaw: number }> = [
+      { key: 'riponBuilding', assetId: 'env_dao_bankless', h: 38, yaw: 0.12 },
+      { key: 'fortStGeorge', assetId: 'env_old_residential', h: 36, yaw: 0.05 },
+      { key: 'highCourt', assetId: 'env_dao_red', h: 52, yaw: 0.0 },
+      { key: 'santhomeBasilica', assetId: 'env_dao_yellowshop', h: 42, yaw: Math.PI * 0.5 },
+    ];
+    for (const vc of verifiedCivicAnchors) {
+      const coord = REAL_CHENNAI_VERIFIED_ANCHORS[vc.key];
+      const pos = chennaiLatLonToMacroWorld(coord.lat, coord.lon, wuPerM);
+      if (!overlapsRoadOrRail(pos.x, pos.z, 10)) {
+        buildingGlbSlots.push({
+          x: pos.x,
+          z: pos.z,
+          yaw: vc.yaw,
+          heightWu: vc.h,
+          assetId: vc.assetId,
+        });
+      }
+    }
+
     const heroCenters = landmarks.map((lm) => ({ x: lm.x, z: lm.z }));
     const arterialRoads = decodedRoads.filter((r) => r.roadClass === 'arterial' || r.roadClass === 'collector');
-    for (let i = 0; i < arterialRoads.length && buildingGlbSlots.length < 72; i++) {
+    for (let i = 0; i < arterialRoads.length && buildingGlbSlots.length < 76; i++) {
       const rd = arterialRoads[i];
       if (rd.pointCount < 2) continue;
       const mx = (rd.points[0] + rd.points[2]) * 0.5;
@@ -2492,13 +2699,17 @@ export async function loadChennaiMacroLayer(
       const nx = -dz / len;
       const nz = dx / len;
       const side = i % 2 === 0 ? 1 : -1;
-      const px = mx + nx * side * (rd.widthMeters * wuPerM * 0.5 + 34);
-      const pz = mz + nz * side * (rd.widthMeters * wuPerM * 0.5 + 34);
+      const setbackM = frontSetbackMeters(rd.widthMeters);
+      const offsetWu = (rd.widthMeters * 0.58 + setbackM + 18) * wuPerM;
+      const px = mx + nx * side * offsetWu;
+      const pz = mz + nz * side * offsetWu;
+      // Never place custom 3D buildings on top of another road carriageway or railway track!
+      if (overlapsRoadOrRail(px, pz, 12)) continue;
       const assetId = CHENNAI_BUILDING_GLB_POOL[Math.floor(deterministicSeed(i * 11.7) * CHENNAI_BUILDING_GLB_POOL.length)];
       buildingGlbSlots.push({
         x: px,
         z: pz,
-        yaw: Math.atan2(dx, dz),
+        yaw: Math.atan2(-nx * side, -nz * side), // face the abutting street!
         heightWu: 36 + deterministicSeed(i * 5.3) * 68,
         assetId,
       });
@@ -2809,50 +3020,72 @@ export async function loadChennaiMacroLayer(
       }
     }
 
-    if (!filterAssetId || filterAssetId === 'env_mod_bridge_corner' || filterAssetId === 'env_mod_bridge_junction') {
-      const arterials = decodedRoads.filter((r) => r.roadClass === 'arterial' && r.pointCount >= 3);
-      for (let i = 0; i < arterials.length && i < 6; i++) {
-        const assetId = i % 2 === 0 ? 'env_mod_bridge_junction' : 'env_mod_bridge_corner';
-        const key = `mod_int_${i}`;
-        if (placedInfraGlbs.has(key) || (filterAssetId && filterAssetId !== assetId)) continue;
-        const rd = arterials[Math.floor((i * arterials.length) / 6)];
-        const mid = Math.floor(rd.pointCount / 2);
-        const mx = rd.points[mid * 2];
-        const mz = rd.points[mid * 2 + 1];
-        const res = instantiateGroundedGlbDetailed(modelRegistry, assetId, 8, 64, {
+    // Verified Chennai major flyover (Kathipara Junction) & Napier Bridge arch anchored to real WGS-84 coordinates
+    if (!filterAssetId || filterAssetId === 'env_mod_bridge_junction') {
+      const key = 'kathipara_junction';
+      if (!placedInfraGlbs.has(key)) {
+        const kPos = chennaiLatLonToMacroWorld(
+          REAL_CHENNAI_VERIFIED_ANCHORS.kathipara.lat,
+          REAL_CHENNAI_VERIFIED_ANCHORS.kathipara.lon,
+          wuPerM
+        );
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_mod_bridge_junction', 14, 140, {
           blendMode: 'bridge',
         });
-        if (!res) continue;
-        res.group.position.set(mx, 0.2, mz);
-        res.group.userData.cullDist = 2800;
-        customModelsGroup.add(res.group);
-        placedInfraGlbs.add(key);
-        customGlbCount++;
+        if (res) {
+          res.group.position.set(kPos.x, 0.0, kPos.z);
+          res.group.userData.cullDist = 3600;
+          customModelsGroup.add(res.group);
+          placedInfraGlbs.add(key);
+          customGlbCount++;
+        }
       }
     }
 
+    if (!filterAssetId || filterAssetId === 'env_bridge_arch') {
+      const napKey = 'napier_bridge_hero';
+      if (!placedInfraGlbs.has(napKey)) {
+        const nPos = chennaiLatLonToMacroWorld(
+          REAL_CHENNAI_VERIFIED_ANCHORS.napierBridge.lat,
+          REAL_CHENNAI_VERIFIED_ANCHORS.napierBridge.lon,
+          wuPerM
+        );
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_bridge_arch', 22, 165, {
+          blendMode: 'bridge',
+          rotationOffsetY: Math.PI * 0.5,
+          fitToSize: { x: 46, y: 22, z: 165 },
+        });
+        if (res) {
+          res.group.position.set(nPos.x, 0.6, nPos.z);
+          res.group.rotation.y = 0.08;
+          res.group.userData.cullDist = 4200;
+          customModelsGroup.add(res.group);
+          placedInfraGlbs.add(napKey);
+          customGlbCount++;
+        }
+      }
+    }
+
+    // Real Chennai road subways/underpasses at verified coordinates (never spawn randomly across flat arterials!)
     if (!filterAssetId || filterAssetId === 'env_road_tunnel') {
-      const longArterials = decodedRoads.filter((r) => r.roadClass === 'arterial' && r.pointCount >= 2);
-      for (let i = 0; i < longArterials.length && i < 4; i++) {
-        const key = `road_tunnel_${i}`;
+      const realSubways: Array<{ id: string; lat: number; lon: number; yaw: number }> = [
+        { id: 'gengu_reddy_subway', lat: 13.0762, lon: 80.2528, yaw: 0.15 },
+        { id: 'doraisamy_subway', lat: 13.0358, lon: 80.2286, yaw: 1.52 },
+        { id: 'rangarajapuram_subway', lat: 13.0504, lon: 80.2255, yaw: 0.08 },
+      ];
+      for (const sub of realSubways) {
+        const key = `road_tunnel_${sub.id}`;
         if (placedInfraGlbs.has(key)) continue;
-        const rd = longArterials[Math.floor((i * longArterials.length) / 4)];
-        const x0 = rd.points[0];
-        const z0 = rd.points[1];
-        const x1 = rd.points[2];
-        const z1 = rd.points[3];
-        const len = Math.hypot(x1 - x0, z1 - z0);
-        if (len < 130) continue;
-        const widthWu = Math.max(rd.widthMeters * 0.58, 13) * wuPerM * 2 + 8;
-        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_road_tunnel', 16, 150, {
+        const pos = chennaiLatLonToMacroWorld(sub.lat, sub.lon, wuPerM);
+        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_road_tunnel', 12, 110, {
           blendMode: 'bridge',
           preferLighterLod: true,
-          fitToSize: { x: widthWu, y: 15, z: 120 },
+          fitToSize: { x: 26, y: 12, z: 95 },
         });
         if (!res) break;
-        res.group.position.set((x0 + x1) * 0.5, 0.2, (z0 + z1) * 0.5);
-        res.group.rotation.y = Math.atan2(x1 - x0, z1 - z0);
-        res.group.userData.cullDist = 3000;
+        res.group.position.set(pos.x, 0.0, pos.z);
+        res.group.rotation.y = sub.yaw;
+        res.group.userData.cullDist = 2600;
         customModelsGroup.add(res.group);
         placedInfraGlbs.add(key);
         customGlbCount++;
@@ -2946,6 +3179,8 @@ export async function loadChennaiMacroLayer(
       const b = extruded[i];
       if (b.useReservedCustomLandmark) continue;
       if (isInsideLandmarkCourtyard(b.cx, b.cz)) continue;
+      // Keep roads, sidewalks, and railway tracks clear of extruded building boxes
+      if (overlapsRoadOrRail(b.cx, b.cz, 4.0)) continue;
       const atlasKey = archetypeToAtlas(b.archetype);
       const list = buckets.get(atlasKey) ?? [];
       list.push(b);

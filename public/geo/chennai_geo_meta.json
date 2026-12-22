@@ -2258,28 +2258,28 @@
       "z": 1826.31
     },
     "egmore": {
-      "lat": 13.079444,
-      "lon": 80.256667,
+      "lat": 13.078,
+      "lon": 80.2616,
       "assetId": "env_dao_train_station",
       "name": "Chennai Egmore Station",
-      "x": 3803.9,
-      "z": -2605.7
+      "x": 4526.01,
+      "z": -2388.69
     },
     "guindy": {
-      "lat": 13.0067,
-      "lon": 80.2206,
+      "lat": 13.00806,
+      "lon": 80.21944,
       "assetId": "env_dao_factory",
       "name": "Guindy Industrial Hub",
-      "x": -1475.67,
-      "z": 8326.37
+      "x": -1645.47,
+      "z": 8121.98
     },
     "omr_corridor": {
-      "lat": 12.95,
-      "lon": 80.242,
+      "lat": 12.98969,
+      "lon": 80.24873,
       "assetId": "env_old_residential",
       "name": "OMR IT Corridor",
-      "x": 1656.91,
-      "z": 16847.32
+      "x": 2642.07,
+      "z": 10882.65
     },
     "george_town": {
       "lat": 13.0955,

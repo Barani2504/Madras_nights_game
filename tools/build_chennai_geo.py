@@ -42,9 +42,9 @@ COS_REF_LAT = math.cos(math.radians(REF_LAT_DEG))
 REAL_LANDMARK_ANCHORS = {
     "kapaleeshwarar": {"lat": 13.03376, "lon": 80.2699156, "assetId": "env_hindu_temple", "name": "Sri Kapaleeshwarar Temple"},
     "marina_beach_real": {"lat": 13.0499526, "lon": 80.2824026, "assetId": "landmark_marina_promenade", "name": "Marina Beach"},
-    "egmore": {"lat": 13.079444, "lon": 80.256667, "assetId": "env_dao_train_station", "name": "Chennai Egmore Station"},
-    "guindy": {"lat": 13.0067, "lon": 80.2206, "assetId": "env_dao_factory", "name": "Guindy Industrial Hub"},
-    "omr_corridor": {"lat": 12.9500, "lon": 80.2420, "assetId": "env_old_residential", "name": "OMR IT Corridor"},
+    "egmore": {"lat": 13.0780, "lon": 80.2616, "assetId": "env_dao_train_station", "name": "Chennai Egmore Station"},
+    "guindy": {"lat": 13.00806, "lon": 80.21944, "assetId": "env_dao_factory", "name": "Guindy Industrial Hub"},
+    "omr_corridor": {"lat": 12.98969, "lon": 80.24873, "assetId": "env_old_residential", "name": "Tidel Park / OMR IT Corridor"},
     "george_town": {"lat": 13.0955, "lon": 80.2835, "assetId": "env_bld_0", "name": "George Town Bazaar"},
 }
 
