@@ -82,8 +82,6 @@ import {
   buildCoconutPalmGeos,
   buildItGlassTowerFallback,
   buildMarinaLighthouseFallback,
-  buildRiverBridgeParts,
-  buildStationCanopyParts,
   buildStreetLampGeometrySet,
   buildTempleTankFallback,
   buildTrafficSignalGeos,
@@ -93,6 +91,21 @@ import {
   deterministicSeed,
   instantiateGroundedGlbDetailed,
 } from './chennaiCustomModels';
+import {
+  CHENNAI_FLYOVER_SPECS,
+  CHENNAI_HERITAGE_STATIONS,
+  buildChennaiCentralTerminal,
+  buildChennaiEgmoreTerminal,
+  buildEnhancedRiverBridgeParts,
+  buildGeminiAnnaFlyover,
+  buildKathiparaCloverleaf,
+  buildKoyambeduParcloFlyover,
+  buildMadhyaKailashLFlyover,
+  buildNapierBridgeHero,
+  buildUpgradedMetroStation,
+  buildUpgradedStationKitParts,
+  createChennaiInfraAnimationHandles,
+} from './chennaiFlyoversAndStations';
 
 /**
  * chennaiGeoRenderer.ts — Realistic Offline Greater Chennai 3D City Renderer
@@ -679,6 +692,7 @@ export async function loadChennaiMacroLayer(
   const atlases = createMacroTextureAtlases(4);
   const palette = createMacroMaterialPalette();
   const marinaLampPoolMaterials: THREE.MeshBasicMaterial[] = [];
+  const infraAnim = createChennaiInfraAnimationHandles();
   const marinaBulbMaterials: THREE.MeshStandardMaterial[] = [];
   const marinaPointLights: THREE.PointLight[] = [];
   const surfFoamTex = createSurfFoamTex();
@@ -2138,7 +2152,7 @@ export async function loadChennaiMacroLayer(
     }
 
     if (stations.length > 0) {
-      const parts = buildStationCanopyParts(trackGeo, trackMat);
+      const parts = buildUpgradedStationKitParts(trackGeo, trackMat, trackTex, infraAnim);
       const dummy = new THREE.Object3D();
       const buildStationGroup = (subset: typeof stations, name: string): THREE.Group => {
         const g = new THREE.Group();
@@ -2146,6 +2160,8 @@ export async function loadChennaiMacroLayer(
         const platInst = new THREE.InstancedMesh(parts.platformGeo, parts.platformMat, subset.length);
         const roofInst = new THREE.InstancedMesh(parts.roofGeo, parts.roofMat, subset.length);
         const signInst = new THREE.InstancedMesh(parts.signGeo, parts.signMat, subset.length);
+        const tickerInst = new THREE.InstancedMesh(parts.tickerGeo, parts.tickerMat, subset.length);
+        const signalInst = new THREE.InstancedMesh(parts.signalGeo, parts.signalMat, subset.length);
         for (let i = 0; i < subset.length; i++) {
           const st = subset[i];
           const baseY = st.route === 'mrts' ? 14 * wuPerM : 0;
@@ -2155,14 +2171,22 @@ export async function loadChennaiMacroLayer(
           dummy.updateMatrix();
           platInst.setMatrixAt(i, dummy.matrix);
 
-          dummy.position.set(st.x, baseY + 18, st.z);
+          dummy.position.set(st.x, baseY + 18.5, st.z);
           dummy.rotation.set(0, 0, 0);
           dummy.updateMatrix();
           roofInst.setMatrixAt(i, dummy.matrix);
 
-          dummy.position.set(st.x, baseY + 22, st.z + 36);
+          dummy.position.set(st.x, baseY + 22.8, st.z + 36);
           dummy.updateMatrix();
           signInst.setMatrixAt(i, dummy.matrix);
+
+          dummy.position.set(st.x, baseY + 15.2, st.z + 32);
+          dummy.updateMatrix();
+          tickerInst.setMatrixAt(i, dummy.matrix);
+
+          dummy.position.set(st.x + 22, baseY + 19.5, st.z + 42);
+          dummy.updateMatrix();
+          signalInst.setMatrixAt(i, dummy.matrix);
         }
         platInst.instanceMatrix.needsUpdate = true;
         platInst.computeBoundingSphere();
@@ -2170,7 +2194,11 @@ export async function loadChennaiMacroLayer(
         roofInst.computeBoundingSphere();
         signInst.instanceMatrix.needsUpdate = true;
         signInst.computeBoundingSphere();
-        g.add(platInst, roofInst, signInst);
+        tickerInst.instanceMatrix.needsUpdate = true;
+        tickerInst.computeBoundingSphere();
+        signalInst.instanceMatrix.needsUpdate = true;
+        signalInst.computeBoundingSphere();
+        g.add(platInst, roofInst, signInst, tickerInst, signalInst);
         return g;
       };
       const surfaceStations = stations.filter((s) => s.route !== 'mrts');
@@ -2193,7 +2221,7 @@ export async function loadChennaiMacroLayer(
   let bridgeParapetInst: THREE.InstancedMesh | null = null;
   let bridgePierInst: THREE.InstancedMesh | null = null;
   if (riverCrossings.length > 0) {
-    const bp = buildRiverBridgeParts(trackGeo, trackMat);
+    const bp = buildEnhancedRiverBridgeParts(trackGeo, trackMat);
     const deckInst = new THREE.InstancedMesh(bp.deckGeo, bp.deckMat, riverCrossings.length);
     const parapetInst = new THREE.InstancedMesh(bp.parapetGeo, bp.parapetMat, riverCrossings.length * 2);
     const pierInst = new THREE.InstancedMesh(bp.pierGeo, bp.pierMat, riverCrossings.length * 2);
@@ -2217,12 +2245,12 @@ export async function loadChennaiMacroLayer(
       for (let side = 0; side < 2; side++) {
         const sgn = side === 0 ? -1 : 1;
         bd.position.set(c.x + rx * sgn * (c.widthWu * 0.48), deckY + 2.2, c.z + rz * sgn * (c.widthWu * 0.48));
-        bd.scale.set(16, 1, c.spanWu);
+        bd.scale.set(14, 1, c.spanWu);
         bd.updateMatrix();
         parapetInst.setMatrixAt(i * 2 + side, bd.matrix);
 
         bd.position.set(c.x + fx * sgn * (c.spanWu * 0.28), deckY - 6.0, c.z + fz * sgn * (c.spanWu * 0.28));
-        bd.scale.set(1, 1, 1);
+        bd.scale.set(Math.max(0.75, c.widthWu / 26), 1, 1);
         bd.updateMatrix();
         pierInst.setMatrixAt(i * 2 + side, bd.matrix);
       }
@@ -2396,6 +2424,43 @@ export async function loadChennaiMacroLayer(
   const corridors2026Group = new THREE.Group();
   corridors2026Group.name = 'chennai_corridors_2026';
   rootGroup.add(licBuildingGroup, modernTowersGroup, metro2026Group, corridors2026Group);
+
+  // Iconic Chennai Flyovers, Bowstring Bridges & Heritage Terminals (verified WGS-84 coordinates)
+  const iconicInfraGroup = new THREE.Group();
+  iconicInfraGroup.name = 'chennai_iconic_flyovers_and_stations';
+  for (const spec of CHENNAI_FLYOVER_SPECS) {
+    const pos = chennaiLatLonToMacroWorld(spec.lat, spec.lon, wuPerM);
+    let obj: THREE.Group;
+    if (spec.structure === 'cloverleaf') {
+      obj = buildKathiparaCloverleaf(trackGeo, trackMat, infraAnim);
+    } else if (spec.structure === 'bowstring_arch') {
+      obj = buildNapierBridgeHero(trackGeo, trackMat, infraAnim);
+    } else if (spec.structure === 'roundabout_flyover') {
+      obj = buildGeminiAnnaFlyover(trackGeo, trackMat, infraAnim);
+    } else if (spec.structure === 'parclo') {
+      obj = buildKoyambeduParcloFlyover(trackGeo, trackMat);
+    } else {
+      obj = buildMadhyaKailashLFlyover(trackGeo, trackMat);
+    }
+    obj.position.set(pos.x, spec.structure === 'bowstring_arch' ? 0.6 : 0, pos.z);
+    obj.rotation.y = spec.yawRad;
+    if (spec.era === '2026') {
+      corridors2026Group.add(obj);
+    } else {
+      iconicInfraGroup.add(obj);
+    }
+  }
+  for (const hs of CHENNAI_HERITAGE_STATIONS) {
+    const pos = chennaiLatLonToMacroWorld(hs.lat, hs.lon, wuPerM);
+    const term =
+      hs.style === 'gothic_central'
+        ? buildChennaiCentralTerminal(trackGeo, trackMat, trackTex, infraAnim)
+        : buildChennaiEgmoreTerminal(trackGeo, trackMat, trackTex, infraAnim);
+    term.position.set(pos.x, 0, pos.z);
+    term.rotation.y = hs.yawRad;
+    iconicInfraGroup.add(term);
+  }
+  rootGroup.add(iconicInfraGroup);
 
   // Authentic 1959 LIC Building on Anna Salai (54 m skyline cap in 1987, heritage landmark in 2026)
   {
@@ -2622,9 +2687,14 @@ export async function loadChennaiMacroLayer(
       const stInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(22, 10, 48)), stMat, stOpPositions.length);
       for (let i = 0; i < stOpPositions.length; i++) {
         const s = stOpPositions[i];
+        const useUpgraded = s.isHub || s.isDepot || i % 4 === 0;
         dummy.position.set(s.x, s.y, s.z);
         dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(s.isDepot ? 2.2 : s.isHub ? 1.5 : 1, s.isHub ? 1.4 : 1, s.isDepot ? 1.8 : s.isHub ? 1.4 : 1);
+        if (useUpgraded) {
+          dummy.scale.set(0, 0, 0);
+        } else {
+          dummy.scale.set(s.isDepot ? 2.2 : s.isHub ? 1.5 : 1, s.isHub ? 1.4 : 1, s.isDepot ? 1.8 : s.isHub ? 1.4 : 1);
+        }
         dummy.updateMatrix();
         stInst.setMatrixAt(i, dummy.matrix);
         col.setHex(s.color);
@@ -2634,6 +2704,15 @@ export async function loadChennaiMacroLayer(
       if (stInst.instanceColor) stInst.instanceColor.needsUpdate = true;
       stInst.computeBoundingSphere();
       metro2026Group.add(stInst);
+
+      // Upgrade CMRL interchange hubs & key elevated stations with glass concourse, tensile roof & scrolling LED ticker
+      for (let i = 0; i < stOpPositions.length; i++) {
+        const s = stOpPositions[i];
+        if (!s.isHub && !s.isDepot && i % 4 !== 0) continue;
+        const heroSt = buildUpgradedMetroStation(trackGeo, trackMat, trackTex, s.color, s.isHub, infraAnim);
+        heroSt.position.set(s.x, s.y - 3.0, s.z);
+        metro2026Group.add(heroSt);
+      }
     }
     if (stUcPositions.length > 0) {
       const shellMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85, metalness: 0.1 }));
@@ -3225,51 +3304,9 @@ export async function loadChennaiMacroLayer(
       }
     }
 
-    // Verified Chennai major flyover (Kathipara Junction) & Napier Bridge arch anchored to real WGS-84 coordinates
-    if (!filterAssetId || filterAssetId === 'env_mod_bridge_junction') {
-      const key = 'kathipara_junction';
-      if (!placedInfraGlbs.has(key)) {
-        const kPos = chennaiLatLonToMacroWorld(
-          REAL_CHENNAI_VERIFIED_ANCHORS.kathipara.lat,
-          REAL_CHENNAI_VERIFIED_ANCHORS.kathipara.lon,
-          wuPerM
-        );
-        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_mod_bridge_junction', 14, 140, {
-          blendMode: 'bridge',
-        });
-        if (res) {
-          res.group.position.set(kPos.x, 0.0, kPos.z);
-          res.group.userData.cullDist = 3600;
-          customModelsGroup.add(res.group);
-          placedInfraGlbs.add(key);
-          customGlbCount++;
-        }
-      }
-    }
-
-    if (!filterAssetId || filterAssetId === 'env_bridge_arch') {
-      const napKey = 'napier_bridge_hero';
-      if (!placedInfraGlbs.has(napKey)) {
-        const nPos = chennaiLatLonToMacroWorld(
-          REAL_CHENNAI_VERIFIED_ANCHORS.napierBridge.lat,
-          REAL_CHENNAI_VERIFIED_ANCHORS.napierBridge.lon,
-          wuPerM
-        );
-        const res = instantiateGroundedGlbDetailed(modelRegistry, 'env_bridge_arch', 22, 165, {
-          blendMode: 'bridge',
-          rotationOffsetY: Math.PI * 0.5,
-          fitToSize: { x: 46, y: 22, z: 165 },
-        });
-        if (res) {
-          res.group.position.set(nPos.x, 0.6, nPos.z);
-          res.group.rotation.y = 0.08;
-          res.group.userData.cullDist = 4200;
-          customModelsGroup.add(res.group);
-          placedInfraGlbs.add(napKey);
-          customGlbCount++;
-        }
-      }
-    }
+    // Kathipara Cloverleaf & Napier Bridge bowstring arches are now built as full hero landmarks above.
+    placedInfraGlbs.add('kathipara_junction');
+    placedInfraGlbs.add('napier_bridge_hero');
 
     // Real Chennai road subways/underpasses at verified coordinates (never spawn randomly across flat arterials!)
     if (!filterAssetId || filterAssetId === 'env_road_tunnel') {
@@ -4298,6 +4335,7 @@ export async function loadChennaiMacroLayer(
     for (let i = 0; i < beaconMeshes.length; i++) {
       beaconMeshes[i].rotation.y = worldTime * 1.4;
     }
+    infraAnim.update(worldTime, clampedNight);
     if (trafficBodyInst && trafficCabinInst && trafficHeadlightInst && trafficTaillightInst && trafficWheelInst) {
       const hlMat = trafficHeadlightInst.material as THREE.MeshStandardMaterial;
       hlMat.emissiveIntensity = 0.25 + clampedNight * 1.4;
