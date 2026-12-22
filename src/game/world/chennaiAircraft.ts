@@ -4,8 +4,8 @@ import * as THREE from 'three';
  * chennaiAircraft.ts — Flyable 3D Helicopter & Aeroplane Models, Flight Physics & GTA-Style Cheat Codes
  *
  * Cheat codes (type directly while playing — no console needed):
- *   - OHDUDE / CHOPPER / HELI         -> Summons Marina Air Chopper (Helicopter)
- *   - FLYINGTOSTUNT / JUMPJET / PLANE -> Summons Chennai Sky Plane (Aeroplane)
+ *   - BUZZ / CHOP / GARUDA -> Summons Marina Air Chopper (Helicopter)
+ *   - JETX / KITE / VIMA   -> Summons Chennai Sky Plane (Aeroplane)
  */
 
 export type AircraftKind = 'helicopter' | 'aeroplane';
@@ -17,12 +17,12 @@ export interface AircraftCheatMatch {
 }
 
 export const AIRCRAFT_CHEAT_CODES: readonly AircraftCheatMatch[] = [
-  { code: 'OHDUDE', kind: 'helicopter', label: 'Marina Air Chopper' },
-  { code: 'CHOPPER', kind: 'helicopter', label: 'Marina Air Chopper' },
-  { code: 'HELI', kind: 'helicopter', label: 'Marina Air Chopper' },
-  { code: 'FLYINGTOSTUNT', kind: 'aeroplane', label: 'Chennai Sky Plane' },
-  { code: 'JUMPJET', kind: 'aeroplane', label: 'Chennai Sky Plane' },
-  { code: 'PLANE', kind: 'aeroplane', label: 'Chennai Sky Plane' },
+  { code: 'BUZZ', kind: 'helicopter', label: 'Marina Air Chopper' },
+  { code: 'CHOP', kind: 'helicopter', label: 'Marina Air Chopper' },
+  { code: 'GARUDA', kind: 'helicopter', label: 'Marina Air Chopper' },
+  { code: 'JETX', kind: 'aeroplane', label: 'Chennai Sky Plane' },
+  { code: 'KITE', kind: 'aeroplane', label: 'Chennai Sky Plane' },
+  { code: 'VIMA', kind: 'aeroplane', label: 'Chennai Sky Plane' },
 ] as const;
 
 /** Rolling uppercase keyboard buffer implementing classic GTA-style typed cheat codes. */

@@ -9,9 +9,19 @@ import {
 } from '../world/chennaiAircraft';
 
 describe('Chennai Aircraft & GTA-Style Cheat Codes', () => {
-  it('matches all 6 aircraft cheat codes case-insensitively with prefix noise and resets after match', () => {
+  it('matches all 6 short GTA-style aircraft cheat codes case-insensitively with prefix noise and resets after match', () => {
+    expect(AIRCRAFT_CHEAT_CODES.map((c) => c.code)).toEqual([
+      'BUZZ',
+      'CHOP',
+      'GARUDA',
+      'JETX',
+      'KITE',
+      'VIMA',
+    ]);
     const buf = new CheatCodeBuffer();
     for (const entry of AIRCRAFT_CHEAT_CODES) {
+      expect(entry.code.length).toBeGreaterThanOrEqual(4);
+      expect(entry.code.length).toBeLessThanOrEqual(6);
       buf.reset();
       // Feed arbitrary gameplay WASD noise before the code
       for (const noise of 'wsad123 ') {
