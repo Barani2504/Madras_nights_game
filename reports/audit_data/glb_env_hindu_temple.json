@@ -1,0 +1,46 @@
+{
+  "id": "env_hindu_temple",
+  "compiledPath": "/models/custom/env_hindu_temple_lod0.glb",
+  "compiledBytes": 959756,
+  "sourceFile": "hindu_temple.glb",
+  "sourceCandidates": [
+    {
+      "path": "3d models/hindu_temple.glb",
+      "bytes": 54037872
+    }
+  ],
+  "inspection": {
+    "path": "C:\\Users\\baran\\Downloads\\Madras_nights_game\\public\\models\\custom\\env_hindu_temple_lod0.glb",
+    "bytes": 959756,
+    "mtime": 1797932336.3620243,
+    "gltfVersion": 2,
+    "declaredLength": 959756,
+    "nodeCount": 2,
+    "meshCount": 1,
+    "primitiveCount": 10,
+    "totalPositionCount": 23200,
+    "totalIndexCount": 68253,
+    "trianglesApprox": 22751,
+    "materialsTotal": 1,
+    "materialsWithAlphaMode": [],
+    "materialsWithDoubleSided": [],
+    "nodesWithNonIdentityTransform": [],
+    "nodeNames": [
+      "env_hindu_temple_root",
+      "hindu_temple"
+    ],
+    "bbox": {
+      "min": [
+        -10.9496613,
+        0.0,
+        -10.7896128
+      ],
+      "max": [
+        10.9496613,
+        24.5379887,
+        10.7896128
+      ]
+    },
+    "extensionsUsed": []
+  }
+}

@@ -61,7 +61,31 @@ describe('Greater Chennai Major Corridors & GCC Municipal Road Network', () => {
 
     const brr = selectBrrRoads(osmRoads);
     const shelters = generateBrrBusShelters(brr, 1.35);
-    expect(shelters.length).toBeGreaterThan(200);
+    expect(shelters.length).toBeGreaterThanOrEqual(400);
     expect(shelters.length).toBeLessThanOrEqual(GCC_ROAD_INVENTORY.baseline.busSheltersTotal);
+  });
+
+  it('includes >30.5 m corridor widths and all verified Chennai named corridors in roads.bin', () => {
+    const raw = fs.readFileSync(ROADS_BIN);
+    const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+    const osmRoads = decodeRoadsLayer(parseMng1Binary(ab));
+
+    expect(osmRoads.some((r) => r.widthMeters >= 30.5)).toBe(true);
+    const names = osmRoads.map((r) => r.name);
+    const required = [
+      /ORR/i,
+      /OMR|Rajiv Gandhi/i,
+      /GST|Grand Southern Trunk/i,
+      /GWT|Poonamallee High/i,
+      /GNT|Grand Northern Trunk/i,
+      /SH-55|Mount.{0,5}Poonamallee/i,
+      /Thiruvottiyur High/i,
+      /NSC Bose/i,
+      /Gandhi-Irwin/i,
+      /Jawaharlal Nehru/i,
+    ];
+    for (const rx of required) {
+      expect(names.some((n) => rx.test(n))).toBe(true);
+    }
   });
 });

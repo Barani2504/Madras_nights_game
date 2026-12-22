@@ -1,0 +1,152 @@
+{
+  "externalUrlHitsCount": 17,
+  "externalUrlHits": [
+    {
+      "file": "public/icon.svg",
+      "line": 1,
+      "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 512 512\">"
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 26,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 49,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 72,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/20-npc-characters-pack-lowpoly\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 95,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 118,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 141,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 164,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 187,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 210,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 233,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 256,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 279,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 302,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 325,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 348,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    },
+    {
+      "file": "public/models/manifest.json",
+      "line": 371,
+      "text": "      \"sourceUrl\": \"https://github.com/Barani2504/Madras_nights_game/tree/main/public/models\","
+    }
+  ],
+  "publicGeoFiles": [
+    {
+      "name": "buildings.bin",
+      "bytes": 2410664
+    },
+    {
+      "name": "chennai_boundary.geojson",
+      "bytes": 13332
+    },
+    {
+      "name": "chennai_geo_meta.json",
+      "bytes": 29883
+    },
+    {
+      "name": "footpaths.bin",
+      "bytes": 56804
+    },
+    {
+      "name": "landuse.bin",
+      "bytes": 460752
+    },
+    {
+      "name": "metro.bin",
+      "bytes": 19176
+    },
+    {
+      "name": "rail.bin",
+      "bytes": 97140
+    },
+    {
+      "name": "raw_osm_buildings.json",
+      "bytes": 16267233
+    },
+    {
+      "name": "roads.bin",
+      "bytes": 1852428
+    },
+    {
+      "name": "ward_population.json",
+      "bytes": 22830
+    },
+    {
+      "name": "water.bin",
+      "bytes": 171228
+    }
+  ],
+  "flaggedOver1MBNotRoadsOrBuildings": [
+    {
+      "name": "raw_osm_buildings.json",
+      "bytes": 16267233
+    }
+  ],
+  "rawOsmFilesPresent": true,
+  "rawOsmFiles": [
+    {
+      "name": "raw_osm_buildings.json",
+      "bytes": 16267233
+    }
+  ],
+  "publicFontsDir": "NOT PRESENT",
+  "publicTexturesFacadesDir": "NOT PRESENT",
+  "publicTexturesMacroDir": "NOT PRESENT"
+}

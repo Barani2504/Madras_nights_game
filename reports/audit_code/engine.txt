@@ -1,0 +1,318 @@
+// FILE: src/game/engine.ts
+// --- MATCH L383: constructor( ---
+  constructor(
+    canvas: HTMLCanvasElement,
+    audio: MarinaAudio,
+    initialSave: SaveState,
+    initialSettings: GameSettings,
+    callbacks: EngineCallbacks,
+    renderer?: Renderer,
+    seed = 19870815
+  ) {
+    this.canvas = canvas;
+    this.audio = audio;
+    this.callbacks = callbacks;
+    this.save = { ...initialSave };
+    this.collectedReelSet = new Set(this.save.collectedReels);
+    this.settings = { ...initialSettings, cameraMode: 'third_person' };
+
+    this.rng = new SeededRng(seed);
+    this.renderer =
+      renderer ??
+      new ThreeRenderer(
+        canvas,
+        Math.max(320, canvas.clientWidth || window.innerWidth),
+        Math.max(240, canvas.clientHeight || window.innerHeight),
+        Math.min(window.devicePixelRatio || 1, 2)
+      );
+    this.collision = this.createWorldCollision();
+    this.hidingSpots = resolveSafeHidingSpots(this.collision.findSafeSpotNear);
+
+    this.chennaiWorld = createOfflineChennaiWorldData();
+    this.navGrid = new NavGrid({
+      worldWidth: WORLD_WIDTH,
+      worldHeight: WORLD_HEIGHT,
+      seaStartY: SEA_START_Y,
+      bayEastX: BAY_EAST_X,
+      cellSize: 256,
+      roads: [],
+      buildingGrid: BUILDING_GRID,
+      lighthousePier: LIGHTHOUSE_PIER,
+    });
+    this.trafficGraph = this.chennaiWorld.trafficGraph;
+
+    this.spawner = new SpawnerSystem(this.rng, this.collision, this.trafficGraph, this.navGrid);
+    this.vehiclePhysics = new VehiclePhysicsSystem(this.rng, this.collision, this.trafficGraph);
+    this.combat = new CombatSystem(this.rng, this.collision);
+    this.ai = new AiSystem(this.rng, this.collision, this.navGrid);
+    this.wanted = new WantedSystem(this.rng);
+    this.missionRunner = new MissionRunner(this.rng, LANDMARKS);
+    this.cutsceneDirector = new CutsceneDirector(LANDMARKS);
+    this.environment = new EnvironmentSystem(this.rng);
+    this.environment.syncFromSettings(this.settings);
+    this.envState = this.environment.getState();
+
+    // Non-blocking real Greater Chennai geodata loader (OSM flow field, rail network, traffic graph)
+    if (typeof window !== 'undefined' && typeof fetch === 'function') {
+      void this.enableRealChennaiGeoData('./geo');
+    }
+
+    this.input = new InputManager(
+      canvas,
+      {
+        getMode: () => this.mode,
+        onUnlockAudio: () => {
+          this.audio.unlock();
+          void this.audio.loadAudioManifest();
+        },
+        onTogglePause: () => this.callbacks.onTogglePause(),
+        onToggleMap: () => this.callbacks.onToggleMap(),
+        onCycleRadio: () => {
+          if (
+            this.player.vehicleId === null &&
+            WEAPONS[this.player.weapon].ammoPerClip > 0 &&
+            !WEAPONS[this.player.weapon].isMelee &&
+            startPlayerReload(this.player)
+          ) {
+            this.showToast(`Reloading ${WEAPONS[this.player.weapon].name}...`);
+            return;
+          }
+          this.cycleRadio();
+        },
+        onHorn: () => {
+          if (!this.renderer.getChennaiOverview?.()) {
+            this.renderer.honkChennaiVehicle?.();
+            this.audio.playHorn();
+            return;
+          }
+          if (this.player.trainMode === 'driver') {
+            this.audio.playTrainHorn({ x: this.player.x, y: this.player.y });
+            this.spawnBurst(this.player.x, this.player.y, '#ffd166', 6, 85);
+          } else if (this.player.vehicleId !== null) {
+            this.audio.playHorn();
+            this.spawnBurst(this.player.x, this.player.y, '#ffd166', 5, 70);
+          }
+        },
+        onInteractOrVehicle: () => this.handleInteractOrVehicle(),
+        onBoardTrainPassenger: () => this.handleTrainPassengerInteract(),
+        onTrainFastSkip: () => this.handleTrainFastSkip(),
+        onCycleWeapon: (dir) => {
+          const list = this.save.unlockedWeapons;
+          if (list.length <= 1) return;
+          const idx = list.indexOf(this.player.weapon);
+          const next = list[(idx + dir + list.length) % list.length];
+          if (next) this.selectWeapon(next);
+        },
+        onSelectWeapon: (w) => this.selectWeapon(w),
+        onDodgeRoll: () => this.triggerDodgeRoll(),
+        onCycleCamera: () => this.cycleCameraPreset(),
+        onCameraOrbit: (deltaYaw, deltaPitch) => {
+          this.renderer.adjustCameraOrbit?.(deltaYaw, deltaPitch);
+        },
+      },
+      this.settings.keyBindings
+    );
+
+    this.initRaindrops();
+    this.spawner.seedInitialVehicles(this.vehicles);
+
+    this.boundResize = this.handleResize.bind(this);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', this.boundResize);
+      this.handleResize();
+    }
+
+    this.lastTimestamp = performance.now();
+    if (typeof requestAnimationFrame === 'function') {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
+  }
+
+// --- MATCH L522: public setMode(mode: EngineMode): void { ---
+  public setMode(mode: EngineMode): void {
+    this.mode = mode;
+    if (mode !== 'PLAYING') {
+      this.input.clearHeld();
+    }
+    if (mode !== 'CUTSCENE' && this.cutsceneDirector.active) {
+      this.cutsceneDirector.endScene(this.npcs);
+    }
+    this.emitHud();
+  }
+
+// --- MATCH L1099: public startFreeRoam(): void { ---
+  public startFreeRoam(): void {
+    this.clearTrainBoarding();
+    this.missionRunner.clear();
+    this.timeOfDay = 'night';
+    this.environment.setMissionTimeLock(null);
+    this.envState = this.environment.getState();
+    const garage = LANDMARKS.gears_garage;
+    const spot = this.collision.findSafeSpotNear(garage.x, garage.y);
+    this.teleportPlayer(spot.x, spot.y);
+    this.snapCamera(spot.x, spot.y);
+    this.player.hp = this.player.maxHp;
+    this.player.armour = Math.max(this.player.armour, 60);
+    this.player.vehicleId = null;
+    this.spawner.ensureNearbyVehicle(this.vehicles, spot.x - 65, spot.y + 28, 'sports_coupe');
+    this.showToast('Free Roam in Marina · Open Mission Log (Esc) anytime');
+    this.emitHud();
+  }
+
+// --- MATCH L1313: loadRealChennaiWorld(baseUrl), ---
+          loadRealChennaiWorld(baseUrl),
+          fetch(`${baseUrl}/ward_population.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+
+// --- MATCH L1383: public setChennaiMacroFocus(x: number, z: number, distance?: number): void { ---
+  public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
+    this.renderer.setChennaiMacroFocus?.(x, z, distance);
+  }
+
+// --- MATCH L1403: public setChennaiPeriod(period: ChennaiPeriod): void { ---
+  public setChennaiPeriod(period: ChennaiPeriod): void {
+    this.renderer.setChennaiPeriod?.(period);
+    if (period === '2026') {
+      this.showToast('2026 Modern Chennai · Metro, MRTS & Towers');
+      if (typeof fetch === 'function') {
+        void fetchMetroLayer('./geo').then((metro) => {
+          if (!metro && this.getChennaiPeriod() === '2026') {
+            this.showToast('Metro data not cached yet');
+          }
+        });
+      }
+    } else {
+      this.showToast('1987 Madras · Period-Authentic Skyline');
+    }
+    this.emitHud();
+  }
+
+// --- MATCH L1421: public rideChennaiMetroTo(targetX: number, targetZ: number, stationHops = 4): boolean { ---
+  public rideChennaiMetroTo(targetX: number, targetZ: number, stationHops = 4): boolean {
+    if (this.getChennaiPeriod() !== '2026') {
+      this.showToast('Metro did not exist in 1987 Madras');
+      return false;
+    }
+    const dest = findNearestMetroStation(targetX, targetZ, '2026', 1200);
+    if (!dest) {
+      this.showToast('No operational Metro station nearby');
+      return false;
+    }
+    const fare = computeMetroFareInr(stationHops);
+    if (this.save.cash < fare) {
+      this.showToast(`Insufficient cash for Metro fare (₹${fare})`);
+      return false;
+    }
+    this.save.cash -= fare;
+    this.renderer.teleportPlayableChennai?.(dest.x, dest.z, false);
+    this.showToast(`Next stop: ${dest.station.name} (−₹${fare})`);
+    this.emitHud();
+    return true;
+  }
+
+// --- MATCH L1447: public setChennaiOverview(enabled: boolean): void { ---
+  public setChennaiOverview(enabled: boolean): void {
+    this.renderer.setChennaiOverview?.(enabled);
+    this.emitHud();
+  }
+
+// FILE: src/game/engine.ts (matching /Chennai|chennai|macro|marinaMap|cityGenerator|madrasCustomWorld|madrasRailNetwork/)
+[L2] import type { ChennaiPeriod } from './world/chennaiPeriodData';
+[L3] import { fetchMetroLayer } from './world/chennaiGeoLoader';
+[L4] import { computeMetroFareInr, findNearestMetroStation } from './world/chennaiMetroData';
+[L57]   buildChennaiFlowField,
+[L58]   type ChennaiFlowField,
+[L59] } from './systems/chennaiPedestrianFlow';
+[L76]   type ChennaiWorldData,
+[L77]   createOfflineChennaiWorldData,
+[L78]   loadRealChennaiWorld,
+[L80] } from './world/chennaiWorldBoot';
+[L81] import type { WardPopulationData } from './world/chennaiGeoLoader';
+[L82] import { coreToMacroWorld, macroToCoreWorld } from './render/chennaiMap2D';
+[L84]   PlayableChennaiHudState,
+[L85]   PlayableChennaiInput,
+[L86] } from './world/chennaiPlayableController';
+[L194]   private chennaiWorld: ChennaiWorldData;
+[L195]   private chennaiFlowField: ChennaiFlowField | null = null;
+[L198]     tracks: ChennaiWorldData['rail']['tracks'];
+[L199]     stations: ChennaiWorldData['rail']['stations'];
+[L200]     levelCrossings: ChennaiWorldData['levelCrossings'];
+[L201]     routeSummary: ChennaiWorldData['routeSummary'];
+[L203]   private chennaiGeoLoaded = false;
+[L204]   private chennaiGeoPromise: Promise<boolean> | null = null;
+[L275]   /** Headless boot helper verifying the default world is real Greater Chennai at Marina Beach. */
+[L314]     engine.chennaiWorld = await loadRealChennaiWorld('./geo');
+[L411]     this.chennaiWorld = createOfflineChennaiWorldData();
+[L422]     this.trafficGraph = this.chennaiWorld.trafficGraph;
+[L435]     // Non-blocking real Greater Chennai geodata loader (OSM flow field, rail network, traffic graph)
+[L437]       void this.enableRealChennaiGeoData('./geo');
+[L463]           if (!this.renderer.getChennaiOverview?.()) {
+[L464]             this.renderer.honkChennaiVehicle?.();
+[L564]       this.renderer.setChennaiPeriod?.(settings.gamePeriod);
+[L615]       this.renderer.setPlayableChennaiWaypoint?.({ x: m.x, z: m.z });
+[L617]       this.renderer.setPlayableChennaiWaypoint?.(null);
+[L997]         ? 'Chennai Fire Brigade Dispatched!'
+[L998]         : 'Chennai Ambulance En Route!'
+[L1302]    * Loads the default real Greater Chennai Corporation world (`public/geo/`) via
+[L1303]    * `loadRealChennaiWorld()`, upgrading `this.chennaiWorld`, OSM `TrafficGraph`,
+[L1304]    * rail corridors/crossings, and the pedestrian `ChennaiFlowField`.
+[L1306]   public enableRealChennaiGeoData(baseUrl = './geo'): Promise<boolean> {
+[L1307]     if (this.chennaiGeoLoaded) return Promise.resolve(true);
+[L1308]     if (this.chennaiGeoPromise) return this.chennaiGeoPromise;
+[L1310]     this.chennaiGeoPromise = (async () => {
+[L1313]           loadRealChennaiWorld(baseUrl),
+[L1316]         this.chennaiWorld = world;
+[L1326]           this.showToast('Offline mode: showing cached Chennai fallback map');
+[L1328]         const wuPerM = meta.worldScale.macroWuPerMeter || 1.35;
+[L1340]         this.chennaiFlowField = buildChennaiFlowField({
+[L1352]         this.chennaiGeoLoaded = true;
+[L1355]         this.chennaiGeoPromise = null;
+[L1360]     return this.chennaiGeoPromise;
+[L1363]   public getChennaiGeoStatus(): {
+[L1371]       loaded: this.chennaiGeoLoaded,
+[L1375]       flowCells: this.chennaiFlowField ? this.chennaiFlowField.cells.length : 0,
+[L1379]   public ensureChennaiMacroLoaded(): Promise<boolean> {
+[L1380]     return this.renderer.ensureChennaiMacroLoaded?.() ?? Promise.resolve(false);
+[L1383]   public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
+[L1384]     this.renderer.setChennaiMacroFocus?.(x, z, distance);
+[L1387]   public getChennaiMacroFocus(): { x: number; z: number; distance: number } | null {
+[L1388]     return this.renderer.getChennaiMacroFocus?.() ?? null;
+[L1391]   public panChennaiMacro(dx: number, dz: number): void {
+[L1392]     this.renderer.panChennaiMacro?.(dx, dz);
+[L1395]   public zoomChennaiMacro(factor: number): void {
+[L1396]     this.renderer.zoomChennaiMacro?.(factor);
+[L1399]   public stepPlayableChennai(dt: number, input: PlayableChennaiInput): void {
+[L1400]     this.renderer.stepPlayableChennai?.(dt, input);
+[L1403]   public setChennaiPeriod(period: ChennaiPeriod): void {
+[L1404]     this.renderer.setChennaiPeriod?.(period);
+[L1406]       this.showToast('2026 Modern Chennai · Metro, MRTS & Towers');
+[L1409]           if (!metro && this.getChennaiPeriod() === '2026') {
+[L1421]   public rideChennaiMetroTo(targetX: number, targetZ: number, stationHops = 4): boolean {
+[L1422]     if (this.getChennaiPeriod() !== '2026') {
+[L1437]     this.renderer.teleportPlayableChennai?.(dest.x, dest.z, false);
+[L1443]   public getChennaiPeriod(): ChennaiPeriod {
+[L1444]     return this.renderer.getChennaiPeriod?.() ?? '1987';
+[L1447]   public setChennaiOverview(enabled: boolean): void {
+[L1448]     this.renderer.setChennaiOverview?.(enabled);
+[L1452]   public getChennaiOverview(): boolean {
+[L1453]     return this.renderer.getChennaiOverview?.() ?? false;
+[L1456]   public toggleChennaiVehicle(): { entered: boolean; name: string } | null {
+[L1457]     const res = this.renderer.toggleChennaiVehicle?.() ?? null;
+[L1465]   public honkChennaiVehicle(): void {
+[L1466]     this.renderer.honkChennaiVehicle?.();
+[L1470]   public teleportPlayableChennai(x: number, z: number, overview = false): void {
+[L1471]     this.renderer.teleportPlayableChennai?.(x, z, overview);
+[L1475]   public setPlayableChennaiWaypoint(pt: { x: number; z: number } | null): void {
+[L1476]     this.renderer.setPlayableChennaiWaypoint?.(pt);
+[L1480]   public getPlayableChennaiHud(): PlayableChennaiHudState | null {
+[L1481]     return this.renderer.getPlayableChennaiHud?.() ?? null;
+[L1555]     this.renderer.setChennaiRaining?.(
+[L1633]     this.renderer.setChennaiRaining?.(
+[L1652]       const input: PlayableChennaiInput = {
+[L1662]       this.renderer.stepPlayableChennai?.(dt, input);
+[L1895]         flowField: this.chennaiFlowField,
+[L2254]     if (!this.renderer.getChennaiOverview?.()) {
+[L2255]       const svc = this.renderer.triggerChennaiService?.();
+[L2281]       this.toggleChennaiVehicle();
+[L3227]     const playable = this.renderer.getPlayableChennaiHud?.() ?? null;
+[L3229]       const corePos = macroToCoreWorld(playable.x, playable.z);
+[L3308]           const coreBlip = macroToCoreWorld(b.x, b.z);

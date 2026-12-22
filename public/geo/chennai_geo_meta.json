@@ -2277,7 +2277,7 @@
       "lat": 12.98969,
       "lon": 80.24873,
       "assetId": "env_old_residential",
-      "name": "OMR IT Corridor",
+      "name": "Tidel Park / OMR IT Corridor",
       "x": 2642.07,
       "z": 10882.65
     },
@@ -2293,9 +2293,9 @@
   "layers": {
     "roads": {
       "file": "/geo/roads.bin",
-      "bytes": 1852428,
+      "bytes": 1856880,
       "counts": {
-        "arterial": 2328,
+        "arterial": 2331,
         "collector": 4074,
         "local": 16856
       }

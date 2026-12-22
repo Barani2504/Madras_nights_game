@@ -31,7 +31,7 @@ import {
   type VehicleDrivetrainReadout,
 } from './render/vehicleRig';
 import { SeededRng } from './rng';
-import { computeCompletionStats } from './save';
+import { DEFAULT_SAVE, DEFAULT_SETTINGS, computeCompletionStats } from './save';
 import {
   BulletEntity,
   CameraState,
@@ -293,7 +293,6 @@ export class MarinaEngine {
       render: () => {},
       dispose: () => {},
     };
-    const { DEFAULT_SAVE, DEFAULT_SETTINGS } = await import('./save');
     const engine = new MarinaEngine(
       noopCanvas,
       noopAudio,

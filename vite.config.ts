@@ -185,6 +185,12 @@ export default defineConfig(() => {
             ) {
               return 'vendor-react';
             }
+            if (
+              id.includes('/src/game/render/chennaiGeoRenderer') ||
+              id.includes('/src/game/world/')
+            ) {
+              return 'game-geo';
+            }
             return undefined;
           },
         },

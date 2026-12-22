@@ -1,0 +1,1504 @@
+{
+  "gitHead": "e5e3fe79f98b20c79507e694fcaa16d0b7a3ab60",
+  "gitBranch": "main",
+  "gitStatusPorcelain": "?? reports/\n?? tools/__pycache__/audit_glb.cpython-314.pyc\n?? tools/audit_collect.py\n?? tools/audit_geo.ts\n?? tools/audit_glb.py",
+  "nodeVersion": "v24.18.1",
+  "npmVersion": "ERROR: [WinError 2] The system cannot find the file specified",
+  "packageVersions": {
+    "three": "0.187.0",
+    "react": "19.3.1",
+    "vite": "8.4.3",
+    "vitest": "5.1.2",
+    "vite-plugin-pwa": "2.0.0"
+  },
+  "directories": {
+    "public/": [
+      {
+        "name": "apple-touch-icon.png",
+        "isDir": false,
+        "bytes": 1864
+      },
+      {
+        "name": "audio",
+        "isDir": true,
+        "bytes": 0
+      },
+      {
+        "name": "favicon.ico",
+        "isDir": false,
+        "bytes": 798
+      },
+      {
+        "name": "geo",
+        "isDir": true,
+        "bytes": 0
+      },
+      {
+        "name": "icon.svg",
+        "isDir": false,
+        "bytes": 1034
+      },
+      {
+        "name": "models",
+        "isDir": true,
+        "bytes": 0
+      },
+      {
+        "name": "pwa-192x192.png",
+        "isDir": false,
+        "bytes": 4181
+      },
+      {
+        "name": "pwa-512x512.png",
+        "isDir": false,
+        "bytes": 11324
+      },
+      {
+        "name": "pwa-maskable-512x512.png",
+        "isDir": false,
+        "bytes": 5346
+      }
+    ],
+    "public/geo/": [
+      {
+        "name": "buildings.bin",
+        "isDir": false,
+        "bytes": 2410664
+      },
+      {
+        "name": "chennai_boundary.geojson",
+        "isDir": false,
+        "bytes": 13332
+      },
+      {
+        "name": "chennai_geo_meta.json",
+        "isDir": false,
+        "bytes": 29883
+      },
+      {
+        "name": "footpaths.bin",
+        "isDir": false,
+        "bytes": 56804
+      },
+      {
+        "name": "landuse.bin",
+        "isDir": false,
+        "bytes": 460752
+      },
+      {
+        "name": "metro.bin",
+        "isDir": false,
+        "bytes": 19176
+      },
+      {
+        "name": "rail.bin",
+        "isDir": false,
+        "bytes": 97140
+      },
+      {
+        "name": "raw_osm_buildings.json",
+        "isDir": false,
+        "bytes": 16267233
+      },
+      {
+        "name": "roads.bin",
+        "isDir": false,
+        "bytes": 1852428
+      },
+      {
+        "name": "ward_population.json",
+        "isDir": false,
+        "bytes": 22830
+      },
+      {
+        "name": "water.bin",
+        "isDir": false,
+        "bytes": 171228
+      }
+    ],
+    "public/models/": [
+      {
+        "name": "char_kai_lod0.glb",
+        "isDir": false,
+        "bytes": 282080
+      },
+      {
+        "name": "char_kai_lod1.glb",
+        "isDir": false,
+        "bytes": 88788
+      },
+      {
+        "name": "char_kai_lod2.glb",
+        "isDir": false,
+        "bytes": 46256
+      },
+      {
+        "name": "char_madras_citizen_lod0.glb",
+        "isDir": false,
+        "bytes": 243672
+      },
+      {
+        "name": "char_madras_citizen_lod1.glb",
+        "isDir": false,
+        "bytes": 93376
+      },
+      {
+        "name": "char_madras_citizen_lod2.glb",
+        "isDir": false,
+        "bytes": 47484
+      },
+      {
+        "name": "char_tn_police_lod0.glb",
+        "isDir": false,
+        "bytes": 886984
+      },
+      {
+        "name": "char_tn_police_lod1.glb",
+        "isDir": false,
+        "bytes": 174316
+      },
+      {
+        "name": "char_tn_police_lod2.glb",
+        "isDir": false,
+        "bytes": 72156
+      },
+      {
+        "name": "custom",
+        "isDir": true,
+        "bytes": 0
+      },
+      {
+        "name": "custom_manifest.json",
+        "isDir": false,
+        "bytes": 50143
+      },
+      {
+        "name": "landmark_indo_saracenic_dome_lod0.glb",
+        "isDir": false,
+        "bytes": 73620
+      },
+      {
+        "name": "landmark_indo_saracenic_dome_lod1.glb",
+        "isDir": false,
+        "bytes": 65748
+      },
+      {
+        "name": "landmark_indo_saracenic_dome_lod2.glb",
+        "isDir": false,
+        "bytes": 25992
+      },
+      {
+        "name": "manifest.json",
+        "isDir": false,
+        "bytes": 12770
+      },
+      {
+        "name": "variants",
+        "isDir": true,
+        "bytes": 0
+      },
+      {
+        "name": "vehicle_ambassador_lod0.glb",
+        "isDir": false,
+        "bytes": 114892
+      },
+      {
+        "name": "vehicle_ambassador_lod1.glb",
+        "isDir": false,
+        "bytes": 58232
+      },
+      {
+        "name": "vehicle_ambassador_lod2.glb",
+        "isDir": false,
+        "bytes": 44392
+      },
+      {
+        "name": "vehicle_bajaj_auto_lod0.glb",
+        "isDir": false,
+        "bytes": 86272
+      },
+      {
+        "name": "vehicle_bajaj_auto_lod1.glb",
+        "isDir": false,
+        "bytes": 44808
+      },
+      {
+        "name": "vehicle_bajaj_auto_lod2.glb",
+        "isDir": false,
+        "bytes": 34428
+      },
+      {
+        "name": "vehicle_chetak_scooter_lod0.glb",
+        "isDir": false,
+        "bytes": 58428
+      },
+      {
+        "name": "vehicle_chetak_scooter_lod1.glb",
+        "isDir": false,
+        "bytes": 30776
+      },
+      {
+        "name": "vehicle_chetak_scooter_lod2.glb",
+        "isDir": false,
+        "bytes": 23856
+      },
+      {
+        "name": "vehicle_contessa_lod0.glb",
+        "isDir": false,
+        "bytes": 112760
+      },
+      {
+        "name": "vehicle_contessa_lod1.glb",
+        "isDir": false,
+        "bytes": 56128
+      },
+      {
+        "name": "vehicle_contessa_lod2.glb",
+        "isDir": false,
+        "bytes": 42280
+      },
+      {
+        "name": "vehicle_enfield_bullet_lod0.glb",
+        "isDir": false,
+        "bytes": 65780
+      },
+      {
+        "name": "vehicle_enfield_bullet_lod1.glb",
+        "isDir": false,
+        "bytes": 38128
+      },
+      {
+        "name": "vehicle_enfield_bullet_lod2.glb",
+        "isDir": false,
+        "bytes": 31208
+      },
+      {
+        "name": "vehicle_maruti800_lod0.glb",
+        "isDir": false,
+        "bytes": 111904
+      },
+      {
+        "name": "vehicle_maruti800_lod1.glb",
+        "isDir": false,
+        "bytes": 55248
+      },
+      {
+        "name": "vehicle_maruti800_lod2.glb",
+        "isDir": false,
+        "bytes": 41408
+      },
+      {
+        "name": "vehicle_mtc_bus_lod0.glb",
+        "isDir": false,
+        "bytes": 113840
+      },
+      {
+        "name": "vehicle_mtc_bus_lod1.glb",
+        "isDir": false,
+        "bytes": 57072
+      },
+      {
+        "name": "vehicle_mtc_bus_lod2.glb",
+        "isDir": false,
+        "bytes": 43232
+      },
+      {
+        "name": "vehicle_padmini_lod0.glb",
+        "isDir": false,
+        "bytes": 114876
+      },
+      {
+        "name": "vehicle_padmini_lod1.glb",
+        "isDir": false,
+        "bytes": 58224
+      },
+      {
+        "name": "vehicle_padmini_lod2.glb",
+        "isDir": false,
+        "bytes": 44384
+      },
+      {
+        "name": "vehicle_police_jeep_lod0.glb",
+        "isDir": false,
+        "bytes": 117440
+      },
+      {
+        "name": "vehicle_police_jeep_lod1.glb",
+        "isDir": false,
+        "bytes": 60788
+      },
+      {
+        "name": "vehicle_police_jeep_lod2.glb",
+        "isDir": false,
+        "bytes": 46948
+      },
+      {
+        "name": "vehicle_speedboat_lod0.glb",
+        "isDir": false,
+        "bytes": 16272
+      },
+      {
+        "name": "vehicle_speedboat_lod1.glb",
+        "isDir": false,
+        "bytes": 16272
+      },
+      {
+        "name": "vehicle_speedboat_lod2.glb",
+        "isDir": false,
+        "bytes": 16272
+      },
+      {
+        "name": "vehicle_swat_van_lod0.glb",
+        "isDir": false,
+        "bytes": 116136
+      },
+      {
+        "name": "vehicle_swat_van_lod1.glb",
+        "isDir": false,
+        "bytes": 59500
+      },
+      {
+        "name": "vehicle_swat_van_lod2.glb",
+        "isDir": false,
+        "bytes": 45660
+      },
+      {
+        "name": "vehicle_tata_lorry_lod0.glb",
+        "isDir": false,
+        "bytes": 114132
+      },
+      {
+        "name": "vehicle_tata_lorry_lod1.glb",
+        "isDir": false,
+        "bytes": 57488
+      },
+      {
+        "name": "vehicle_tata_lorry_lod2.glb",
+        "isDir": false,
+        "bytes": 43648
+      }
+    ],
+    "public/textures/": "NOT PRESENT",
+    "public/fonts/": "NOT PRESENT",
+    "public/audio/": [
+      {
+        "name": "manifest.json",
+        "isDir": false,
+        "bytes": 244
+      }
+    ]
+  },
+  "fileInventoryCount": 185,
+  "fileInventory": [
+    {
+      "path": "src/App.tsx",
+      "lines": 1155,
+      "bytes": 40742,
+      "sha256": "cf757cbec17ed5c0104536d2c6f0b887fc1f6fbb05948bf950fdeda5c7e79b2e"
+    },
+    {
+      "path": "src/components/BenchmarkOverlay.tsx",
+      "lines": 579,
+      "bytes": 21539,
+      "sha256": "877acaaf87c3b762403b0d1ddc193fa90ca7033c1d25aa57f2cff7032c97e355"
+    },
+    {
+      "path": "src/components/CharacterPortrait.tsx",
+      "lines": 238,
+      "bytes": 6761,
+      "sha256": "3eb707d3890ed8dcf9da3d4d6c1488785937569fb57032ef47f8adf04ee3dc43"
+    },
+    {
+      "path": "src/components/CutsceneOverlay.tsx",
+      "lines": 213,
+      "bytes": 7217,
+      "sha256": "16bc418fea44b3f8e49ab284722a3ffb7ab45d34203915b4449655088ebe77c5"
+    },
+    {
+      "path": "src/components/DebugOverlay.tsx",
+      "lines": 205,
+      "bytes": 9935,
+      "sha256": "641d0823e81fbf3e1cbf447e72bf62d8ceaabdbddfbe858121dea13a9553a3f6"
+    },
+    {
+      "path": "src/components/DistrictBanner.tsx",
+      "lines": 48,
+      "bytes": 1740,
+      "sha256": "1f31e6ddd386df2a004e72fd4d46fbe222aa943e0858f1be0d64a5fd76e836dc"
+    },
+    {
+      "path": "src/components/ErrorBoundary.tsx",
+      "lines": 125,
+      "bytes": 4312,
+      "sha256": "6ea8a83187699017fe0c0d42c2879bbd1c7d0ef74de9b5ecb88eb27021298e26"
+    },
+    {
+      "path": "src/components/GameHud.tsx",
+      "lines": 797,
+      "bytes": 35855,
+      "sha256": "3c7cc5b089a9b58be46560d77b458480e12227edcedd92b93bdf2364a790f7cd"
+    },
+    {
+      "path": "src/components/LoadingScreen.tsx",
+      "lines": 38,
+      "bytes": 1499,
+      "sha256": "5a33a77b880891a080c9019b5e7767afa29a56568a31046ed80fede03342705b"
+    },
+    {
+      "path": "src/components/PauseModal.tsx",
+      "lines": 1602,
+      "bytes": 79739,
+      "sha256": "f084e0b83d6bad201bd48a332075c9d1bcb0f989ba071ba76de0246eeb4b6c8b"
+    },
+    {
+      "path": "src/components/PWAInstallModal.tsx",
+      "lines": 155,
+      "bytes": 6353,
+      "sha256": "6967e48d2caeb68ea6dc5b01d551b27da7c95e15787142ab5b06b060d2d192b6"
+    },
+    {
+      "path": "src/components/Radar.tsx",
+      "lines": 481,
+      "bytes": 17922,
+      "sha256": "7faf7f47406ae93b98ae140ca43db9a433265b395ac78a3bf249e29edd8dfbd1"
+    },
+    {
+      "path": "src/components/RealChennaiMap.tsx",
+      "lines": 617,
+      "bytes": 22603,
+      "sha256": "e272fd438b8837bf97421c4379f231ab12a59858c9f49641f1d0ea7f12d495b0"
+    },
+    {
+      "path": "src/components/ResultOverlays.tsx",
+      "lines": 273,
+      "bytes": 10959,
+      "sha256": "4fb43588b196177b3724f7a1e4b07c29c4666c540f6d76977a26fa225da3dff3"
+    },
+    {
+      "path": "src/components/ShopModal.tsx",
+      "lines": 468,
+      "bytes": 20903,
+      "sha256": "c4b5acef7c5060485df64aa24f9985d02e96a0a3921a8f2c6a138d9cc050974b"
+    },
+    {
+      "path": "src/components/TitleScreen.tsx",
+      "lines": 304,
+      "bytes": 12763,
+      "sha256": "c01c903c7ac87f024b0639deb2ba82545edf7bc06618eb143dcb7a8856e9cdf4"
+    },
+    {
+      "path": "src/components/TouchControls.tsx",
+      "lines": 221,
+      "bytes": 8312,
+      "sha256": "8bc64a4663dc10190dc66b5378c3a48b5d733f4bc8157dd085cdc6afd8deca2d"
+    },
+    {
+      "path": "src/components/VehicleClusterHud.tsx",
+      "lines": 310,
+      "bytes": 12352,
+      "sha256": "ffd4dabee8eabd3ded2f25a83c7a488ae9b3ce7db927c0e622f672bea4356124"
+    },
+    {
+      "path": "src/components/WeaponWheel.tsx",
+      "lines": 167,
+      "bytes": 5767,
+      "sha256": "5f2b45804e8921e6d3d948d246ffe72265d4b1e097ec3f020615067f3a39c7d0"
+    },
+    {
+      "path": "src/game/__tests__/bootGate.test.ts",
+      "lines": 50,
+      "bytes": 1840,
+      "sha256": "46d67db0818233e0575759d06e723edfe0bd46d0e26a31c3a2d1b3f34f2cf99b"
+    },
+    {
+      "path": "src/game/__tests__/chennaiGameplayParity.test.ts",
+      "lines": 157,
+      "bytes": 7027,
+      "sha256": "3ca5fc12cd90dcfafb809ce9fe721ce8cdb0144c1284582978afa7e3d630964e"
+    },
+    {
+      "path": "src/game/__tests__/chennaiMetro.test.ts",
+      "lines": 76,
+      "bytes": 3520,
+      "sha256": "e1c345b4b874729a5a95ba96cd073690f38044d90968c243fb782066e66a1388"
+    },
+    {
+      "path": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
+      "lines": 190,
+      "bytes": 7371,
+      "sha256": "38a4149abd63eecfa2f06b4bf23b339a18a95a9192410d66a1c17c3f0012db7b"
+    },
+    {
+      "path": "src/game/__tests__/chennaiRealGeo.test.ts",
+      "lines": 576,
+      "bytes": 27795,
+      "sha256": "9be758b7a8791bcd4b7a505322be3443df348aa22aaab755217a305c5504a305"
+    },
+    {
+      "path": "src/game/__tests__/chennaiRoads.test.ts",
+      "lines": 67,
+      "bytes": 2597,
+      "sha256": "8f026802d6dc020576f0b5d4d17eb4399994ee7cfb4db5f0958b36fafefe5c88"
+    },
+    {
+      "path": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
+      "lines": 98,
+      "bytes": 4167,
+      "sha256": "9e09fc4f469b7cda780b63429237c8851361fcf726a423ce24225a83fa038996"
+    },
+    {
+      "path": "src/game/__tests__/custom3dModelsAndMap.test.ts",
+      "lines": 469,
+      "bytes": 18519,
+      "sha256": "febbc3bcd405213f5b3b06b11289a378be64b59f20341f09d8552fe9da4ebb0d"
+    },
+    {
+      "path": "src/game/__tests__/hidingPlacesAndModels.test.ts",
+      "lines": 513,
+      "bytes": 19351,
+      "sha256": "6b294bb150946775fc7558e7bb4de4de334d487931fc3f52a2a930b232d53481"
+    },
+    {
+      "path": "src/game/__tests__/missionRunner.test.ts",
+      "lines": 225,
+      "bytes": 7787,
+      "sha256": "5501d6e5ebe69b8e1d7ab2ad11da1808ff1a534d371d7ff06d5113bfce168164"
+    },
+    {
+      "path": "src/game/__tests__/phase10RealismDeepDive.test.ts",
+      "lines": 275,
+      "bytes": 9097,
+      "sha256": "4a51735b598d10598c58b4cd74eb591259518823f842200be1171d58f17c5542"
+    },
+    {
+      "path": "src/game/__tests__/phase11RealisticModels.test.ts",
+      "lines": 341,
+      "bytes": 12411,
+      "sha256": "fc293756dec98e9fff27c69c2f54a6dc4adf199d41f22dc7ce60d6dee69de0e0"
+    },
+    {
+      "path": "src/game/__tests__/phase1AuditFixes.test.ts",
+      "lines": 187,
+      "bytes": 7288,
+      "sha256": "63ff430c1a71267120f5ccd95a9c7790ad37c2a664348a58979aadc6b191f647"
+    },
+    {
+      "path": "src/game/__tests__/phase2Graphics.test.ts",
+      "lines": 97,
+      "bytes": 4522,
+      "sha256": "1abcdacb2dd58d096b9dfb527c3c80ec39f1a6889cc8c30b01d450518f174166"
+    },
+    {
+      "path": "src/game/__tests__/phase2LogicAndAssets.test.ts",
+      "lines": 349,
+      "bytes": 12165,
+      "sha256": "64b415084a6b09fdef7b4cf5add8342735488928f955ccb3e1a7ce4fc13b880a"
+    },
+    {
+      "path": "src/game/__tests__/phase4GameplayDepth.test.ts",
+      "lines": 665,
+      "bytes": 22468,
+      "sha256": "e6fca7eb8d706d17c89ff17400f06739da0a50f7f0c21cd929b75ae3e4491a72"
+    },
+    {
+      "path": "src/game/__tests__/phase5AudioAndStory.test.ts",
+      "lines": 217,
+      "bytes": 8281,
+      "sha256": "90eda087303309c7d1bf5e999e26481831c048fc1f1e9494162ce02a037858f6"
+    },
+    {
+      "path": "src/game/__tests__/phase6ShipReady.test.ts",
+      "lines": 292,
+      "bytes": 9832,
+      "sha256": "57e31f4500c1eaa2195b10cefda6f08578f3a776b3c859a1cf116cabfda7a0f0"
+    },
+    {
+      "path": "src/game/__tests__/phase8ViceCamera.test.ts",
+      "lines": 210,
+      "bytes": 8241,
+      "sha256": "f187f84f8a562546093ecb7d8d093f189ebfe714c2a46c48785189bd5239c52f"
+    },
+    {
+      "path": "src/game/__tests__/phase9MadrasRealism.test.ts",
+      "lines": 222,
+      "bytes": 9104,
+      "sha256": "fedc7bf0fac7d90edd5ac9045ba7caeb689481807af15f4a330608cc640778c2"
+    },
+    {
+      "path": "src/game/__tests__/policeBlackScreenAndMobilePwa.test.ts",
+      "lines": 365,
+      "bytes": 16964,
+      "sha256": "bdc54abd45faa836dbdc4e51a500b69ffd6b599a1ee31164da3eeb75a9e45e37"
+    },
+    {
+      "path": "src/game/__tests__/policeRulesOptimization.test.ts",
+      "lines": 417,
+      "bytes": 14828,
+      "sha256": "fe5c285fadc312cf445f6c1a293b75bc27489273883a5685050f9c2893f4a344"
+    },
+    {
+      "path": "src/game/__tests__/save.test.ts",
+      "lines": 115,
+      "bytes": 3540,
+      "sha256": "65d95ea9054b3d5d164957da5f5618c607a5a43d4e18b469680a4865f5c1094b"
+    },
+    {
+      "path": "src/game/__tests__/stage0BenchmarkHarness.test.ts",
+      "lines": 225,
+      "bytes": 8515,
+      "sha256": "0f6f29e46cebb6e836ca829fe4d5ec92d51c108e13a543266ce946719efc608e"
+    },
+    {
+      "path": "src/game/__tests__/stage1ArtifactFixes.test.ts",
+      "lines": 241,
+      "bytes": 10094,
+      "sha256": "c1a25c86f26857026d97b077ce281416b285da26bd4f588dd67a8a0c9730349d"
+    },
+    {
+      "path": "src/game/__tests__/stage1Lighting.test.ts",
+      "lines": 297,
+      "bytes": 12176,
+      "sha256": "a84f2f75a2d572abae62b5cad32250afe1475ae1b36b2b87ca50dcd674efc8be"
+    },
+    {
+      "path": "src/game/__tests__/stage2CameraReadability.test.ts",
+      "lines": 343,
+      "bytes": 12737,
+      "sha256": "3957fe2f65bfe08a185c1d8909b28377f31cee9f83933dd4a1af15e0f8f583b5"
+    },
+    {
+      "path": "src/game/__tests__/stage2ModelsAndLod.test.ts",
+      "lines": 371,
+      "bytes": 15591,
+      "sha256": "923ed768a706dc0a81e5976278810c7ade1b177cd0afa8fccb89a40c4bb1c487"
+    },
+    {
+      "path": "src/game/__tests__/stage2ScreenSpace.test.ts",
+      "lines": 147,
+      "bytes": 6145,
+      "sha256": "5bc55c56ba5d1570a404e989103278dd988d3f0e112218cbf068aeb05f727cd5"
+    },
+    {
+      "path": "src/game/__tests__/stage3AnimationAndMovement.test.ts",
+      "lines": 291,
+      "bytes": 10994,
+      "sha256": "a1e178c5f190d26a53e5cadec280123f53fa481188c477946b2806d3c75b61a3"
+    },
+    {
+      "path": "src/game/__tests__/stage3Atmosphere.test.ts",
+      "lines": 173,
+      "bytes": 8343,
+      "sha256": "9a3cb3591025a0b7dcb8ec495237c8c70566eb27bea4857443be6c5b249cc5a4"
+    },
+    {
+      "path": "src/game/__tests__/stage3EnvironmentAndTextures.test.ts",
+      "lines": 320,
+      "bytes": 14025,
+      "sha256": "a47335329cf4a9ce5b5e1c03350561b9b787c8a79501e8e7ed2f672afb9905b9"
+    },
+    {
+      "path": "src/game/__tests__/stage4WeatherLightingAndClarity.test.ts",
+      "lines": 265,
+      "bytes": 9573,
+      "sha256": "f16d44ba70e839fb0c199992157b71794b17f617d4f19930d9563bd304f85147"
+    },
+    {
+      "path": "src/game/__tests__/stage5FilmicCamera.test.ts",
+      "lines": 172,
+      "bytes": 6330,
+      "sha256": "75b268f8a22430e206b84d9390e68b32d2e34c406bbd687b046ab1903b692ac0"
+    },
+    {
+      "path": "src/game/__tests__/stage5WorldAndUpgrade.test.ts",
+      "lines": 495,
+      "bytes": 18156,
+      "sha256": "3a8d8c1e3275791061edf414314aa1bf754614e132363d0861fea2ee940c9f1b"
+    },
+    {
+      "path": "src/game/__tests__/vehicleTyresLogic.test.ts",
+      "lines": 277,
+      "bytes": 10243,
+      "sha256": "0f808dd2d6889aa748941bde9b0becc6ae4735bb8b96e6d2acb73d5c4172b0df"
+    },
+    {
+      "path": "src/game/__tests__/wantedSystem.test.ts",
+      "lines": 147,
+      "bytes": 4503,
+      "sha256": "2877305de778442a55679e5175c1793fd1ffd41d059647441d7fc0b57662a748"
+    },
+    {
+      "path": "src/game/accessibility.ts",
+      "lines": 205,
+      "bytes": 6685,
+      "sha256": "4b2be2ec68f9115f310c4135ff112bf743654d47ecb72d48105c5ff764721078"
+    },
+    {
+      "path": "src/game/assets/animation.ts",
+      "lines": 67,
+      "bytes": 2163,
+      "sha256": "7831658d66782e7edcc2b14decc73bf55bb60fd22625ea3d08722fada7e1cffb"
+    },
+    {
+      "path": "src/game/assets/index.ts",
+      "lines": 7,
+      "bytes": 142,
+      "sha256": "d03781cc0465b6fd1ecfb8d56c5dd2d48b045da0d187154d56cbe5f31c6cd4eb"
+    },
+    {
+      "path": "src/game/assets/palette.ts",
+      "lines": 66,
+      "bytes": 3035,
+      "sha256": "03ef9f0062b15eff0d74ae5a8c02bb206a177d3f68c903ec1a3dd6125558f9b3"
+    },
+    {
+      "path": "src/game/audio.ts",
+      "lines": 939,
+      "bytes": 33044,
+      "sha256": "ba9127f1769b52e8a57596f82e5389de0e7e0b5e0106a28cdc0459c3236d02e6"
+    },
+    {
+      "path": "src/game/bench/benchmarkHarness.ts",
+      "lines": 802,
+      "bytes": 23324,
+      "sha256": "6f5b7aa5a4630050b186b46cff51842174c1fdecf50734a782f347aa408af688"
+    },
+    {
+      "path": "src/game/engine.ts",
+      "lines": 3459,
+      "bytes": 125293,
+      "sha256": "bbf10f9f39b713c918ea7e7e90683bc904b1e2c8474f13d48fce7252b3905258"
+    },
+    {
+      "path": "src/game/i18n.ts",
+      "lines": 301,
+      "bytes": 13924,
+      "sha256": "603a06433fb888b425dc6bcd1feaffff0d22827920afdbd2b68bd527a671be54"
+    },
+    {
+      "path": "src/game/mapLoader.ts",
+      "lines": 538,
+      "bytes": 16927,
+      "sha256": "b76ead5aaa654b14c94a8b75aa5ba2fbbe26ab5caba26f5235e0a5de73645212"
+    },
+    {
+      "path": "src/game/missions.ts",
+      "lines": 1792,
+      "bytes": 54992,
+      "sha256": "c135919b5292a9d9f17c651be5de7b1715647662b97159cb9a0c7167e13374f3"
+    },
+    {
+      "path": "src/game/pool.ts",
+      "lines": 46,
+      "bytes": 1049,
+      "sha256": "4a82c7249dce2bef0b8ac1644adeaf9fcc6c15b2c7036419f49b251071133ce0"
+    },
+    {
+      "path": "src/game/render/assetCatalog.ts",
+      "lines": 452,
+      "bytes": 14088,
+      "sha256": "6209393bd5b34893729b9ab43f5bb6a13f22e3ae6fdf933c82c2d7fdde110549"
+    },
+    {
+      "path": "src/game/render/cameraModes.ts",
+      "lines": 339,
+      "bytes": 10887,
+      "sha256": "d3578c596f65183761fa9ebc38fef6b0ef6478020dc37e175f4f80e7bcfd85c5"
+    },
+    {
+      "path": "src/game/render/cameraOcclusion.ts",
+      "lines": 809,
+      "bytes": 25129,
+      "sha256": "5e746e20fdd51c097f793fdccf690daf987627cf054991b4863d89d155543870"
+    },
+    {
+      "path": "src/game/render/characterRig.ts",
+      "lines": 1189,
+      "bytes": 46676,
+      "sha256": "94fc81c368b3f101f52f852387e68691bd146748adff137ae6cf31c8bb5a9bb7"
+    },
+    {
+      "path": "src/game/render/chennaiCustomModels.ts",
+      "lines": 1070,
+      "bytes": 39696,
+      "sha256": "1a04b1c3e80eeba49248c4a8d208ceecc8be9e19a40267a279e26c078d4d7ef4"
+    },
+    {
+      "path": "src/game/render/chennaiGeoRenderer.ts",
+      "lines": 3902,
+      "bytes": 158789,
+      "sha256": "a509053dbe45d4dbfa76152cc8ce414134c70852fe9c5fad80b0e66ef5711add"
+    },
+    {
+      "path": "src/game/render/chennaiMap2D.ts",
+      "lines": 828,
+      "bytes": 28620,
+      "sha256": "a2972b8f2d936bfd7df6bac91e0fc5fca9119d6d5996630bdf29bd3dab5d0b5b"
+    },
+    {
+      "path": "src/game/render/cityBuilder.ts",
+      "lines": 918,
+      "bytes": 36210,
+      "sha256": "3bc2f8aa47f781c4da92e0516fefbabb6880a8f5c56f9f979d709a3384751e7c"
+    },
+    {
+      "path": "src/game/render/csmShadows.ts",
+      "lines": 657,
+      "bytes": 26329,
+      "sha256": "927e9d1eee44cf0fd55ccfbb6fa3cad5295a61da7771af7593772595a286dc4f"
+    },
+    {
+      "path": "src/game/render/customAssetMapping.ts",
+      "lines": 170,
+      "bytes": 5447,
+      "sha256": "b2d497165ca25cb001af8359f0e2826d5dc1baebf59fba064efbd7b42039761b"
+    },
+    {
+      "path": "src/game/render/decalSystem.ts",
+      "lines": 396,
+      "bytes": 14006,
+      "sha256": "b5b545c779e7b26338df97b41d74bd8b35aad2ac4be56dfe395a5832cb51fb74"
+    },
+    {
+      "path": "src/game/render/entityLod.ts",
+      "lines": 150,
+      "bytes": 4811,
+      "sha256": "c863e397630dcda1e2dceebb864231a6fd70e3ee6933f430a1da51704ab0cb45"
+    },
+    {
+      "path": "src/game/render/facadeAtlas.ts",
+      "lines": 657,
+      "bytes": 23387,
+      "sha256": "716001b0a9f7fcfb7b767e59adebc9e940eabb05ed438d0fe6d7acbdca55a436"
+    },
+    {
+      "path": "src/game/render/faceTextures.ts",
+      "lines": 230,
+      "bytes": 8159,
+      "sha256": "46546403c0aa9fe1ff84e97309d7246de5f44ab2460db68a7388fb060eba78b7"
+    },
+    {
+      "path": "src/game/render/interiorParallax.ts",
+      "lines": 265,
+      "bytes": 11323,
+      "sha256": "746a64e47da1e9fb7cbeb209bac58c0fba079d40af20f9fe41d9790b060402c0"
+    },
+    {
+      "path": "src/game/render/irradianceProbes.ts",
+      "lines": 281,
+      "bytes": 9446,
+      "sha256": "ee9a9679ae83d0ce173ac5d324113aa6dc5e506a31bac70234c7dd2ff2d536e8"
+    },
+    {
+      "path": "src/game/render/lighting.ts",
+      "lines": 216,
+      "bytes": 7108,
+      "sha256": "c3636788a59f8672b7dddf20187089e03bb0489e0e2daa2b03dc77442d05f818"
+    },
+    {
+      "path": "src/game/render/locomotionKinematics.ts",
+      "lines": 630,
+      "bytes": 21956,
+      "sha256": "3227bcb4585d35a7241f450856a9ad237c1751b6647061e7d8886f8c9a48f3e2"
+    },
+    {
+      "path": "src/game/render/macroMaterials.ts",
+      "lines": 305,
+      "bytes": 7049,
+      "sha256": "f802d63d2b5958557c231768fd308593963d37520eb0b8d53ba5073f24c6b5bc"
+    },
+    {
+      "path": "src/game/render/madrasStreetLife.ts",
+      "lines": 357,
+      "bytes": 13042,
+      "sha256": "bef1029bbda9af50dbba034b9d4dcce1bd54cf1b05998c0625f320f82e3bff2a"
+    },
+    {
+      "path": "src/game/render/modelRegistry.ts",
+      "lines": 1707,
+      "bytes": 67787,
+      "sha256": "8c3c34f8bc85c1559f1361d9468132d58e4c233ea7183baf80f181b417573f6e"
+    },
+    {
+      "path": "src/game/render/modernPostFx.ts",
+      "lines": 124,
+      "bytes": 4725,
+      "sha256": "58e767cf116bdcd35534ba356b2f948e27be69f03781e9307c369ea8d5f3065e"
+    },
+    {
+      "path": "src/game/render/nightLightPool.ts",
+      "lines": 576,
+      "bytes": 19567,
+      "sha256": "c555b9faa85738180710fe76622e496d28f0009548ba486c0904a0c687be4e27"
+    },
+    {
+      "path": "src/game/render/postFxUtils.ts",
+      "lines": 460,
+      "bytes": 16609,
+      "sha256": "392d7bc52b5a85251b04e0c643b1920607864ff3f85e899d747e2596670289f2"
+    },
+    {
+      "path": "src/game/render/qualityPresets.ts",
+      "lines": 721,
+      "bytes": 27573,
+      "sha256": "a9b40a4fd71712311f0ee460d020a39c20b234f202344b1abefe358d34e464ef"
+    },
+    {
+      "path": "src/game/render/renderer.ts",
+      "lines": 79,
+      "bytes": 4333,
+      "sha256": "2fb5d941db883535eba797763088a3c2813c059063ddfe46d41ec41f3a903cc6"
+    },
+    {
+      "path": "src/game/render/skyAtmosphere.ts",
+      "lines": 573,
+      "bytes": 22630,
+      "sha256": "33addb8d3b289319015e0dc183afc656626178e805d4e816c70f4c2ee9b1f632"
+    },
+    {
+      "path": "src/game/render/solarPosition.ts",
+      "lines": 200,
+      "bytes": 6769,
+      "sha256": "4fce36978efc117536cc0072c237e1378da1c893a08259aa5e38d45122972df1"
+    },
+    {
+      "path": "src/game/render/stage2Params.ts",
+      "lines": 194,
+      "bytes": 6833,
+      "sha256": "dbbf839709ad61f3b331b5bf2a75bb0ada87eb8b53355ece5d4202432cd7507a"
+    },
+    {
+      "path": "src/game/render/stage2PostFx.ts",
+      "lines": 961,
+      "bytes": 36730,
+      "sha256": "94701366e69f3a169c5e33f1234946ff35d221f16c88bb4c102d567b5d712b63"
+    },
+    {
+      "path": "src/game/render/stage3AtmospherePostFx.ts",
+      "lines": 556,
+      "bytes": 21528,
+      "sha256": "30de6b23e217c39c9f84c718d31dc07c2d6c58335929e777120911c8f4cfb80f"
+    },
+    {
+      "path": "src/game/render/stage3Params.ts",
+      "lines": 389,
+      "bytes": 13216,
+      "sha256": "9b94c23b71c359592689f71d298b9912dfc4c47731ed7a921e81f973b38b8ed1"
+    },
+    {
+      "path": "src/game/render/stage4AtmosphereFx.ts",
+      "lines": 372,
+      "bytes": 13607,
+      "sha256": "524c884d923f294afb0f0f45ca26a35d81b627eb31be4dda5524d3d8858c4858"
+    },
+    {
+      "path": "src/game/render/stage4Params.ts",
+      "lines": 354,
+      "bytes": 10441,
+      "sha256": "f1a21f9f8025b4c96dcef143260ae1545b6789e52ff9a572111e2fe1f2ba76eb"
+    },
+    {
+      "path": "src/game/render/stage5FilmicPostFx.ts",
+      "lines": 645,
+      "bytes": 25880,
+      "sha256": "4d0d664c5d0481cdd4162383bd29679dca96e4fc6d4b1eacb3c7e8c13aa7f74b"
+    },
+    {
+      "path": "src/game/render/stage5Params.ts",
+      "lines": 260,
+      "bytes": 9513,
+      "sha256": "4db03cba2a2c42191066ad690490ef51ea298b152f45c33e0929aa95cfae107e"
+    },
+    {
+      "path": "src/game/render/terrainDetailMaterial.ts",
+      "lines": 231,
+      "bytes": 8437,
+      "sha256": "54ba01696bdc32bcb63ce82509912873dfe19006fc030f0bc5146c9b97975b9a"
+    },
+    {
+      "path": "src/game/render/textureBudget.ts",
+      "lines": 283,
+      "bytes": 8949,
+      "sha256": "065aaabfed8bedc935e19bf46e20cfd58f0fbc2525678bec4aadbd5bceb1fd23"
+    },
+    {
+      "path": "src/game/render/threeMaterials.ts",
+      "lines": 1610,
+      "bytes": 57920,
+      "sha256": "5d76f35a840886010d525a855164bab7a1de7e78c04e9e93809350b854565fb9"
+    },
+    {
+      "path": "src/game/render/threeModels.ts",
+      "lines": 2889,
+      "bytes": 120267,
+      "sha256": "50e60f19c2fc1f7261fc529037e99bcb81b9ac60afc41809be84e1abd36d6007"
+    },
+    {
+      "path": "src/game/render/threeRenderer.ts",
+      "lines": 3657,
+      "bytes": 147845,
+      "sha256": "d45158fffce11bf302ddfe3ce610e4f9e07b584346714022bef327f18929f094"
+    },
+    {
+      "path": "src/game/render/vehicleRig.ts",
+      "lines": 778,
+      "bytes": 26933,
+      "sha256": "5d74c77f41bd7000108dd8aeaddcea62d41646366b1f78bf6d06d5653f263875"
+    },
+    {
+      "path": "src/game/render/viceCamera.ts",
+      "lines": 391,
+      "bytes": 15085,
+      "sha256": "94dbab3e754c5c751a51764f5b80cfd8fcf23a047fdbc7902aef53e545819be5"
+    },
+    {
+      "path": "src/game/render/waterMonsoon.ts",
+      "lines": 263,
+      "bytes": 10458,
+      "sha256": "d3d5252a89df5461f03d64d84212ee3c6cd366a36265c6e642cabc76213ad730"
+    },
+    {
+      "path": "src/game/render/windFoliage.ts",
+      "lines": 102,
+      "bytes": 4112,
+      "sha256": "334da7612852180117550fb50f9f2eb5a9ea31d3f667ed25251750471ff7ea29"
+    },
+    {
+      "path": "src/game/rng.ts",
+      "lines": 63,
+      "bytes": 1734,
+      "sha256": "444d5b8a93048fb6227f135e23a321b1bb8a98a711638d79b21887cdac8344c6"
+    },
+    {
+      "path": "src/game/save.ts",
+      "lines": 730,
+      "bytes": 24720,
+      "sha256": "5de9c39083cd4abcc73186514e14eaa0f1a727e995f670924673d96be4572851"
+    },
+    {
+      "path": "src/game/scale.ts",
+      "lines": 67,
+      "bytes": 3243,
+      "sha256": "f32b08d6bf251edec258b11ffa5630ba5d1b929b3f061f1e18191e54975da3a0"
+    },
+    {
+      "path": "src/game/simTypes.ts",
+      "lines": 385,
+      "bytes": 10842,
+      "sha256": "51f21a2ec591277853d6288b6826a7acb92f9fc293dc3d3e3e1cfa5e6b1e690c"
+    },
+    {
+      "path": "src/game/spatialGrid.ts",
+      "lines": 128,
+      "bytes": 3582,
+      "sha256": "2a7e00afd833fd494a257d221e48e293878b92137434e63ba6ddda4d51aa33d6"
+    },
+    {
+      "path": "src/game/systems/ai.ts",
+      "lines": 831,
+      "bytes": 28267,
+      "sha256": "c7f220d6a62c9de64dac653d6fff7865c05bb2037a0a5dffd20808de57c1d208"
+    },
+    {
+      "path": "src/game/systems/chennaiPedestrianFlow.ts",
+      "lines": 249,
+      "bytes": 8414,
+      "sha256": "95da2f858fca183d75844c2f77d1e7aa26867fe94adf6567b097c93036924d11"
+    },
+    {
+      "path": "src/game/systems/combat.ts",
+      "lines": 769,
+      "bytes": 25469,
+      "sha256": "760b72e60250ccb73969ddc9a2e865a882d6be73d564d54c404021252c3e66ed"
+    },
+    {
+      "path": "src/game/systems/cutsceneDirector.ts",
+      "lines": 216,
+      "bytes": 6435,
+      "sha256": "c31487241f7c2388069c21be54823c532d425cd77ec351c4febec527211cb0c2"
+    },
+    {
+      "path": "src/game/systems/environment.ts",
+      "lines": 257,
+      "bytes": 9677,
+      "sha256": "a4c7d53f6f4edbcfdab2958d7d6c20a65b9537c0fd06ccf5efbf249c6f9ac966"
+    },
+    {
+      "path": "src/game/systems/hidingPlaces.ts",
+      "lines": 370,
+      "bytes": 9600,
+      "sha256": "db26f9bf8e5ce2ee7542cc808dc3e1b9f4bb3fd76d5cd3bd9411b1d3918c9084"
+    },
+    {
+      "path": "src/game/systems/input.ts",
+      "lines": 647,
+      "bytes": 22244,
+      "sha256": "ad664a8242bbc4a346a61831cc4f9ef9ef5d3c3f28052ccee427487eca208046"
+    },
+    {
+      "path": "src/game/systems/missionRunner.ts",
+      "lines": 632,
+      "bytes": 22452,
+      "sha256": "b780582ce93ef71eac6b11a681d53ed17317f6efdd02ad52aae5f1600fe899aa"
+    },
+    {
+      "path": "src/game/systems/navGrid.ts",
+      "lines": 462,
+      "bytes": 16106,
+      "sha256": "04f35e3e359e565651a8151353bb24415f589bee49efc3b991e8322b070d6c7e"
+    },
+    {
+      "path": "src/game/systems/policeRules.ts",
+      "lines": 690,
+      "bytes": 23275,
+      "sha256": "b36ac7054b9fa51313c97ebe170cae467a83d9dae4f3b8af3e537f75b6614926"
+    },
+    {
+      "path": "src/game/systems/spawner.ts",
+      "lines": 1033,
+      "bytes": 32290,
+      "sha256": "9625af9c0cc940c07260486fdbb667f7a7fb57db77e59d01427b08bcde803daa"
+    },
+    {
+      "path": "src/game/systems/trafficGraph.ts",
+      "lines": 458,
+      "bytes": 15856,
+      "sha256": "a4d1710ce482e652d49afe788c18c4c2b96aa07c363d25c8b8e0f35945edbd3b"
+    },
+    {
+      "path": "src/game/systems/trafficSimulation.ts",
+      "lines": 185,
+      "bytes": 6661,
+      "sha256": "f9d8db622b4b04af74400dae7c04ef1f235e9fc4c366cc2c1ae240cf0e163089"
+    },
+    {
+      "path": "src/game/systems/trainSimulation.ts",
+      "lines": 232,
+      "bytes": 5340,
+      "sha256": "f550a2a3a656841a172ee47865fdf58c0cec3f5aa429b1ab8fb259e71522e8a7"
+    },
+    {
+      "path": "src/game/systems/vehiclePhysics.ts",
+      "lines": 912,
+      "bytes": 31790,
+      "sha256": "85b7bfcb05672fe421fada5b92dc058ae96139ce0b5a69934baef198f935f00d"
+    },
+    {
+      "path": "src/game/systems/wantedSystem.ts",
+      "lines": 745,
+      "bytes": 28579,
+      "sha256": "ea189ed34d23e90d141daebce7fea9a1e6fe76f243f643be176ff7a929a7aec0"
+    },
+    {
+      "path": "src/game/systems/weatherAtmosphere.ts",
+      "lines": 250,
+      "bytes": 8629,
+      "sha256": "da7abe58c738486046c4fb96571f5f71e943309b75575ee5cf0076065840c818"
+    },
+    {
+      "path": "src/game/systems/worldSimulation.ts",
+      "lines": 393,
+      "bytes": 14613,
+      "sha256": "54cd67dc44724ee16c21931e735c593dda0f6e4f7106abf1d4a2b400c394b524"
+    },
+    {
+      "path": "src/game/types.ts",
+      "lines": 540,
+      "bytes": 15045,
+      "sha256": "967ef7ffff93c45c7fe9b357129f344b4913890dea972b07926d43ef28caa9d3"
+    },
+    {
+      "path": "src/game/world/chennaiBuildings.ts",
+      "lines": 399,
+      "bytes": 16348,
+      "sha256": "459d067ffdafa2ae9f0e1cdc583150212334d213ca277f7637e34e955a8aed28"
+    },
+    {
+      "path": "src/game/world/chennaiGeoLoader.ts",
+      "lines": 551,
+      "bytes": 16393,
+      "sha256": "e17f5a55c91e884eec38d575e614f1151c2bb3b68d3ce00d87280f65546ca8a8"
+    },
+    {
+      "path": "src/game/world/chennaiMetroData.ts",
+      "lines": 252,
+      "bytes": 10768,
+      "sha256": "c10660c860fd7e83fd2ddbf86f6fb3833396a419f050182dd4a834fab17461c0"
+    },
+    {
+      "path": "src/game/world/chennaiPeriodData.ts",
+      "lines": 511,
+      "bytes": 19743,
+      "sha256": "e6097b6dd725b49985ac5364e4db69e85f7ff6b663efe04f4ff340e41eb69231"
+    },
+    {
+      "path": "src/game/world/chennaiPlayableController.ts",
+      "lines": 1920,
+      "bytes": 66541,
+      "sha256": "080412af8a2041ae19e7518e21764d7e7350ad79cbcdfa0d48f261b7857475f9"
+    },
+    {
+      "path": "src/game/world/chennaiRailAndWater.ts",
+      "lines": 175,
+      "bytes": 5785,
+      "sha256": "acbe30f35fd7c1fe0ee4a75d4196738d08a26dbbdc9ac44067c53845d2804166"
+    },
+    {
+      "path": "src/game/world/chennaiStreetInfill.ts",
+      "lines": 210,
+      "bytes": 7401,
+      "sha256": "3102ddcd368fd22f162b01420cbe2db580248a9709a9f7c6cbbf0e4be2ee078c"
+    },
+    {
+      "path": "src/game/world/chennaiVegetation.ts",
+      "lines": 185,
+      "bytes": 6675,
+      "sha256": "37e3e74053048af9911e30b988e24580b8704477a9d14cec354d75b99b0e6d6e"
+    },
+    {
+      "path": "src/game/world/chennaiWorldBoot.ts",
+      "lines": 160,
+      "bytes": 5383,
+      "sha256": "5e860dfe11a4e3702302a59c654742003837381ed435ec19a304622eb04214b2"
+    },
+    {
+      "path": "src/game/world/chunkLod.ts",
+      "lines": 140,
+      "bytes": 4310,
+      "sha256": "30d5c859aba586f4f07cfdf58221f038cb955ef42a410c5e6ec434e04b88084c"
+    },
+    {
+      "path": "src/game/world/chunkProps.ts",
+      "lines": 247,
+      "bytes": 8679,
+      "sha256": "faaf7cf90bcac89272fe8625af063703f32da94d680f23f458c11e0229d7cc73"
+    },
+    {
+      "path": "src/game/world/chunkStreamer.ts",
+      "lines": 2388,
+      "bytes": 93434,
+      "sha256": "0b020877bd47ff9a3de84f27500c2363a97b20586904b421410c7b4a5fb16b87"
+    },
+    {
+      "path": "src/game/world/interiors.ts",
+      "lines": 398,
+      "bytes": 13962,
+      "sha256": "f5fa4f449e41fa8a9aaf7a17bf32a5c7884cc0ac92979dd9f8eb9f101f6a9e31"
+    },
+    {
+      "path": "src/game/world/madrasRailNetwork.ts",
+      "lines": 95,
+      "bytes": 2733,
+      "sha256": "4bc235b24d01cd1a16b6f7840a0bd6de10c9067062acb8976edaf8a699468600"
+    },
+    {
+      "path": "src/game/world/modularBuildings.ts",
+      "lines": 581,
+      "bytes": 18677,
+      "sha256": "92616a2637c1233e1a14c2fe9f604e4606570574122ca9780bb6cb6954c856ae"
+    },
+    {
+      "path": "src/game/world/quadtreeStreaming.ts",
+      "lines": 140,
+      "bytes": 4492,
+      "sha256": "83db401952b67b46b08335218b55154fc7f0c72f3ce3b2cdc5e0390487bea451"
+    },
+    {
+      "path": "src/game/world/terrainHeight.ts",
+      "lines": 743,
+      "bytes": 24728,
+      "sha256": "8b70ee3ef1eabc9af4c95ed3969c2276bd58e53a23b618b443c789d9f5da26b0"
+    },
+    {
+      "path": "src/game/world/tncdbrRules.ts",
+      "lines": 112,
+      "bytes": 3243,
+      "sha256": "5c50ff0613d03df36d7470a5cc04780759a2e90341b0f2308f042df9c42f785c"
+    },
+    {
+      "path": "src/game/world/worldCoords.ts",
+      "lines": 274,
+      "bytes": 9770,
+      "sha256": "b609dafb1868b4198942c95b16914251d0d222f04b6fd51235891b89902ae2e4"
+    },
+    {
+      "path": "src/game/worldData.ts",
+      "lines": 497,
+      "bytes": 15689,
+      "sha256": "dd1297a31a6cc1fe0cb9f30af9f950da3c01abcae22d2ca830ee2ecaa6f71f57"
+    },
+    {
+      "path": "src/hooks/usePWAInstall.ts",
+      "lines": 96,
+      "bytes": 2989,
+      "sha256": "9dd67c382e0a451778407f9e7e3c5f4c68c3c3e85f2d10cd7cb62a59bdbd8731"
+    },
+    {
+      "path": "src/index.css",
+      "lines": 96,
+      "bytes": 2223,
+      "sha256": "4073c42b5456a8fd822b91aa5f9ba61949eb41567d62abd6a7157d2bb6d4d7d8"
+    },
+    {
+      "path": "src/main.tsx",
+      "lines": 10,
+      "bytes": 278,
+      "sha256": "843d1a95b825d39efbf36ce0a4bf589339dddacea80fc597bae5fb976e5940ec"
+    },
+    {
+      "path": "tools/__pycache__/audit_glb.cpython-314.pyc",
+      "lines": 80,
+      "bytes": 7650,
+      "sha256": "7fe86f61c90a2ca25d1630538d22392604c8d4e33c505d425154ce9d5c607632"
+    },
+    {
+      "path": "tools/__pycache__/build_chennai_geo.cpython-314.pyc",
+      "lines": 357,
+      "bytes": 40508,
+      "sha256": "7f8d2cf8b5e5d4dc4c6e70270438422fb04d77384ea12fc29406e060bd85fe05"
+    },
+    {
+      "path": "tools/audit_collect.py",
+      "lines": 434,
+      "bytes": 19725,
+      "sha256": "b62db870b606a26c1ba816b4bef48a80a13e88d1b0d9ec9a88c8293ce6bc4b45"
+    },
+    {
+      "path": "tools/audit_geo.ts",
+      "lines": 327,
+      "bytes": 9191,
+      "sha256": "80f790612d41e986ddf67bf1a276831e0e5f6c9033fda4383fa3e778cf2fd1d3"
+    },
+    {
+      "path": "tools/audit_glb.py",
+      "lines": 120,
+      "bytes": 4457,
+      "sha256": "27267962c0c0a3eaa21d5417315a84084cdb0d52823d887c9dacd8c5ec4c3317"
+    },
+    {
+      "path": "tools/blender/build_assets.py",
+      "lines": 754,
+      "bytes": 31373,
+      "sha256": "861c757f50f16e7754fdd097b7487a7e10b81d96a2ef65ea507be67af13b6f28"
+    },
+    {
+      "path": "tools/build_chennai_geo.py",
+      "lines": 598,
+      "bytes": 27075,
+      "sha256": "0fb47603935b4684631b3d3fd18dda0a9169bbf2edf278e473792b90134da260"
+    },
+    {
+      "path": "tools/build_metro_bin.py",
+      "lines": 246,
+      "bytes": 13998,
+      "sha256": "6fe0418eb1c9f7345b04dc81cb9bd941b5699020c8c6b563dac2f8abdb387357"
+    },
+    {
+      "path": "tools/build_vehicle_and_landmark_glbs.mjs",
+      "lines": 1081,
+      "bytes": 41282,
+      "sha256": "0b5e8fc4c1cba09cd5776419d80586d99db4ad42f446452226bd46ce2e45f58d"
+    },
+    {
+      "path": "tools/cache/raw_osm_footpaths.json",
+      "lines": 1,
+      "bytes": 458245,
+      "sha256": "67239a47d1a95bdae9c7e379b66b88401542dd09c4c46e6169457009ede37689"
+    },
+    {
+      "path": "tools/cache/raw_osm_landuse_pois.json",
+      "lines": 1,
+      "bytes": 3162207,
+      "sha256": "6bb5c506cd73c442c17913fd5d9b7785a8351f2646b420be38f4e034d5f7759a"
+    },
+    {
+      "path": "tools/cache/raw_osm_rail.json",
+      "lines": 1,
+      "bytes": 723095,
+      "sha256": "a798eb85e8b996ad0e71bd44d094325a471638b57128f14efd7da9f04b111e5c"
+    },
+    {
+      "path": "tools/cache/raw_osm_roads_local.json",
+      "lines": 1,
+      "bytes": 7242772,
+      "sha256": "85b1a32ca1426313a75bd0b3432b964907257b2f1b4cbc3a4409bec40219db18"
+    },
+    {
+      "path": "tools/cache/raw_osm_roads_major.json",
+      "lines": 1,
+      "bytes": 5079351,
+      "sha256": "94fb3d29a2c6984444ef0977fbeb8acc9a7394030756a8eb4dd639f1f89c276a"
+    },
+    {
+      "path": "tools/cache/raw_osm_water.json",
+      "lines": 1,
+      "bytes": 1320757,
+      "sha256": "c658fc28aa04ced394e9be5a7d7d8890e11678f1b9f3996d27c5556408fcdd2f"
+    },
+    {
+      "path": "tools/ci_inspect_glbs.mjs",
+      "lines": 342,
+      "bytes": 12974,
+      "sha256": "262c76deebddc669e71565e3fe75330dd380d0b623c1a3bdb0e81ed5137c17d8"
+    },
+    {
+      "path": "tools/convert_npc_pack.mjs",
+      "lines": 760,
+      "bytes": 26284,
+      "sha256": "19e70eca2882a17fb93af3a0125e7ff032155a702d22eac12e4973e5fd00cccb"
+    },
+    {
+      "path": "tools/data/chennai_wards.geojson",
+      "lines": 1,
+      "bytes": 536154,
+      "sha256": "a5b6ab556c9015b420ac05bdf7ab3db35549a39eb576903c4f2441f88991d710"
+    },
+    {
+      "path": "tools/data/chennai_zones.geojson",
+      "lines": 1,
+      "bytes": 177570,
+      "sha256": "833d7a5a83db0cd261f1791f594a6bdd820afa4e5ae9cb88ebec9c96f9e2a178"
+    },
+    {
+      "path": "tools/fetch_chennai_geo.py",
+      "lines": 509,
+      "bytes": 22099,
+      "sha256": "350a29f4f2a59cb58a159fa47ffffcba275a1588d9bd30a6181667af5763cc95"
+    },
+    {
+      "path": "tools/fix_glb_models.py",
+      "lines": 1770,
+      "bytes": 77315,
+      "sha256": "10de44e2974c3c2e5a39ff42f567f97763775c1cdfbef96f74f6963445ad6a96"
+    },
+    {
+      "path": "tools/geometry_repair.py",
+      "lines": 987,
+      "bytes": 39623,
+      "sha256": "debe0b6afae9e2a3ba334b4bfdee6847d30852962e1bdb1bd60d6b0f6c157472"
+    },
+    {
+      "path": "tools/inspect_glb.py",
+      "lines": 162,
+      "bytes": 5956,
+      "sha256": "701086c71946ae3fe939afe394f498dd9792079a3ab7e1b701cd9da8ea6b7f5e"
+    },
+    {
+      "path": "tools/optimize_custom_glbs.mjs",
+      "lines": 591,
+      "bytes": 23471,
+      "sha256": "64cd9b520a5b64abca28bd9f17e71dd1022baabaa7644ff70c8998c825a21aa9"
+    },
+    {
+      "path": "tools/process_3d_models.py",
+      "lines": 2072,
+      "bytes": 94626,
+      "sha256": "e7904ee6db61203e604c736ee2a793b04de5df1cdad0ce06cf166d2ef99db12b"
+    },
+    {
+      "path": "tools/repair_glb_topology.py",
+      "lines": 384,
+      "bytes": 15719,
+      "sha256": "b1f54bed50c66bdd6874f965bf9dea3f80aa8d593cf48f717ae5aa6f31940461"
+    }
+  ]
+}

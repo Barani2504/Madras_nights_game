@@ -1,0 +1,82 @@
+{
+  "id": "veh_police_harley",
+  "compiledPath": "/models/custom/veh_police_harley_lod0.glb",
+  "compiledBytes": 1333036,
+  "sourceFile": "harley-davidson_police.glb",
+  "sourceCandidates": [
+    {
+      "path": "3d models/harley-davidson_police.glb",
+      "bytes": 21496776
+    }
+  ],
+  "inspection": {
+    "path": "C:\\Users\\baran\\Downloads\\Madras_nights_game\\public\\models\\custom\\veh_police_harley_lod0.glb",
+    "bytes": 1333036,
+    "mtime": 1797932336.3477485,
+    "gltfVersion": 2,
+    "declaredLength": 1333036,
+    "nodeCount": 6,
+    "meshCount": 5,
+    "primitiveCount": 80,
+    "totalPositionCount": 30330,
+    "totalIndexCount": 140553,
+    "trianglesApprox": 46851,
+    "materialsTotal": 21,
+    "materialsWithAlphaMode": [
+      {
+        "name": "circle_logo",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.5
+      },
+      {
+        "name": "red_glass",
+        "alphaMode": "BLEND",
+        "alphaCutoff": null
+      },
+      {
+        "name": "orange_glass",
+        "alphaMode": "BLEND",
+        "alphaCutoff": null
+      },
+      {
+        "name": "white_glass",
+        "alphaMode": "BLEND",
+        "alphaCutoff": null
+      },
+      {
+        "name": "trunk_logo",
+        "alphaMode": "MASK",
+        "alphaCutoff": 0.5
+      }
+    ],
+    "materialsWithDoubleSided": [
+      "circle_logo",
+      "red_glass",
+      "orange_glass",
+      "white_glass",
+      "trunk_logo"
+    ],
+    "nodesWithNonIdentityTransform": [],
+    "nodeNames": [
+      "veh_police_harley_root",
+      "body_chassis",
+      "headlight_C",
+      "siren_red",
+      "wheel_FL",
+      "wheel_RL"
+    ],
+    "bbox": {
+      "min": [
+        -0.4041218,
+        -0.2929706,
+        -1.1507964
+      ],
+      "max": [
+        0.4197796,
+        1.3951902,
+        1.1674765
+      ]
+    },
+    "extensionsUsed": []
+  }
+}

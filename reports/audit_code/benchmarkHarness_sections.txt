@@ -1,0 +1,88 @@
+// FILE: src/game/bench/benchmarkHarness.ts
+// --- MATCH L250: export const BENCHMARK_SCENARIOS: readonly BenchmarkScenarioSpec[] = [ ---
+export const BENCHMARK_SCENARIOS: readonly BenchmarkScenarioSpec[] = [
+  {
+    id: 'foot',
+    label: 'Path: Foot (Film Street)',
+    cameraPath: 'foot',
+    targetNpcs: 26,
+    targetVehicles: 18,
+    focusX: FOCUS_FILM_X,
+    focusY: FOCUS_FILM_Y,
+    clockHours: 21.5,
+    weather: 'drizzle',
+  },
+
+// --- MATCH L391: export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [ ---
+export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
+  {
+    id: 'street_night',
+    label: 'Street at Night (Siren + Wet Road)',
+    // Clear centerline of Film Street Boulevard (leg_y=1440), east of elevated Marina MRTS viaduct (leg_x=2720)
+    pose: mkBenchWp(2920, 26, 1440, 3360, 24, 1440, 60),
+    focusX: legacyToWorldX(3120),
+    focusY: legacyToWorldY(1440),
+    clockHours: 22.0,
+    weather: 'drizzle',
+    wantedLevel: 2,
+    targetNpcs: 24,
+    targetVehicles: 16,
+  },
+
+// --- MATCH L620: export function parseBenchmarkConfig(search: string): BenchmarkUrlConfig { ---
+export function parseBenchmarkConfig(search: string): BenchmarkUrlConfig {
+  const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`);
+  const rawBench = params.get('bench');
+  const enabled = rawBench === '1' || rawBench === 'true';
+
+  const tierParam = (params.get('tiers') ?? params.get('tier') ?? 'low,medium,high')
+    .toLowerCase()
+    .trim();
+  let tiers: QualityTierId[];
+  if (tierParam === 'all') {
+    tiers = ['low', 'medium', 'high', 'ultra'];
+  } else {
+    const parsed = tierParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s): s is QualityTierId => (VALID_TIERS as readonly string[]).includes(s));
+    tiers = parsed.length > 0 ? parsed : ['low', 'medium', 'high'];
+  }
+
+  const scenParam = (params.get('scenarios') ?? 'all').toLowerCase().trim();
+  let scenarios: BenchmarkScenarioId[];
+  if (scenParam === 'paths') {
+    scenarios = ['foot', 'car', 'flyover'];
+  } else if (scenParam === 'stress') {
+    scenarios = ['npc_50', 'npc_100', 'npc_200', 'veh_20', 'veh_40', 'veh_80'];
+  } else if (scenParam === 'all') {
+    scenarios = BENCHMARK_SCENARIOS.map((s) => s.id);
+  } else {
+    const parsed = scenParam
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s): s is BenchmarkScenarioId => VALID_SCENARIO_IDS.has(s));
+    scenarios = parsed.length > 0 ? parsed : BENCHMARK_SCENARIOS.map((s) => s.id);
+  }
+
+  const parseClampedInt = (raw: string | null, fallback: number, min: number, max: number) => {
+    if (!raw) return fallback;
+    const n = Number.parseInt(raw, 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, n));
+  };
+
+  const rawShot = params.get('shot');
+  const shotMode = rawShot === '1' || rawShot === 'true';
+
+  return {
+    enabled,
+    shotMode,
+    tiers,
+    scenarios,
+    warmupFrames: parseClampedInt(params.get('warmup'), 15, 0, 120),
+    measureFrames: parseClampedInt(params.get('frames'), 75, 10, 600),
+    seed: parseClampedInt(params.get('seed'), 1987, 1, 999999),
+    autoRun: params.get('autorun') !== '0',
+  };
+}

@@ -1,0 +1,144 @@
+// FILE: src/game/types.ts
+// --- MATCH L1: export type GameScreen = ---
+export type GameScreen =
+  | 'TITLE'
+  | 'PLAYING'
+  | 'CUTSCENE'
+  | 'PAUSED'
+  | 'MISSION_PASSED'
+  | 'MISSION_FAILED'
+  | 'WASTED'
+  | 'BUSTED'
+  | 'FINALE';
+
+export type DistrictId =
+  | 'george_town'
+  | 'egmore'
+  | 'nungambakkam'
+  | 'mylapore'
+  | 'santhome'
+  | 'marina'
+  | 't_nagar'
+  | 'teynampet'
+  | 'anna_nagar'
+  | 'adyar'
+  | 'guindy'
+  | 'velachery'
+  | 'omr'
+  | 'royapuram'
+  | 'harbour';
+
+export type CharacterId =
+  | 'kai'
+  | 'meena'
+  | 'rathnavel'
+  | 'dev'
+  | 'rosie'
+  | 'gears'
+  | 'zafar'
+  | 'naidu'
+  | 'guard'
+  | 'shopkeeper';
+
+export type Expression = 'neutral' | 'tense' | 'warm';
+export type LocaleId = 'en' | 'ta' | 'hi';
+export type TextSpeed = 'slow' | 'normal' | 'fast' | 'instant';
+export type MusicIntensity = 'calm' | 'tension' | 'chase';
+
+export interface CutsceneActorMove {
+  actorId: string;
+  name?: string;
+  role?: 'ally' | 'enemy' | 'police' | 'boss' | 'civilian';
+  shirtColor?: string;
+  fromOffset?: { x: number; y: number };
+  toOffset: { x: number; y: number };
+  speed?: number;
+}
+
+// --- MATCH L97: export type VehicleKind = ---
+export type VehicleKind =
+  | 'rusty_sedan'
+  | 'auto_rickshaw'
+  | 'taxi'
+  | 'sports_coupe'
+  | 'police_cruiser'
+  | 'armoured_van'
+  | 'scooter'
+  | 'gold_truck'
+  | 'speedboat';
+
+export interface VehicleSpec {
+  kind: VehicleKind;
+  name: string;
+  width: number;
+  length: number;
+  maxSpeed: number;
+  accel: number;
+  turnRate: number;
+  grip: number;
+  driftGrip: number;
+  maxHp: number;
+  primaryColor: string;
+  accentColor: string;
+  hasSiren?: boolean;
+  isBoat?: boolean;
+}
+
+// --- MATCH L387: export interface GameSettings { ---
+export interface GameSettings {
+  /** Schema version for automatic migration of legacy persisted defaults (v2 = 3D third_person default). */
+  settingsVersion?: number;
+  crtScanlines: boolean;
+  rainIntensity: 'light' | 'monsoon' | 'storm';
+  muted: boolean;
+  radioEnabled: boolean;
+  sandboxUnlockAll: boolean;
+  /** Primary camera perspective (3D Vice City behind-the-back chase camera). */
+  cameraMode?: CameraViewMode;
+  /** Active 3D chase camera distance/angle preset (cycled with V). */
+  cameraPreset?: ViceCameraPreset;
+  /** Configurable on-foot over-the-shoulder offset ('left' | 'center' | 'right'). */
+  cameraShoulderOffset?: 'left' | 'center' | 'right';
+  /** Graphics quality preset controlling shadows, pixel ratio, bloom, and dynamic light budget. */
+  qualityPreset?: QualityPreset;
+  /** Per-effect graphics overrides; undefined fields inherit from the active qualityPreset. */
+  graphicsEffects?: GraphicsEffectToggles;
+  locale?: LocaleId;
+  subtitlesEnabled?: boolean;
+  subtitleSize?: 'normal' | 'large';
+  textSpeed?: TextSpeed;
+  masterVolume?: number; // 0..1
+  musicVolume?: number; // 0..1
+  sfxVolume?: number; // 0..1
+  radioVolume?: number; // 0..1
+  screenShake?: boolean;
+  colorblindMode?: ColorblindMode;
+  reducedFlashing?: boolean;
+  touchControls?: TouchControlsMode;
+  /** Historical world era: '1987' Madras classic (default) vs '2026' Modern Chennai (Metro, MRTS, towers). */
+  gamePeriod?: '1987' | '2026';
+  keyBindings?: KeyBindings;
+}
+
+// --- MATCH L422: export interface SaveState { ---
+export interface SaveState {
+  version?: number;
+  district?: DistrictId;
+  playerX?: number;
+  playerZ?: number;
+  cash: number;
+  completedMissionIds: string[];
+  completedSideIds?: string[];
+  goldMedalMissionIds?: string[];
+  currentMissionIndex: number; // 0..24
+  unlockedWeapons: WeaponId[];
+  collectedReels: string[];
+  completedJumps: string[];
+  respect: number;
+  storedVehicles?: VehicleKind[];
+  ownedOutfits?: KaiOutfitId[];
+  equippedOutfit?: KaiOutfitId;
+  epilogueChoice?: 'drive_out' | 'stay_rebuild';
+  /** Historical world era persisted per save slot (defaults to '1987'). */
+  gamePeriod?: '1987' | '2026';
+}

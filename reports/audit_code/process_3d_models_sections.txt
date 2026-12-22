@@ -1,0 +1,78 @@
+// FILE: tools/process_3d_models.py (matching /def |DECIMATE|decimate|export_scene\.gltf|use_selection|export_format|weld|remove_doubles/)
+[L39]     compute_weld_tolerance,
+[L42]     qem_collapse_decimate,
+[L68] def read_glb(path: str) -> Tuple[dict, bytes]:
+[L97] def read_accessor(gltf: dict, bin_data: bytes, acc_idx: int) -> np.ndarray:
+[L130] def node_local_mat(node: dict) -> np.ndarray:
+[L153] def rot_y_mat(angle_rad: float) -> np.ndarray:
+[L162] def rot_x_mat(angle_rad: float) -> np.ndarray:
+[L171] def rot_z_mat(angle_rad: float) -> np.ndarray:
+[L187]     def __init__(
+[L210]     def tri_count(self) -> int:
+[L214] def merge_prims_by_material(prims: List[PrimData], label_prefix: str = "merged") -> List[PrimData]:
+[L216]     Fuses primitives that share the same material index into a single mesh BEFORE welding &
+[L254] def repair_prims_pipeline(
+[L261]     weld_tol_override: Optional[float] = None,
+[L265]       weld -> drop loose/degenerate/zero-area -> drop duplicate shells ->
+[L274]         "weldedVerts": 0,
+[L290]             weld_tol=weld_tol_override,
+[L303] def compute_flat_normals(pos: np.ndarray, idx: np.ndarray) -> np.ndarray:
+[L318] def extract_primitives_from_subtree(
+[L336]     def world_parent_mat(idx: int) -> np.ndarray:
+[L349]     def walk(idx: int, pmat: np.ndarray, path_name: str):
+[L427] def cluster_decimate_prim(p: PrimData, cell_size: float, uv_quant: float = 16.0) -> PrimData:
+[L484] def decimate_prims_to_budget(
+[L527]         pos, norm, uv, idx = qem_collapse_decimate(
+[L549] def optimize_images_and_materials(
+[L691] def write_glb_from_nodes(
+[L714]     def append_chunk(buf: bytes, target: Optional[int] = None) -> int:
+[L790]     if skin_def is not None:
+[L872]         if skin_def is not None and spec.get("skinned", False):
+[L879]     if skin_def is not None:
+[L882]         for bi, bdef in enumerate(skel_bones):
+[L940] def apply_matrix_to_prims(prims: List[PrimData], mat: np.ndarray) -> None:
+[L955] def prims_bounds(prims: List[PrimData]) -> Tuple[np.ndarray, np.ndarray]:
+[L961] def normalize_prims(
+[L997] def split_prim_by_predicate(p: PrimData, mask_fn) -> Tuple[Optional[PrimData], Optional[PrimData]]:
+[L1005]     def build_sub(sub_tris: np.ndarray, suffix: str) -> Optional[PrimData]:
+[L1021] def make_centered_wheel_node(name: str, wheel_prims: List[PrimData]) -> dict:
+[L1033] def smoothstep_np(e0: float, e1: float, x: np.ndarray) -> np.ndarray:
+[L1038] def build_humanoid_skin_for_prims(prims: List[PrimData], height_m: float):
+[L1186] def sha256_file(path: str) -> str:
+[L1197] def emit_asset(
+[L1265]     if lod1_budget is not None and tris0 > max(lod1_budget * 1.15, tris0 * lod1_min_ratio * 1.05) and skin_def is None:
+[L1273]             dec = decimate_prims_to_budget(
+[L1318] def build_car_node_specs(
+[L1390] def process_all(only_ids: Optional[set] = None):
+[L1401]     def should_run(aid: str) -> bool:
+[L1407]     #    - Mandatory repair (weld, degenerate/dup cleanup, hole fill, outward normals) BEFORE decimation
+[L1420]         def porsche_prim_weight(pr: PrimData) -> float:
+[L1428]         def porsche_wing_protect(pts: np.ndarray) -> np.ndarray:
+[L1432]         prims = decimate_prims_to_budget(
+[L1480]         prims = decimate_prims_to_budget(
+[L1511]         prims = decimate_prims_to_budget(prims, 18000)
+[L1575]         def harley_thin_protect(pts: np.ndarray) -> np.ndarray:
+[L1581]         prims = decimate_prims_to_budget(
+[L1625]         prims = decimate_prims_to_budget(prims, 16000)
+[L1635]         prims = decimate_prims_to_budget(prims, 16000)
+[L1649]         def nmax_protect(pts: np.ndarray) -> np.ndarray:
+[L1651]         prims = decimate_prims_to_budget(
+[L1676]         prims = decimate_prims_to_budget(prims, 18000)
+[L1706]         prims = decimate_prims_to_budget(prims, 8500)
+[L1707]         skin_def = build_humanoid_skin_for_prims(prims, 1.78)
+[L1718]     def process_weapon(asset_id: str, fname: str, rot: Optional[np.ndarray], target_len: float, max_tris: int = 0, exclude: Tuple[str, ...] = ()):
+[L1739]             prims = decimate_prims_to_budget(prims, max_tris)
+[L1814]     #     CRITICAL FIX: fuse all 10 uint16-split Tripo3D primitives BEFORE welding & QEM decimation
+[L1834]         def temple_gopuram_protect(pts: np.ndarray) -> np.ndarray:
+[L1838]         prims = decimate_prims_to_budget(
+[L1863]         prims = decimate_prims_to_budget(prims, 18000)
+[L1915]                         prims = decimate_prims_to_budget(prims, 14000)
+[L1961]                         prims = decimate_prims_to_budget(prims, 8000)
+[L1971]         prims = decimate_prims_to_budget(prims, 22000)
+[L1981]         prims = decimate_prims_to_budget(prims, 10000)
+[L1991]         prims = decimate_prims_to_budget(prims, 18000)
+[L2001]         prims = decimate_prims_to_budget(prims, 30000)
+[L2036]                     prims = decimate_prims_to_budget(prims, 18000)
+[L2041]                     prims = decimate_prims_to_budget(prims, 15000)
+[L2045]                     prims = decimate_prims_to_budget(prims, 10000)
+[L2049]                     prims = decimate_prims_to_budget(prims, 18000)

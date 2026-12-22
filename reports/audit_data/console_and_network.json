@@ -1,0 +1,7 @@
+{
+  "status": "TOOL_UNAVAILABLE",
+  "reason": "chrome_devtools MCP server is not available in this session; fresh automated interactive Phase 5 captures (A-F) were not executed. Per Phase 5 instructions, no stale screenshots were copied into reports/audit_shots/.",
+  "auditHookFile": "src/game/debug/auditHook.ts",
+  "mainTsxModified": false,
+  "appTsxModified": false
+}

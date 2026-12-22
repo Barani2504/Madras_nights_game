@@ -1,0 +1,97 @@
+// FILE: src/index.css
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --mn-bg: #060a10;
+    --mn-surface: #0b111a;
+    --mn-surface-elev: #121c29;
+    --mn-border: rgba(255, 255, 255, 0.1);
+    --mn-pink: #ff2e7a;
+    --mn-cyan: #22d3ee;
+    --mn-amber: #f59e0b;
+    --mn-gold: #fbbf24;
+    --mn-text: #f2f6fa;
+    --mn-muted: #94a3b8;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    background-color: var(--mn-bg);
+    color: var(--mn-text);
+    font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* Modern AAA condensed display face (seamlessly modernizes all legacy .font-pixel headers) */
+.font-pixel,
+.font-display {
+  font-family: 'Barlow Condensed', 'Outfit', sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+}
+
+.font-mono-num {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Optional subtle CRT scanline overlay (toggleable in Settings) */
+.mn-scanlines {
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.18) 3px,
+    rgba(0, 0, 0, 0.18) 4px
+  );
+}
+
+/* Soft screen vignette */
+.mn-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(6, 13, 20, 0) 58%,
+    rgba(3, 8, 14, 0.68) 100%
+  );
+}
+
+@keyframes siren-flash {
+  0%, 49% {
+    color: #ff3b5c;
+    filter: drop-shadow(0 0 6px rgba(255, 59, 92, 0.85));
+  }
+  50%, 100% {
+    color: #29b6f6;
+    filter: drop-shadow(0 0 6px rgba(41, 182, 246, 0.85));
+  }
+}
+
+.animate-siren {
+  animation: siren-flash 0.55s steps(2, end) infinite;
+}
+
+/* Custom sleek scrollbars for Mission Log / Settings */
+.mn-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.mn-scroll::-webkit-scrollbar-track {
+  background: rgba(6, 13, 20, 0.5);
+}
+.mn-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 229, 255, 0.28);
+  border-radius: 3px;
+}
+.mn-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 46, 136, 0.55);
+}

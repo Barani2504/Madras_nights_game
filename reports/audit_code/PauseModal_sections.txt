@@ -1,0 +1,14 @@
+// FILE: src/components/PauseModal.tsx (matching /RealChennaiMap|gamePeriod|Era:|canvas|draw|cityMap|tab === 'map'|tab === 'settings'/)
+[L19] import { RealChennaiMap, type RealChennaiMapFocusRequest } from './RealChennaiMap';
+[L34]   type RealChennaiMapData,
+[L129]   const [chennaiData, setChennaiData] = useState<RealChennaiMapData | null>(null);
+[L131]   const [mapFocusReq, setMapFocusReq] = useState<RealChennaiMapFocusRequest | null>(null);
+[L254]                 tab === 'map' ? 'bg-[#ff2e88] text-white' : 'text-[#9cb5c4] hover:text-white'
+[L281]                 tab === 'settings' ? 'bg-[#ff2e88] text-white' : 'text-[#9cb5c4] hover:text-white'
+[L311]           {tab === 'map' && (
+[L348]                 <RealChennaiMap
+[L353]                   gamePeriod={settings.gamePeriod ?? '1987'}
+[L984]           {tab === 'settings' && (
+[L991]                     <div className="text-sm font-semibold text-[#eef6f8]">Era: 1987 Classic / 2026 Modern</div>
+[L1001]                         onClick={() => onUpdateSettings({ ...settings, gamePeriod: era })}
+[L1003]                           (settings.gamePeriod ?? '1987') === era

@@ -24,12 +24,13 @@
         "height": 1.2,
         "length": 4.52
       },
-      "sha256": "e124ed8e2fb6ad5e8c692bf0a2b6088dde01e2466bfd243162e0917cd480d4d4",
+      "sha256": "8ba4fc382587fd18d3dd75fce4f08e948c95575481ddd5ded0049d044f344dc8",
       "available": true,
       "bytesLod0": 1447884,
       "sha256Lod0": "e124ed8e2fb6ad5e8c692bf0a2b6088dde01e2466bfd243162e0917cd480d4d4",
       "bytesLod1": 1091332,
-      "sha256Lod1": "e31902b5152d86ff586075c76aaa96bb2c73d53c72831ac1d953fa33e22b9002"
+      "sha256Lod1": "e31902b5152d86ff586075c76aaa96bb2c73d53c72831ac1d953fa33e22b9002",
+      "bytes": 1449684
     },
     "veh_alfa_stradale": {
       "id": "veh_alfa_stradale",
@@ -213,12 +214,13 @@
         "height": 1.408,
         "length": 2.35
       },
-      "sha256": "bd0d1e1b75145d73691a51437bcabd737f00f59a39c344929df0030d7ba3d74a",
+      "sha256": "088f4fbc5fc03864d84f1187436684e8e2b68d204c5574d0b54ec0004d09bbed",
       "available": true,
       "bytesLod0": 1332560,
       "sha256Lod0": "bd0d1e1b75145d73691a51437bcabd737f00f59a39c344929df0030d7ba3d74a",
       "bytesLod1": 586908,
-      "sha256Lod1": "a827c83751d843c201e9d8851cdd9f46832bd194fab3aa767d98b4fcf5299b50"
+      "sha256Lod1": "a827c83751d843c201e9d8851cdd9f46832bd194fab3aa767d98b4fcf5299b50",
+      "bytes": 1333036
     },
     "veh_classic_motorbike": {
       "id": "veh_classic_motorbike",
@@ -672,12 +674,13 @@
         "height": 24.691,
         "length": 21.396
       },
-      "sha256": "48b102d16f2cde0728dd0b37bf4f11b8af9fca1bfa945f0e97bc6b74bfc2a0dd",
+      "sha256": "cbc4f428f0faf03843997203e6f9ed564110d6e4381b769259065df90dacd5e1",
       "available": true,
       "bytesLod0": 959736,
       "sha256Lod0": "48b102d16f2cde0728dd0b37bf4f11b8af9fca1bfa945f0e97bc6b74bfc2a0dd",
       "bytesLod1": 568496,
-      "sha256Lod1": "7eb2939eb42337e45f3578a4730a60fe7f0eaa53eb0cfe55c708039b694c35ec"
+      "sha256Lod1": "7eb2939eb42337e45f3578a4730a60fe7f0eaa53eb0cfe55c708039b694c35ec",
+      "bytes": 959756
     },
     "env_old_residential": {
       "id": "env_old_residential",

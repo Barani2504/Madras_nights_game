@@ -16,7 +16,85 @@ import { latLonToWorld } from '../world/worldCoords';
  *   - Streams active pedestrians strictly within ±1 km of the camera focus
  */
 
-export const PEDESTRIAN_STREAM_RADIUS_METERS = 1_000;
+export const PEDESTRIAN_STREAM_RADIUS_METERS = 800;
+
+export const PEDESTRIAN_LOD_TIERS = {
+  articulatedMaxDistM: 120,
+  articulatedCap: 40,
+  capsuleMaxDistM: 500,
+  capsuleCap: 200,
+  billboardMaxDistM: 800,
+  billboardCap: 600,
+} as const;
+
+export type PedestrianLodTier = 'articulated' | 'capsule' | 'billboard' | 'culled';
+
+export function classifyPedestrianLodTier(distMeters: number): PedestrianLodTier {
+  if (distMeters <= PEDESTRIAN_LOD_TIERS.articulatedMaxDistM) return 'articulated';
+  if (distMeters <= PEDESTRIAN_LOD_TIERS.capsuleMaxDistM) return 'capsule';
+  if (distMeters <= PEDESTRIAN_LOD_TIERS.billboardMaxDistM) return 'billboard';
+  return 'culled';
+}
+
+export interface StreamedPedestrianSpawn {
+  readonly id: number;
+  readonly x: number;
+  readonly z: number;
+  readonly groupId: number | null;
+  readonly waypointX: number;
+  readonly waypointZ: number;
+  readonly lodTier: PedestrianLodTier;
+}
+
+/** Deterministic density-weighted pedestrian crowd generator with ~30% social pairs/triples. */
+export function generateMacroPedestrianCrowd(params: {
+  focusX: number;
+  focusZ: number;
+  densityWeight: number;
+  wuPerMeter?: number;
+  seed?: number;
+}): StreamedPedestrianSpawn[] {
+  const wuPerM = params.wuPerMeter ?? 1.35;
+  const weight = Math.max(0.4, params.densityWeight);
+  const seed = params.seed ?? 1987;
+  const target = Math.min(840, Math.max(30, Math.round(90 * weight)));
+  const out: StreamedPedestrianSpawn[] = [];
+  let rng = seed >>> 0;
+  const nextRand = () => {
+    rng = (rng * 1664525 + 1013904223) >>> 0;
+    return rng / 0xffffffff;
+  };
+  let nextGroupId = 1;
+  while (out.length < target) {
+    const angle = nextRand() * Math.PI * 2;
+    const distM = 14 + Math.sqrt(nextRand()) * (PEDESTRIAN_STREAM_RADIUS_METERS - 14);
+    const bx = params.focusX + Math.cos(angle) * distM * wuPerM;
+    const bz = params.focusZ + Math.sin(angle) * distM * wuPerM;
+    const wpAngle = nextRand() * Math.PI * 2;
+    const wpx = bx + Math.cos(wpAngle) * 45 * wuPerM;
+    const wpz = bz + Math.sin(wpAngle) * 45 * wuPerM;
+    const isSocialGroup = nextRand() < 0.30;
+    const groupSize = isSocialGroup ? (nextRand() < 0.5 ? 2 : 3) : 1;
+    const gid = isSocialGroup ? nextGroupId++ : null;
+    for (let g = 0; g < groupSize && out.length < target; g++) {
+      const ox = g === 0 ? 0 : (nextRand() - 0.5) * 1.4 * wuPerM;
+      const oz = g === 0 ? 0 : (nextRand() - 0.5) * 1.4 * wuPerM;
+      const px = bx + ox;
+      const pz = bz + oz;
+      const dM = Math.hypot(px - params.focusX, pz - params.focusZ) / wuPerM;
+      out.push({
+        id: out.length,
+        x: px,
+        z: pz,
+        groupId: gid,
+        waypointX: wpx,
+        waypointZ: wpz,
+        lodTier: classifyPedestrianLodTier(dM),
+      });
+    }
+  }
+  return out;
+}
 
 export interface PatrolCorridor {
   readonly id: number;

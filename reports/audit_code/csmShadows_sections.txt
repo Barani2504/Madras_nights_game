@@ -1,0 +1,33 @@
+// FILE: src/game/render/csmShadows.ts (matching /PCF|shadowMap|ShadowMap|bias|normalBias/)
+[L129] #if defined( USE_MARINA_CSM ) && defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )
+[L131]   sampler2DShadow shadowMap,
+[L132]   vec2 shadowMapSize,
+[L148]   vec2 texelSize = vec2( 1.0 ) / shadowMapSize;
+[L154]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 4, phi ) * innerRadius, shadowCoord.z ) ) +
+[L155]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 1, 4, phi ) * innerRadius, shadowCoord.z ) ) +
+[L156]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 4, phi ) * innerRadius, shadowCoord.z ) ) +
+[L157]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 4, phi ) * innerRadius, shadowCoord.z ) );
+[L164]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 0, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+[L165]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 1, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+[L166]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 2, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+[L167]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 3, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+[L168]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 4, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+[L169]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 5, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+[L170]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 6, 8, outerPhi ) * outerRadius, shadowCoord.z ) ) +
+[L171]     texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( 7, 8, outerPhi ) * outerRadius, shadowCoord.z ) );
+[L175]   // wide penumbra, bias toward tighter penumbra; otherwise blend smoothly for soft edges.
+[L228]             #if defined( SHADOWMAP_TYPE_PCF )
+[L231]                 directionalShadowMap[ i ],
+[L232]                 directionalLightShadow.shadowMapSize,
+[L241]                 directionalShadowMap[ i ],
+[L242]                 directionalLightShadow.shadowMapSize,
+[L251]                 directionalShadowMap[ i ],
+[L252]                 directionalLightShadow.shadowMapSize,
+[L280]       directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;
+[L293]       directLight.color *= ( directLight.visible && receiveShadow ) ? getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] ) : 1.0;
+[L398]     // Tuned for THREE.PCFShadowMap (bias ~ -0.0005, normalBias ~ 0.02 on near cascade).
+[L399]     const biases = [-0.0005, -0.0007, -0.001];
+[L400]     const normalBiases = [0.02, 0.04, 0.08];
+[L413]       light.shadow.bias = biases[i];
+[L414]       light.shadow.normalBias = normalBiases[i];
+[L428]     return `3x${this.mapSize}${this.softShadows ? ' PCSS' : ' PCF'}`;

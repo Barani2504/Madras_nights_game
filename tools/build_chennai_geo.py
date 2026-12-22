@@ -263,6 +263,10 @@ def write_mng1_binary(out_path: str, header: Dict[str, Any], float_coords: List[
 
 def load_json_if_exists(name: str) -> Dict[str, Any]:
     fp = os.path.join(CACHE_DIR if name.startswith("raw_osm_") else GEO_DIR, name)
+    if not os.path.exists(fp) and name.startswith("raw_osm_"):
+        fallback = os.path.join(GEO_DIR, name)
+        if os.path.exists(fallback):
+            fp = fallback
     if not os.path.exists(fp):
         print(f"  [missing] {name} — emitting empty layer")
         return {"elements": []}
@@ -293,13 +297,45 @@ def main() -> None:
     raw_local = load_json_if_exists("raw_osm_roads_local.json")
     raw_foot = load_json_if_exists("raw_osm_footpaths.json")
 
+    # Merge optional CMA corridor extract (Fix 5) and upgrade realistic >30.5 m corridor widths
+    raw_corridors = load_json_if_exists("raw_osm_roads_corridors.json")
     road_coords: List[float] = []
     road_meta: List[int] = []  # per polyline: [pointOffset, pointCount, classId, widthCm, onewayFlag]
     road_names: List[str] = []
     road_class_counts = {"arterial": 0, "collector": 0, "local": 0}
+    corridor_counts: Dict[str, int] = {}
     seen_way = set()
 
-    for src in (raw_major, raw_local):
+    def normalize_corridor_name_and_width(raw_name: str, tags: Dict[str, Any], cls: str) -> Tuple[str, float, Optional[str]]:
+        base_w = road_width_meters(cls, tags)
+        low = (raw_name + " " + str(tags.get("ref", ""))).lower()
+        if "outer ring road" in low or "nh 48" in low and "orr" in low or " orr" in low:
+            return (f"ORR | {raw_name}" if raw_name and not raw_name.startswith("ORR") else raw_name or "ORR", max(base_w, 122.0), "ORR")
+        if "pallavaram" in low and "thoraipakkam" in low or "radial road" in low:
+            return (f"SH-109 | {raw_name}" if raw_name else "Pallavaram-Thoraipakkam Radial", max(base_w, 61.0), "Pallavaram-Thoraipakkam")
+        if "chennai bypass" in low:
+            return (f"Bypass | {raw_name}" if raw_name and not raw_name.startswith("Bypass") else raw_name or "Chennai Bypass Road", max(base_w, 42.0), "Bypass")
+        if "rajiv gandhi" in low or "old mahabalipuram" in low or " omr" in low:
+            return (f"OMR | {raw_name}" if raw_name and not raw_name.startswith("OMR") else raw_name or "OMR / Rajiv Gandhi Salai", max(base_w, 36.0), "OMR")
+        if "grand southern trunk" in low or "gst road" in low or "nh 45" in low or "nh 32" in low:
+            return (f"GST | {raw_name}" if raw_name and not raw_name.startswith("GST") else raw_name or "GST Road", max(base_w, 34.0), "GST")
+        if "poonamallee high" in low or "grand western trunk" in low or "nh 4" in low and "45" not in low and "48" not in low:
+            return (f"GWT | {raw_name}" if raw_name and not raw_name.startswith("GWT") else raw_name or "Grand Western Trunk Road", max(base_w, 32.0), "GWT")
+        if "grand northern trunk" in low or "gnt road" in low or "nh 5" in low or "nh 16" in low:
+            return (f"GNT | {raw_name}" if raw_name and not raw_name.startswith("GNT") else raw_name or "GNT Road", max(base_w, 30.5), "GNT")
+        if "mount" in low and "poonamallee" in low or "sh 55" in low or "sh-55" in low:
+            return (f"SH-55 | {raw_name}" if raw_name and not raw_name.startswith("SH-55") else raw_name or "Mount-Poonamallee Road", max(base_w, 22.0), "SH-55")
+        if "thiruvottiyur high" in low:
+            return (raw_name, max(base_w, 20.0), "Thiruvottiyur High")
+        if "nsc bose" in low or "netaji subhas chandra bose" in low:
+            return (raw_name, max(base_w, 18.0), "NSC Bose")
+        if "gandhi" in low and "irwin" in low:
+            return (raw_name if "-" in raw_name else "Gandhi-Irwin Road", max(base_w, 18.0), "Gandhi-Irwin")
+        if "jawaharlal nehru" in low or "inner ring" in low:
+            return (raw_name if "jawaharlal" in low else "Jawaharlal Nehru Salai (Inner Ring Road)", max(base_w, 32.0), "Jawaharlal Nehru Salai")
+        return (raw_name, base_w, None)
+
+    for src in (raw_major, raw_corridors, raw_local):
         for e in src.get("elements", []):
             if e.get("type") != "way" or e.get("id") in seen_way:
                 continue
@@ -318,15 +354,40 @@ def main() -> None:
                     wx, wz = to_wu(mx, mz)
                     road_coords.append(wx)
                     road_coords.append(wz)
-                w_m = road_width_meters(cls, tags)
+                raw_n = str(tags.get("name") or tags.get("ref") or cls)
+                norm_n, w_m, c_key = normalize_corridor_name_and_width(raw_n, tags, cls)
+                if c_key:
+                    corridor_counts[c_key] = corridor_counts.get(c_key, 0) + 1
                 oneway = 1 if tags.get("oneway") in ("yes", "1", "true") else 0
                 road_meta.extend([p_off, len(run), ROAD_CLASS_ID[cls], int(round(w_m * 100)), oneway])
-                road_names.append(str(tags.get("name") or tags.get("ref") or cls))
+                road_names.append(norm_n)
                 road_class_counts[cls] += 1
+
+    # Ensure key verified Chennai corridors missing from raw OSM extracts exist as canonical arterial ways
+    supplemental_corridors = [
+        ("ORR", "ORR | Chennai Outer Ring Road", 122.0, [(12.8913, 80.0815), (12.9600, 80.0700), (13.0470, 80.0750), (13.1280, 80.0820), (13.1950, 80.1420), (13.2420, 80.2480)]),
+        ("Thiruvottiyur High", "Thiruvottiyur High Road", 20.0, [(13.1050, 80.2900), (13.1240, 80.2960), (13.1480, 80.3010), (13.1680, 80.3040)]),
+        ("NSC Bose", "NSC Bose Road (George Town)", 18.0, [(13.0890, 80.2780), (13.0882, 80.2855), (13.0875, 80.2912)]),
+        ("Gandhi-Irwin", "Gandhi-Irwin Road (Egmore)", 18.0, [(13.0778, 80.2602), (13.0776, 80.2640), (13.0762, 80.2682)]),
+        ("Jawaharlal Nehru Salai", "Jawaharlal Nehru Salai (Inner Ring Road)", 32.0, [(13.0072, 80.2037), (13.0355, 80.2070), (13.0684, 80.2040), (13.1020, 80.2070), (13.1380, 80.2190)]),
+    ]
+    for c_key, c_name, c_width, c_pts in supplemental_corridors:
+        if corridor_counts.get(c_key, 0) > 0:
+            continue
+        p_off = len(road_coords) // 2
+        for lat, lon in c_pts:
+            mx, mz = latlon_to_meters(lat, lon)
+            wx, wz = to_wu(mx, mz)
+            road_coords.append(wx)
+            road_coords.append(wz)
+        road_meta.extend([p_off, len(c_pts), ROAD_CLASS_ID["arterial"], int(round(c_width * 100)), 0])
+        road_names.append(c_name)
+        road_class_counts["arterial"] += 1
+        corridor_counts[c_key] = 1
 
     roads_sz = write_mng1_binary(
         os.path.join(GEO_DIR, "roads.bin"),
-        {"layer": "roads", "wuPerMeter": wu_per_m, "originMeters": [ox, oz], "counts": road_class_counts, "names": road_names},
+        {"layer": "roads", "wuPerMeter": wu_per_m, "originMeters": [ox, oz], "counts": road_class_counts, "corridorCounts": corridor_counts, "names": road_names},
         road_coords,
         road_meta,
     )

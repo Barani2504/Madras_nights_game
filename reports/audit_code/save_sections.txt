@@ -1,0 +1,200 @@
+// FILE: src/game/save.ts
+// --- MATCH L41: export function migrateLegacySaveToChennai(save: SaveState & { district?: string }): SaveState { ---
+export function migrateLegacySaveToChennai(save: SaveState & { district?: string }): SaveState {
+  const mapped = save.district ? LEGACY_DISTRICT_TO_CHENNAI[save.district] : undefined;
+  const fallbackPt = chennaiLatLonToMacroWorld(13.0500, 80.2824);
+  const pt = mapped ? chennaiLatLonToMacroWorld(mapped.lat, mapped.lon) : fallbackPt;
+  return {
+    ...save,
+    version: 2,
+    district: mapped ? mapped.id : 'marina',
+    playerX: pt.x,
+    playerZ: pt.z,
+    completedMissionIds: [],
+    currentMissionIndex: 0,
+  };
+}
+
+// --- MATCH L96: export const DEFAULT_SAVE: SaveState = { ---
+export const DEFAULT_SAVE: SaveState = {
+  version: CURRENT_SAVE_VERSION,
+  cash: 150,
+  completedMissionIds: [],
+  completedSideIds: [],
+  goldMedalMissionIds: [],
+  currentMissionIndex: 0,
+  unlockedWeapons: ['fists'],
+  collectedReels: [],
+  completedJumps: [],
+  respect: 0,
+  storedVehicles: ['rusty_sedan'],
+  ownedOutfits: ['kai'],
+  equippedOutfit: 'kai',
+  gamePeriod: '1987',
+};
+
+// --- MATCH L164: export function migrateSaveState(raw: unknown): SaveState { ---
+export function migrateSaveState(raw: unknown): SaveState {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_SAVE, unlockedWeapons: [...DEFAULT_SAVE.unlockedWeapons] };
+  }
+
+  let record = raw as Record<string, unknown>;
+  // Unwrap v3 SaveEnvelope if provided directly
+  if (record.data && typeof record.data === 'object' && 'slotId' in record) {
+    record = record.data as Record<string, unknown>;
+  }
+
+  const rawVersion = typeof record.version === 'number' ? record.version : 1;
+
+  // Legacy v0/v1 compatibility: support old field aliases like `money` or `missionsCompleted`
+  const cashSource =
+    typeof record.cash === 'number'
+      ? record.cash
+      : typeof record.money === 'number'
+        ? record.money
+        : DEFAULT_SAVE.cash;
+  const cash = Number.isFinite(cashSource) ? Math.max(0, Math.floor(cashSource)) : DEFAULT_SAVE.cash;
+
+  const completedMissionIds = sanitizeStringArray(
+    record.completedMissionIds ?? record.missionsCompleted
+  );
+  const completedSideIds = sanitizeStringArray(record.completedSideIds);
+  const goldMedalMissionIds = sanitizeStringArray(record.goldMedalMissionIds);
+
+  // Clamp mission index within 0..24 and sync forward if legacy save has completed missions
+  const rawIndex =
+    typeof record.currentMissionIndex === 'number' && Number.isFinite(record.currentMissionIndex)
+      ? Math.floor(record.currentMissionIndex)
+      : completedMissionIds.length;
+  const currentMissionIndex = Math.max(0, Math.min(24, rawIndex));
+
+  const unlockedWeapons = sanitizeWeapons(record.unlockedWeapons);
+  const collectedReels = sanitizeStringArray(record.collectedReels);
+  const completedJumps = sanitizeStringArray(record.completedJumps);
+
+  const respectSource =
+    typeof record.respect === 'number' && Number.isFinite(record.respect)
+      ? Math.max(0, Math.floor(record.respect))
+      : rawVersion < 2
+        ? completedMissionIds.length * 50
+        : 0;
+
+  const storedVehicles: VehicleKind[] = Array.isArray(record.storedVehicles)
+    ? record.storedVehicles
+        .filter((v): v is VehicleKind => typeof v === 'string' && VALID_VEHICLES.includes(v as VehicleKind))
+        .slice(0, 4)
+    : ['rusty_sedan'];
+
+  const ownedOutfitsRaw: KaiOutfitId[] = Array.isArray(record.ownedOutfits)
+    ? record.ownedOutfits.filter(
+        (o): o is KaiOutfitId => typeof o === 'string' && VALID_OUTFITS.includes(o as KaiOutfitId)
+      )
+    : ['kai'];
+  if (!ownedOutfitsRaw.includes('kai')) ownedOutfitsRaw.unshift('kai');
+  const ownedOutfits = Array.from(new Set(ownedOutfitsRaw));
+
+  const equippedOutfit: KaiOutfitId =
+    typeof record.equippedOutfit === 'string' && ownedOutfits.includes(record.equippedOutfit as KaiOutfitId)
+      ? (record.equippedOutfit as KaiOutfitId)
+      : 'kai';
+
+  const epilogueChoice =
+    record.epilogueChoice === 'drive_out' || record.epilogueChoice === 'stay_rebuild'
+      ? record.epilogueChoice
+      : undefined;
+
+  const baseSave: SaveState = {
+    version: typeof record.version === 'number' ? record.version : CURRENT_SAVE_VERSION,
+    cash,
+    completedMissionIds,
+    completedSideIds,
+    goldMedalMissionIds,
+    currentMissionIndex,
+    unlockedWeapons,
+    collectedReels,
+    completedJumps,
+    respect: respectSource,
+    storedVehicles,
+    ownedOutfits,
+    equippedOutfit,
+    ...(typeof record.district === 'string' ? { district: record.district as DistrictId } : {}),
+    ...(typeof record.playerX === 'number' && Number.isFinite(record.playerX) ? { playerX: record.playerX } : {}),
+    ...(typeof record.playerZ === 'number' && Number.isFinite(record.playerZ) ? { playerZ: record.playerZ } : {}),
+    ...(epilogueChoice ? { epilogueChoice } : {}),
+    gamePeriod: record.gamePeriod === '2026' ? '2026' : '1987',
+  };
+
+  if (
+    record.version === undefined ||
+    (typeof record.version === 'number' && record.version < 2) ||
+    (typeof record.district === 'string' && record.district in LEGACY_DISTRICT_TO_CHENNAI)
+  ) {
+    return migrateLegacySaveToChennai(baseSave);
+  }
+  return { ...baseSave, version: CURRENT_SAVE_VERSION };
+}
+
+// --- MATCH L265: export function migrateSaveEnvelope(raw: unknown, slotId: SaveSlotId): SaveEnvelope | null { ---
+export function migrateSaveEnvelope(raw: unknown, slotId: SaveSlotId): SaveEnvelope | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const rec = raw as Record<string, unknown>;
+  const data = migrateSaveState('data' in rec && rec.data ? rec.data : rec);
+  const savedAt =
+    typeof rec.savedAt === 'string' && !Number.isNaN(Date.parse(rec.savedAt))
+      ? rec.savedAt
+      : new Date().toISOString();
+  const label =
+    typeof rec.label === 'string' && rec.label.trim().length > 0
+      ? rec.label.trim().slice(0, 40)
+      : SAVE_SLOT_LABELS[slotId];
+
+  return {
+    version: CURRENT_SAVE_VERSION,
+    slotId,
+    savedAt,
+    label,
+    data,
+  };
+}
+
+// --- MATCH L450: export function loadSlotSave( ---
+export function loadSlotSave(
+  slotId: SaveSlotId,
+  storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage
+): SaveState {
+  ensureLegacySaveMigrated(storage);
+  try {
+    const raw = storage.getItem(slotKey(slotId));
+    if (!raw) return migrateSaveState(null);
+    const env = migrateSaveEnvelope(JSON.parse(raw), slotId);
+    return env ? env.data : migrateSaveState(null);
+  } catch {
+    return migrateSaveState(null);
+  }
+}
+
+// FILE: src/game/save.ts (matching /CURRENT_SAVE_VERSION|CURRENT_SETTINGS_VERSION|gamePeriod|LEGACY_DISTRICT|migrateLegacySaveToChennai/)
+[L23] export const CURRENT_SAVE_VERSION = 2;
+[L24] export const CURRENT_SETTINGS_VERSION = 2;
+[L26] const LEGACY_DISTRICT_TO_CHENNAI: Record<
+[L41] export function migrateLegacySaveToChennai(save: SaveState & { district?: string }): SaveState {
+[L42]   const mapped = save.district ? LEGACY_DISTRICT_TO_CHENNAI[save.district] : undefined;
+[L97]   version: CURRENT_SAVE_VERSION,
+[L110]   gamePeriod: '1987',
+[L114]   settingsVersion: CURRENT_SETTINGS_VERSION,
+[L137]   gamePeriod: '1987',
+[L161]  * Migrates legacy (v0/v1/v2/unversioned) or partially corrupted save objects to CURRENT_SAVE_VERSION (v3).
+[L235]     version: typeof record.version === 'number' ? record.version : CURRENT_SAVE_VERSION,
+[L252]     gamePeriod: record.gamePeriod === '2026' ? '2026' : '1987',
+[L258]     (typeof record.district === 'string' && record.district in LEGACY_DISTRICT_TO_CHENNAI)
+[L260]     return migrateLegacySaveToChennai(baseSave);
+[L262]   return { ...baseSave, version: CURRENT_SAVE_VERSION };
+[L279]     version: CURRENT_SAVE_VERSION,
+[L392]       version: CURRENT_SAVE_VERSION,
+[L408]       version: CURRENT_SAVE_VERSION,
+[L473]     version: CURRENT_SAVE_VERSION,
+[L521]     version: CURRENT_SAVE_VERSION,
+[L634]       storedVersion < CURRENT_SETTINGS_VERSION || rawCameraMode !== 'third_person';
+[L639]       settingsVersion: CURRENT_SETTINGS_VERSION,
+[L703]       gamePeriod: parsed.gamePeriod === '2026' ? '2026' : '1987',

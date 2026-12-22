@@ -1,0 +1,86 @@
+// FILE: src/game/render/threeRenderer.ts
+// --- MATCH L3552: public setChennaiPeriod(period: ChennaiPeriod): void { ---
+  public setChennaiPeriod(period: ChennaiPeriod): void {
+    this.chennaiPeriod = period;
+    this.chennaiMacro?.setPeriod(period);
+  }
+
+// FILE: src/game/render/threeRenderer.ts (matching /PCF|shadowMap|ShadowMap|macro|Macro|chennaiPeriod|ChennaiPeriod/)
+[L55]   type ChennaiPeriod,
+[L57] } from '../world/chennaiPeriodData';
+[L59]   type ChennaiMacroLayerController,
+[L60]   loadChennaiMacroLayer,
+[L306]   private chennaiMacro: ChennaiMacroLayerController | null = null;
+[L307]   private chennaiPeriod: ChennaiPeriod = DEFAULT_CHENNAI_PERIOD;
+[L309]   private chennaiMacroLoadPromise: Promise<boolean> | null = null;
+[L310]   private chennaiMacroTargetX = 7_090;
+[L311]   private chennaiMacroTargetZ = 1_820;
+[L312]   private chennaiMacroDistance = 28;
+[L455]     this.renderer.shadowMap.enabled = this.activeQuality.shadowsEnabled;
+[L456]     // Three.js 0.187+: PCFSoftShadowMap was removed; PCFShadowMap is the active filtered shadow map
+[L457]     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+[L516]       this.activeQuality.shadowMapSize,
+[L668]     this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();
+[L984]       this.activeQuality.shadowsEnabled && this.activeQuality.shadowMapSize > 0
+[L986]             this.activeQuality.shadowMapSize *
+[L987]             this.activeQuality.shadowMapSize *
+[L1067]         if (this.chennaiMacro) {
+[L1068]           const t = this.chennaiMacro.getTelemetry();
+[L1328]     this.chennaiMacro?.onAssetLoaded(assetId);
+[L1386]     const prevShadowsEnabled = this.renderer.shadowMap.enabled;
+[L1395]     this.renderer.shadowMap.enabled = this.activeQuality.shadowsEnabled;
+[L1398]       this.activeQuality.shadowMapSize,
+[L1425]     if (prevShadowsEnabled !== this.renderer.shadowMap.enabled) {
+[L1675]           : this.chennaiMacroTargetX;
+[L1679]           : this.chennaiMacroTargetZ;
+[L1680]       this.chennaiMacro?.updateFocus(fx, fz);
+[L1681]       this.chennaiMacro?.updateAnimation(
+[L2788]     this.lastFocusX = !state.benchmarkPose ? this.chennaiMacroTargetX : focusX;
+[L2789]     this.lastFocusZ = !state.benchmarkPose ? this.chennaiMacroTargetZ : focusZ;
+[L2902]       const foX = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
+[L2903]       const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
+[L2926]       const foX = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
+[L2927]       const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
+[L2946]             ? Math.max(18, Math.min(44, this.chennaiMacroDistance + speedNorm * 10))
+[L2976]       const centerX = playable && !playable.overview ? playable.x : this.chennaiMacroTargetX;
+[L2977]       const centerZ = playable && !playable.overview ? playable.z : this.chennaiMacroTargetZ;
+[L2979]       const radius = state.mode === 'TITLE_DEMO' ? 165 : Math.max(240, this.chennaiMacroDistance);
+[L3484]   private async initChennaiMacroLayer(): Promise<boolean> {
+[L3487]       const ctrl = await loadChennaiMacroLayer(this.scene, './geo', this.modelRegistry);
+[L3492]       this.chennaiMacro = ctrl;
+[L3493]       ctrl.setMacroMode(true);
+[L3494]       ctrl.setPeriod(this.chennaiPeriod);
+[L3505]   public ensureChennaiMacroLoaded(): Promise<boolean> {
+[L3506]     return this.chennaiMacroLoadPromise ?? Promise.resolve(false);
+[L3509]   public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
+[L3510]     this.chennaiMacroTargetX = Math.max(-18_000, Math.min(18_000, x));
+[L3511]     this.chennaiMacroTargetZ = Math.max(-28_000, Math.min(28_000, z));
+[L3513]       this.chennaiMacroDistance = Math.max(18, Math.min(18_000, distance));
+[L3515]     if (this.chennaiMacro) {
+[L3516]       this.chennaiMacro.updateFocus(this.chennaiMacroTargetX, this.chennaiMacroTargetZ);
+[L3520]   public getChennaiMacroFocus(): { x: number; z: number; distance: number } {
+[L3522]       x: this.chennaiMacroTargetX,
+[L3523]       z: this.chennaiMacroTargetZ,
+[L3524]       distance: this.chennaiMacroDistance,
+[L3528]   public panChennaiMacro(dx: number, dz: number): void {
+[L3529]     const scale = Math.max(0.2, this.chennaiMacroDistance / 4200);
+[L3530]     this.setChennaiMacroFocus(
+[L3531]       this.chennaiMacroTargetX + dx * scale,
+[L3532]       this.chennaiMacroTargetZ + dz * scale
+[L3536]   public zoomChennaiMacro(factor: number): void {
+[L3537]     this.chennaiMacroDistance = Math.max(
+[L3539]       Math.min(18_000, this.chennaiMacroDistance * factor)
+[L3552]   public setChennaiPeriod(period: ChennaiPeriod): void {
+[L3553]     this.chennaiPeriod = period;
+[L3554]     this.chennaiMacro?.setPeriod(period);
+[L3557]   public getChennaiPeriod(): ChennaiPeriod {
+[L3558]     return this.chennaiMacro?.getPeriod() ?? this.chennaiPeriod;
+[L3565]       this.chennaiMacroTargetX = 0;
+[L3566]       this.chennaiMacroTargetZ = 0;
+[L3567]       this.chennaiMacroDistance = 12_000;
+[L3569]       this.chennaiMacroDistance = 28;
+[L3590]     this.chennaiMacroTargetX = this.chennaiPlayable.x;
+[L3591]     this.chennaiMacroTargetZ = this.chennaiPlayable.z;
+[L3592]     this.chennaiMacroDistance = overview ? 12_000 : 28;
+[L3629]       this.chennaiMacro?.dispose();
+[L3630]       this.chennaiMacro = null;

@@ -1,0 +1,212 @@
+[
+  {
+    "id": "m01_gate_open",
+    "title": "Gate Open",
+    "startMarker": "chennai_central",
+    "nextMissionId": null
+  },
+  {
+    "id": "m02_static_on_the_line",
+    "title": "Static on the Line",
+    "startMarker": "gears_garage",
+    "nextMissionId": null
+  },
+  {
+    "id": "m03_maharajas_offer",
+    "title": "The Maharaja",
+    "startMarker": "rathnavel_office",
+    "nextMissionId": null
+  },
+  {
+    "id": "m04_protection_chai",
+    "title": "Protection Chai",
+    "startMarker": "rathnavel_office",
+    "nextMissionId": null
+  },
+  {
+    "id": "m05_chai_and_chase",
+    "title": "Chai and Chase",
+    "startMarker": "fish_market",
+    "nextMissionId": null
+  },
+  {
+    "id": "m06_premiere_night",
+    "title": "Premiere Night",
+    "startMarker": "regal_cinema",
+    "nextMissionId": null
+  },
+  {
+    "id": "m07_gears_masterpiece",
+    "title": "Gears",
+    "startMarker": "gears_garage",
+    "nextMissionId": null
+  },
+  {
+    "id": "m08_neon_lotus",
+    "title": "Neon Lotus",
+    "startMarker": "neon_lotus",
+    "nextMissionId": null
+  },
+  {
+    "id": "m09_marina_midnight",
+    "title": "Marina Midnight",
+    "startMarker": "seafront_start",
+    "nextMissionId": null
+  },
+  {
+    "id": "m10_smoke_over_george_town",
+    "title": "Smoke Over Mylapore",
+    "startMarker": "zafar_warehouse",
+    "nextMissionId": null
+  },
+  {
+    "id": "m11_gold_convoy",
+    "title": "The Gold Convoy",
+    "startMarker": "highway_convoy",
+    "nextMissionId": null
+  },
+  {
+    "id": "m12_moonlight_crossing",
+    "title": "Moonlight Crossing",
+    "startMarker": "sundari_dock",
+    "nextMissionId": null
+  },
+  {
+    "id": "m13_the_photograph",
+    "title": "The Photograph",
+    "startMarker": "rathnavel_office",
+    "nextMissionId": null
+  },
+  {
+    "id": "m14_rooftop_confession",
+    "title": "Rooftop Confession",
+    "startMarker": "film_rooftops",
+    "nextMissionId": null
+  },
+  {
+    "id": "m15_dead_air",
+    "title": "Dead Air",
+    "startMarker": "radio_marina",
+    "nextMissionId": null
+  },
+  {
+    "id": "m16_strange_bedfellows",
+    "title": "Strange Bedfellows",
+    "startMarker": "zafar_fort",
+    "nextMissionId": null
+  },
+  {
+    "id": "m17_armoured_hearts",
+    "title": "Armoured Hearts",
+    "startMarker": "police_depot",
+    "nextMissionId": null
+  },
+  {
+    "id": "m18_cutting_the_lines",
+    "title": "Cutting the Lines",
+    "startMarker": "smuggle_1",
+    "nextMissionId": null
+  },
+  {
+    "id": "m19_commissioners_dinner",
+    "title": "The Commissioner",
+    "startMarker": "commissioner_villa",
+    "nextMissionId": null
+  },
+  {
+    "id": "m20_devs_choice",
+    "title": "Dev",
+    "startMarker": "lighthouse",
+    "nextMissionId": null
+  },
+  {
+    "id": "m21_regals_last_show",
+    "title": "The Regal",
+    "startMarker": "regal_cinema",
+    "nextMissionId": null
+  },
+  {
+    "id": "m22_ink_and_blood",
+    "title": "Ink and Blood",
+    "startMarker": "gears_garage",
+    "nextMissionId": null
+  },
+  {
+    "id": "m23_port_siege",
+    "title": "Port Siege",
+    "startMarker": "sundari_dock",
+    "nextMissionId": null
+  },
+  {
+    "id": "m24_the_lighthouse",
+    "title": "The Lighthouse",
+    "startMarker": "lighthouse",
+    "nextMissionId": null
+  },
+  {
+    "id": "m25_last_broadcast",
+    "title": "Last Broadcast",
+    "startMarker": "lighthouse",
+    "nextMissionId": null
+  },
+  {
+    "id": "s01_midnight_taxi",
+    "title": "Midnight Taxi",
+    "startMarker": "neon_lotus",
+    "nextMissionId": null
+  },
+  {
+    "id": "s02_tiffin_run",
+    "title": "Tiffin Run",
+    "startMarker": "george_town_bazaar",
+    "nextMissionId": null
+  },
+  {
+    "id": "s03_beat_cop",
+    "title": "Beat Cop",
+    "startMarker": "police_depot",
+    "nextMissionId": null
+  },
+  {
+    "id": "s04_ambulance_rush",
+    "title": "Ambulance Rush",
+    "startMarker": "marina_hospital",
+    "nextMissionId": null
+  },
+  {
+    "id": "s05_marina_circuit",
+    "title": "Marina Circuit",
+    "startMarker": "seafront_start",
+    "nextMissionId": null
+  },
+  {
+    "id": "s06_bounty_board",
+    "title": "Bounty Board",
+    "startMarker": "george_town_bazaar",
+    "nextMissionId": null
+  },
+  {
+    "id": "s07_radio_requests",
+    "title": "Radio Requests",
+    "startMarker": "radio_marina",
+    "nextMissionId": null
+  },
+  {
+    "id": "s08_bay_smuggler_run",
+    "title": "Marina Bay Boat Run",
+    "startMarker": "sundari_dock",
+    "nextMissionId": null
+  },
+  {
+    "id": "s09_loan_collection",
+    "title": "Loan Collection",
+    "startMarker": "gears_garage",
+    "nextMissionId": null
+  },
+  {
+    "id": "m2026_blue_line_run",
+    "title": "Blue Line Express (2026)",
+    "startMarker": "marina_junction",
+    "nextMissionId": null
+  }
+]

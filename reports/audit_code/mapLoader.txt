@@ -1,0 +1,2 @@
+// FILE: src/game/world/mapLoader.ts
+// NOT PRESENT (deleted or never existed): src/game/world/mapLoader.ts

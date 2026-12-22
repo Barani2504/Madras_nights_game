@@ -671,6 +671,22 @@ def optimize_images_and_materials(
                 nm["extensions"] = kept_ext
             else:
                 del nm["extensions"]
+        # Fix 6: Enforce clean doubleSided & alphaMode rules (marinaGlass / MASK / OPAQUE)
+        m_name_low = str(nm.get("name", "")).lower()
+        is_glass_mat = any(tok in m_name_low for tok in ("glass", "window", "windshield", "windscreen"))
+        is_mask_mat = any(tok in m_name_low for tok in ("decal", "logo", "banner", "grille", "grill", "leaf", "foliage", "palm"))
+        if is_glass_mat:
+            nm["alphaMode"] = "BLEND"
+            nm["doubleSided"] = True
+            nm.setdefault("extras", {})["marinaGlass"] = True
+        elif is_mask_mat:
+            nm["alphaMode"] = "MASK"
+            nm["alphaCutoff"] = 0.5
+            nm["doubleSided"] = True
+        else:
+            nm["alphaMode"] = "OPAQUE"
+            nm["doubleSided"] = False
+            nm.pop("alphaCutoff", None)
         out_mats.append(nm)
 
     if not out_mats:
@@ -1426,8 +1442,8 @@ def process_all(only_ids: Optional[set] = None):
             return 2.0
 
         def porsche_wing_protect(pts: np.ndarray) -> np.ndarray:
-            # Protect rear wing & swan-neck struts (z < -1.25, y > 0.65) and lower sill mounts
-            return (pts[:, 2] < -1.25) & (pts[:, 1] > 0.65)
+            # Protect rear wing & swan-neck struts (z < -1.25, y > 0.65) AND rear bumper seam vertices (z < -1.75, y < 0.75)
+            return ((pts[:, 2] < -1.25) & (pts[:, 1] > 0.65)) | ((pts[:, 2] < -1.75) & (pts[:, 1] < 0.75))
 
         prims = decimate_prims_to_budget(
             prims,
@@ -1580,7 +1596,7 @@ def process_all(only_ids: Optional[set] = None):
         repaired_tris = sum(pr.tri_count for pr in prims)
         prims = decimate_prims_to_budget(
             prims,
-            int(math.ceil(repaired_tris * 0.52)),
+            min(18000, int(math.ceil(repaired_tris * 0.52))),
             min_ratio=0.50,
             protect_fn=harley_thin_protect,
             protect_weight=16.0,

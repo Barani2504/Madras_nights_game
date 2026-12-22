@@ -1,0 +1,518 @@
+// FILE: src/game/render/modelRegistry.ts
+// --- MATCH L367: export function extractVehicleGlbBindings( ---
+export function extractVehicleGlbBindings(
+  glbRoot: THREE.Object3D,
+  suspensionTarget: THREE.Group,
+  vehicleRoot: THREE.Group
+): GlbVehicleBindings {
+  const wheels: THREE.Object3D[] = [];
+  const frontWheelPivots: THREE.Group[] = [];
+  const headlightMats: THREE.MeshStandardMaterial[] = [];
+  const brakeLightMats: THREE.MeshStandardMaterial[] = [];
+  const indicatorMats: THREE.MeshStandardMaterial[] = [];
+  const sirenRedMats: THREE.MeshStandardMaterial[] = [];
+  const sirenBlueMats: THREE.MeshStandardMaterial[] = [];
+  const glassMats: THREE.MeshPhysicalMaterial[] = [];
+  const chassisMats: THREE.MeshPhysicalMaterial[] = [];
+
+  const isLod = (glbRoot as THREE.LOD).isLOD && (glbRoot as THREE.LOD).levels.length > 0;
+  const lodRoots: THREE.Object3D[] = isLod
+    ? (glbRoot as THREE.LOD).levels.map((lvl) => lvl.object)
+    : [glbRoot];
+
+  const isWheelName = (lower: string): boolean =>
+    lower === 'wheel_fl' ||
+    lower === 'wheel_fr' ||
+    lower === 'wheel_rl' ||
+    lower === 'wheel_rr' ||
+    lower.startsWith('wheel_front') ||
+    lower.startsWith('wheel_rear');
+
+  const wheelNodes: Array<{ node: THREE.Object3D; isFront: boolean; lodRoot: THREE.Object3D }> = [];
+  const duplicateLodWheels: THREE.Object3D[] = [];
+
+  // Shared per-vehicle dynamic light/paint materials across LOD0/1/2 so brake lights & paint damage stay 100% synced
+  let sharedHeadlightMat: THREE.MeshStandardMaterial | null = null;
+  let sharedBrakeMat: THREE.MeshStandardMaterial | null = null;
+  let sharedIndicatorLeftMat: THREE.MeshStandardMaterial | null = null;
+  let sharedIndicatorRightMat: THREE.MeshStandardMaterial | null = null;
+  let sharedSirenRedMat: THREE.MeshStandardMaterial | null = null;
+  let sharedSirenBlueMat: THREE.MeshStandardMaterial | null = null;
+  let sharedGlassMat: THREE.MeshPhysicalMaterial | null = null;
+  const upgradedChassisByUuid = new Map<string, THREE.MeshPhysicalMaterial>();
+
+  for (let lodIdx = 0; lodIdx < lodRoots.length; lodIdx++) {
+    const levelRoot = lodRoots[lodIdx];
+    levelRoot.traverse((obj) => {
+      const lower = obj.name.toLowerCase();
+
+      if (isWheelName(lower)) {
+        if (lodIdx === 0) {
+          const isFront =
+            lower === 'wheel_fl' || lower === 'wheel_fr' || lower.startsWith('wheel_front');
+          wheelNodes.push({ node: obj, isFront, lodRoot: levelRoot });
+        } else {
+          duplicateLodWheels.push(obj);
+        }
+        return;
+      }
+
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (mats.length === 0 || !mats[0]) return;
+
+      if (lower.includes('headlight')) {
+        // Guard against GLBs (e.g. Harley fairing) that bundle a tall clear windshield inside headlight_C
+        const geo = mesh.geometry;
+        if (geo && !geo.boundingBox) geo.computeBoundingBox();
+        const gb = geo?.boundingBox;
+        const localMaxDim = gb
+          ? Math.max(gb.max.x - gb.min.x, gb.max.y - gb.min.y, gb.max.z - gb.min.z)
+          : 0;
+        const isBundledWindshield = localMaxDim > 0.28 && lower.includes('headlight_c');
+        if (isBundledWindshield) {
+          if (!sharedGlassMat) {
+            sharedGlassMat = new THREE.MeshPhysicalMaterial({
+              color: 0x0f1f2c,
+              roughness: 0.08,
+              metalness: 0.10,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.06,
+              transparent: true,
+              opacity: 0.36,
+              reflectivity: 0.92,
+              envMapIntensity: 1.35,
+              depthWrite: false,
+            });
+            glassMats.push(sharedGlassMat);
+          }
+          mesh.material = sharedGlassMat;
+          mesh.renderOrder = 2;
+        } else {
+          if (!sharedHeadlightMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xfff0c4);
+            cloned.emissiveIntensity = 1.45;
+            sharedHeadlightMat = cloned;
+            headlightMats.push(cloned);
+          }
+          mesh.material = sharedHeadlightMat;
+        }
+      } else if (lower.includes('brakelight') || lower.includes('taillight')) {
+        if (!sharedBrakeMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0xff1e33);
+          cloned.emissiveIntensity = 0.85;
+          sharedBrakeMat = cloned;
+          brakeLightMats.push(cloned);
+        }
+        mesh.material = sharedBrakeMat;
+      } else if (lower.includes('indicator') || lower.includes('blinker')) {
+        const isRight = lower.endsWith('_r') || lower.includes('right');
+        if (isRight) {
+          if (!sharedIndicatorRightMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xff9914);
+            cloned.emissiveIntensity = 0.04;
+            sharedIndicatorRightMat = cloned;
+          }
+          mesh.material = sharedIndicatorRightMat;
+        } else {
+          if (!sharedIndicatorLeftMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xff9914);
+            cloned.emissiveIntensity = 0.04;
+            sharedIndicatorLeftMat = cloned;
+          }
+          mesh.material = sharedIndicatorLeftMat;
+        }
+      } else if (lower.includes('siren_red')) {
+        if (!sharedSirenRedMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0xff1e33);
+          cloned.emissiveIntensity = 1.1;
+          cloned.roughness = Math.max(0.18, cloned.roughness ?? 0.24);
+          cloned.metalness = Math.min(0.35, cloned.metalness ?? 0.15);
+          cloned.transparent = false;
+          cloned.opacity = 1.0;
+          cloned.depthWrite = true;
+          sharedSirenRedMat = cloned;
+          sirenRedMats.push(cloned);
+        }
+
+// --- MATCH L127: export function normalizeGlbMaterials( ---
+export function normalizeGlbMaterials(
+  root: THREE.Object3D,
+  isSecondaryLod = false,
+  options?: { isBuilding?: boolean }
+
+// --- MATCH L134: root.traverse((obj) => { ---
+  root.traverse((obj) => {
+    if ((obj as THREE.SkinnedMesh).isSkinnedMesh) {
+      hasSkinned = true;
+      obj.frustumCulled = false;
+    }
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) {
+        sanitizeGeometryNormals(mesh.geometry);
+      }
+      const lowerName = (mesh.name || '').toLowerCase();
+      const isMinorPart =
+        isSecondaryLod ||
+        lowerName.includes('glass') ||
+        lowerName.includes('windshield') ||
+        lowerName.includes('window') ||
+        lowerName.includes('interior') ||
+        lowerName.includes('siren') ||
+        lowerName.includes('headlight') ||
+        lowerName.includes('brakelight');
+      mesh.castShadow = !isMinorPart;
+      mesh.receiveShadow = true;
+
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const nextMats = mats.slice();
+      let swappedAny = false;
+      for (let mi = 0; mi < mats.length; mi++) {
+        let mat = mats[mi];
+        if (!mat) continue;
+        let std = mat as THREE.MeshStandardMaterial;
+        const mname = (std.name || '').toLowerCase();
+        const isGlass = /glass|window|windshield|visor/.test(mname);
+        const isFoliage = /leaf|leaves|foliage|palm|frond|bush|tree|grass|plant/.test(mname) || /leaf|foliage|palm|frond/.test(lowerName);
+        const isDecalOrUi = /decal|logo|sign|banner|ui|poster|atlas|label/.test(mname) || /decal|logo|sign|banner/.test(lowerName);
+        const isTilingMat = /brick|asphalt|road|wall|ground|track|ballast|sleeper|rail|roof|stone|facade|tile|concrete|plaster|wood|sand/.test(mname);
+        const isLampGlow = /lamp|light_glow|emissive_light/.test(mname);
+        const isMatteTrim = /interior|seat|roof_light_bar|frame|tyre|tire|rubber/.test(mname);
+        const isArchFace = isBuildingAsset || /wall|facade|plaster|brick|concrete|stone|roof|temple|shutter|gopuram/.test(mname);
+
+        // Texture colorSpace hardening: sRGB for color/emissive, Linear (NoColorSpace) for data maps
+        if (std.map) std.map.colorSpace = THREE.SRGBColorSpace;
+        if (std.emissiveMap) std.emissiveMap.colorSpace = THREE.SRGBColorSpace;
+        if (std.normalMap) std.normalMap.colorSpace = THREE.NoColorSpace;
+        if (std.roughnessMap) std.roughnessMap.colorSpace = THREE.NoColorSpace;
+        if (std.metalnessMap) std.metalnessMap.colorSpace = THREE.NoColorSpace;
+        if (std.aoMap) std.aoMap.colorSpace = THREE.NoColorSpace;
+
+        // Texture wrapping: ClampToEdge for decals/UI/logos/atlases; RepeatWrapping only for tiling mats
+        const texList = [std.map, std.emissiveMap, std.normalMap, std.roughnessMap, std.metalnessMap, std.aoMap];
+        for (const tex of texList) {
+          if (!tex) continue;
+          if (isDecalOrUi) {
+            tex.wrapS = THREE.ClampToEdgeWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            tex.needsUpdate = true;
+          } else if (isTilingMat) {
+            tex.wrapS = THREE.RepeatWrapping;
+            tex.wrapT = THREE.RepeatWrapping;
+            tex.needsUpdate = true;
+          }
+        }
+
+        // Physical PBR range guards
+        if (!std.metalnessMap && !std.roughnessMap && std.metalness >= 0.96 && std.roughness >= 0.96) {
+          const isMetal = /chrome|metal|steel|iron|silver|rim|brake|exhaust|alloy|rail|gun|blade|sword|dagger/.test(mname);
+          std.metalness = isMetal ? 0.78 : 0.08;
+          std.roughness = isMetal ? 0.34 : 0.68;
+        }
+        if (typeof std.roughness === 'number') {
+          const minR = isGlass ? 0.08 : isMatteTrim ? 0.55 : 0.10;
+          std.roughness = Math.max(minR, Number.isFinite(std.roughness) ? std.roughness : 0.45);
+        }
+        if (typeof std.metalness === 'number') {
+          const maxM = isMatteTrim ? 0.30 : 0.92;
+          std.metalness = Math.min(maxM, Math.max(0, Number.isFinite(std.metalness) ? std.metalness : 0.1));
+        }
+
+        // Glass handling: preserve/upgrade KHR_materials_transmission -> MeshPhysicalMaterial
+        const gltfTrans = (std.userData as { gltfExtensions?: { KHR_materials_transmission?: { transmissionFactor?: number } } } | undefined)
+          ?.gltfExtensions?.KHR_materials_transmission;
+        const hasTransmission =
+          Boolean(gltfTrans) ||
+          ((std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial &&
+            (std as THREE.MeshPhysicalMaterial).transmission > 0.01);
+
+        if (isGlass) {
+          if (hasTransmission) {
+            const phys = (std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial
+              ? (std as THREE.MeshPhysicalMaterial)
+              : new THREE.MeshPhysicalMaterial({
+                  name: std.name,
+                  color: std.color.clone(),
+                  map: std.map,
+                  roughness: Math.max(0.06, std.roughness),
+                  metalness: Math.min(0.15, std.metalness),
+                  normalMap: std.normalMap,
+                });
+            const tf = gltfTrans?.transmissionFactor;
+            phys.transmission = Math.max(0.5, typeof tf === 'number' ? tf : phys.transmission || 0.78);
+            phys.ior = phys.ior > 1.0 ? phys.ior : 1.5;
+            phys.thickness = phys.thickness > 0 ? phys.thickness : 0.12;
+            phys.depthWrite = false;
+            phys.depthTest = true;
+            phys.transparent = true;
+            phys.opacity = Math.min(0.85, Math.max(0.28, Number.isFinite(phys.opacity) ? phys.opacity : 0.55));
+            if (phys !== std) {
+              nextMats[mi] = phys;
+              std = phys;
+              mat = phys;
+              swappedAny = true;
+            }
+            mesh.renderOrder = Math.max(mesh.renderOrder, 3);
+          } else {
+            std.transparent = true;
+            std.opacity = Math.min(0.55, Math.max(0.22, Number.isFinite(std.opacity) ? std.opacity : 0.38));
+            std.depthWrite = false;
+            std.depthTest = true;
+            std.alphaTest = 0;
+            mesh.renderOrder = Math.max(mesh.renderOrder, 3);
+          }
+
+// --- MATCH L410: levelRoot.traverse((obj) => { ---
+    levelRoot.traverse((obj) => {
+      const lower = obj.name.toLowerCase();
+
+      if (isWheelName(lower)) {
+        if (lodIdx === 0) {
+          const isFront =
+            lower === 'wheel_fl' || lower === 'wheel_fr' || lower.startsWith('wheel_front');
+          wheelNodes.push({ node: obj, isFront, lodRoot: levelRoot });
+        } else {
+          duplicateLodWheels.push(obj);
+        }
+        return;
+      }
+
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mesh = obj as THREE.Mesh;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (mats.length === 0 || !mats[0]) return;
+
+      if (lower.includes('headlight')) {
+        // Guard against GLBs (e.g. Harley fairing) that bundle a tall clear windshield inside headlight_C
+        const geo = mesh.geometry;
+        if (geo && !geo.boundingBox) geo.computeBoundingBox();
+        const gb = geo?.boundingBox;
+        const localMaxDim = gb
+          ? Math.max(gb.max.x - gb.min.x, gb.max.y - gb.min.y, gb.max.z - gb.min.z)
+          : 0;
+        const isBundledWindshield = localMaxDim > 0.28 && lower.includes('headlight_c');
+        if (isBundledWindshield) {
+          if (!sharedGlassMat) {
+            sharedGlassMat = new THREE.MeshPhysicalMaterial({
+              color: 0x0f1f2c,
+              roughness: 0.08,
+              metalness: 0.10,
+              clearcoat: 1.0,
+              clearcoatRoughness: 0.06,
+              transparent: true,
+              opacity: 0.36,
+              reflectivity: 0.92,
+              envMapIntensity: 1.35,
+              depthWrite: false,
+            });
+            glassMats.push(sharedGlassMat);
+          }
+          mesh.material = sharedGlassMat;
+          mesh.renderOrder = 2;
+        } else {
+          if (!sharedHeadlightMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xfff0c4);
+            cloned.emissiveIntensity = 1.45;
+            sharedHeadlightMat = cloned;
+            headlightMats.push(cloned);
+          }
+          mesh.material = sharedHeadlightMat;
+        }
+      } else if (lower.includes('brakelight') || lower.includes('taillight')) {
+        if (!sharedBrakeMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0xff1e33);
+          cloned.emissiveIntensity = 0.85;
+          sharedBrakeMat = cloned;
+          brakeLightMats.push(cloned);
+        }
+        mesh.material = sharedBrakeMat;
+      } else if (lower.includes('indicator') || lower.includes('blinker')) {
+        const isRight = lower.endsWith('_r') || lower.includes('right');
+        if (isRight) {
+          if (!sharedIndicatorRightMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xff9914);
+            cloned.emissiveIntensity = 0.04;
+            sharedIndicatorRightMat = cloned;
+          }
+          mesh.material = sharedIndicatorRightMat;
+        } else {
+          if (!sharedIndicatorLeftMat) {
+            const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+            cloned.emissive = new THREE.Color(0xff9914);
+            cloned.emissiveIntensity = 0.04;
+            sharedIndicatorLeftMat = cloned;
+          }
+          mesh.material = sharedIndicatorLeftMat;
+        }
+      } else if (lower.includes('siren_red')) {
+        if (!sharedSirenRedMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0xff1e33);
+          cloned.emissiveIntensity = 1.1;
+          cloned.roughness = Math.max(0.18, cloned.roughness ?? 0.24);
+          cloned.metalness = Math.min(0.35, cloned.metalness ?? 0.15);
+          cloned.transparent = false;
+          cloned.opacity = 1.0;
+          cloned.depthWrite = true;
+          sharedSirenRedMat = cloned;
+          sirenRedMats.push(cloned);
+        }
+        mesh.material = sharedSirenRedMat;
+      } else if (lower.includes('siren_blue')) {
+        if (!sharedSirenBlueMat) {
+          const cloned = (mats[0] as THREE.MeshStandardMaterial).clone();
+          cloned.emissive = new THREE.Color(0x1e88ff);
+          cloned.emissiveIntensity = 1.1;
+          cloned.roughness = Math.max(0.18, cloned.roughness ?? 0.24);
+          cloned.metalness = Math.min(0.35, cloned.metalness ?? 0.15);
+          cloned.transparent = false;
+          cloned.opacity = 1.0;
+          cloned.depthWrite = true;
+          sharedSirenBlueMat = cloned;
+          sirenBlueMats.push(cloned);
+        }
+        mesh.material = sharedSirenBlueMat;
+      } else if (lower.includes('glass') || lower.includes('windshield') || lower.includes('window')) {
+        if (!sharedGlassMat) {
+          sharedGlassMat = new THREE.MeshPhysicalMaterial({
+            color: 0x0f1f2c,
+            roughness: 0.08,
+            metalness: 0.10,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.06,
+
+// --- MATCH L657: obj.traverse((child) => { ---
+    obj.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh && child.visible && child.name !== 'contact_shadow') {
+        const mesh = child as THREE.Mesh;
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        if (mesh.geometry.boundingBox) {
+          relMat.multiplyMatrices(invMat, mesh.matrixWorld);
+          tempChildBox.copy(mesh.geometry.boundingBox).applyMatrix4(relMat);
+          target.union(tempChildBox);
+        }
+      }
+    });
+
+// --- MATCH L793: glbRoot.traverse((obj) => { ---
+  glbRoot.traverse((obj) => {
+    const lower = obj.name.toLowerCase();
+    if (!weaponSocket && (lower.includes('hand_r') || lower.includes('righthand') || lower === 'weapon_socket')) {
+      weaponSocket = obj;
+    }
+    if (!headBone && (lower === 'head' || lower.includes('head_bone') || lower.includes('mixamorighead'))) {
+      headBone = obj;
+    }
+
+    if ((obj as THREE.Mesh).isMesh) {
+      const mesh = obj as THREE.Mesh;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const nextMats = mats.map((m) => {
+        if (!m) return m;
+        const std = m as THREE.MeshStandardMaterial;
+        const mName = (std.name || obj.name).toLowerCase();
+        if (opts.shirtHex !== undefined && (mName.includes('shirt') || mName.includes('top') || mName.includes('kurta') || mName.includes('blouse'))) {
+          const c = std.clone();
+          c.color.setHex(opts.shirtHex);
+          c.roughness = Math.max(0.85, c.roughness);
+          return c;
+        }
+        if (opts.pantsHex !== undefined && (mName.includes('pants') || mName.includes('lungi') || mName.includes('veshti') || mName.includes('saree') || mName.includes('trouser'))) {
+          const c = std.clone();
+          c.color.setHex(opts.pantsHex);
+          c.roughness = Math.max(0.86, c.roughness);
+          return c;
+        }
+        if (opts.skinHex !== undefined && (mName.includes('skin') || mName.includes('face') || mName.includes('head'))) {
+          const c = std.clone();
+          c.color.setHex(opts.skinHex);
+          return c;
+        }
+        if (opts.hairHex !== undefined && mName.includes('hair')) {
+          const c = std.clone();
+          c.color.setHex(opts.hairHex);
+          return c;
+        }
+        return m;
+      });
+      mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
+    }
+  });
+
+// --- MATCH L869: root.traverse((obj) => { ---
+    root.traverse((obj) => {
+      if (!(obj as THREE.Bone).isBone) return;
+      const bone = obj as THREE.Bone;
+      const name = bone.name.toLowerCase();
+      if (name === 'hips' || name.includes('pelvis') || name.includes('mixamorig:hips')) {
+        set.hips = bone;
+        set.hipsRestY = bone.position.y;
+        foundAny = true;
+      } else if (name === 'spine' || name === 'mixamorig:spine') {
+        set.spine = bone;
+        foundAny = true;
+      } else if (name === 'chest' || name === 'spine2' || name === 'mixamorig:spine2') {
+        set.chest = bone;
+        foundAny = true;
+      } else if (name === 'head' || name === 'mixamorig:head') {
+        set.head = bone;
+        foundAny = true;
+      } else if (name === 'arm_l' || name === 'upperarm_l' || name === 'mixamorig:leftarm') {
+        set.armL = bone;
+        bone.rotation.order = 'XYZ';
+        foundAny = true;
+      } else if (name === 'forearm_l' || name === 'lowerarm_l' || name === 'mixamorig:leftforearm') {
+        set.forearmL = bone;
+        foundAny = true;
+      } else if (name === 'arm_r' || name === 'upperarm_r' || name === 'mixamorig:rightarm') {
+        set.armR = bone;
+        bone.rotation.order = 'XYZ';
+        foundAny = true;
+      } else if (name === 'forearm_r' || name === 'lowerarm_r' || name === 'mixamorig:rightforearm') {
+        set.forearmR = bone;
+        foundAny = true;
+      } else if (name === 'hand_r' || name === 'righthand' || name === 'mixamorig:righthand') {
+        set.handR = bone;
+        foundAny = true;
+      } else if (name === 'thigh_l' || name === 'upleg_l' || name === 'mixamorig:leftupleg') {
+        set.thighL = bone;
+        foundAny = true;
+      } else if (name === 'shin_l' || name === 'leg_l' || name === 'mixamorig:leftleg') {
+        set.shinL = bone;
+        foundAny = true;
+      } else if (name === 'thigh_r' || name === 'upleg_r' || name === 'mixamorig:rightupleg') {
+        set.thighR = bone;
+        foundAny = true;
+      } else if (name === 'shin_r' || name === 'leg_r' || name === 'mixamorig:rightleg') {
+        set.shinR = bone;
+        foundAny = true;
+      }
+    });
+
+// --- MATCH L1146: cloned.traverse((obj) => { ---
+      cloned.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          if (options?.castShadow !== undefined) obj.castShadow = options.castShadow;
+          if (options?.receiveShadow !== undefined) obj.receiveShadow = options.receiveShadow;
+        }
+      });
+
+// --- MATCH L1689: root.traverse((obj) => { ---
+      root.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const mesh = obj as THREE.Mesh;
+          mesh.geometry?.dispose();
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          for (const mat of mats) mat?.dispose();
+        }
+      });

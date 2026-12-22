@@ -208,15 +208,17 @@ export function normalizeGlbMaterials(
           std.metalness = Math.min(maxM, Math.max(0, Number.isFinite(std.metalness) ? std.metalness : 0.1));
         }
 
-        // Glass handling: preserve/upgrade KHR_materials_transmission -> MeshPhysicalMaterial
-        const gltfTrans = (std.userData as { gltfExtensions?: { KHR_materials_transmission?: { transmissionFactor?: number } } } | undefined)
+        // Glass handling: preserve/upgrade KHR_materials_transmission or marinaGlass tag -> MeshPhysicalMaterial
+        const gltfTrans = (std.userData as { gltfExtensions?: { KHR_materials_transmission?: { transmissionFactor?: number } }; marinaGlass?: boolean } | undefined)
           ?.gltfExtensions?.KHR_materials_transmission;
+        const marinaGlassTagged = Boolean((std.userData as { marinaGlass?: boolean } | undefined)?.marinaGlass);
         const hasTransmission =
+          marinaGlassTagged ||
           Boolean(gltfTrans) ||
           ((std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial &&
             (std as THREE.MeshPhysicalMaterial).transmission > 0.01);
 
-        if (isGlass) {
+        if (isGlass || marinaGlassTagged) {
           if (hasTransmission) {
             const phys = (std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial
               ? (std as THREE.MeshPhysicalMaterial)
@@ -229,7 +231,13 @@ export function normalizeGlbMaterials(
                   normalMap: std.normalMap,
                 });
             const tf = gltfTrans?.transmissionFactor;
-            phys.transmission = Math.max(0.5, typeof tf === 'number' ? tf : phys.transmission || 0.78);
+            phys.transmission = marinaGlassTagged
+              ? 0.85
+              : Math.max(0.5, typeof tf === 'number' ? tf : phys.transmission || 0.78);
+            if (marinaGlassTagged) {
+              phys.roughness = 0.06;
+              phys.thickness = 0.04;
+            }
             phys.ior = phys.ior > 1.0 ? phys.ior : 1.5;
             phys.thickness = phys.thickness > 0 ? phys.thickness : 0.12;
             phys.depthWrite = false;
@@ -251,6 +259,11 @@ export function normalizeGlbMaterials(
             std.alphaTest = 0;
             mesh.renderOrder = Math.max(mesh.renderOrder, 3);
           }
+        } else if (std.alphaTest >= 0.45 && !std.transparent) {
+          // Cutout MASK materials (decals, logos, banners, grilles)
+          std.alphaTest = 0.5;
+          std.depthWrite = true;
+          std.depthTest = true;
         } else if (std.transparent && !isLampGlow && !isDecalOrUi && !isFoliage && (std.opacity >= 0.95 || isMatteTrim)) {
           // Strip spurious alpha blending on solid opaque interior / trim / body parts
           std.transparent = false;
