@@ -150,6 +150,7 @@ export const LANDMARKS: Record<string, LandmarkMarker> = {
   regal_cinema: lm('regal_cinema', 'Anna Salai Theatre', 13.0650, 80.2640),
   rival_garage: lm('rival_garage', 'Royapuram Yard', 13.1050, 80.2900),
   neon_lotus: lm('neon_lotus', 'T. Nagar Club Strip', 13.0418, 80.2341),
+  film_rooftops: lm('film_rooftops', 'Kodambakkam & T. Nagar Rooftops', 13.0480, 80.2280),
   seafront_start: lm('seafront_start', 'Marina Beach Promenade', 13.0499526, 80.2824026),
   race_cp1: lm('race_cp1', 'Santhome Beachfront', 13.0324, 80.2786),
   zafar_warehouse: lm('zafar_warehouse', 'George Town Godown', 13.0955, 80.2835),
@@ -209,18 +210,34 @@ export const SHOPS: ShopEntrance[] = [
   shop('shop_omr_garage', 'OMR Corridor Garage', 'Repair & Respray', 'garage', 12.9788, 80.2508, '#6366f1', '#818cf8'),
 ];
 
-export const STUNT_RAMPS: StuntRamp[] = [
-  { id: 'ramp_marina', x: LANDMARKS.seafront_start.x, y: LANDMARKS.seafront_start.y, angle: -Math.PI / 2, length: 80, width: 40, name: 'Marina Beach Jump' },
-  { id: 'ramp_guindy', x: LANDMARKS.highway_convoy.x, y: LANDMARKS.highway_convoy.y, angle: 0, length: 84, width: 44, name: 'Kathipara Ramp' },
-];
+export const STUNT_RAMPS: StuntRamp[] = Array.from({ length: 25 }, (_, i) => {
+  const d = CHENNAI_DISTRICTS[i % CHENNAI_DISTRICTS.length];
+  const ring = Math.floor(i / CHENNAI_DISTRICTS.length);
+  const angle = (i * 1.15) % (Math.PI * 2);
+  const off = 140 + ring * 180;
+  return {
+    id: `ramp_chennai_${i + 1}`,
+    x: d.x + Math.cos(angle) * off,
+    y: d.z + Math.sin(angle) * off,
+    angle,
+    length: 80 + (i % 4) * 6,
+    width: 40,
+    name: `${d.name} Jump #${ring + 1}`,
+  };
+});
 
-export const FILM_REELS: FilmReelSpot[] = [
-  { id: 'reel_marina', x: LANDMARKS.seafront_start.x, y: LANDMARKS.seafront_start.y, district: 'marina' },
-  { id: 'reel_egmore', x: LANDMARKS.egmore_station.x, y: LANDMARKS.egmore_station.y, district: 'egmore' },
-  { id: 'reel_mylapore', x: LANDMARKS.kapaleeshwarar.x, y: LANDMARKS.kapaleeshwarar.y, district: 'mylapore' },
-  { id: 'reel_georgetown', x: LANDMARKS.zafar_warehouse.x, y: LANDMARKS.zafar_warehouse.y, district: 'george_town' },
-  { id: 'reel_tnagar', x: LANDMARKS.neon_lotus.x, y: LANDMARKS.neon_lotus.y, district: 't_nagar' },
-];
+export const FILM_REELS: FilmReelSpot[] = Array.from({ length: 50 }, (_, i) => {
+  const d = CHENNAI_DISTRICTS[i % CHENNAI_DISTRICTS.length];
+  const ring = Math.floor(i / CHENNAI_DISTRICTS.length);
+  const a = i * 2.3999632; // deterministic golden-angle scatter around each district centre
+  const r = 90 + ring * 165;
+  return {
+    id: `reel_${i + 1}`,
+    x: d.x + Math.cos(a) * r,
+    y: d.z + Math.sin(a) * r,
+    district: d.id,
+  };
+});
 
 export const LAUNDRY_LINES: LaundryLine[] = [];
 export const STREET_LAMPS: StreetLamp[] = [];

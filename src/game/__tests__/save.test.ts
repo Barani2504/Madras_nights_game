@@ -46,8 +46,10 @@ describe('Save & Migration System', () => {
     const migrated = migrateSaveState(legacyRaw);
     expect(migrated.version).toBe(CURRENT_SAVE_VERSION);
     expect(migrated.cash).toBe(2450);
-    expect(migrated.completedMissionIds).toEqual(['m01_gate_open', 'm02_static_on_the_line']);
-    expect(migrated.currentMissionIndex).toBe(2);
+    // Legacy unversioned saves reset mission progress on migration to real Chennai (v2)
+    expect(migrated.completedMissionIds).toEqual([]);
+    expect(migrated.currentMissionIndex).toBe(0);
+    expect(migrated.district).toBe('marina');
     expect(migrated.unlockedWeapons).toEqual(['fists', 'pistol']);
     expect(migrated.collectedReels).toEqual(['reel_1']);
     expect(migrated.respect).toBe(100);
@@ -55,6 +57,7 @@ describe('Save & Migration System', () => {
 
   it('recovers gracefully from corrupted or negative save values', () => {
     const corrupted = {
+      version: CURRENT_SAVE_VERSION,
       cash: -999,
       currentMissionIndex: 999,
       unlockedWeapons: [],

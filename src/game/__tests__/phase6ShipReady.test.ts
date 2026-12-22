@@ -209,7 +209,8 @@ describe('Phase 6 — Multi-Slot Saves, Autosave, Migrations & Settings', () => 
     expect(slots[0].isEmpty).toBe(false);
     expect(slots[0].version).toBe(CURRENT_SAVE_VERSION);
     expect(slots[0].cash).toBe(4800);
-    expect(slots[0].completedMissions).toBe(2);
+    // Unversioned legacy save resets mission progress on migration to real Chennai (v2)
+    expect(slots[0].completedMissions).toBe(0);
     expect(slots[1].isEmpty).toBe(true);
 
     // Save distinct campaign to slot_2 and autosave

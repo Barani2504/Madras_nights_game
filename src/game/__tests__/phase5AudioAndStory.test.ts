@@ -210,8 +210,8 @@ describe('Phase 5 — Subtitles, Text Speed & i18n String Tables', () => {
     expect(t('hi', 'result.missionOf', { num: 5 })).toBe('MISSION 5 OF 25');
 
     // Localized district names
-    expect(getDistrictLabel('en', 'george_town')).toBe('Harbour Row');
-    expect(getDistrictLabel('ta', 'george_town')).toBe('துறைமுக வீதி');
-    expect(getDistrictLabel('hi', 'george_town')).toBe('हार्बर रो');
+    expect(getDistrictLabel('en', 'george_town')).toBe('George Town');
+    expect(getDistrictLabel('ta', 'george_town')).toBe('ஜார்ஜ் டவுன்');
+    expect(getDistrictLabel('hi', 'george_town')).toBe('जॉर्ज टाउन');
   });
 });
