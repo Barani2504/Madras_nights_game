@@ -1,5 +1,7 @@
 import { MarinaAudio } from './audio';
 import type { ChennaiPeriod } from './world/chennaiPeriodData';
+import { fetchMetroLayer } from './world/chennaiGeoLoader';
+import { computeMetroFareInr, findNearestMetroStation } from './world/chennaiMetroData';
 import type {
   BenchmarkCameraPose,
   BenchmarkScenarioSpec,
@@ -557,6 +559,9 @@ export class MarinaEngine {
     });
     if (settings.screenShake === false) {
       this.cam.shake = 0;
+    }
+    if (settings.gamePeriod) {
+      this.renderer.setChennaiPeriod?.(settings.gamePeriod);
     }
     this.environment.syncFromSettings(settings);
     this.envState = this.environment.getState();
@@ -1397,12 +1402,42 @@ export class MarinaEngine {
 
   public setChennaiPeriod(period: ChennaiPeriod): void {
     this.renderer.setChennaiPeriod?.(period);
-    this.showToast(
-      period === '2026'
-        ? '2026 Modern Chennai · Metro, MRTS & Towers'
-        : '1987 Madras · Period-Authentic Skyline'
-    );
+    if (period === '2026') {
+      this.showToast('2026 Modern Chennai · Metro, MRTS & Towers');
+      if (typeof fetch === 'function') {
+        void fetchMetroLayer('./geo').then((metro) => {
+          if (!metro && this.getChennaiPeriod() === '2026') {
+            this.showToast('Metro data not cached yet');
+          }
+        });
+      }
+    } else {
+      this.showToast('1987 Madras · Period-Authentic Skyline');
+    }
     this.emitHud();
+  }
+
+  /** Fast-travels between CMRL Metro stations in 2026 mode with fare deduction. */
+  public rideChennaiMetroTo(targetX: number, targetZ: number, stationHops = 4): boolean {
+    if (this.getChennaiPeriod() !== '2026') {
+      this.showToast('Metro did not exist in 1987 Madras');
+      return false;
+    }
+    const dest = findNearestMetroStation(targetX, targetZ, '2026', 1200);
+    if (!dest) {
+      this.showToast('No operational Metro station nearby');
+      return false;
+    }
+    const fare = computeMetroFareInr(stationHops);
+    if (this.save.cash < fare) {
+      this.showToast(`Insufficient cash for Metro fare (₹${fare})`);
+      return false;
+    }
+    this.save.cash -= fare;
+    this.renderer.teleportPlayableChennai?.(dest.x, dest.z, false);
+    this.showToast(`Next stop: ${dest.station.name} (−₹${fare})`);
+    this.emitHud();
+    return true;
   }
 
   public getChennaiPeriod(): ChennaiPeriod {

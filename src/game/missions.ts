@@ -1760,7 +1760,7 @@ export const MODERN_2026_MISSIONS: MissionData[] = [
       {
         speaker: 'kai',
         speakerName: 'KAI DEVARAJ',
-        expression: 'determined',
+        expression: 'neutral',
         text: 'Board the Blue Line at Chennai Central, ride past LIC and Saidapet to Alandur, and race out to the OMR IT corridor.',
       },
     ],
@@ -1771,7 +1771,7 @@ export const MODERN_2026_MISSIONS: MissionData[] = [
         targetMarker: 'marina_junction',
       },
       {
-        type: 'DRIVE_TO',
+        type: 'GO_TO',
         text: 'Ride Blue Line south to Guindy / Arignar Anna Alandur interchange',
         targetMarker: 'studio_lot',
       },
