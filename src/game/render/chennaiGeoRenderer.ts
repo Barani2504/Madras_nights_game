@@ -20,7 +20,11 @@ import {
 } from '../world/chennaiBuildings';
 import { CHENNAI_RAIL_ROUTE_META, evaluateRailLodTier } from '../world/chennaiRailAndWater';
 import { buildChennaiVegetationPlan } from '../world/chennaiVegetation';
-import { WorldQuadtree, type QuadtreeStreamingPlan } from '../world/quadtreeStreaming';
+import {
+  WorldQuadtree,
+  type QuadtreeStreamingPlan,
+  shouldRebuildStreetDetail,
+} from '../world/quadtreeStreaming';
 import { TrafficGraph } from '../systems/trafficGraph';
 import { getMacroTerrainMaterial } from '../world/terrainHeight';
 import {
@@ -4180,10 +4184,7 @@ export async function loadChennaiMacroLayer(
       }
       updateBusSheltersAround(focusX, focusZ);
     }
-    if (
-      !Number.isFinite(lastSignboardFocusX) ||
-      Math.hypot(focusX - lastSignboardFocusX, focusZ - lastSignboardFocusZ) >= 300 * wuPerM
-    ) {
+    if (shouldRebuildStreetDetail(lastSignboardFocusX, lastSignboardFocusZ, focusX, focusZ, wuPerM)) {
       lastSignboardFocusX = focusX;
       lastSignboardFocusZ = focusZ;
       rebuildSignboardsAround(focusX, focusZ);

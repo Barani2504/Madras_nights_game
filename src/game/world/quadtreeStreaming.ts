@@ -38,6 +38,27 @@ export const QUADTREE_TIER_DISTANCES_METERS = {
   tier2MaxMeters: 5_000,
 } as const;
 
+export const STREET_DETAIL_RADIUS_METERS = 1_200;
+export const STREET_DETAIL_REBUILD_MOVE_METERS = 300;
+
+export const SECTOR_PERF_BUDGETS = {
+  tier0: { maxDrawCalls: 800, maxTriangles: 2_000_000, targetFps: 60 },
+  tier1: { maxDrawCalls: 400 },
+  overview: { maxDrawCalls: 200 },
+} as const;
+
+/** Returns true when player moved >= 300 m from last street-detail synthesis origin. */
+export function shouldRebuildStreetDetail(
+  lastX: number,
+  lastZ: number,
+  curX: number,
+  curZ: number,
+  wuPerMeter = 1.35
+): boolean {
+  if (!Number.isFinite(lastX) || !Number.isFinite(lastZ)) return true;
+  return Math.hypot(curX - lastX, curZ - lastZ) >= STREET_DETAIL_REBUILD_MOVE_METERS * wuPerMeter;
+}
+
 export function classifyQuadtreeDistanceTier(distMeters: number): QuadtreeLodTier {
   if (distMeters <= QUADTREE_TIER_DISTANCES_METERS.tier0MaxMeters) return 0;
   if (distMeters <= QUADTREE_TIER_DISTANCES_METERS.tier1MaxMeters) return 1;

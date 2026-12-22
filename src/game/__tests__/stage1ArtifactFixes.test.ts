@@ -209,7 +209,7 @@ describe('Stage 1 Artifact Fixes — Screenshot Test Harness (?bench=1&shot=1)',
     expect(shot.tiers).toEqual(['low', 'medium', 'high']);
   });
 
-  it('defines all 10 fixed screenshot spots (5 core + 5 real Chennai) with valid poses and reproducible PNG filenames', () => {
+  it('defines all 18 fixed screenshot spots (5 core + 5 real Chennai + 8 zones Z0-Z7) with valid poses and reproducible PNG filenames', () => {
     const ids = SCREENSHOT_SPOTS.map((s) => s.id);
     expect(ids).toEqual([
       'street_night',
@@ -222,6 +222,14 @@ describe('Stage 1 Artifact Fixes — Screenshot Test Harness (?bench=1&shot=1)',
       'egmore',
       'guindy',
       'OMR_corridor',
+      'zone0_tnagar',
+      'zone1_georgetown',
+      'zone2_marina',
+      'zone3_egmore_central',
+      'zone4_annanagar',
+      'zone5_saidapet_slum',
+      'zone6_omr_perungudi',
+      'zone7_orr',
     ]);
 
     for (const spot of SCREENSHOT_SPOTS) {

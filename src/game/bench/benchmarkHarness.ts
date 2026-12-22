@@ -97,7 +97,15 @@ export type ScreenshotSpotId =
   | 'kapaleeshwarar'
   | 'egmore'
   | 'guindy'
-  | 'OMR_corridor';
+  | 'OMR_corridor'
+  | 'zone0_tnagar'
+  | 'zone1_georgetown'
+  | 'zone2_marina'
+  | 'zone3_egmore_central'
+  | 'zone4_annanagar'
+  | 'zone5_saidapet_slum'
+  | 'zone6_omr_perungudi'
+  | 'zone7_orr';
 
 export interface ScreenshotSpotSpec {
   readonly id: ScreenshotSpotId;
@@ -559,6 +567,39 @@ export const SCREENSHOT_SPOTS: readonly ScreenshotSpotSpec[] = [
     targetVehicles: 36,
     mode: 'macro',
   },
+  ...([
+    ['zone0_tnagar', 'Z0 · T. Nagar / Usman Road', 13.0418, 80.2341, 16.5],
+    ['zone1_georgetown', 'Z1 · George Town Bazaar', 13.0955, 80.2835, 17.0],
+    ['zone2_marina', 'Z2 · Marina Beach & Mylapore', 13.0500, 80.2824, 17.5],
+    ['zone3_egmore_central', 'Z3 · Egmore & Central Hub', 13.0780, 80.2616, 18.5],
+    ['zone4_annanagar', 'Z4 · Anna Nagar Residential', 13.0850, 80.2101, 16.0],
+    ['zone5_saidapet_slum', 'Z5 · Saidapet Godhamedhu & Guindy', 13.0212, 80.2235, 15.0],
+    ['zone6_omr_perungudi', 'Z6 · OMR Perungudi IT Corridor', 12.9615, 80.2435, 18.0],
+    ['zone7_orr', 'Z7 · Chennai Outer Ring Road', 13.0470, 80.0750, 14.0],
+  ] as const).map(([id, label, lat, lon, clockHours]): ScreenshotSpotSpec => {
+    const pt = chennaiLatLonToMacroWorld(lat, lon);
+    return {
+      id,
+      label,
+      pose: {
+        eyeX: pt.x + 260,
+        eyeY: 160,
+        eyeZ: pt.z + 320,
+        targetX: pt.x,
+        targetY: 12,
+        targetZ: pt.z,
+        fov: 60,
+      },
+      focusX: pt.x,
+      focusY: pt.z,
+      clockHours,
+      weather: 'clear',
+      wantedLevel: 0,
+      targetNpcs: 40,
+      targetVehicles: 20,
+      mode: 'macro',
+    };
+  }),
 ];
 
 export function formatScreenshotFilename(tier: QualityTierId, spotId: ScreenshotSpotId): string {

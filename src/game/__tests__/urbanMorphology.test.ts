@@ -13,6 +13,12 @@ import {
 import { decodeBuildingsLayer, decodeRoadsLayer, parseMng1Binary } from '../world/chennaiGeoLoader';
 import { buildExtrudedOsmBuildings } from '../world/chennaiBuildings';
 import { chennaiLatLonToMacroWorld } from '../world/worldCoords';
+import {
+  SECTOR_PERF_BUDGETS,
+  STREET_DETAIL_RADIUS_METERS,
+  shouldRebuildStreetDetail,
+} from '../world/quadtreeStreaming';
+import { SCREENSHOT_SPOTS } from '../bench/benchmarkHarness';
 
 const GEO_DIR = path.resolve(process.cwd(), 'public/geo');
 
@@ -221,5 +227,30 @@ describe('Chennai Regional Partitioning (Z0-Z7) & O(1) RoadSpatialHash', () => {
     // Corner shops are rare on quiet residential lanes
     const cornerCount = plotsZ5.filter((p) => p.isCornerShop).length;
     expect(cornerCount).toBeLessThanOrEqual(4);
+  });
+
+  it('defines sector streaming budgets, 300 m rebuild threshold, and all 8 zone benchmark spots', () => {
+    expect(STREET_DETAIL_RADIUS_METERS).toBe(1_200);
+    expect(SECTOR_PERF_BUDGETS.tier0.maxDrawCalls).toBe(800);
+    expect(SECTOR_PERF_BUDGETS.tier0.maxTriangles).toBe(2_000_000);
+    expect(SECTOR_PERF_BUDGETS.tier1.maxDrawCalls).toBe(400);
+    expect(SECTOR_PERF_BUDGETS.overview.maxDrawCalls).toBe(200);
+
+    expect(shouldRebuildStreetDetail(0, 0, 200 * 1.35, 0, 1.35)).toBe(false);
+    expect(shouldRebuildStreetDetail(0, 0, 320 * 1.35, 0, 1.35)).toBe(true);
+
+    const spotIds = new Set(SCREENSHOT_SPOTS.map((s) => s.id));
+    for (const id of [
+      'zone0_tnagar',
+      'zone1_georgetown',
+      'zone2_marina',
+      'zone3_egmore_central',
+      'zone4_annanagar',
+      'zone5_saidapet_slum',
+      'zone6_omr_perungudi',
+      'zone7_orr',
+    ] as const) {
+      expect(spotIds.has(id)).toBe(true);
+    }
   });
 });
