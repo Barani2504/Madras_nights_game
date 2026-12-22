@@ -414,6 +414,8 @@ export interface GameSettings {
   colorblindMode?: ColorblindMode;
   reducedFlashing?: boolean;
   touchControls?: TouchControlsMode;
+  /** Historical world era: '1987' Madras classic (default) vs '2026' Modern Chennai (Metro, MRTS, towers). */
+  gamePeriod?: '1987' | '2026';
   keyBindings?: KeyBindings;
 }
 
@@ -435,6 +437,8 @@ export interface SaveState {
   ownedOutfits?: KaiOutfitId[];
   equippedOutfit?: KaiOutfitId;
   epilogueChoice?: 'drive_out' | 'stay_rebuild';
+  /** Historical world era persisted per save slot (defaults to '1987'). */
+  gamePeriod?: '1987' | '2026';
 }
 
 export interface HudSnapshot {

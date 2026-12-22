@@ -4,6 +4,7 @@ import type {
   PlayableChennaiHudState,
   PlayableChennaiInput,
 } from '../world/chennaiPlayableController';
+import type { ChennaiPeriod } from '../world/chennaiPeriodData';
 
 export interface ViewportSize {
   width: number;
@@ -69,6 +70,10 @@ export interface Renderer {
   } | null;
   /** Updates monsoon rain state for Greater Chennai pedestrians (umbrellas). */
   setChennaiRaining?(raining: boolean): void;
+  /** Switches historical era: '1987' Madras (default) vs '2026' Modern Chennai (Metro, MRTS, towers). */
+  setChennaiPeriod?(period: ChennaiPeriod): void;
+  /** Returns the active historical period for Greater Chennai. */
+  getChennaiPeriod?(): ChennaiPeriod;
   /** Returns live HUD snapshot data for the playable Real Chennai controller. */
   getPlayableChennaiHud?(): PlayableChennaiHudState | null;
 }

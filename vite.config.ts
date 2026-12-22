@@ -65,7 +65,7 @@ export default defineConfig(() => {
               options: {
                 cacheName: 'marina-chennai-geo',
                 expiration: {
-                  maxEntries: 20,
+                  maxEntries: 30,
                   maxAgeSeconds: 60 * 60 * 24 * 30,
                 },
                 cacheableResponse: {

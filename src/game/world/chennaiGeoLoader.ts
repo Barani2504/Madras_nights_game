@@ -20,6 +20,32 @@ export type OsmLanduseKind =
   | 'recreation_ground'
   | 'amenity';
 
+export interface OsmMetroStation {
+  name: string;
+  tamilName: string;
+  lat: number;
+  lon: number;
+  x: number;
+  z: number;
+  routeId: string;
+  underground: boolean;
+  interchange: boolean;
+  depot: boolean;
+  order: number;
+}
+
+export interface OsmMetroLine {
+  id: string;
+  name: string;
+  status: 'operational' | 'under_construction';
+  phase: 1 | 2;
+  colorHex: string;
+  lengthKm: number;
+  totalStationCount: number;
+  points: Float32Array;
+  pointCount: number;
+}
+
 export interface Mng1Header {
   layer: string;
   wuPerMeter: number;
@@ -31,6 +57,16 @@ export interface Mng1Header {
   names?: string[];
   counts?: Record<string, number>;
   stations?: OsmRailStation[];
+  lines?: Array<{
+    id: string;
+    name: string;
+    status: 'operational' | 'under_construction';
+    phase: 1 | 2;
+    colorHex: string;
+    lengthKm: number;
+    totalStationCount: number;
+    stationCount: number;
+  }>;
   pois?: OsmCivicPoi[];
   segmentCount?: number;
   buildingCount?: number;
@@ -420,6 +456,43 @@ export async function fetchMng1Layer(url: string): Promise<Mng1BinaryLayer | nul
   })();
   _layerCache.set(url, p);
   return p;
+}
+
+export function decodeMetroLayer(layer: Mng1BinaryLayer): {
+  lines: OsmMetroLine[];
+  stations: OsmMetroStation[];
+} {
+  const rawLines = layer.header.lines ?? [];
+  const rawStations = (layer.header.stations ?? []) as unknown as OsmMetroStation[];
+  const lines: OsmMetroLine[] = [];
+  const { coords, meta } = layer;
+  for (let i = 0; i < meta.length; i += 4) {
+    const pOff = meta[i];
+    const pCount = meta[i + 1];
+    const lineIdx = meta[i + 2];
+    const spec = rawLines[lineIdx];
+    if (!spec) continue;
+    lines.push({
+      id: spec.id,
+      name: spec.name,
+      status: spec.status,
+      phase: spec.phase,
+      colorHex: spec.colorHex,
+      lengthKm: spec.lengthKm,
+      totalStationCount: spec.totalStationCount,
+      pointCount: pCount,
+      points: coords.subarray(pOff * 2, (pOff + pCount) * 2),
+    });
+  }
+  return { lines, stations: rawStations };
+}
+
+export async function fetchMetroLayer(baseUrl = './geo'): Promise<{
+  lines: OsmMetroLine[];
+  stations: OsmMetroStation[];
+} | null> {
+  const layer = await fetchMng1Layer(`${baseUrl.replace(/\/$/, '')}/metro.bin`);
+  return layer ? decodeMetroLayer(layer) : null;
 }
 
 export function classifyOsmHighway(

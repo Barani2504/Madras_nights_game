@@ -107,6 +107,7 @@ export const DEFAULT_SAVE: SaveState = {
   storedVehicles: ['rusty_sedan'],
   ownedOutfits: ['kai'],
   equippedOutfit: 'kai',
+  gamePeriod: '1987',
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -133,6 +134,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   colorblindMode: 'none',
   reducedFlashing: false,
   touchControls: 'auto',
+  gamePeriod: '1987',
   keyBindings: { ...DEFAULT_KEY_BINDINGS },
 };
 
@@ -247,6 +249,7 @@ export function migrateSaveState(raw: unknown): SaveState {
     ...(typeof record.playerX === 'number' && Number.isFinite(record.playerX) ? { playerX: record.playerX } : {}),
     ...(typeof record.playerZ === 'number' && Number.isFinite(record.playerZ) ? { playerZ: record.playerZ } : {}),
     ...(epilogueChoice ? { epilogueChoice } : {}),
+    gamePeriod: record.gamePeriod === '2026' ? '2026' : '1987',
   };
 
   if (
@@ -697,6 +700,7 @@ export function loadSettings(
         touchModes.includes(parsed.touchControls as TouchControlsMode)
           ? (parsed.touchControls as TouchControlsMode)
           : DEFAULT_SETTINGS.touchControls,
+      gamePeriod: parsed.gamePeriod === '2026' ? '2026' : '1987',
       keyBindings: sanitizeKeyBindings(parsed.keyBindings),
     };
 

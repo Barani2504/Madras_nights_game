@@ -45,6 +45,8 @@ interface RealChennaiMapProps {
   focusRequest?: RealChennaiMapFocusRequest | null;
   /** Whether active mission or custom waypoint styling is used. */
   hasMissionWaypoint?: boolean;
+  /** Historical era ('1987' hides Metro/MRTS; '2026' renders Blue/Green + Phase 2 Metro). */
+  gamePeriod?: '1987' | '2026';
   /** Called when the user clicks (not drags) on the real Chennai map. */
   onPickCoordinate: (macroX: number, macroZ: number) => void;
   /** Called once the compiled real Chennai geodata finishes loading. */
@@ -82,9 +84,11 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
   waypointMacro,
   focusRequest,
   hasMissionWaypoint = false,
+  gamePeriod = '1987',
   onPickCoordinate,
   onDataLoaded,
 }) => {
+  const [showMetroLayer, setShowMetroLayer] = useState(true);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [mapData, setMapData] = useState<RealChennaiMapData | null>(null);
@@ -199,7 +203,8 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
 
     // Use baked crisp offscreen base when zoomed out for instant 60fps panning,
     // and live culled vector layer when zoomed in for razor-sharp street & rail curves.
-    const baked = camera.zoom <= 1.85 ? getOrBakeFullChennaiBaseCanvas(mapData) : null;
+    const showMetro = gamePeriod === '2026' && showMetroLayer;
+    const baked = !showMetro && camera.zoom <= 1.85 ? getOrBakeFullChennaiBaseCanvas(mapData) : null;
     if (baked) {
       ctx.fillStyle = '#051523';
       ctx.fillRect(0, 0, w, h);
@@ -235,6 +240,8 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
         showBoundaryOutline: true,
         showLocalRoads: true,
         radarStyle: false,
+        showMetro,
+        showPhase2Metro: showMetro,
       });
 
       // Show station names when zoomed into a neighbourhood
@@ -320,7 +327,7 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
     ctx.fillText(bar.label, bx + bar.widthPx * 0.5, by - 8);
 
     ctx.restore();
-  }, [mapData, size, camera, playerMacroX, playerMacroZ, waypointMacro, hasMissionWaypoint, getCurrentView]);
+  }, [mapData, size, camera, playerMacroX, playerMacroZ, waypointMacro, hasMissionWaypoint, getCurrentView, gamePeriod, showMetroLayer]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.button !== 0) return;
@@ -494,10 +501,10 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
           </button>
         </div>
 
-        {/* Legend inside bottom-right */}
-        <div className="absolute bottom-3 right-3 pointer-events-none flex flex-wrap items-center justify-end gap-x-3 gap-y-1 bg-[#04101a]/88 border border-white/10 px-2.5 py-1.5 text-[10px] font-mono-num text-[#b8cfd9] max-w-[70%]">
-          {RAIL_ROUTES_ORDER.map((r) => (
-            <span key={r} className="inline-flex items-center gap-1 whitespace-nowrap">
+        {/* Legend inside bottom-right (includes Metro toggle & Phase 2 dashed in 2026 mode) */}
+        <div className="absolute bottom-3 right-3 flex flex-wrap items-center justify-end gap-x-3 gap-y-1 bg-[#04101a]/88 border border-white/10 px-2.5 py-1.5 text-[10px] font-mono-num text-[#b8cfd9] max-w-[75%]">
+          {RAIL_ROUTES_ORDER.filter((r) => gamePeriod === '2026' || r !== 'mrts').map((r) => (
+            <span key={r} className="inline-flex items-center gap-1 whitespace-nowrap pointer-events-none">
               <span
                 className="inline-block w-3 h-[2px]"
                 style={{ backgroundColor: RAIL_ROUTE_COLORS[r] }}
@@ -505,6 +512,34 @@ export const RealChennaiMap: React.FC<RealChennaiMapProps> = ({
               {RAIL_ROUTE_LABELS[r]}
             </span>
           ))}
+          {gamePeriod === '2026' && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowMetroLayer((v) => !v)}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 border cursor-pointer whitespace-nowrap ${
+                  showMetroLayer
+                    ? 'border-[#3281c4] bg-[#3281c4]/25 text-sky-100'
+                    : 'border-white/15 bg-white/5 text-slate-400'
+                }`}
+              >
+                <span className="inline-block w-2.5 h-[2px] bg-[#3281c4]" />
+                Metro {showMetroLayer ? 'ON' : 'OFF'}
+              </button>
+              {showMetroLayer && (
+                <>
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap pointer-events-none">
+                    <span className="inline-block w-3 h-[2px] bg-[#16a34a]" />
+                    Green
+                  </span>
+                  <span className="inline-flex items-center gap-1 whitespace-nowrap pointer-events-none">
+                    <span className="inline-block w-3 h-[2px] border-t-2 border-dashed border-[#a855f7]" />
+                    Ph2 UC
+                  </span>
+                </>
+              )}
+            </>
+          )}
         </div>
       </div>
     </div>

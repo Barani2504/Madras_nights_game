@@ -336,13 +336,17 @@ interface PedestrianNpc {
 }
 
 interface RiggedCharacterBones {
+  hips: THREE.Bone | null;
+  spine: THREE.Bone | null;
+  head: THREE.Bone | null;
   armL: THREE.Bone | null;
   armR: THREE.Bone | null;
   forearmL: THREE.Bone | null;
   forearmR: THREE.Bone | null;
   thighL: THREE.Bone | null;
   thighR: THREE.Bone | null;
-  spine: THREE.Bone | null;
+  shinL: THREE.Bone | null;
+  shinR: THREE.Bone | null;
 }
 
 function bindAndRelaxCharacterRig(root: THREE.Object3D): RiggedCharacterBones {
@@ -354,13 +358,17 @@ function bindAndRelaxCharacterRig(root: THREE.Object3D): RiggedCharacterBones {
     }
   });
   const bones: RiggedCharacterBones = {
+    hips: map.get('hips') ?? null,
+    spine: map.get('spine') ?? null,
+    head: map.get('head') ?? null,
     armL: map.get('arm_l') ?? null,
     armR: map.get('arm_r') ?? null,
     forearmL: map.get('forearm_l') ?? null,
     forearmR: map.get('forearm_r') ?? null,
     thighL: map.get('thigh_l') ?? null,
     thighR: map.get('thigh_r') ?? null,
-    spine: map.get('spine') ?? null,
+    shinL: map.get('shin_l') ?? null,
+    shinR: map.get('shin_r') ?? null,
   };
   // Relax T-pose into natural standing posture (GLB arms extend along +/-X)
   if (bones.armL) {
@@ -383,18 +391,101 @@ function bindAndRelaxCharacterRig(root: THREE.Object3D): RiggedCharacterBones {
 }
 
 function animateCharacterRig(bones: RiggedCharacterBones, swing: number, idleBreath = 0): void {
-  if (bones.thighL) bones.thighL.rotation.x = swing;
-  if (bones.thighR) bones.thighR.rotation.x = -swing;
+  if (bones.thighL) {
+    bones.thighL.rotation.x = swing;
+    bones.thighL.rotation.z = 0;
+  }
+  if (bones.thighR) {
+    bones.thighR.rotation.x = -swing;
+    bones.thighR.rotation.z = 0;
+  }
+  if (bones.shinL) bones.shinL.rotation.x = 0;
+  if (bones.shinR) bones.shinR.rotation.x = 0;
   if (bones.armL) {
     bones.armL.rotation.z = -1.24;
     bones.armL.rotation.x = 0.08 - swing * 0.62 + idleBreath * 0.04;
+    bones.armL.rotation.y = 0;
   }
   if (bones.armR) {
     bones.armR.rotation.z = 1.24;
     bones.armR.rotation.x = 0.08 + swing * 0.62 + idleBreath * 0.04;
+    bones.armR.rotation.y = 0;
+  }
+  if (bones.forearmL) {
+    bones.forearmL.rotation.set(0, 0.16, -0.14);
+  }
+  if (bones.forearmR) {
+    bones.forearmR.rotation.set(0, -0.16, 0.14);
   }
   if (bones.spine) {
     bones.spine.rotation.x = Math.abs(swing) * 0.08 + idleBreath * 0.02;
+    bones.spine.rotation.z = 0;
+  }
+  if (bones.head) {
+    bones.head.rotation.x = 0;
+  }
+}
+
+interface BikeSeatSpec {
+  y: number;
+  z: number;
+  scale: number;
+  lean: number;
+  isAuto?: boolean;
+}
+
+// Computed directly from char_kai_lod0.glb (5.6 wu tall, hips at ~2.8 wu) and each vehicle GLB's
+// grounded target height so Kai's hips rest flush on the saddle with boots on pegs above y=0.
+const VEHICLE_SEAT_SPECS: Readonly<Record<string, BikeSeatSpec>> = {
+  veh_street_motorbike: { y: -0.10, z: -0.45, scale: 0.78, lean: 0.36 },
+  veh_classic_motorbike: { y: -0.24, z: -0.50, scale: 0.78, lean: 0.16 },
+  veh_police_harley: { y: -0.46, z: -0.62, scale: 0.78, lean: 0.08 },
+  veh_nmax_scooter: { y: -0.34, z: -0.48, scale: 0.76, lean: 0.12 },
+  veh_raider_moto: { y: -0.18, z: -0.48, scale: 0.78, lean: 0.24 },
+  veh_tuktuk: { y: -0.18, z: 0.55, scale: 0.70, lean: 0.08, isAuto: true },
+};
+
+function poseCharacterSeatedOnVehicle(
+  bones: RiggedCharacterBones,
+  seat: BikeSeatSpec,
+  bikeRoll: number
+): void {
+  const splay = seat.isAuto ? 0.10 : 0.28;
+  // Legs straddling the bike fuel tank / knees bent cleanly onto pegs
+  if (bones.thighL) {
+    bones.thighL.rotation.x = -1.08;
+    bones.thighL.rotation.z = -splay;
+  }
+  if (bones.thighR) {
+    bones.thighR.rotation.x = -1.08;
+    bones.thighR.rotation.z = splay;
+  }
+  if (bones.shinL) bones.shinL.rotation.x = 1.18;
+  if (bones.shinR) bones.shinR.rotation.x = 1.18;
+  // Slight forward crouch onto handlebars & head pitched up looking down road
+  if (bones.spine) {
+    bones.spine.rotation.x = seat.lean;
+    bones.spine.rotation.z = bikeRoll * 0.35;
+  }
+  if (bones.head) {
+    bones.head.rotation.x = -seat.lean * 0.65;
+  }
+  // Arms reaching forward to grip left/right handlebars
+  if (bones.armL) {
+    bones.armL.rotation.z = -1.06;
+    bones.armL.rotation.x = seat.isAuto ? -0.78 : -1.02;
+    bones.armL.rotation.y = 0.22;
+  }
+  if (bones.armR) {
+    bones.armR.rotation.z = 1.06;
+    bones.armR.rotation.x = seat.isAuto ? -0.78 : -1.02;
+    bones.armR.rotation.y = -0.22;
+  }
+  if (bones.forearmL) {
+    bones.forearmL.rotation.set(-0.28, 0.0, -0.08);
+  }
+  if (bones.forearmR) {
+    bones.forearmR.rotation.set(-0.28, 0.0, 0.08);
   }
 }
 
@@ -554,6 +645,7 @@ function buildFallbackVehicleMesh(spec: ChennaiVehicleSpec): {
 
 function buildPlayableKaiFallback(): {
   group: THREE.Group;
+  contactShadow: THREE.Mesh;
   fallbackBody: THREE.Group;
   legL: THREE.Mesh;
   legR: THREE.Mesh;
@@ -562,7 +654,8 @@ function buildPlayableKaiFallback(): {
 } {
   const grp = new THREE.Group();
   grp.name = 'chennai_playable_kai';
-  grp.add(createContactShadow(1.45, 1.45));
+  const contactShadow = createContactShadow(1.45, 1.45);
+  grp.add(contactShadow);
   const fallbackBody = new THREE.Group();
   grp.add(fallbackBody);
 
@@ -609,7 +702,7 @@ function buildPlayableKaiFallback(): {
   hair.position.set(0, 5.18, -0.02);
 
   fallbackBody.add(legL, legR, belt, torso, tee, backpack, armL, armR, head, shades, hair);
-  return { group: grp, fallbackBody, legL, legR, armL, armR };
+  return { group: grp, contactShadow, fallbackBody, legL, legR, armL, armR };
 }
 
 function buildPedestrianNpc(id: string, colorHex: number, isPoliceOfficer = false): PedestrianNpc {
@@ -1203,7 +1296,7 @@ export class ChennaiPlayableController {
       const beamMat = new THREE.MeshBasicMaterial({
         color: spec.kind === 'police' ? 0xdbeafe : 0xfff3c4,
         transparent: true,
-        opacity: 0.14,
+        opacity: spec.kind === 'bike' ? 0.07 : 0.11,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       });
@@ -1644,30 +1737,6 @@ export class ChennaiPlayableController {
 
     this.group.position.set(-foX, 0, -foZ);
 
-    // Sync Kai avatar visibility & walk animation
-    const onFoot = this.activeVehicleId === null;
-    this.playerBuilt.group.visible = onFoot && !this.overview;
-    this.playerBuilt.group.position.set(this.x, this.y, this.z);
-    this.playerBuilt.group.rotation.y = this.yaw;
-    const swing = this.speed > 1 ? Math.sin(this.walkPhase) * 0.65 : 0;
-    this.playerBuilt.legL.rotation.x = swing;
-    this.playerBuilt.legR.rotation.x = -swing;
-    this.playerBuilt.armL.rotation.x = -swing * 0.7;
-    this.playerBuilt.armR.rotation.x = swing * 0.7;
-    if (this.playerRigBones) {
-      const idleBreath = this.speed > 1 ? 0 : Math.sin(performance.now() * 0.0022);
-      animateCharacterRig(this.playerRigBones, swing * 0.9, idleBreath);
-    }
-    if (this.playerGlbWrapper) {
-      if (this.speed > 1) {
-        this.playerGlbWrapper.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.22;
-        this.playerGlbWrapper.rotation.z = Math.sin(this.walkPhase) * 0.04;
-      } else {
-        this.playerGlbWrapper.position.y = Math.sin(performance.now() * 0.0022) * 0.03;
-        this.playerGlbWrapper.rotation.z = 0;
-      }
-    }
-
     for (const v of this.vehicles) {
       v.group.visible = true;
       v.group.position.set(v.x, v.y, v.z);
@@ -1682,9 +1751,80 @@ export class ChennaiPlayableController {
       v.group.rotation.z = v.bodyRoll;
     }
 
+    // Sync Kai avatar visibility, seat attachment (bikes & open auto-rickshaws!), & walk/riding animation
+    const activeVeh =
+      this.activeVehicleId !== null
+        ? this.vehicles.find((v) => v.id === this.activeVehicleId) ?? null
+        : null;
+    const isOpenVehicle =
+      activeVeh !== null && (activeVeh.spec.kind === 'bike' || activeVeh.spec.kind === 'auto');
+
+    if (activeVeh && isOpenVehicle) {
+      const seat =
+        VEHICLE_SEAT_SPECS[activeVeh.spec.assetId] ??
+        (activeVeh.spec.kind === 'auto'
+          ? { y: 0.28, z: 0.55, scale: 0.72, lean: 0.08, isAuto: true }
+          : { y: 0.36, z: -0.45, scale: 0.80, lean: 0.26 });
+      // Reparent Kai onto the active motorcycle/auto so he inherits exact yaw, lean, pitch, and speed!
+      if (this.playerBuilt.group.parent !== activeVeh.group) {
+        activeVeh.group.add(this.playerBuilt.group);
+      }
+      this.playerBuilt.contactShadow.visible = false;
+      this.playerBuilt.group.visible = !this.overview;
+      this.playerBuilt.group.position.set(0, seat.y, seat.z);
+      this.playerBuilt.group.rotation.set(0, 0, 0);
+      this.playerBuilt.group.scale.setScalar(seat.scale);
+      // Fallback boxy Kai riding pose
+      this.playerBuilt.legL.rotation.x = -1.05;
+      this.playerBuilt.legR.rotation.x = -1.05;
+      this.playerBuilt.armL.rotation.x = -0.95;
+      this.playerBuilt.armR.rotation.x = -0.95;
+      if (this.playerGlbWrapper) {
+        this.playerGlbWrapper.position.set(0, 0, 0);
+        this.playerGlbWrapper.rotation.set(0, 0, 0);
+      }
+      if (this.playerRigBones) {
+        poseCharacterSeatedOnVehicle(this.playerRigBones, seat, activeVeh.bodyRoll);
+      }
+    } else {
+      const onFoot = activeVeh === null;
+      if (this.playerBuilt.group.parent !== this.group) {
+        this.group.add(this.playerBuilt.group);
+      }
+      this.playerBuilt.contactShadow.visible = true;
+      this.playerBuilt.group.scale.setScalar(1);
+      this.playerBuilt.group.visible = onFoot && !this.overview;
+      this.playerBuilt.group.position.set(this.x, this.y, this.z);
+      this.playerBuilt.group.rotation.set(0, this.yaw, 0);
+      const swing = this.speed > 1 ? Math.sin(this.walkPhase) * 0.65 : 0;
+      this.playerBuilt.legL.rotation.x = swing;
+      this.playerBuilt.legR.rotation.x = -swing;
+      this.playerBuilt.armL.rotation.x = -swing * 0.7;
+      this.playerBuilt.armR.rotation.x = swing * 0.7;
+      if (this.playerRigBones) {
+        const idleBreath = this.speed > 1 ? 0 : Math.sin(performance.now() * 0.0022);
+        animateCharacterRig(this.playerRigBones, swing * 0.9, idleBreath);
+      }
+      if (this.playerGlbWrapper) {
+        if (this.speed > 1) {
+          this.playerGlbWrapper.position.y = Math.abs(Math.sin(this.walkPhase)) * 0.22;
+          this.playerGlbWrapper.rotation.z = Math.sin(this.walkPhase) * 0.04;
+        } else {
+          this.playerGlbWrapper.position.y = Math.sin(performance.now() * 0.0022) * 0.03;
+          this.playerGlbWrapper.rotation.z = 0;
+        }
+      }
+    }
+
     if (this.waypoint && this.waypointBeacon.visible) {
       this.waypointBeacon.rotation.y += 0.015;
     }
+  }
+
+  public isOnBike(): boolean {
+    if (this.activeVehicleId === null) return false;
+    const v = this.vehicles.find((item) => item.id === this.activeVehicleId);
+    return v?.spec.kind === 'bike';
   }
 
   public getHudState(): PlayableChennaiHudState {

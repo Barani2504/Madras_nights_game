@@ -31,6 +31,7 @@ import {
   isOfflineFallbackMeta,
 } from '../world/chennaiGeoLoader';
 import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from '../world/worldCoords';
+import { CHENNAI_METRO_LINES } from '../world/chennaiMetroData';
 
 export interface ChennaiMapBounds {
   minX: number;
@@ -420,6 +421,10 @@ export interface DrawChennaiOptions {
   showBoundaryOutline?: boolean;
   showLocalRoads?: boolean;
   radarStyle?: boolean;
+  /** Render Chennai Metro Phase 1 Blue/Green lines & stations (2026 mode only). */
+  showMetro?: boolean;
+  /** Render Chennai Metro Phase 2 Corridors 3/4/5 dashed under-construction lines. */
+  showPhase2Metro?: boolean;
 }
 
 function tracePolyline(ctx: CanvasRenderingContext2D, pts: Float32Array, count: number, close = false): void {
@@ -448,6 +453,8 @@ export function drawRealChennaiVectorLayer(
     showBoundaryOutline = true,
     showLocalRoads = view.scale >= 0.032,
     radarStyle = false,
+    showMetro = false,
+    showPhase2Metro = false,
   } = opts;
 
   const w = view.canvasWidth;
@@ -689,6 +696,7 @@ export function drawRealChennaiVectorLayer(
     const strokeW = 0.85 * invScale;
     for (let i = 0; i < data.railStations.length; i++) {
       const st = data.railStations[i];
+      if (!showMetro && st.route === 'mrts') continue; // MRTS opened 1995; hidden in 1987 mode
       if (st.x < cMinX || st.x > cMaxX || st.z < cMinZ || st.z > cMaxZ) continue;
       ctx.beginPath();
       ctx.arc(st.x, st.z, dotR, 0, Math.PI * 2);
@@ -697,6 +705,48 @@ export function drawRealChennaiVectorLayer(
       ctx.strokeStyle = RAIL_ROUTE_COLORS[st.route] ?? '#38bdf8';
       ctx.lineWidth = strokeW;
       ctx.stroke();
+    }
+  }
+
+  // 8b. Chennai Metro Phase 1 (Blue #3281c4 / Green #16a34a) & Phase 2 dashed (2026 mode only)
+  if (showMetro) {
+    for (let li = 0; li < CHENNAI_METRO_LINES.length; li++) {
+      const line = CHENNAI_METRO_LINES[li];
+      if (line.status === 'under_construction' && !showPhase2Metro) continue;
+      const pts = line.stations.map((s) => chennaiLatLonToMacroWorld(s.lat, s.lon));
+      if (pts.length < 2) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].z);
+      for (let i = 1; i < pts.length; i++) {
+        ctx.lineTo(pts[i].x, pts[i].z);
+      }
+      ctx.strokeStyle = line.colorHex;
+      ctx.lineWidth = (line.status === 'operational' ? 2.6 : 1.7) * invScale;
+      if (line.status === 'under_construction') {
+        ctx.setLineDash([5 * invScale, 4 * invScale]);
+        ctx.globalAlpha = 0.78;
+      }
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+
+      if (showStationDots) {
+        const dotR = (line.status === 'operational' ? 2.7 : 1.9) * invScale;
+        for (let i = 0; i < pts.length; i++) {
+          const st = line.stations[i];
+          const p = pts[i];
+          if (p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
+          ctx.beginPath();
+          ctx.arc(p.x, p.z, st.interchange ? dotR * 1.45 : dotR, 0, Math.PI * 2);
+          ctx.fillStyle = st.interchange ? '#fbbf24' : '#06111c';
+          ctx.fill();
+          ctx.strokeStyle = line.colorHex;
+          ctx.lineWidth = (st.interchange ? 1.4 : 1.0) * invScale;
+          ctx.stroke();
+        }
+      }
     }
   }
 

@@ -1,4 +1,5 @@
 import { MarinaAudio } from './audio';
+import type { ChennaiPeriod } from './world/chennaiPeriodData';
 import type {
   BenchmarkCameraPose,
   BenchmarkScenarioSpec,
@@ -1392,6 +1393,20 @@ export class MarinaEngine {
 
   public stepPlayableChennai(dt: number, input: PlayableChennaiInput): void {
     this.renderer.stepPlayableChennai?.(dt, input);
+  }
+
+  public setChennaiPeriod(period: ChennaiPeriod): void {
+    this.renderer.setChennaiPeriod?.(period);
+    this.showToast(
+      period === '2026'
+        ? '2026 Modern Chennai · Metro, MRTS & Towers'
+        : '1987 Madras · Period-Authentic Skyline'
+    );
+    this.emitHud();
+  }
+
+  public getChennaiPeriod(): ChennaiPeriod {
+    return this.renderer.getChennaiPeriod?.() ?? '1987';
   }
 
   public setChennaiOverview(enabled: boolean): void {

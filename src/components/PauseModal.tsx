@@ -350,6 +350,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
                   playerMacroZ={playerMacro.z}
                   waypointMacro={waypointMacro}
                   focusRequest={mapFocusReq}
+                  gamePeriod={settings.gamePeriod ?? '1987'}
                   hasMissionWaypoint={Boolean(hud.activeMissionTitle && !pickedMacroWp)}
                   onPickCoordinate={handleRealChennaiPick}
                   onDataLoaded={setChennaiData}
@@ -984,6 +985,33 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <div className="max-w-2xl space-y-6">
               <div className="space-y-4">
                 <h3 className="font-pixel text-xs text-[#00e5ff]">VISUAL &amp; ACCESSIBILITY</h3>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
+                  <div>
+                    <div className="text-sm font-semibold text-[#eef6f8]">Era: 1987 Classic / 2026 Modern</div>
+                    <div className="text-xs text-[#8aa4b5]">
+                      1987 enforces LIC 54 m skyline cap (no Metro/MRTS). 2026 unlocks Metro Phase 1 &amp; 2, MRTS, ORR/OMR &amp; tall towers.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[#060f18] p-1 border border-[#00e5ff]/20">
+                    {(['1987', '2026'] as const).map((era) => (
+                      <button
+                        key={era}
+                        type="button"
+                        onClick={() => onUpdateSettings({ ...settings, gamePeriod: era })}
+                        className={`px-3 py-1 text-xs cursor-pointer ${
+                          (settings.gamePeriod ?? '1987') === era
+                            ? era === '2026'
+                              ? 'bg-sky-500 text-white font-semibold'
+                              : 'bg-amber-500 text-[#04101a] font-semibold'
+                            : 'text-[#8aa4b5] hover:text-white'
+                        }`}
+                      >
+                        {era === '1987' ? '1987 Classic' : '2026 Modern'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 py-2 border-b border-[#00e5ff]/10">
                   <div>

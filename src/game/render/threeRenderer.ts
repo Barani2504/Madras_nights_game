@@ -52,6 +52,10 @@ import {
   resolveNpcGlbCandidates,
 } from './customAssetMapping';
 import {
+  type ChennaiPeriod,
+  DEFAULT_CHENNAI_PERIOD,
+} from '../world/chennaiPeriodData';
+import {
   type ChennaiMacroLayerController,
   loadChennaiMacroLayer,
 } from './chennaiGeoRenderer';
@@ -300,6 +304,7 @@ export class ThreeRenderer implements Renderer {
   private eyeAdaptQuad: FullScreenQuad | null = null;
   private lastSkyTargetExposure = 0.94;
   private chennaiMacro: ChennaiMacroLayerController | null = null;
+  private chennaiPeriod: ChennaiPeriod = DEFAULT_CHENNAI_PERIOD;
   private chennaiPlayable: ChennaiPlayableController | null = null;
   private chennaiMacroLoadPromise: Promise<boolean> | null = null;
   private chennaiMacroTargetX = 7_090;
@@ -2931,13 +2936,16 @@ export class ThreeRenderer implements Renderer {
           this.camera.far = 24_000;
           this.camera.updateProjectionMatrix();
         }
-        // Smooth third-person GTA-style chase camera directly behind Kai or driven car
+        // Smooth third-person GTA-style chase camera directly behind Kai, motorcycle, or driven car
         const inCar = playable.activeVehicleId !== null;
+        const onBike = playable.isOnBike();
         const speedNorm = Math.min(1, Math.abs(playable.speed) / 95);
-        const chaseDist = inCar
-          ? Math.max(18, Math.min(44, this.chennaiMacroDistance + speedNorm * 10))
-          : 15.5;
-        const chaseH = inCar ? 8.2 + speedNorm * 2.0 : 5.8;
+        const chaseDist = onBike
+          ? Math.max(12.5, Math.min(19, 13.5 + speedNorm * 4.5))
+          : inCar
+            ? Math.max(18, Math.min(44, this.chennaiMacroDistance + speedNorm * 10))
+            : 15.5;
+        const chaseH = onBike ? 5.2 + speedNorm * 1.1 : inCar ? 8.2 + speedNorm * 2.0 : 5.8;
         const lookYaw = playable.yaw + this.userOrbitOffset;
         const shoulderRight = inCar ? 0 : 1.1;
         const desiredEyeX =
@@ -2945,9 +2953,9 @@ export class ThreeRenderer implements Renderer {
         const desiredEyeZ =
           playable.z - foZ - Math.cos(lookYaw) * chaseDist + Math.sin(lookYaw) * shoulderRight;
         const desiredEyeY = playable.y + chaseH + Math.max(-2, this.userPitchOffset * 10);
-        const desiredTgtX = playable.x - foX + Math.sin(playable.yaw) * (inCar ? 10 : 6.0);
-        const desiredTgtZ = playable.z - foZ + Math.cos(playable.yaw) * (inCar ? 10 : 6.0);
-        const desiredTgtY = playable.y + (inCar ? 3.2 : 3.6);
+        const desiredTgtX = playable.x - foX + Math.sin(playable.yaw) * (onBike ? 6.5 : inCar ? 10 : 6.0);
+        const desiredTgtZ = playable.z - foZ + Math.cos(playable.yaw) * (onBike ? 6.5 : inCar ? 10 : 6.0);
+        const desiredTgtY = playable.y + (onBike ? 3.2 : inCar ? 3.2 : 3.6);
 
         updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
         this.camera.up.set(0, 1, 0);
@@ -3483,6 +3491,7 @@ export class ThreeRenderer implements Renderer {
       }
       this.chennaiMacro = ctrl;
       ctrl.setMacroMode(true);
+      ctrl.setPeriod(this.chennaiPeriod);
       this.chennaiPlayable?.attachWorld(ctrl, this.modelRegistry);
       const fx = this.chennaiPlayable ? this.chennaiPlayable.x : this.lastFocusX;
       const fz = this.chennaiPlayable ? this.chennaiPlayable.z : this.lastFocusZ;
@@ -3538,6 +3547,15 @@ export class ThreeRenderer implements Renderer {
     this.lastPlayableStepAt = now;
     const lookYaw = this.chennaiPlayable.yaw + this.userOrbitOffset;
     this.chennaiPlayable.step(dt, input, lookYaw);
+  }
+
+  public setChennaiPeriod(period: ChennaiPeriod): void {
+    this.chennaiPeriod = period;
+    this.chennaiMacro?.setPeriod(period);
+  }
+
+  public getChennaiPeriod(): ChennaiPeriod {
+    return this.chennaiMacro?.getPeriod() ?? this.chennaiPeriod;
   }
 
   public setChennaiOverview(enabled: boolean): void {

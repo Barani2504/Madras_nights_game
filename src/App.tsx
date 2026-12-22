@@ -195,6 +195,9 @@ export default function App() {
   const [debugStats, setDebugStats] = useState<RenderDebugStats | null>(null);
   const [threeError, setThreeError] = useState<string | null>(null);
   const [chennaiOverview, setChennaiOverview] = useState<boolean>(false);
+  const [chennaiPeriod, setChennaiPeriod] = useState<'1987' | '2026'>(
+    () => loadSettings().gamePeriod ?? '1987'
+  );
   const [chennaiDockOpen, setChennaiDockOpen] = useState<boolean>(false);
   const [activeChennaiStop, setActiveChennaiStop] = useState<string>('marina');
   const [rendererStatus, setRendererStatus] = useState<{
@@ -424,6 +427,10 @@ export default function App() {
     setSettings(next);
     persistSettings(next);
     engineRef.current?.updateSettings(next);
+    if (next.gamePeriod) {
+      setChennaiPeriod(next.gamePeriod);
+      engineRef.current?.setChennaiPeriod(next.gamePeriod);
+    }
   }, []);
 
   const handleToggleMute = useCallback(() => {
@@ -557,6 +564,19 @@ export default function App() {
     }
     engineRef.current?.setMode('PLAYING');
     setScreen('PLAYING');
+  }, []);
+
+  const handleToggleChennaiPeriod = useCallback(() => {
+    setChennaiPeriod((prev) => {
+      const next: '1987' | '2026' = prev === '1987' ? '2026' : '1987';
+      engineRef.current?.setChennaiPeriod(next);
+      setSettings((s) => {
+        const updated = { ...s, gamePeriod: next };
+        persistSettings(updated);
+        return updated;
+      });
+      return next;
+    });
   }, []);
 
   const handleToggleChennaiView = useCallback(() => {
@@ -941,6 +961,7 @@ export default function App() {
             onWeaponWheelToggle={handleWeaponWheelToggle}
             realChennaiActive={true}
             chennaiOverview={chennaiOverview}
+            gamePeriod={chennaiPeriod}
             disableShortcuts={activeShop !== null}
             onToggleRealChennai={handleToggleChennaiView}
           />
@@ -976,13 +997,27 @@ export default function App() {
                   </button>
                 </div>
               )}
-              <button
-                type="button"
-                onClick={() => setChennaiDockOpen((v) => !v)}
-                className="px-3.5 py-1.5 rounded-md bg-[#070b12]/88 hover:bg-[#101c2d] border border-cyan-400/35 text-[11px] font-mono-num uppercase tracking-wider text-cyan-200 cursor-pointer whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.55)]"
-              >
-                {chennaiDockOpen ? 'Hide Chennai Spots' : 'Chennai Spots · 444 km²'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleToggleChennaiPeriod}
+                  title="Toggle 1987 Madras (default) vs 2026 Modern Chennai (Metro, MRTS, high-rise towers)"
+                  className={`px-2.5 py-1.5 rounded-md border text-[11px] font-mono-num uppercase tracking-wider cursor-pointer whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.55)] transition-colors ${
+                    chennaiPeriod === '2026'
+                      ? 'bg-sky-500/25 hover:bg-sky-500/40 border-sky-300/60 text-sky-100'
+                      : 'bg-amber-950/80 hover:bg-amber-900/80 border-amber-400/45 text-amber-200'
+                  }`}
+                >
+                  {chennaiPeriod === '2026' ? '2026 · Modern' : '1987 · Madras'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChennaiDockOpen((v) => !v)}
+                  className="px-3.5 py-1.5 rounded-md bg-[#070b12]/88 hover:bg-[#101c2d] border border-cyan-400/35 text-[11px] font-mono-num uppercase tracking-wider text-cyan-200 cursor-pointer whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.55)]"
+                >
+                  {chennaiDockOpen ? 'Hide Chennai Spots' : 'Chennai Spots · 444 km²'}
+                </button>
+              </div>
             </div>
           )}
           <TouchControls

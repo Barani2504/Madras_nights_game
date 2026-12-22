@@ -458,6 +458,50 @@ def main() -> None:
         return {"elements": elements, "tiles": [b[0] for b in bld_boxes]}
 
     fetch_or_skip("raw_osm_buildings.json", fetch_buildings)
+
+    # 10. Overpass — Chennai Metro (Blue Line rel 8037596, Green Line, railway=subway & stations)
+    def fetch_metro() -> Dict[str, Any]:
+        ql = """[out:json][timeout:90];
+        (
+          relation(8037596);
+          relation["network"="Chennai Metro"]["type"="route_master"];
+          way["railway"="subway"](12.82,80.06,13.22,80.33);
+          node["station"="subway"](12.82,80.06,13.22,80.33);
+          node["railway"="station"]["network"~"Chennai Metro|CMRL",i](12.82,80.06,13.22,80.33);
+        );
+        out geom;"""
+        return overpass_query(ql, timeout=100)
+
+    fetch_or_skip("raw_osm_metro.json", fetch_metro)
+
+    # 11. Verify presence of major GCC/CMDA/NH corridors by name/ref
+    required_corridors = [
+        ("ORR", 'way["name"~"Outer Ring Road",i]'),
+        ("Chennai Bypass", 'way["name"~"Chennai Bypass",i]'),
+        ("OMR", 'way["name"~"Rajiv Gandhi|Old Mahabalipuram",i]'),
+        ("GST Road", 'way["name"~"Grand Southern Trunk|GST Road",i]'),
+        ("GWT / Poonamallee High", 'way["name"~"Poonamallee High|Grand Western Trunk",i]'),
+        ("GNT Road", 'way["name"~"Grand Northern Trunk|GNT Road",i]'),
+        ("Mount-Poonamallee", 'way["name"~"Mount.*Poonamallee",i]'),
+        ("Pallavaram-Thoraipakkam", 'way["name"~"Pallavaram.*Thoraipakkam|Radial Road",i]'),
+    ]
+
+    def fetch_major_corridors() -> Dict[str, Any]:
+        elements = []
+        for label, selector in required_corridors:
+            print(f"    verifying major corridor: {label}")
+            try:
+                res = overpass_query(
+                    f"[out:json][timeout:60];{selector}(12.80,80.04,13.26,80.33);out geom;",
+                    timeout=80,
+                )
+                elements.extend(res.get("elements", []))
+            except Exception as exc:
+                print(f"    [skip corridor] {label}: {exc}")
+            time.sleep(0.8)
+        return {"elements": elements, "corridors": [c[0] for c in required_corridors]}
+
+    fetch_or_skip("raw_osm_major_corridors.json", fetch_major_corridors)
     print("[Chennai Geo] Ingestion complete!")
 
 

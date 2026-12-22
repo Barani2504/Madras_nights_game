@@ -2350,6 +2350,12 @@
         "education": 3
       },
       "pois": 1022
+    },
+    "metro": {
+      "file": "/geo/metro.bin",
+      "bytes": 19176,
+      "lines": 5,
+      "stations": 82
     }
   }
 }

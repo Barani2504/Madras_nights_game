@@ -30,6 +30,14 @@ import {
   rebaseFloatingOrigin,
   REAL_CHENNAI_POIS,
 } from '../world/worldCoords';
+import {
+  CHENNAI_MAJOR_CORRIDORS,
+  CHENNAI_TALL_BUILDINGS,
+  type ChennaiPeriod,
+  DEFAULT_CHENNAI_PERIOD,
+  computeGccRoadGapStats,
+} from '../world/chennaiPeriodData';
+import { CHENNAI_METRO_LINES } from '../world/chennaiMetroData';
 import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';
 import { createMacroMaterialPalette } from './macroMaterials';
 import { buildMacroWaterMaterial } from './waterMonsoon';
@@ -68,6 +76,9 @@ import {
 
 export interface ChennaiMacroTelemetry {
   macroMode: boolean;
+  period: ChennaiPeriod;
+  metroLineCount: number;
+  gccMissingInteriorStreets: number;
   rebaseCount: number;
   offsetX: number;
   offsetZ: number;
@@ -118,6 +129,8 @@ export interface ChennaiMacroLayerController {
   readonly quadtree: WorldQuadtree;
   readonly meta: ChennaiGeoMeta;
   setMacroMode: (enabled: boolean) => void;
+  setPeriod: (period: ChennaiPeriod) => void;
+  getPeriod: () => ChennaiPeriod;
   onAssetLoaded: (assetId: string) => void;
   getTelemetry: () => ChennaiMacroTelemetry;
   updateFocus: (focusX: number, focusZ: number) => void;
@@ -1691,9 +1704,11 @@ export async function loadChennaiMacroLayer(
     );
   }
 
-  // 4. Railway ribbons + Rail LOD toggle + 128 instanced station canopies
+  // 4. Railway ribbons + Rail LOD toggle + instanced station canopies (MRTS gated to 2026!)
+  const mrtsObjects: THREE.Object3D[] = [];
   const railGroups: Array<{
     group: THREE.Group;
+    isMrts: boolean;
     minX: number;
     minZ: number;
     maxX: number;
@@ -1790,11 +1805,13 @@ export async function loadChennaiMacroLayer(
       }
       railGroups.push({
         group: rg,
+        isMrts,
         minX: Number.isFinite(rMinX) ? rMinX : 0,
         minZ: Number.isFinite(rMinZ) ? rMinZ : 0,
         maxX: Number.isFinite(rMaxX) ? rMaxX : 0,
         maxZ: Number.isFinite(rMaxZ) ? rMaxZ : 0,
       });
+      if (isMrts) mrtsObjects.push(rg);
       rootGroup.add(rg);
     }
 
@@ -1841,40 +1858,56 @@ export async function loadChennaiMacroLayer(
       pierInst.computeBoundingSphere();
       capInst.instanceMatrix.needsUpdate = true;
       capInst.computeBoundingSphere();
+      mrtsObjects.push(pierInst, capInst);
       rootGroup.add(pierInst, capInst);
     }
 
     if (stations.length > 0) {
       const parts = buildStationCanopyParts(trackGeo, trackMat);
-      const platInst = new THREE.InstancedMesh(parts.platformGeo, parts.platformMat, stations.length);
-      const roofInst = new THREE.InstancedMesh(parts.roofGeo, parts.roofMat, stations.length);
-      const signInst = new THREE.InstancedMesh(parts.signGeo, parts.signMat, stations.length);
       const dummy = new THREE.Object3D();
-      for (let i = 0; i < stations.length; i++) {
-        const st = stations[i];
-        const baseY = st.route === 'mrts' ? 14 * wuPerM : 0;
-        dummy.position.set(st.x, baseY + 3, st.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        platInst.setMatrixAt(i, dummy.matrix);
+      const buildStationGroup = (subset: typeof stations, name: string): THREE.Group => {
+        const g = new THREE.Group();
+        g.name = name;
+        const platInst = new THREE.InstancedMesh(parts.platformGeo, parts.platformMat, subset.length);
+        const roofInst = new THREE.InstancedMesh(parts.roofGeo, parts.roofMat, subset.length);
+        const signInst = new THREE.InstancedMesh(parts.signGeo, parts.signMat, subset.length);
+        for (let i = 0; i < subset.length; i++) {
+          const st = subset[i];
+          const baseY = st.route === 'mrts' ? 14 * wuPerM : 0;
+          dummy.position.set(st.x, baseY + 3, st.z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          platInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(st.x, baseY + 18, st.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.updateMatrix();
-        roofInst.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(st.x, baseY + 18, st.z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.updateMatrix();
+          roofInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(st.x, baseY + 22, st.z + 36);
-        dummy.updateMatrix();
-        signInst.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(st.x, baseY + 22, st.z + 36);
+          dummy.updateMatrix();
+          signInst.setMatrixAt(i, dummy.matrix);
+        }
+        platInst.instanceMatrix.needsUpdate = true;
+        platInst.computeBoundingSphere();
+        roofInst.instanceMatrix.needsUpdate = true;
+        roofInst.computeBoundingSphere();
+        signInst.instanceMatrix.needsUpdate = true;
+        signInst.computeBoundingSphere();
+        g.add(platInst, roofInst, signInst);
+        return g;
+      };
+      const surfaceStations = stations.filter((s) => s.route !== 'mrts');
+      const mrtsStations = stations.filter((s) => s.route === 'mrts');
+      if (surfaceStations.length > 0) {
+        rootGroup.add(buildStationGroup(surfaceStations, 'chennai_surface_stations'));
       }
-      platInst.instanceMatrix.needsUpdate = true;
-      platInst.computeBoundingSphere();
-      roofInst.instanceMatrix.needsUpdate = true;
-      roofInst.computeBoundingSphere();
-      signInst.instanceMatrix.needsUpdate = true;
-      signInst.computeBoundingSphere();
-      rootGroup.add(platInst, roofInst, signInst);
+      if (mrtsStations.length > 0) {
+        const mrtsGrp = buildStationGroup(mrtsStations, 'chennai_mrts_stations_2026');
+        mrtsObjects.push(mrtsGrp);
+        rootGroup.add(mrtsGrp);
+      }
     }
   }
 
@@ -1956,9 +1989,371 @@ export async function loadChennaiMacroLayer(
     elevY: number;
     mesh: THREE.Group;
     assetId: string;
+    isMrts: boolean;
   }
   const liveTrains: LiveChennaiTrain[] = [];
   const liveTrafficPositions = new Float32Array(trafficAgents.length * 3); // x, z, radius
+
+  // Era-gated structural groups (default = '1987' Madras; modern layers appear strictly in '2026')
+  let activePeriod: ChennaiPeriod = DEFAULT_CHENNAI_PERIOD;
+  const licBuildingGroup = new THREE.Group();
+  licBuildingGroup.name = 'chennai_lic_building_1959';
+  const modernTowersGroup = new THREE.Group();
+  modernTowersGroup.name = 'chennai_modern_towers_2026';
+  const metro2026Group = new THREE.Group();
+  metro2026Group.name = 'chennai_metro_2026';
+  const corridors2026Group = new THREE.Group();
+  corridors2026Group.name = 'chennai_corridors_2026';
+  rootGroup.add(licBuildingGroup, modernTowersGroup, metro2026Group, corridors2026Group);
+
+  // Authentic 1959 LIC Building on Anna Salai (54 m skyline cap in 1987, heritage landmark in 2026)
+  {
+    const licSpec = CHENNAI_TALL_BUILDINGS.find((b) => b.id === 'lic_building');
+    if (licSpec) {
+      const licPos = chennaiLatLonToMacroWorld(licSpec.lat, licSpec.lon);
+      const licW = licSpec.footprintWM * wuPerM;
+      const licH = licSpec.heightM * wuPerM;
+      const licD = licSpec.footprintDM * wuPerM;
+      const slabMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe6dcc8, roughness: 0.78, metalness: 0.05 }));
+      const finMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xb4533c, roughness: 0.72, metalness: 0.08 }));
+      const glassMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.32, metalness: 0.45 }));
+      const slab = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(licW, licH + 2, licD)), slabMat);
+      slab.position.set(0, (licH + 2) * 0.5 - 2, 0);
+      const band = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(licW * 0.96, licH * 0.86, licD * 1.03)), glassMat);
+      band.position.set(0, licH * 0.48, 0);
+      const crown = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(licW * 0.42, 7.5, licD * 0.75)), finMat);
+      crown.position.set(0, licH + 3.2, 0);
+      const plinth = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(licW * 1.18, 9.5, licD * 1.32)), finMat);
+      plinth.position.set(0, 3.0, 0);
+      licBuildingGroup.add(slab, band, crown, plinth);
+      licBuildingGroup.position.set(licPos.x, 0, licPos.z);
+      licBuildingGroup.rotation.y = 0.45;
+    }
+  }
+
+  // Documented 2020s completed high-rises & under-construction 2026 towers (PDF §4 & §5)
+  {
+    const completedTowers = CHENNAI_TALL_BUILDINGS.filter((b) => b.status === 'completed');
+    const ucTowers = CHENNAI_TALL_BUILDINGS.filter((b) => b.status === 'under_construction');
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+
+    if (completedTowers.length > 0) {
+      const towerGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+      const towerMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: atlases.facades.it_office.map ?? undefined,
+          emissive: 0x93c5fd,
+          emissiveMap: atlases.facades.it_office.emissiveMap ?? undefined,
+          emissiveIntensity: 0.25,
+          roughness: 0.26,
+          metalness: 0.56,
+        })
+      );
+      const capGeo = trackGeo(new THREE.BoxGeometry(1.04, 1, 1.04));
+      const capMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.35 }));
+      const towerInst = new THREE.InstancedMesh(towerGeo, towerMat, completedTowers.length);
+      const capInst = new THREE.InstancedMesh(capGeo, capMat, completedTowers.length);
+      for (let i = 0; i < completedTowers.length; i++) {
+        const tb = completedTowers[i];
+        const pos = chennaiLatLonToMacroWorld(tb.lat, tb.lon);
+        const w = tb.footprintWM * wuPerM;
+        const h = tb.heightM * wuPerM;
+        const d = tb.footprintDM * wuPerM;
+        dummy.position.set(pos.x, (h + 2) * 0.5 - 2, pos.z);
+        dummy.rotation.set(0, (i % 5) * 0.22, 0);
+        dummy.scale.set(w, h + 2, d);
+        dummy.updateMatrix();
+        towerInst.setMatrixAt(i, dummy.matrix);
+        col.setHex(tb.use === 'Office' ? 0x60a5fa : tb.use === 'Hotel' ? 0xfbbf24 : 0xcbd5e1);
+        towerInst.setColorAt(i, col);
+
+        dummy.position.set(pos.x, h + 1.8, pos.z);
+        dummy.scale.set(w * 0.72, 4.2, d * 0.72);
+        dummy.updateMatrix();
+        capInst.setMatrixAt(i, dummy.matrix);
+      }
+      towerInst.instanceMatrix.needsUpdate = true;
+      if (towerInst.instanceColor) towerInst.instanceColor.needsUpdate = true;
+      towerInst.computeBoundingSphere();
+      capInst.instanceMatrix.needsUpdate = true;
+      capInst.computeBoundingSphere();
+      modernTowersGroup.add(towerInst, capInst);
+    }
+
+    if (ucTowers.length > 0) {
+      const coreMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.92, metalness: 0.05 }));
+      const scaffMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.65, metalness: 0.25 }));
+      const craneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.48, metalness: 0.45 }));
+      const coreGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
+      const mastGeo = trackGeo(new THREE.BoxGeometry(2.6, 1, 2.6));
+      const boomGeo = trackGeo(new THREE.BoxGeometry(44, 2.4, 2.2));
+      for (let i = 0; i < ucTowers.length; i++) {
+        const tb = ucTowers[i];
+        const pos = chennaiLatLonToMacroWorld(tb.lat, tb.lon);
+        const w = tb.footprintWM * wuPerM;
+        const h = tb.heightM * wuPerM * 0.85; // partially built concrete shell
+        const d = tb.footprintDM * wuPerM;
+        const core = new THREE.Mesh(coreGeo, coreMat);
+        core.position.set(pos.x, (h + 2) * 0.5 - 2, pos.z);
+        core.scale.set(w, h + 2, d);
+        const safetyBand = new THREE.Mesh(coreGeo, scaffMat);
+        safetyBand.position.set(pos.x, h - 8, pos.z);
+        safetyBand.scale.set(w * 1.06, 12, d * 1.06);
+        const craneMast = new THREE.Mesh(mastGeo, craneMat);
+        craneMast.position.set(pos.x + w * 0.55, (h + 36) * 0.5, pos.z);
+        craneMast.scale.set(1, h + 36, 1);
+        const craneBoom = new THREE.Mesh(boomGeo, craneMat);
+        craneBoom.position.set(pos.x + w * 0.55 - 10, h + 35, pos.z);
+        craneBoom.rotation.y = i * 1.1;
+        modernTowersGroup.add(core, safetyBand, craneMast, craneBoom);
+      }
+    }
+  }
+
+  // Chennai Metro Phase 1 (operational Blue/Green) & Phase 2 (under-construction Corridors 3/4/5) — 2026 only
+  {
+    const pierPositions: Array<{ x: number; z: number; h: number }> = [];
+    const stOpPositions: Array<{ x: number; z: number; y: number; color: number; isHub: boolean; isDepot: boolean }> = [];
+    const stUcPositions: Array<{ x: number; z: number }> = [];
+    const viaductMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.78, metalness: 0.1 }));
+
+    for (let li = 0; li < CHENNAI_METRO_LINES.length; li++) {
+      const line = CHENNAI_METRO_LINES[li];
+      const lineColor = new THREE.Color(line.colorHex);
+      const pts = line.stations.map((s) => ({
+        ...s,
+        ...chennaiLatLonToMacroWorld(s.lat, s.lon),
+      }));
+      const isOp = line.status === 'operational';
+      const lineMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: lineColor,
+          transparent: !isOp,
+          opacity: isOp ? 0.92 : 0.72,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+        })
+      );
+
+      for (let si = 0; si < pts.length - 1; si++) {
+        const a = pts[si];
+        const b = pts[si + 1];
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const segLen = Math.hypot(dx, dz);
+        if (segLen < 1) continue;
+        const yaw = Math.atan2(dx, dz);
+        const midX = (a.x + b.x) * 0.5;
+        const midZ = (a.z + b.z) * 0.5;
+        const isUnderground = Boolean(a.underground && b.underground);
+
+        if (isOp) {
+          const y = isUnderground ? 4.2 : 17 * wuPerM;
+          const deck = new THREE.Mesh(
+            trackGeo(new THREE.BoxGeometry(isUnderground ? 8.5 : 10.5, isUnderground ? 0.55 : 2.1, segLen)),
+            isUnderground ? lineMat : viaductMat
+          );
+          deck.position.set(midX, y, midZ);
+          deck.rotation.y = yaw;
+          metro2026Group.add(deck);
+
+          if (!isUnderground) {
+            const stripe = new THREE.Mesh(
+              trackGeo(new THREE.BoxGeometry(2.6, 0.55, segLen)),
+              lineMat
+            );
+            stripe.position.set(midX, y + 1.25, midZ);
+            stripe.rotation.y = yaw;
+            metro2026Group.add(stripe);
+            const steps = Math.max(1, Math.min(8, Math.floor(segLen / 180)));
+            for (let pi = 1; pi <= steps; pi++) {
+              const t = pi / (steps + 1);
+              pierPositions.push({ x: a.x + dx * t, z: a.z + dz * t, h: y });
+            }
+          }
+        } else {
+          // Phase 2 under construction: dashed alignment + unfinished viaduct piers
+          const dashCount = Math.max(1, Math.min(10, Math.floor(segLen / 140)));
+          for (let di = 0; di < dashCount; di++) {
+            const t = (di + 0.5) / dashCount;
+            const dash = new THREE.Mesh(
+              trackGeo(new THREE.BoxGeometry(6.2, 0.65, Math.min(72, (segLen / dashCount) * 0.55))),
+              lineMat
+            );
+            dash.position.set(a.x + dx * t, 4.4, a.z + dz * t);
+            dash.rotation.y = yaw;
+            metro2026Group.add(dash);
+            if (!isUnderground && di % 2 === 0 && pierPositions.length < 420) {
+              pierPositions.push({ x: a.x + dx * t, z: a.z + dz * t, h: 15 * wuPerM });
+            }
+          }
+        }
+      }
+
+      for (let si = 0; si < pts.length; si++) {
+        const s = pts[si];
+        if (isOp) {
+          stOpPositions.push({
+            x: s.x,
+            z: s.z,
+            y: s.underground ? 5.2 : 17 * wuPerM + 3.2,
+            color: s.interchange ? 0xfbbf24 : lineColor.getHex(),
+            isHub: Boolean(s.interchange),
+            isDepot: Boolean(s.depot),
+          });
+        } else {
+          stUcPositions.push({ x: s.x, z: s.z });
+        }
+      }
+    }
+
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    if (pierPositions.length > 0) {
+      const pierInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(4.2, 1, 4.2)), viaductMat, pierPositions.length);
+      for (let i = 0; i < pierPositions.length; i++) {
+        const p = pierPositions[i];
+        dummy.position.set(p.x, p.h * 0.5, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, p.h, 1);
+        dummy.updateMatrix();
+        pierInst.setMatrixAt(i, dummy.matrix);
+      }
+      pierInst.instanceMatrix.needsUpdate = true;
+      pierInst.computeBoundingSphere();
+      metro2026Group.add(pierInst);
+    }
+    if (stOpPositions.length > 0) {
+      const stMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.25 }));
+      const stInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(22, 10, 48)), stMat, stOpPositions.length);
+      for (let i = 0; i < stOpPositions.length; i++) {
+        const s = stOpPositions[i];
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(s.isDepot ? 2.2 : s.isHub ? 1.5 : 1, s.isHub ? 1.4 : 1, s.isDepot ? 1.8 : s.isHub ? 1.4 : 1);
+        dummy.updateMatrix();
+        stInst.setMatrixAt(i, dummy.matrix);
+        col.setHex(s.color);
+        stInst.setColorAt(i, col);
+      }
+      stInst.instanceMatrix.needsUpdate = true;
+      if (stInst.instanceColor) stInst.instanceColor.needsUpdate = true;
+      stInst.computeBoundingSphere();
+      metro2026Group.add(stInst);
+    }
+    if (stUcPositions.length > 0) {
+      const shellMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.85, metalness: 0.1 }));
+      const shellInst = new THREE.InstancedMesh(trackGeo(new THREE.BoxGeometry(18, 9, 32)), shellMat, stUcPositions.length);
+      for (let i = 0; i < stUcPositions.length; i++) {
+        const s = stUcPositions[i];
+        dummy.position.set(s.x, 4.5, s.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        shellInst.setMatrixAt(i, dummy.matrix);
+      }
+      shellInst.instanceMatrix.needsUpdate = true;
+      shellInst.computeBoundingSphere();
+      metro2026Group.add(shellInst);
+    }
+
+    // Animated 4-car stainless-steel CMRL Metro trains on Blue & Green operational lines (2026 only)
+    const trainBodyMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.24, metalness: 0.78 }));
+    const trainWinMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.65 }));
+    const carGeo = trackGeo(new THREE.BoxGeometry(4.4, 5.2, 22));
+    const stripeGeo = trackGeo(new THREE.BoxGeometry(4.65, 0.9, 22.1));
+    const winGeo = trackGeo(new THREE.BoxGeometry(4.55, 1.8, 19.5));
+
+    const opLines = CHENNAI_METRO_LINES.filter((l) => l.status === 'operational');
+    for (let li = 0; li < opLines.length; li++) {
+      const line = opLines[li];
+      const pts = line.stations.map((s) => chennaiLatLonToMacroWorld(s.lat, s.lon));
+      if (pts.length < 3) continue;
+      const flat = new Float32Array(pts.length * 2);
+      const cumDist = new Float32Array(pts.length);
+      let totalLen = 0;
+      for (let pi = 0; pi < pts.length; pi++) {
+        flat[pi * 2] = pts[pi].x;
+        flat[pi * 2 + 1] = pts[pi].z;
+        if (pi > 0) {
+          totalLen += Math.hypot(pts[pi].x - pts[pi - 1].x, pts[pi].z - pts[pi - 1].z);
+          cumDist[pi] = totalLen;
+        }
+      }
+      const lineStripeMat = trackMat(new THREE.MeshStandardMaterial({ color: new THREE.Color(line.colorHex), roughness: 0.35, metalness: 0.35 }));
+      // Spawn 2 trains per operational line (northbound & southbound)
+      for (let ti = 0; ti < 2; ti++) {
+        const consist = new THREE.Group();
+        for (let ci = 0; ci < 4; ci++) {
+          const zOff = (1.5 - ci) * 24;
+          const car = new THREE.Mesh(carGeo, trainBodyMat);
+          car.position.set(0, 2.8, zOff);
+          const band = new THREE.Mesh(stripeGeo, lineStripeMat);
+          band.position.set(0, 1.8, zOff);
+          const win = new THREE.Mesh(winGeo, trainWinMat);
+          win.position.set(0, 3.6, zOff);
+          consist.add(car, band, win);
+        }
+        metro2026Group.add(consist);
+        liveTrains.push({
+          points: flat,
+          cumDist,
+          totalLen: Math.max(1, totalLen),
+          pointCount: pts.length,
+          speedWuPerSec: 28 * wuPerM * 1.4,
+          dir: ti % 2 === 0 ? 1 : -1,
+          phaseOffset: (ti * 0.47 + li * 0.23) % 1,
+          elevY: 17 * wuPerM + 1.4,
+          mesh: consist,
+          assetId: `cmrl_${line.id}`,
+          isMrts: false,
+        });
+      }
+    }
+  }
+
+  // Modern 2026 road corridors (ORR 122 m ROW, Pallavaram-Thoraipakkam 61 m, Bypass 42 m, OMR 36 m)
+  {
+    const asphaltMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0x262c34,
+        roughness: 0.72,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+      })
+    );
+    const laneMarkMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide }));
+    for (let ci = 0; ci < CHENNAI_MAJOR_CORRIDORS.length; ci++) {
+      const c = CHENNAI_MAJOR_CORRIDORS[ci];
+      if (c.existedIn1987) continue;
+      const wWu = c.widthMeters * wuPerM;
+      for (let wi = 0; wi < c.waypoints.length - 1; wi++) {
+        const a = chennaiLatLonToMacroWorld(c.waypoints[wi][0], c.waypoints[wi][1]);
+        const b = chennaiLatLonToMacroWorld(c.waypoints[wi + 1][0], c.waypoints[wi + 1][1]);
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const len = Math.hypot(dx, dz);
+        if (len < 1) continue;
+        const yaw = Math.atan2(dx, dz);
+        const midX = (a.x + b.x) * 0.5;
+        const midZ = (a.z + b.z) * 0.5;
+        const ribbon = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(wWu, len)), asphaltMat);
+        ribbon.rotation.x = -Math.PI / 2;
+        ribbon.rotation.z = -yaw;
+        ribbon.position.set(midX, 2.75, midZ);
+        const divider = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(2.2, len)), laneMarkMat);
+        divider.rotation.x = -Math.PI / 2;
+        divider.rotation.z = -yaw;
+        divider.position.set(midX, 2.86, midZ);
+        corridors2026Group.add(ribbon, divider);
+      }
+    }
+  }
 
   // 5. Landmark placement descriptors (composite Three.js fallbacks upgraded cleanly when custom GLBs arrive)
   const landmarks = extractRealLandmarkMatches(meta);
@@ -2000,6 +2395,19 @@ export async function loadChennaiMacroLayer(
       const t3 = buildItGlassTowerFallback(trackGeo, trackMat, 0xfbbf24, 185);
       t3.position.set(-150, 0, 105);
       holder.add(fallback, t2, t3);
+      // Gate OMR glass IT towers behind 2026 modern mode (did not exist in 1987 Madras!)
+      holder.position.set(lm.x, groundY, lm.z);
+      modernTowersGroup.add(holder);
+      landmarkAnchorGroups.set(lm.key, {
+        holder,
+        fallback,
+        scale: lm.scale,
+        courtyard: lm.courtyardRadius,
+        x: lm.x,
+        z: lm.z,
+        yaw: lm.yawRad,
+      });
+      continue;
     } else {
       const built = buildLandmarkModel(lm.key, trackGeo, trackMat);
       fallback = built.group;
@@ -2164,9 +2572,14 @@ export async function loadChennaiMacroLayer(
           addContactShadow: true,
         });
         if (!res) break;
-        const baseY = st.route === 'mrts' ? 14 * wuPerM : 0;
+        const isMrtsStation = st.route === 'mrts';
+        const baseY = isMrtsStation ? 14 * wuPerM : 0;
         res.group.position.set(st.x, baseY, st.z);
         res.group.userData.cullDist = 3600;
+        if (isMrtsStation) {
+          mrtsObjects.push(res.group);
+          res.group.visible = activePeriod === '2026';
+        }
         customModelsGroup.add(res.group);
         customGlbEmissiveMats.push(...res.emissiveMats);
         placedStationGlbs.add(i);
@@ -2286,7 +2699,8 @@ export async function loadChennaiMacroLayer(
               rearZ = offsetZ - coach.lengthZ * 0.5;
             }
           }
-          const elevY = tr.route === 'mrts' ? 14 * wuPerM + 0.65 : 4.05;
+          const isMrtsTrain = tr.route === 'mrts';
+          const elevY = isMrtsTrain ? 14 * wuPerM + 0.65 : 4.05;
           const cumDist = new Float32Array(tr.pointCount);
           let totalLen = 0;
           for (let k = 1; k < tr.pointCount; k++) {
@@ -2297,6 +2711,10 @@ export async function loadChennaiMacroLayer(
             cumDist[k] = totalLen;
           }
           consist.userData.cullDist = 4200;
+          if (isMrtsTrain) {
+            mrtsObjects.push(consist);
+            consist.visible = activePeriod === '2026';
+          }
           customModelsGroup.add(consist);
           liveTrains.push({
             points: tr.points,
@@ -2309,6 +2727,7 @@ export async function loadChennaiMacroLayer(
             elevY,
             mesh: consist,
             assetId: preferredId,
+            isMrts: isMrtsTrain,
           });
           customGlbCount++;
         }
@@ -2458,10 +2877,15 @@ export async function loadChennaiMacroLayer(
           addContactShadow: true,
         });
         if (!res) break;
-        const baseY = st.route === 'mrts' ? 14 * wuPerM : 0;
+        const isMrtsProp = st.route === 'mrts';
+        const baseY = isMrtsProp ? 14 * wuPerM : 0;
         res.group.position.set(st.x + ps.offsetX, baseY, st.z + ps.offsetZ);
         res.group.rotation.y = deterministicSeed(i * 7.1) * Math.PI * 2;
         res.group.userData.cullDist = 1800;
+        if (isMrtsProp) {
+          mrtsObjects.push(res.group);
+          res.group.visible = activePeriod === '2026';
+        }
         customModelsGroup.add(res.group);
         placedPropGlbs.add(key);
         customGlbCount++;
@@ -2511,7 +2935,12 @@ export async function loadChennaiMacroLayer(
   };
 
   if (bldRaw) {
-    const extruded = buildExtrudedOsmBuildings(decodeBuildingsLayer(bldRaw), wuPerM);
+    const extruded = buildExtrudedOsmBuildings(
+      decodeBuildingsLayer(bldRaw),
+      wuPerM,
+      undefined,
+      activePeriod
+    );
     const buckets = new Map<FacadeAtlasKind, ExtrudedOsmBuilding[]>();
     for (let i = 0; i < extruded.length; i++) {
       const b = extruded[i];
@@ -2728,6 +3157,31 @@ export async function loadChennaiMacroLayer(
     rootGroup.visible = enabled;
   };
 
+  const setPeriod = (period: ChennaiPeriod): void => {
+    activePeriod = period;
+    const isModern = period === '2026';
+    modernTowersGroup.visible = isModern;
+    metro2026Group.visible = isModern;
+    corridors2026Group.visible = isModern;
+    licBuildingGroup.visible = true; // 1959 heritage cap — always present
+    for (let i = 0; i < mrtsObjects.length; i++) {
+      mrtsObjects[i].visible = isModern;
+    }
+    for (let i = 0; i < railGroups.length; i++) {
+      if (railGroups[i].isMrts) {
+        railGroups[i].group.visible = isModern;
+      }
+    }
+    for (let i = 0; i < liveTrains.length; i++) {
+      if (liveTrains[i].isMrts) {
+        liveTrains[i].mesh.visible = isModern;
+      }
+    }
+  };
+
+  const getPeriod = (): ChennaiPeriod => activePeriod;
+  setPeriod(DEFAULT_CHENNAI_PERIOD);
+
   const updateFocus = (focusX: number, focusZ: number): void => {
     if (rebaseFloatingOrigin(floatingOrigin, focusX, focusZ)) {
       rootGroup.position.set(-floatingOrigin.offsetX, 0, -floatingOrigin.offsetZ);
@@ -2751,6 +3205,10 @@ export async function loadChennaiMacroLayer(
     if (!macroMode) return;
     for (let i = 0; i < railGroups.length; i++) {
       const rg = railGroups[i];
+      if (rg.isMrts && activePeriod === '1987') {
+        rg.group.visible = false;
+        continue;
+      }
       const distM = distToAabb2D(focusX, focusZ, rg.minX, rg.minZ, rg.maxX, rg.maxZ) / wuPerM;
       const tier = evaluateRailLodTier(distM);
       rg.group.visible = tier <= 2;
@@ -2920,8 +3378,13 @@ export async function loadChennaiMacroLayer(
     populateCustomAssets(assetId);
   };
 
+  const gccGapStats = computeGccRoadGapStats(roadCount);
+
   const getTelemetry = (): ChennaiMacroTelemetry => ({
     macroMode,
+    period: activePeriod,
+    metroLineCount: activePeriod === '2026' ? CHENNAI_METRO_LINES.length : 0,
+    gccMissingInteriorStreets: gccGapStats.missingInteriorStreets,
     rebaseCount: floatingOrigin.rebaseCount,
     offsetX: floatingOrigin.offsetX,
     offsetZ: floatingOrigin.offsetZ,
@@ -3188,6 +3651,8 @@ export async function loadChennaiMacroLayer(
     quadtree,
     meta,
     setMacroMode,
+    setPeriod,
+    getPeriod,
     onAssetLoaded,
     getTelemetry,
     updateFocus,

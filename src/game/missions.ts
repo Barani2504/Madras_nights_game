@@ -1745,4 +1745,48 @@ export const SIDE_MISSIONS: MissionData[] = [
   },
 ];
 
+export const MODERN_2026_MISSIONS: MissionData[] = [
+  {
+    id: 'm2026_blue_line_run',
+    number: 25,
+    act: 3,
+    isSide: true,
+    title: 'Blue Line Express (2026)',
+    subtitle: '2026 Modern · Chennai Central → Alandur → OMR',
+    district: 'egmore',
+    startMarker: 'marina_junction',
+    timeOfDay: 'night',
+    introCutscene: [
+      {
+        speaker: 'kai',
+        speakerName: 'KAI DEVARAJ',
+        expression: 'determined',
+        text: 'Board the Blue Line at Chennai Central, ride past LIC and Saidapet to Alandur, and race out to the OMR IT corridor.',
+      },
+    ],
+    objectives: [
+      {
+        type: 'GO_TO',
+        text: 'Enter Chennai Central Metro station (Blue Line)',
+        targetMarker: 'marina_junction',
+      },
+      {
+        type: 'DRIVE_TO',
+        text: 'Ride Blue Line south to Guindy / Arignar Anna Alandur interchange',
+        targetMarker: 'studio_lot',
+      },
+      {
+        type: 'DELIVER',
+        text: 'Exit at Alandur and drive down Rajiv Gandhi Salai (OMR)',
+        targetMarker: 'omr_corridor',
+      },
+    ],
+    rewardCash: 3200,
+    goldCriteria: {
+      description: 'Complete the Metro-to-OMR run under 120s',
+      maxTimeSec: 120,
+    },
+  },
+];
+
 export const ALL_MISSIONS: MissionData[] = [...MAIN_MISSIONS, ...SIDE_MISSIONS];

@@ -497,5 +497,80 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     // Priority streaming loads vehicles & city architecture ahead of heavy showcase cars & weapons
     expect(regSrc).toContain('HEAVY_VEHICLES');
   });
+
+  it('keeps Kai visibly seated and reparented on motorcycles and open autos, hides inside enclosed cars, and restores standing on exit', async () => {
+    const THREE = await import('three');
+    const { ChennaiPlayableController, CHENNAI_DRIVABLE_CATALOG } = await import(
+      '../world/chennaiPlayableController'
+    );
+    const scene = new THREE.Scene();
+    const ctrl = new ChennaiPlayableController(scene);
+    const kaiGroup = ctrl.group.getObjectByName('chennai_playable_kai')!;
+    expect(kaiGroup).toBeDefined();
+
+    // Inject mock bike, auto, and enclosed sports car directly into controller vehicles list
+    const makeMockVeh = (id: number, assetId: string) => {
+      const spec = CHENNAI_DRIVABLE_CATALOG.find((v) => v.assetId === assetId)!;
+      const g = new THREE.Group();
+      return {
+        id,
+        spec,
+        x: 0,
+        y: 3.1,
+        z: 0,
+        yaw: 0,
+        speed: 0,
+        hp: 100,
+        bodyPitch: 0,
+        bodyRoll: 0,
+        group: g,
+        fallbackGroup: new THREE.Group(),
+        glbMounted: false,
+        wheels: [],
+        taillightMat: null,
+      };
+    };
+    const bike = makeMockVeh(1, 'veh_street_motorbike');
+    const auto = makeMockVeh(2, 'veh_tuktuk');
+    const car = makeMockVeh(3, 'veh_porsche_992');
+    const ctrlAny = ctrl as unknown as {
+      vehicles: unknown[];
+      activeVehicleId: number | null;
+      syncMeshes: () => void;
+    };
+    ctrlAny.vehicles = [bike, auto, car];
+
+    // 1. Seated on motorcycle -> Kai MUST remain visible and reparented onto bike.group
+    ctrlAny.activeVehicleId = bike.id;
+    ctrlAny.syncMeshes();
+    expect(ctrl.isOnBike()).toBe(true);
+    expect(kaiGroup.visible).toBe(true);
+    expect(kaiGroup.parent).toBe(bike.group);
+    expect(kaiGroup.scale.y).toBeCloseTo(0.78, 2);
+    expect(kaiGroup.position.y).toBeLessThan(0);
+
+    // 2. Seated in open auto-rickshaw -> Kai stays visible inside auto
+    ctrlAny.activeVehicleId = auto.id;
+    ctrlAny.syncMeshes();
+    expect(ctrl.isOnBike()).toBe(false);
+    expect(kaiGroup.visible).toBe(true);
+    expect(kaiGroup.parent).toBe(auto.group);
+
+    // 3. Inside enclosed sports car -> Kai hidden and returned to outer group
+    ctrlAny.activeVehicleId = car.id;
+    ctrlAny.syncMeshes();
+    expect(kaiGroup.visible).toBe(false);
+    expect(kaiGroup.parent).toBe(ctrl.group);
+    expect(kaiGroup.scale.y).toBe(1);
+
+    // 4. Exit vehicle -> Kai visible standing at full scale on outer group
+    ctrlAny.activeVehicleId = null;
+    ctrlAny.syncMeshes();
+    expect(kaiGroup.visible).toBe(true);
+    expect(kaiGroup.parent).toBe(ctrl.group);
+    expect(kaiGroup.scale.y).toBe(1);
+
+    ctrl.dispose();
+  });
 });
 

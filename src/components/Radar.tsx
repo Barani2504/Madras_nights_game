@@ -10,12 +10,14 @@ import {
 } from '../game/render/chennaiMap2D';
 import { formatMetricDistance } from '../game/scale';
 import type { HudSnapshot } from '../game/types';
+import { getNearestMajorRoadName } from '../game/world/chennaiStreetInfill';
 
 interface RadarProps {
   hud: HudSnapshot;
   palette: AccessiblePalette;
   realChennaiActive?: boolean;
   chennaiOverview?: boolean;
+  gamePeriod?: '1987' | '2026';
   focusMacroX?: number;
   focusMacroZ?: number;
 }
@@ -91,6 +93,7 @@ export const Radar: React.FC<RadarProps> = ({
   palette,
   realChennaiActive = true,
   chennaiOverview = false,
+  gamePeriod = '1987',
   focusMacroX,
   focusMacroZ,
 }) => {
@@ -169,10 +172,12 @@ export const Radar: React.FC<RadarProps> = ({
         showBoundaryOutline: true,
         showLocalRoads: !chennaiOverview,
         radarStyle: true,
+        showMetro: gamePeriod === '2026',
+        showPhase2Metro: gamePeriod === '2026',
       }
     );
     ctx.restore();
-  }, [chennaiData, centerMacroX, centerMacroZ, macroScale, mapRotateRad, chennaiOverview, realChennaiActive]);
+  }, [chennaiData, centerMacroX, centerMacroZ, macroScale, mapRotateRad, chennaiOverview, realChennaiActive, gamePeriod]);
 
   // Project a core world coordinate into rotated radar SVG coordinates using the exact same macroScale
   const projectPoint = (wx: number, wy: number) =>
@@ -212,11 +217,13 @@ export const Radar: React.FC<RadarProps> = ({
 
   // Player arrow heading relative to rotated radar
   const playerArrowDeg = (hud.playerAngle * 180) / Math.PI + mapRotateDeg;
-  const areaLabel = chennaiOverview
+  const majorRoadName = !chennaiOverview ? getNearestMajorRoadName(centerMacroX, centerMacroZ, 450) : null;
+  const baseAreaLabel = chennaiOverview
     ? 'Greater Chennai'
     : hud.districtLabel && hud.districtLabel.trim().length > 0
       ? hud.districtLabel
       : getNearestRealChennaiArea(centerMacroX, centerMacroZ);
+  const areaLabel = majorRoadName ? `${baseAreaLabel} · ${majorRoadName}` : baseAreaLabel;
 
   return (
     <div className="flex flex-col items-center gap-1.5 shrink-0">

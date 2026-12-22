@@ -37,6 +37,7 @@ interface GameHudProps {
   onWeaponWheelToggle?: (open: boolean) => void;
   realChennaiActive?: boolean;
   chennaiOverview?: boolean;
+  gamePeriod?: '1987' | '2026';
   focusMacroX?: number;
   focusMacroZ?: number;
   disableShortcuts?: boolean;
@@ -56,6 +57,7 @@ export const GameHud: React.FC<GameHudProps> = ({
   onWeaponWheelToggle,
   realChennaiActive = true,
   chennaiOverview = false,
+  gamePeriod = '1987',
   focusMacroX,
   focusMacroZ,
   disableShortcuts = false,
@@ -643,6 +645,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           palette={palette}
           realChennaiActive={realChennaiActive}
           chennaiOverview={chennaiOverview}
+          gamePeriod={gamePeriod}
           focusMacroX={focusMacroX}
           focusMacroZ={focusMacroZ}
         />
