@@ -119,6 +119,7 @@ describe('Greater Chennai Period Toggle (1987 vs 2026), GCC Inventory, TNCDBR & 
       'spr_binny_sky',
       'highliving_c',
       'brigade_altius',
+      'brigade_icon',
     ]);
     expect(t2026.some((b) => b.id === 'highliving_h' && b.heightM === 172)).toBe(true);
   });

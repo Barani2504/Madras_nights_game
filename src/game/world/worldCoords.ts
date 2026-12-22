@@ -134,6 +134,7 @@ export const REAL_CHENNAI_VERIFIED_ANCHORS = {
   kathipara: { lat: 13.00727, lon: 80.20371, name: 'Kathipara Flyover' },
   tidelPark: { lat: 12.98969, lon: 80.24873, name: 'Tidel Park (Taramani / OMR)' },
   santhomeBasilica: { lat: 13.0335, lon: 80.2776, name: 'Santhome Basilica' },
+  parthasarathyTemple: { lat: 13.0540, lon: 80.2768, name: 'Parthasarathy Temple (Triplicane)' },
 } as const;
 
 /** Verified Greater Chennai Corporation boundary polygon centroid (OSM relation/1766358). */

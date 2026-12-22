@@ -69,6 +69,13 @@ describe('TNCDBR Rules & Period-Aware Chennai Skyline (1987 vs 2026)', () => {
     expect(t2026.length).toBe(CHENNAI_TALL_BUILDINGS.length);
     expect(t2026.some((b) => b.name.includes('Highliving District Tower-H') && b.heightM === 172)).toBe(true);
     expect(t2026.some((b) => b.name.includes('TCS Signature Tower') && b.heightM === 130)).toBe(true);
+    expect(t2026.some((b) => b.id === 'bollineni_zion' && b.heightM === 108)).toBe(true);
+    expect(t2026.some((b) => b.id === 'brigade_icon' && b.heightM === 88 && b.status === 'under_construction')).toBe(true);
+    expect(t2026.some((b) => b.id === 'ampa_hilife_taj' && b.heightM === 101)).toBe(true);
+    expect(t2026.some((b) => b.id === 'radiance_eternity' && b.heightM === 78.5)).toBe(true);
+    expect(t2026.some((b) => b.id === 'casagrand_massimo' && b.heightM === 72.45)).toBe(true);
+    expect(t2026.some((b) => b.id === 'asv_alwarpet' && b.heightM === 80)).toBe(true);
+    expect(t2026.some((b) => b.id === 'asta_rk_salai' && b.heightM === 91.95)).toBe(true);
     expect(t2026.some((b) => b.id === 'lic_building' && b.heightM === 54)).toBe(true);
     expect(t2026.some((b) => b.id === 'hyatt_regency' && b.heightM === 71)).toBe(true);
   });
