@@ -50,7 +50,16 @@ import {
   synthesizeResidentialPlots,
   synthesizeStreetWall,
 } from '../world/urbanMorphology';
-import { getMtcBusShelterTexture, getShopSignboardAtlas, getSignboardUvRect } from './chennaiSignage';
+import {
+  getDirectionSignTextures,
+  getMtcBusShelterTexture,
+  getShopSignboardAtlas,
+  getSignboardUvRect,
+} from './chennaiSignage';
+import {
+  CHENNAI_DIRECTION_SIGNS,
+  buildDirectionSignPlacements,
+} from '../world/chennaiStreetFurniture';
 import {
   generateSlumClusterHuts,
   loadSlumPolygons,
@@ -3825,6 +3834,69 @@ export async function loadChennaiMacroLayer(
     busShelterInst.instanceMatrix.needsUpdate = true;
   };
   updateBusSheltersAround(marinaSpawn.x, marinaSpawn.z);
+
+  // Bilingual green highway direction signs at major Chennai junctions (grounded flush at y=0)
+  {
+    const dirPlacements = buildDirectionSignPlacements(wuPerM);
+    const dirTexs = getDirectionSignTextures(CHENNAI_DIRECTION_SIGNS);
+    const poleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.48, metalness: 0.72 }));
+    const poleGeo = trackGeo(new THREE.CylinderGeometry(0.22 * wuPerM, 0.26 * wuPerM, 5.2 * wuPerM, 6));
+    const boardGeo = trackGeo(new THREE.BoxGeometry(5.6 * wuPerM, 2.1 * wuPerM, 0.22 * wuPerM));
+    const dirGroup = new THREE.Group();
+    dirGroup.name = 'chennai_bilingual_direction_signs';
+    for (let i = 0; i < dirPlacements.length; i++) {
+      const dp = dirPlacements[i];
+      const tex = dirTexs[i];
+      if (tex) trackTex(tex);
+      const boardMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: tex ?? undefined,
+          roughness: 0.46,
+          metalness: 0.12,
+        })
+      );
+      const pole = new THREE.Mesh(poleGeo, poleMat);
+      pole.position.set(dp.x, 2.6 * wuPerM, dp.z);
+      const board = new THREE.Mesh(boardGeo, boardMat);
+      board.position.set(dp.x, 5.1 * wuPerM, dp.z);
+      board.rotation.y = dp.yaw;
+      dirGroup.add(pole, board);
+    }
+    rootGroup.add(dirGroup);
+  }
+
+  // Instanced utility poles along residential lanes (1 draw call, grounded flush at y=0)
+  {
+    const resPoles = decodedRoads.filter((r) => r.roadClass === 'local' && r.pointCount >= 2);
+    const maxPoles = Math.min(240, resPoles.length);
+    if (maxPoles > 0) {
+      const uPoleGeo = trackGeo(new THREE.CylinderGeometry(0.14 * wuPerM, 0.18 * wuPerM, 7.6 * wuPerM, 6));
+      const uPoleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x52525b, roughness: 0.85, metalness: 0.15 }));
+      const uInst = new THREE.InstancedMesh(uPoleGeo, uPoleMat, maxPoles);
+      uInst.name = 'chennai_utility_poles';
+      const ud = new THREE.Object3D();
+      for (let i = 0; i < maxPoles; i++) {
+        const rd = resPoles[Math.floor((i * resPoles.length) / maxPoles)];
+        const x0 = rd.points[0];
+        const z0 = rd.points[1];
+        const x1 = rd.points[2];
+        const z1 = rd.points[3];
+        const len = Math.hypot(x1 - x0, z1 - z0) || 1;
+        const nx = -(z1 - z0) / len;
+        const nz = (x1 - x0) / len;
+        const off = (Math.max(rd.widthMeters * 0.5, 3.5) + 1.1) * wuPerM;
+        ud.position.set((x0 + x1) * 0.5 + nx * off, 3.8 * wuPerM, (z0 + z1) * 0.5 + nz * off);
+        ud.rotation.set(0, Math.atan2(x1 - x0, z1 - z0), 0);
+        ud.scale.set(1, 1, 1);
+        ud.updateMatrix();
+        uInst.setMatrixAt(i, ud.matrix);
+      }
+      uInst.instanceMatrix.needsUpdate = true;
+      uInst.computeBoundingSphere();
+      rootGroup.add(uInst);
+    }
+  }
 
   // Informal settlements / TNSCB tenements (public/geo/slums.bin) — dense tin/asbestos/tarpaulin shanties grounded at y=0
   void loadSlumPolygons(baseUrl).then((slums) => {

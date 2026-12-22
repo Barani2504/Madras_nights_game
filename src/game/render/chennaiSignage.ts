@@ -32,6 +32,44 @@ const BOARD_PALETTES: readonly [string, string, string][] = [
 
 let cachedAtlas: THREE.CanvasTexture | null = null;
 let cachedMtcTexture: THREE.CanvasTexture | null = null;
+let cachedDirSignTextures: THREE.CanvasTexture[] | null = null;
+
+/** Generates 5 bilingual green highway gantry direction-sign textures (English + Tamil). */
+export function getDirectionSignTextures(
+  signs: readonly { labelEn: string; labelTa: string }[]
+): THREE.CanvasTexture[] {
+  if (cachedDirSignTextures) return cachedDirSignTextures;
+  if (typeof document === 'undefined') return [];
+  const list: THREE.CanvasTexture[] = [];
+  for (const s of signs) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 192;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) continue;
+    ctx.fillStyle = '#065f46';
+    ctx.fillRect(0, 0, 512, 192);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(10, 10, 492, 172);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 44px "Barlow Condensed", sans-serif';
+    ctx.fillText(s.labelEn, 256, 70);
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '700 38px "Noto Sans Tamil", sans-serif';
+    ctx.fillText(s.labelTa, 256, 134);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    list.push(tex);
+  }
+  cachedDirSignTextures = list;
+  return list;
+}
 
 /** Maps a storefront index `0..59` to its non-overlapping `[0, 1]` UV tile rect. */
 export function getSignboardUvRect(storefrontIndex: number): SignboardUvRect {
