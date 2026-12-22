@@ -25,7 +25,6 @@ import { QUALITY_PRESET_SPECS, resolveQualityPreset } from '../render/qualityPre
 import { ModelRegistry } from '../render/modelRegistry';
 import { classifyMadrasBuilding } from '../render/cityBuilder';
 import { DEFAULT_SETTINGS, loadSettings, persistSettings } from '../save';
-import { BUILDINGS } from '../worldData';
 import type { BuildingRect } from '../types';
 
 describe('Phase 9: 1987 Madras Real-World Scale Contract', () => {
@@ -154,7 +153,13 @@ describe('Phase 9: Offline-First ModelRegistry & 1987 Madras City Typologies', (
 
   it('classifies Marina Coast buildings into authentic 1987 Madras typologies', () => {
     const seen = new Set<string>();
-    BUILDINGS.forEach((b, idx) => {
+    const sampleBuildings: BuildingRect[] = [
+      { id: 'b_court', x: 0, y: 0, w: 120, h: 100, district: 'george_town', roofColor: '#222', wallColor: '#333', heightOffset: 10, label: 'High Court' },
+      { id: 'b_cin', x: 200, y: 0, w: 120, h: 100, district: 't_nagar', roofColor: '#222', wallColor: '#333', heightOffset: 8, label: 'Regal Cinema' },
+      { id: 'b_wh', x: 400, y: 0, w: 120, h: 100, district: 'harbour', roofColor: '#222', wallColor: '#333', heightOffset: 6, label: 'Port Warehouse' },
+      { id: 'b_sh', x: 600, y: 0, w: 80, h: 80, district: 'mylapore', roofColor: '#222', wallColor: '#333', heightOffset: 5, label: 'Tea Stall' },
+    ];
+    sampleBuildings.forEach((b, idx) => {
       seen.add(classifyMadrasBuilding(b, idx));
     });
     expect(seen.has('indo_saracenic')).toBe(true);
@@ -168,7 +173,7 @@ describe('Phase 9: Offline-First ModelRegistry & 1987 Madras City Typologies', (
       y: 100,
       w: 180,
       h: 140,
-      district: 'marina_hills',
+      district: 'mylapore',
       roofColor: '#223344',
       wallColor: '#334455',
       heightOffset: 10,
@@ -182,7 +187,7 @@ describe('Phase 9: Offline-First ModelRegistry & 1987 Madras City Typologies', (
       y: 500,
       w: 200,
       h: 140,
-      district: 'film_street',
+      district: 't_nagar',
       roofColor: '#223344',
       wallColor: '#334455',
       heightOffset: 16,

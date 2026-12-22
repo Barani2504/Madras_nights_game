@@ -102,18 +102,22 @@ export class InputManager {
     this.boundTouchMove = this.handleTouchMove.bind(this);
     this.boundTouchEnd = this.handleTouchEnd.bind(this);
 
-    window.addEventListener('keydown', this.boundKeyDown);
-    window.addEventListener('keyup', this.boundKeyUp);
-    window.addEventListener('blur', this.boundBlur);
-    window.addEventListener('mousemove', this.boundMouseMove);
-    canvas.addEventListener('mousedown', this.boundMouseDown);
-    window.addEventListener('mouseup', this.boundMouseUp);
-    canvas.addEventListener('wheel', this.boundWheel, { passive: true });
-    canvas.addEventListener('contextmenu', this.boundContextMenu);
-    canvas.addEventListener('touchstart', this.boundTouchStart, { passive: true });
-    canvas.addEventListener('touchmove', this.boundTouchMove, { passive: false });
-    canvas.addEventListener('touchend', this.boundTouchEnd, { passive: true });
-    canvas.addEventListener('touchcancel', this.boundTouchEnd, { passive: true });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('keydown', this.boundKeyDown);
+      window.addEventListener('keyup', this.boundKeyUp);
+      window.addEventListener('blur', this.boundBlur);
+      window.addEventListener('mousemove', this.boundMouseMove);
+      window.addEventListener('mouseup', this.boundMouseUp);
+    }
+    if (typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('mousedown', this.boundMouseDown);
+      canvas.addEventListener('wheel', this.boundWheel, { passive: true });
+      canvas.addEventListener('contextmenu', this.boundContextMenu);
+      canvas.addEventListener('touchstart', this.boundTouchStart, { passive: true });
+      canvas.addEventListener('touchmove', this.boundTouchMove, { passive: false });
+      canvas.addEventListener('touchend', this.boundTouchEnd, { passive: true });
+      canvas.addEventListener('touchcancel', this.boundTouchEnd, { passive: true });
+    }
   }
 
   public setKeyBindings(next: KeyBindings | undefined): void {

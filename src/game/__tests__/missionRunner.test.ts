@@ -6,10 +6,10 @@ import { LandmarkMarker, MissionData, SaveState } from '../types';
 import { DEFAULT_SAVE } from '../save';
 
 const TEST_LANDMARKS: Record<string, LandmarkMarker> = {
-  start: { id: 'start', name: 'Start', district: 'harbour_row', x: 100, y: 100 },
-  cp1: { id: 'cp1', name: 'CP1', district: 'harbour_row', x: 300, y: 100 },
-  cp2: { id: 'cp2', name: 'CP2', district: 'film_street', x: 500, y: 100 },
-  gears_garage: { id: 'gears_garage', name: 'Garage', district: 'harbour_row', x: 800, y: 800 },
+  start: { id: 'start', name: 'Start', district: 'george_town', x: 100, y: 100 },
+  cp1: { id: 'cp1', name: 'CP1', district: 'george_town', x: 300, y: 100 },
+  cp2: { id: 'cp2', name: 'CP2', district: 't_nagar', x: 500, y: 100 },
+  gears_garage: { id: 'gears_garage', name: 'Garage', district: 'george_town', x: 800, y: 800 },
 };
 
 function makePlayer(x = 100, y = 100): PlayerState {
@@ -62,7 +62,7 @@ describe('MissionRunner', () => {
       act: 1,
       title: 'Test Heist',
       subtitle: 'Act 1',
-      district: 'harbour_row',
+      district: 'george_town',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 1200,
@@ -156,7 +156,7 @@ describe('MissionRunner', () => {
       isSide: true,
       title: 'Circuit',
       subtitle: 'Side',
-      district: 'harbour_row',
+      district: 'george_town',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 500,
@@ -198,7 +198,7 @@ describe('MissionRunner', () => {
       act: 1,
       title: 'Hold Out',
       subtitle: 'Act 1',
-      district: 'harbour_row',
+      district: 'george_town',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 300,

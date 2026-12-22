@@ -313,11 +313,28 @@ function createGroundPbr(district: DistrictId, anisotropy: number): GroundPbrSet
   const [rc, rctx] = makeCanvas(size, size);
   const height = new Float32Array(size * size);
 
+  const basePal = {
+    coastal: { base: [104, 108, 96] as [number, number, number], alt: [92, 96, 86] as [number, number, number] },
+    port: { base: [78, 84, 88] as [number, number, number], alt: [68, 74, 79] as [number, number, number] },
+    bazaar: { base: [112, 92, 78] as [number, number, number], alt: [98, 80, 68] as [number, number, number] },
+    urban: { base: [86, 82, 94] as [number, number, number], alt: [76, 72, 84] as [number, number, number] },
+  };
   const palettes: Record<DistrictId, { base: [number, number, number]; alt: [number, number, number] }> = {
-    harbour_row: { base: [78, 84, 88], alt: [68, 74, 79] },
-    old_town: { base: [112, 92, 78], alt: [98, 80, 68] },
-    film_street: { base: [86, 82, 94], alt: [76, 72, 84] },
-    marina_hills: { base: [104, 108, 96], alt: [92, 96, 86] },
+    george_town: basePal.bazaar,
+    egmore: basePal.urban,
+    nungambakkam: basePal.urban,
+    mylapore: basePal.bazaar,
+    santhome: basePal.coastal,
+    marina: basePal.coastal,
+    t_nagar: basePal.urban,
+    teynampet: basePal.urban,
+    anna_nagar: basePal.coastal,
+    adyar: basePal.coastal,
+    guindy: basePal.port,
+    velachery: basePal.urban,
+    omr: basePal.port,
+    royapuram: basePal.port,
+    harbour: basePal.port,
   };
   const pal = palettes[district];
 
@@ -524,6 +541,36 @@ function createRealisticFacadePbr(district: DistrictId, anisotropy: number): Fac
   const nSize = 256;
   const height = new Float32Array(nSize * nSize);
 
+  const fp = {
+    port: {
+      wall: [72, 82, 90] as [number, number, number],
+      ledge: '#333d45',
+      frame: '#1a232b',
+      warm: ['#ffcf86', '#f2a65a', '#ffe3a8'],
+      cool: ['#8ee4f5', '#a9d6e5'],
+    },
+    bazaar: {
+      wall: [132, 98, 84] as [number, number, number],
+      ledge: '#5e453b',
+      frame: '#2d211d',
+      warm: ['#ffd27d', '#ffaf5f', '#ffe8ad'],
+      cool: ['#e0c097', '#9fd3c7'],
+    },
+    urban: {
+      wall: [84, 82, 102] as [number, number, number],
+      ledge: '#3e3b52',
+      frame: '#1d1c2b',
+      warm: ['#ffd199', '#ff9ebc', '#ffe4b5'],
+      cool: ['#70e4ff', '#b5d6ff'],
+    },
+    coastal: {
+      wall: [152, 156, 150] as [number, number, number],
+      ledge: '#757d7b',
+      frame: '#2a373b',
+      warm: ['#ffe0a3', '#ffd085', '#fff0c7'],
+      cool: ['#b0e8f0', '#c7e3ed'],
+    },
+  };
   const palettes: Record<
     DistrictId,
     {
@@ -534,34 +581,21 @@ function createRealisticFacadePbr(district: DistrictId, anisotropy: number): Fac
       cool: string[];
     }
   > = {
-    harbour_row: {
-      wall: [72, 82, 90],
-      ledge: '#333d45',
-      frame: '#1a232b',
-      warm: ['#ffcf86', '#f2a65a', '#ffe3a8'],
-      cool: ['#8ee4f5', '#a9d6e5'],
-    },
-    old_town: {
-      wall: [132, 98, 84],
-      ledge: '#5e453b',
-      frame: '#2d211d',
-      warm: ['#ffd27d', '#ffaf5f', '#ffe8ad'],
-      cool: ['#e0c097', '#9fd3c7'],
-    },
-    film_street: {
-      wall: [84, 82, 102],
-      ledge: '#3e3b52',
-      frame: '#1d1c2b',
-      warm: ['#ffd199', '#ff9ebc', '#ffe4b5'],
-      cool: ['#70e4ff', '#b5d6ff'],
-    },
-    marina_hills: {
-      wall: [152, 156, 150],
-      ledge: '#757d7b',
-      frame: '#2a373b',
-      warm: ['#ffe0a3', '#ffd085', '#fff0c7'],
-      cool: ['#b0e8f0', '#c7e3ed'],
-    },
+    george_town: fp.bazaar,
+    egmore: fp.urban,
+    nungambakkam: fp.urban,
+    mylapore: fp.bazaar,
+    santhome: fp.coastal,
+    marina: fp.coastal,
+    t_nagar: fp.urban,
+    teynampet: fp.urban,
+    anna_nagar: fp.coastal,
+    adyar: fp.coastal,
+    guindy: fp.port,
+    velachery: fp.urban,
+    omr: fp.port,
+    royapuram: fp.port,
+    harbour: fp.port,
   };
   const pal = palettes[district];
 
@@ -1296,16 +1330,31 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
   };
 
   // 3. District Sidewalks, Rooftops, and Multi-Map Architectural Facades
-  const districts: DistrictId[] = ['harbour_row', 'old_town', 'film_street', 'marina_hills'];
+  const districts: DistrictId[] = [
+    'george_town', 'egmore', 'nungambakkam', 'mylapore', 'santhome',
+    'marina', 't_nagar', 'teynampet', 'anna_nagar', 'adyar',
+    'guindy', 'velachery', 'omr', 'royapuram', 'harbour',
+  ];
   const groundMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
   const roofMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
   const facadeMats = {} as Record<DistrictId, THREE.MeshStandardMaterial>;
 
   const roofHex: Record<DistrictId, number> = {
-    harbour_row: 0x38414a,
-    old_town: 0x544540,
-    film_street: 0x3b3a4a,
-    marina_hills: 0x4b5452,
+    george_town: 0x544540,
+    egmore: 0x3b3a4a,
+    nungambakkam: 0x3b3a4a,
+    mylapore: 0x544540,
+    santhome: 0x4b5452,
+    marina: 0x4b5452,
+    t_nagar: 0x3b3a4a,
+    teynampet: 0x3b3a4a,
+    anna_nagar: 0x4b5452,
+    adyar: 0x4b5452,
+    guindy: 0x38414a,
+    velachery: 0x3b3a4a,
+    omr: 0x38414a,
+    royapuram: 0x38414a,
+    harbour: 0x38414a,
   };
 
   for (const d of districts) {

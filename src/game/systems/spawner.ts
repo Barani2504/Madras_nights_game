@@ -12,7 +12,6 @@ import { EnemyArchetype, ObjectiveData, VehicleKind, WeaponId } from '../types';
 import {
   BAY_EAST_X,
   INITIAL_PARKED_VEHICLES,
-  ROADS,
   SEA_START_Y,
   VEHICLE_SPECS,
 } from '../worldData';
@@ -825,33 +824,8 @@ export class SpawnerSystem {
       }
     }
 
-    // Fallback road spawning if graph has no matching ring edge
-    if (ROADS.length <= 1) return;
-    const road = ROADS[this.rng.int(0, ROADS.length - 2)];
-    const rx =
-      road.orientation === 'h'
-        ? cam.x + (this.rng.chance(0.5) ? -680 : 680)
-        : road.x + road.w * 0.5 + (this.rng.chance(0.5) ? -24 : 24);
-    const ry =
-      road.orientation === 'v'
-        ? cam.y + (this.rng.chance(0.5) ? -540 : 540)
-        : road.y + road.h * 0.5 + (this.rng.chance(0.5) ? -24 : 24);
-
-    if (rx > 200 && rx < BAY_EAST_X - 80 && ry > 220 && ry < SEA_START_Y - 40) {
-      if (vehicles.some((v) => Math.hypot(v.x - rx, v.y - ry) < 105)) return;
-      const kind = this.rng.pick(TRAFFIC_POOL_KINDS);
-      const dir =
-        road.orientation === 'h'
-          ? this.rng.chance(0.5)
-            ? 0
-            : 2
-          : this.rng.chance(0.5)
-            ? 1
-            : 3;
-      const dirAngles = [0, Math.PI / 2, Math.PI, -Math.PI / 2];
-      const v = this.spawnVehicle(vehicles, kind, rx, ry, dirAngles[dir], true);
-      v.aiLaneDir = dir;
-    }
+    // No fallback grid road spawning; vehicles spawn strictly from OSM trafficGraph edges.
+    return;
   }
 
   private trySpawnPedestrian(cam: CameraState, npcs: NpcEntity[], rainActive = false): void {
@@ -964,11 +938,10 @@ export class SpawnerSystem {
         vDir = edge.dir;
         edgeId = edge.id;
         laneProg = prog;
-      } else if (ROADS.length > 0) {
-        const road = ROADS[benchRng.int(0, ROADS.length - 1)];
-        vx = road.x + benchRng.range(20, Math.max(24, road.w - 20));
-        vy = road.y + benchRng.range(20, Math.max(24, road.h - 20));
-        vDir = road.orientation === 'h' ? (benchRng.chance(0.5) ? 0 : 2) : (benchRng.chance(0.5) ? 1 : 3);
+      } else {
+        vx = centerX + benchRng.range(-180, 180);
+        vy = centerY + benchRng.range(-180, 180);
+        vDir = benchRng.int(0, 3) as 0 | 1 | 2 | 3;
         vAngle = dirAngles[vDir];
       }
 

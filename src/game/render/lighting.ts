@@ -1,7 +1,10 @@
 import { getAccessiblePalette } from '../accessibility';
 import { RenderWorldState, lerp, lerpAngle } from '../simTypes';
 import { EnvironmentState } from '../systems/environment';
-import { BUILDINGS, LANDMARKS, STREET_LAMPS, VEHICLE_SPECS } from '../worldData';
+import type { BuildingRect } from '../types';
+import { LANDMARKS, STREET_LAMPS, VEHICLE_SPECS } from '../worldData';
+
+const BUILDINGS: readonly BuildingRect[] = [];
 
 function hexToRgba(hex: number, alpha: number): string {
   const r = (hex >> 16) & 255;

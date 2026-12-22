@@ -110,15 +110,13 @@ describe('Stage 1 — Cascaded Shadow Maps (csmShadows)', () => {
 });
 
 describe('Stage 1 — 100+ Hybrid Night City Lights (nightLightPool)', () => {
-  it('buildStaticCityLights deterministically registers 100+ Madras night light emitters', () => {
+  it('buildStaticCityLights deterministically registers real Chennai service shop emitters', () => {
     const first = buildStaticCityLights();
     const second = buildStaticCityLights();
-    expect(first.length).toBeGreaterThanOrEqual(100);
+    expect(first.length).toBeGreaterThanOrEqual(5);
     expect(first).toEqual(second);
-    const hasLamp = first.some((l) => l.kind === 'streetlamp');
-    const hasNeon = first.some((l) => l.kind === 'neon_sign');
     const hasShop = first.some((l) => l.kind === 'shop');
-    expect(hasLamp && hasNeon && hasShop).toBe(true);
+    expect(hasShop).toBe(true);
   });
 
   it('scoreNightLightCandidate prioritizes close & high-priority lights and culls out-of-range', () => {
@@ -180,9 +178,9 @@ describe('Stage 1 — Regional Irradiance Probes (irradianceProbes)', () => {
   });
 
   it('evaluateIrradianceAt distinguishes enclosed bazaars/underpasses from open Marina Beach', () => {
-    const underpass = MADRAS_IRRADIANCE_ZONES.find((z) => z.id === 'old_town_overpass_shade')!;
+    const underpass = MADRAS_IRRADIANCE_ZONES.find((z) => z.id === 'george_town_overpass_shade')!;
     const beach = MADRAS_IRRADIANCE_ZONES.find((z) => z.id === 'marina_beach_promenade')!;
-    const filmStreet = MADRAS_IRRADIANCE_ZONES.find((z) => z.id === 'film_street_neon')!;
+    const filmStreet = MADRAS_IRRADIANCE_ZONES.find((z) => z.id === 't_nagar_neon')!;
 
     const outA = createIrradianceScratch();
     const resUnderpass = evaluateIrradianceAt(

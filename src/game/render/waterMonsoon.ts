@@ -142,10 +142,9 @@ export function applyMonsoonSurfaceMaterials(
     (target.roadEnvIntensity - materials.roadMatV.envMapIntensity) * k;
 
   const gMats = materials.groundMats;
-  gMats.old_town.roughness += (target.sidewalkRoughness - gMats.old_town.roughness) * k;
-  gMats.harbour_row.roughness += (target.sidewalkRoughness - gMats.harbour_row.roughness) * k;
-  gMats.film_street.roughness += (target.sidewalkRoughness - gMats.film_street.roughness) * k;
-  gMats.marina_hills.roughness += (target.sidewalkRoughness - gMats.marina_hills.roughness) * k;
+  for (const gm of Object.values(gMats)) {
+    gm.roughness += (target.sidewalkRoughness - gm.roughness) * k;
+  }
 
   materials.oceanMat.roughness += (target.oceanRoughness - materials.oceanMat.roughness) * k;
   _oceanTargetColor.setHex(target.oceanColorHex);

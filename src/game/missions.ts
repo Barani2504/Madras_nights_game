@@ -2,16 +2,16 @@ import { MissionData } from './types';
 
 export const MAIN_MISSIONS: MissionData[] = [
   // =========================================================
-  // ACT 1 – RELEASED (Harbour Row)
+  // ACT 1 – RELEASED (George Town)
   // =========================================================
   {
     id: 'm01_gate_open',
     number: 1,
     act: 1,
     title: 'Gate Open',
-    subtitle: 'Act 1 · Released · Harbour Row',
-    district: 'harbour_row',
-    startMarker: 'prison_gate',
+    subtitle: 'Act 1 · Released · George Town',
+    district: 'george_town',
+    startMarker: 'chennai_central',
     timeOfDay: 'dawn',
     introCutscene: [
       {
@@ -20,7 +20,7 @@ export const MAIN_MISSIONS: MissionData[] = [
         expression: 'neutral',
         stageDirection: 'Central Prison, dawn. Monsoon rain is just starting.',
         text: 'Devaraj. Sign here. Try not to come back.',
-        cameraTarget: 'prison_gate',
+        cameraTarget: 'chennai_central',
         transition: 'fade',
         actorMoves: [
           {
@@ -48,7 +48,7 @@ export const MAIN_MISSIONS: MissionData[] = [
         speakerName: 'KAI DEVARAJ',
         expression: 'neutral',
         text: 'Six years, and you never changed the line.',
-        cameraTarget: 'prison_gate',
+        cameraTarget: 'chennai_central',
         cameraOffset: { x: 18, y: 6 },
       },
       {
@@ -63,7 +63,7 @@ export const MAIN_MISSIONS: MissionData[] = [
         expression: 'warm',
         stageDirection: 'The gate opens. A car horn blares. Gears leans out of a rusty sedan.',
         text: "Kai! You got thin, machan. Don't worry, I have food and a car.",
-        cameraTarget: 'prison_gate',
+        cameraTarget: 'chennai_central',
         cameraOffset: { x: 64, y: 20 },
         screenShake: 5,
         actorMoves: [
@@ -107,7 +107,7 @@ export const MAIN_MISSIONS: MissionData[] = [
         speaker: 'gears',
         speakerName: 'GOPAL "GEARS"',
         expression: 'warm',
-        text: "It is when you think about it. Drive us back to my garage in Harbour Row.",
+        text: "It is when you think about it. Drive us back to my garage in George Town.",
         cameraTarget: 'gears_garage',
         transition: 'fade',
       },
@@ -116,13 +116,13 @@ export const MAIN_MISSIONS: MissionData[] = [
       {
         type: 'ENTER_VEHICLE',
         text: "Walk to Gears' Rusty Sedan and press F to get in",
-        targetMarker: 'prison_gate',
+        targetMarker: 'chennai_central',
         spawnVehicle: 'rusty_sedan',
       },
       {
         type: 'GO_TO',
-        text: "Drive carefully to Gears' Garage safehouse in Harbour Row",
-        targetMarker: 'gears_garage',
+        text: "Drive carefully to Gears' Garage safehouse in George Town",
+        targetMarker: 'gemini_flyover',
       },
     ],
     rewardCash: 450,
@@ -137,8 +137,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 2,
     act: 1,
     title: 'Static on the Line',
-    subtitle: 'Act 1 · Released · Film Street',
-    district: 'film_street',
+    subtitle: 'Act 1 · Released · T. Nagar',
+    district: 't_nagar',
     startMarker: 'gears_garage',
     timeOfDay: 'night',
     introCutscene: [
@@ -172,7 +172,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     objectives: [
       {
         type: 'GO_TO',
-        text: 'Race to Radio Marina 98.4 on Film Street',
+        text: 'Race to Radio Marina 98.4 on T. Nagar',
         targetMarker: 'radio_marina',
       },
       {
@@ -192,8 +192,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 3,
     act: 1,
     title: "The Maharaja's Offer",
-    subtitle: 'Act 1 · Released · Harbour Row',
-    district: 'harbour_row',
+    subtitle: 'Act 1 · Released · George Town',
+    district: 'george_town',
     startMarker: 'rathnavel_office',
     timeOfDay: 'night',
     introCutscene: [
@@ -246,7 +246,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 1,
     title: 'Protection Chai',
     subtitle: 'Act 1 · Released · Harbour & Bazaar',
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'rathnavel_office',
     timeOfDay: 'night',
     introCutscene: [
@@ -266,17 +266,17 @@ export const MAIN_MISSIONS: MissionData[] = [
     objectives: [
       {
         type: 'INTERACT',
-        text: 'Collect port dues at Murugan Tea & Provisions (Harbour Row)',
+        text: 'Collect port dues at Murugan Tea & Provisions (George Town)',
         targetMarker: 'shop_1',
       },
       {
         type: 'INTERACT',
-        text: 'Collect port dues at Lakshmi Silk Emporium (Old Town)',
+        text: 'Collect port dues at Lakshmi Silk Emporium (Mylapore)',
         targetMarker: 'shop_2',
       },
       {
         type: 'INTERACT',
-        text: 'Collect port dues at Star Video & Cassettes (Film Street)',
+        text: 'Collect port dues at Star Video & Cassettes (T. Nagar)',
         targetMarker: 'shop_3',
       },
       {
@@ -293,8 +293,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 5,
     act: 1,
     title: 'Chai and Chase',
-    subtitle: 'Act 1 · Released · Harbour Row',
-    district: 'harbour_row',
+    subtitle: 'Act 1 · Released · George Town',
+    district: 'george_town',
     startMarker: 'fish_market',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -315,7 +315,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     objectives: [
       {
         type: 'ESCAPE_WANTED',
-        text: "Evade Inspector Dev's police dragnet across Harbour Row",
+        text: "Evade Inspector Dev's police dragnet across George Town",
         targetMarker: 'gears_garage',
         triggerWanted: 3,
       },
@@ -330,15 +330,15 @@ export const MAIN_MISSIONS: MissionData[] = [
   },
 
   // =========================================================
-  // ACT 2 – RISING (Film Street, Old Town)
+  // ACT 2 – RISING (T. Nagar, Mylapore)
   // =========================================================
   {
     id: 'm06_premiere_night',
     number: 6,
     act: 2,
     title: 'Premiere Night',
-    subtitle: 'Act 2 · Rising · Film Street',
-    district: 'film_street',
+    subtitle: 'Act 2 · Rising · T. Nagar',
+    district: 't_nagar',
     startMarker: 'regal_cinema',
     timeOfDay: 'night',
     introCutscene: [
@@ -392,8 +392,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 7,
     act: 2,
     title: "Gears' Masterpiece",
-    subtitle: 'Act 2 · Rising · Old Town',
-    district: 'old_town',
+    subtitle: 'Act 2 · Rising · Mylapore',
+    district: 'mylapore',
     startMarker: 'gears_garage',
     timeOfDay: 'night',
     introCutscene: [
@@ -407,7 +407,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     objectives: [
       {
         type: 'GO_TO',
-        text: 'Head to Kovil Rival Garage in east Old Town',
+        text: 'Head to Kovil Rival Garage in east Mylapore',
         targetMarker: 'rival_garage',
       },
       {
@@ -437,8 +437,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 8,
     act: 2,
     title: 'Neon Lotus',
-    subtitle: 'Act 2 · Rising · Film Street',
-    district: 'film_street',
+    subtitle: 'Act 2 · Rising · T. Nagar',
+    district: 't_nagar',
     startMarker: 'neon_lotus',
     timeOfDay: 'night',
     introCutscene: [
@@ -513,7 +513,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 2,
     title: 'Marina Midnight',
     subtitle: 'Act 2 · Rising · Sea-Front Circuit',
-    district: 'marina_hills',
+    district: 'marina',
     startMarker: 'seafront_start',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -521,7 +521,7 @@ export const MAIN_MISSIONS: MissionData[] = [
         speaker: 'gears',
         speakerName: 'GOPAL "GEARS"',
         expression: 'warm',
-        text: "Midnight street race along the Marina Promenade! Rain's pouring, neon's blinding, and half of Film Street bet against us. Show them why you're king of the drift.",
+        text: "Midnight street race along the Marina Promenade! Rain's pouring, neon's blinding, and half of T. Nagar bet against us. Show them why you're king of the drift.",
       },
     ],
     objectives: [
@@ -540,15 +540,15 @@ export const MAIN_MISSIONS: MissionData[] = [
       },
     ],
     rewardCash: 3200,
-    nextMissionId: 'm10_smoke_over_old_town',
+    nextMissionId: 'm10_smoke_over_george_town',
   },
   {
-    id: 'm10_smoke_over_old_town',
+    id: 'm10_smoke_over_george_town',
     number: 10,
     act: 2,
-    title: 'Smoke Over Old Town',
-    subtitle: 'Act 2 · Rising · Old Town',
-    district: 'old_town',
+    title: 'Smoke Over Mylapore',
+    subtitle: 'Act 2 · Rising · Mylapore',
+    district: 'mylapore',
     startMarker: 'zafar_warehouse',
     timeOfDay: 'night',
     introCutscene: [
@@ -556,13 +556,13 @@ export const MAIN_MISSIONS: MissionData[] = [
         speaker: 'rathnavel',
         speakerName: 'SELVAM RATHNAVEL',
         expression: 'neutral',
-        text: 'Zafar thinks the bazaar belongs to him. Torch his spice warehouse in Old Town and escape before the district erupts.',
+        text: 'Zafar thinks the bazaar belongs to him. Torch his spice warehouse in Mylapore and escape before the district erupts.',
       },
     ],
     objectives: [
       {
         type: 'KILL_TARGET',
-        text: "Neutralize Zafar's guards outside the Old Town warehouse",
+        text: "Neutralize Zafar's guards outside the Mylapore warehouse",
         targetMarker: 'zafar_warehouse',
         value: 5,
         enemyGroup: 'zafar_gang',
@@ -575,7 +575,7 @@ export const MAIN_MISSIONS: MissionData[] = [
       },
       {
         type: 'ESCAPE_WANTED',
-        text: 'Escape the burning Old Town district and lose the heat',
+        text: 'Escape the burning Mylapore district and lose the heat',
         targetMarker: 'gears_garage',
       },
     ],
@@ -597,7 +597,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 3,
     title: 'The Gold Convoy',
     subtitle: 'Act 3 · Cracks · Marina Cliff Highway',
-    district: 'marina_hills',
+    district: 'marina',
     startMarker: 'highway_convoy',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -645,7 +645,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 3,
     title: 'Moonlight Crossing',
     subtitle: 'Act 3 · Cracks · Marina Bay Speedboat Run',
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'sundari_dock',
     timeOfDay: 'night',
     introCutscene: [
@@ -684,8 +684,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 13,
     act: 3,
     title: 'The Photograph',
-    subtitle: 'Act 3 · Cracks · Harbour Row',
-    district: 'harbour_row',
+    subtitle: 'Act 3 · Cracks · George Town',
+    district: 'george_town',
     startMarker: 'rathnavel_office',
     timeOfDay: 'night',
     introCutscene: [
@@ -721,7 +721,7 @@ export const MAIN_MISSIONS: MissionData[] = [
       },
       {
         type: 'ESCAPE_WANTED',
-        text: 'Slip out of Harbour Row before security locks the docks',
+        text: 'Slip out of George Town before security locks the docks',
         targetMarker: 'film_rooftops',
       },
     ],
@@ -733,8 +733,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 14,
     act: 3,
     title: 'Rooftop Confession',
-    subtitle: 'Act 3 · Cracks · Film Street',
-    district: 'film_street',
+    subtitle: 'Act 3 · Cracks · T. Nagar',
+    district: 't_nagar',
     startMarker: 'film_rooftops',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -742,7 +742,7 @@ export const MAIN_MISSIONS: MissionData[] = [
         speaker: 'kai',
         speakerName: 'KAI DEVARAJ',
         expression: 'tense',
-        stageDirection: 'Film Street neon alley, night, rain sizzling on buzzing signs.',
+        stageDirection: 'T. Nagar neon alley, night, rain sizzling on buzzing signs.',
         text: "Six years, Dev. You couldn't write once?",
         cameraTarget: 'film_rooftops',
         transition: 'fade',
@@ -815,7 +815,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     objectives: [
       {
         type: 'FOLLOW',
-        text: 'Tail Inspector Dev across Film Street—do not lose him in the rain!',
+        text: 'Tail Inspector Dev across T. Nagar—do not lose him in the rain!',
         targetMarker: 'neon_lotus',
         waypoints: ['regal_cinema', 'neon_lotus'],
         vipName: 'Inspector Dev',
@@ -842,7 +842,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 3,
     title: 'Dead Air',
     subtitle: 'Act 3 · Cracks · Radio Marina 98.4',
-    district: 'film_street',
+    district: 't_nagar',
     startMarker: 'radio_marina',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -902,15 +902,15 @@ export const MAIN_MISSIONS: MissionData[] = [
   },
 
   // =========================================================
-  // ACT 4 – WAR (Old Town, Marina Hills)
+  // ACT 4 – WAR (Mylapore, Marina & Chepauk)
   // =========================================================
   {
     id: 'm16_strange_bedfellows',
     number: 16,
     act: 4,
     title: 'Strange Bedfellows',
-    subtitle: 'Act 4 · War · Old Town',
-    district: 'old_town',
+    subtitle: 'Act 4 · War · Mylapore',
+    district: 'mylapore',
     startMarker: 'zafar_fort',
     timeOfDay: 'night',
     introCutscene: [
@@ -924,7 +924,7 @@ export const MAIN_MISSIONS: MissionData[] = [
         speaker: 'kai',
         speakerName: 'KAI DEVARAJ',
         expression: 'neutral',
-        text: "Rathnavel's buying the whole port. Smash his smuggling lines with me, and Old Town stays yours.",
+        text: "Rathnavel's buying the whole port. Smash his smuggling lines with me, and Mylapore stays yours.",
       },
       {
         speaker: 'zafar',
@@ -956,8 +956,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 17,
     act: 4,
     title: 'Armoured Hearts',
-    subtitle: 'Act 4 · War · Marina Hills',
-    district: 'marina_hills',
+    subtitle: 'Act 4 · War · Marina & Chepauk',
+    district: 'marina',
     startMarker: 'police_depot',
     timeOfDay: 'night',
     introCutscene: [
@@ -998,7 +998,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 4,
     title: 'Cutting the Lines',
     subtitle: 'Act 4 · War · Harbour & Coast',
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'smuggle_1',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -1048,8 +1048,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 19,
     act: 4,
     title: "The Commissioner's Dinner",
-    subtitle: 'Act 4 · War · Marina Hills Stealth',
-    district: 'marina_hills',
+    subtitle: 'Act 4 · War · Marina & Chepauk Stealth',
+    district: 'marina',
     startMarker: 'commissioner_villa',
     timeOfDay: 'night',
     introCutscene: [
@@ -1084,7 +1084,7 @@ export const MAIN_MISSIONS: MissionData[] = [
       },
       {
         type: 'ESCAPE_WANTED',
-        text: 'Escape Marina Hills with the evidence intact',
+        text: 'Escape Marina & Chepauk with the evidence intact',
         targetMarker: 'gears_garage',
       },
     ],
@@ -1102,7 +1102,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 4,
     title: "Dev's Choice",
     subtitle: 'Act 4 · War · Marina Lighthouse',
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'lighthouse',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -1131,7 +1131,7 @@ export const MAIN_MISSIONS: MissionData[] = [
       },
       {
         type: 'GO_TO',
-        text: 'Break out off the pier and head toward Film Street',
+        text: 'Break out off the pier and head toward T. Nagar',
         targetMarker: 'gears_garage',
       },
     ],
@@ -1143,8 +1143,8 @@ export const MAIN_MISSIONS: MissionData[] = [
     number: 21,
     act: 4,
     title: "The Regal's Last Show",
-    subtitle: 'Act 4 · War · Film Street',
-    district: 'film_street',
+    subtitle: 'Act 4 · War · T. Nagar',
+    district: 't_nagar',
     startMarker: 'regal_cinema',
     timeOfDay: 'night',
     introCutscene: [
@@ -1196,7 +1196,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 5,
     title: 'Ink and Blood',
     subtitle: 'Act 5 · Last Broadcast · Timed Citywide Run',
-    district: 'film_street',
+    district: 't_nagar',
     startMarker: 'gears_garage',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -1230,7 +1230,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 5,
     title: 'Port Siege',
     subtitle: 'Act 5 · Last Broadcast · Sundari Dock Boss',
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'sundari_dock',
     timeOfDay: 'monsoon_storm',
     introCutscene: [
@@ -1270,7 +1270,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 5,
     title: 'The Lighthouse',
     subtitle: 'Act 5 · Last Broadcast · 3-Phase Boss Showdown',
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'lighthouse',
     timeOfDay: 'dawn',
     introCutscene: [
@@ -1357,7 +1357,7 @@ export const MAIN_MISSIONS: MissionData[] = [
     act: 5,
     title: 'Last Broadcast',
     subtitle: 'Act 5 · Grand Finale · Whole City',
-    district: 'film_street',
+    district: 't_nagar',
     startMarker: 'lighthouse',
     timeOfDay: 'sunrise',
     introCutscene: [
@@ -1428,7 +1428,7 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Midnight Taxi',
     subtitle: 'Side Activity · Pick up & drop off passengers',
-    district: 'film_street',
+    district: 't_nagar',
     startMarker: 'neon_lotus',
     introCutscene: [
       {
@@ -1467,21 +1467,21 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Tiffin Run',
     subtitle: 'Side Activity · Timed scooter lunchbox run',
-    district: 'old_town',
-    startMarker: 'old_town_bazaar',
+    district: 'mylapore',
+    startMarker: 'george_town_bazaar',
     introCutscene: [
       {
         speaker: 'shopkeeper',
         speakerName: 'MURUGAN DABBAWALA',
         expression: 'warm',
-        text: 'Three hot tiffins ready! Weave through Old Town before the sambar goes cold!',
+        text: 'Three hot tiffins ready! Weave through Mylapore before the sambar goes cold!',
       },
     ],
     objectives: [
       {
         type: 'ENTER_VEHICLE',
-        text: 'Mount the Tiffin Scooter at Old Town Bazaar',
-        targetMarker: 'old_town_bazaar',
+        text: 'Mount the Tiffin Scooter at Mylapore Bazaar',
+        targetMarker: 'george_town_bazaar',
         spawnVehicle: 'scooter',
       },
       {
@@ -1492,7 +1492,7 @@ export const SIDE_MISSIONS: MissionData[] = [
       },
       {
         type: 'DELIVER',
-        text: 'Deliver hot tiffin #2 to Gears at Harbour Row',
+        text: 'Deliver hot tiffin #2 to Gears at George Town',
         targetMarker: 'gears_garage',
         timeLimit: 65,
       },
@@ -1506,7 +1506,7 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Beat Cop',
     subtitle: 'Side Activity · Vigilante pursuit (+Armour)',
-    district: 'marina_hills',
+    district: 'marina',
     startMarker: 'police_depot',
     introCutscene: [
       {
@@ -1540,7 +1540,7 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Ambulance Rush',
     subtitle: 'Side Activity · Medical rescue against the clock',
-    district: 'marina_hills',
+    district: 'marina',
     startMarker: 'marina_hospital',
     introCutscene: [
       {
@@ -1573,7 +1573,7 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Marina Circuit',
     subtitle: 'Side Activity · Checkpoint time trial',
-    district: 'marina_hills',
+    district: 'marina',
     startMarker: 'seafront_start',
     introCutscene: [
       {
@@ -1607,8 +1607,8 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Bounty Board',
     subtitle: 'Side Activity · Hunt marked syndicate targets',
-    district: 'old_town',
-    startMarker: 'old_town_bazaar',
+    district: 'mylapore',
+    startMarker: 'george_town_bazaar',
     introCutscene: [
       {
         speaker: 'rosie',
@@ -1635,7 +1635,7 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Radio Requests',
     subtitle: "Side Activity · Deliver Meena's listener tapes",
-    district: 'film_street',
+    district: 't_nagar',
     startMarker: 'radio_marina',
     introCutscene: [
       {
@@ -1666,7 +1666,7 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Marina Bay Boat Run',
     subtitle: 'Side Activity · High-speed speedboat buoy circuit',
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'sundari_dock',
     introCutscene: [
       {
@@ -1710,7 +1710,7 @@ export const SIDE_MISSIONS: MissionData[] = [
     isSide: true,
     title: 'Loan Collection',
     subtitle: "Side Activity · Collect overdue tabs for Gears & Rosie",
-    district: 'harbour_row',
+    district: 'george_town',
     startMarker: 'gears_garage',
     introCutscene: [
       {

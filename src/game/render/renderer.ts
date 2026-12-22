@@ -36,11 +36,7 @@ export interface Renderer {
   getDebugStats?(): RenderDebugStats;
   /** Captures the active framebuffer as a PNG data URL (used by ?bench=1&shot=1). */
   captureCanvasPng?(): string | null;
-  /** Switches between the 13.5 wu/m coastal core slice and the 443.9 km² real Chennai macro map. */
-  setChennaiMacroMode?(enabled: boolean): void;
-  /** Returns true when the live renderer is currently displaying the real Chennai macro map. */
-  getChennaiMacroMode?(): boolean;
-  /** Awaits loading of public/geo/ binary layers for macro benchmark/screenshot views. */
+  /** Awaits loading of public/geo/ binary layers for Greater Chennai. */
   ensureChennaiMacroLoaded?(): Promise<boolean>;
   /** Moves the Real Chennai macro camera target to world coordinates (optionally setting orbit distance). */
   setChennaiMacroFocus?(x: number, z: number, distance?: number): void;

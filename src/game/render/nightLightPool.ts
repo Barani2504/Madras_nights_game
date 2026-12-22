@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { BUILDINGS, SHOPS, STREET_LAMPS } from '../worldData';
+import type { BuildingRect } from '../types';
+import { SHOPS, STREET_LAMPS } from '../worldData';
+
+const BUILDINGS: readonly BuildingRect[] = [];
 import { getGroundHeight } from '../world/terrainHeight';
 import {
   computeDistanceFadedGlow,

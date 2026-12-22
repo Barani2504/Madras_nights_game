@@ -11,27 +11,8 @@ import type { HidingSpot } from '../systems/hidingPlaces';
 import type { TrainSimState } from '../systems/trainSimulation';
 import type { BuildingRect, KaiOutfitId, VehicleKind, WeaponId } from '../types';
 import {
-  BAY_EAST_X,
   BUILDING_GRID,
-  CORE_BUILDINGS,
-  CORE_PALM_TREES,
-  CORE_ROADS,
-  CORE_STREET_LAMPS,
-  FILM_REELS,
-  LANDMARKS,
-  LAUNDRY_LINES,
-  MARINA_BEACH_SLICE,
-  PROCEDURAL_BUILDINGS,
-  PROCEDURAL_PALM_TREES,
-  PROCEDURAL_ROADS,
-  PROCEDURAL_STREET_LAMPS,
-  ROADS,
-  SEA_START_Y,
-  SHOPS,
-  STUNT_RAMPS,
   VEHICLE_SPECS,
-  WORLD_HEIGHT,
-  WORLD_WIDTH,
 } from '../worldData';
 import {
   getGroundHeight,
@@ -39,15 +20,8 @@ import {
   getGroundPitchRoll,
   type GroundPitchRoll,
 } from '../world/terrainHeight';
-import { WorldChunkRenderer } from '../world/chunkStreamer';
 import { Interior3DManager } from '../world/interiors';
-import { CORE_CITY_BOUNDS } from '../world/worldCoords';
 import { Renderer, ViewportSize } from './renderer';
-import {
-  buildMadrasArchitecturalDetails,
-  MadrasCityAdditions,
-  updateMadrasCityAmbient,
-} from './cityBuilder';
 import {
   detectMobileDevice,
   QualityPresetSpec,
@@ -78,10 +52,6 @@ import {
   resolveNpcGlbCandidates,
 } from './customAssetMapping';
 import {
-  createCustomWorldController,
-  type CustomWorldController,
-} from './customWorldBuilder';
-import {
   type ChennaiMacroLayerController,
   loadChennaiMacroLayer,
 } from './chennaiGeoRenderer';
@@ -90,10 +60,6 @@ import {
   type PlayableChennaiHudState,
   type PlayableChennaiInput,
 } from '../world/chennaiPlayableController';
-import {
-  ALL_CUSTOM_BUILDING_ASSET_IDS,
-  resolveBuildingCustomAssignment,
-} from '../world/madrasCustomWorld';
 import {
   applyProceduralLodToRig,
   createEntityLodCounters,
@@ -137,11 +103,6 @@ import {
   updateSharedCameraDitherUniforms,
 } from './cameraOcclusion';
 import { CharacterAnimController } from './characterRig';
-import {
-  buildMadrasStreetLife,
-  MadrasStreetLifeRig,
-  updateMadrasStreetLife,
-} from './madrasStreetLife';
 import {
   applyVehicleDamageVisuals,
   applyVehicleWetPaint,
@@ -312,7 +273,6 @@ export class ThreeRenderer implements Renderer {
   private readonly stage5FilmicScratch = createStage5FilmicScratch();
   private readonly windFoliageUniforms = createWindFoliageUniforms();
   private readonly decals: MadrasDecalSystem;
-  private readonly chunkStreamer: WorldChunkRenderer;
   private readonly textureBudget: TextureBudgetManager;
 
   private readonly disposableGeos: THREE.BufferGeometry[] = [];
@@ -339,27 +299,15 @@ export class ThreeRenderer implements Renderer {
   private eyeAdaptMat: THREE.ShaderMaterial | null = null;
   private eyeAdaptQuad: FullScreenQuad | null = null;
   private lastSkyTargetExposure = 0.94;
-  private madrasCity: MadrasCityAdditions | null = null;
-  private customWorld: CustomWorldController | null = null;
   private chennaiMacro: ChennaiMacroLayerController | null = null;
   private chennaiPlayable: ChennaiPlayableController | null = null;
   private chennaiMacroLoadPromise: Promise<boolean> | null = null;
-  private chennaiMacroMode = true;
   private chennaiMacroTargetX = 7_090;
   private chennaiMacroTargetZ = 1_820;
   private chennaiMacroDistance = 28;
   private lastPlayableStepAt = 0;
   private lastSceneDrawCalls = 0;
   private lastSceneTriangles = 0;
-  private readonly coreStaticChildren: THREE.Object3D[] = [];
-  private landmarkDomeGroup: THREE.Group | null = null;
-  private readonly coreBuildingUpgradeSlots: Array<{
-    b: BuildingRect;
-    bIdx: number;
-    assetId: string;
-    fallbackGroup: THREE.Group;
-    replaced: boolean;
-  }> = [];
   private activeQuality: QualityPresetSpec;
   private appliedQualityId = '';
   private appliedEffectsMask = -1;
@@ -375,8 +323,8 @@ export class ThreeRenderer implements Renderer {
   private lastPlayerX = 0;
   private lastPlayerZ = 0;
   private lastSolar: SolarPosition | null = null;
-  private lastFocusX = CORE_CITY_BOUNDS.minX + 520;
-  private lastFocusZ = CORE_CITY_BOUNDS.minY + 2680;
+  private lastFocusX = 7_090;
+  private lastFocusZ = 1_820;
   private lastSunDirX = 0.4;
   private lastSunDirY = 0.72;
   private lastSunDirZ = 0.55;
@@ -391,7 +339,6 @@ export class ThreeRenderer implements Renderer {
   private lampPoolMat: THREE.MeshBasicMaterial | null = null;
   private lampLensMat: THREE.MeshStandardMaterial | null = null;
   private lighthouseRig: LighthouseRig | null = null;
-  private madrasStreetLife: MadrasStreetLifeRig | null = null;
 
   // Dynamic entity pools & realism kinematic controllers
   private readonly vehicleRigs = new Map<number, VehicleRig>();
@@ -580,12 +527,7 @@ export class ThreeRenderer implements Renderer {
     this.nightLights = new NightCityLightSystem(this.scene);
     this.nightLights.setEnabled(this.activeQuality.nightCityLightsEnabled);
 
-    // Build detailed static 3D coastal city & Stage 5 lazy 3D interiors
-    const beforeStaticIdx = this.scene.children.length;
-    this.buildStaticCity();
-    for (let i = beforeStaticIdx; i < this.scene.children.length; i++) {
-      this.coreStaticChildren.push(this.scene.children[i]);
-    }
+    // Stage 5 lazy 3D interiors
     this.interiors = new Interior3DManager(this.scene);
 
     // Dedicated Player Rig (Kai — seamlessly upgrades to GLB if char_kai is preloaded)
@@ -666,7 +608,7 @@ export class ThreeRenderer implements Renderer {
     this.scene.add(this.rainLines);
 
     // Stage 4: Instanced Madras Street Wear & Dynamic Combat Scorch Decals (added before CSM setup)
-    this.decals = new MadrasDecalSystem(ROADS, maxAniso);
+    this.decals = new MadrasDecalSystem([], maxAniso);
     this.decals.configure(
       this.activeQuality.worldDecalsEnabled,
       this.activeQuality.maxStaticDecals,
@@ -712,41 +654,15 @@ export class ThreeRenderer implements Renderer {
       pinned: true,
     });
 
-    // Stage 1 & Stage 3 World Scale: 256 m Chunk Streamer + Modular Madras Buildings + HLOD Skyline + Vegetation/Props
-    this.chunkStreamer = new WorldChunkRenderer({
-      scene: this.scene,
-      proceduralBuildings: PROCEDURAL_BUILDINGS,
-      proceduralRoads: PROCEDURAL_ROADS,
-      proceduralLamps: PROCEDURAL_STREET_LAMPS,
-      proceduralPalms: PROCEDURAL_PALM_TREES,
-      marinaBeachSlice: MARINA_BEACH_SLICE,
-      windFoliageUniforms: this.windFoliageUniforms,
-      sharedRoadMaterials: {
-        roadMatH: this.materials.roadMatH,
-        roadMatV: this.materials.roadMatV,
-        curbMat: this.materials.curbMat,
-        seawallMat: this.materials.seawallMat,
-        crosswalkMat: this.materials.crosswalkMat,
-      },
-      terrainSegments: this.activeQuality.terrainSegmentsPerChunk,
-      loadRadius: this.activeQuality.chunkLoadRadius,
-      hlodRadius: this.activeQuality.chunkHlodRadius,
-      modularBuildingDetailEnabled: this.activeQuality.modularBuildingDetailEnabled,
-      streetPropsDensity: this.activeQuality.streetPropsDensity,
-      terrainDetailNormalsEnabled: this.activeQuality.terrainDetailNormalsEnabled,
-      anisotropy: maxAniso,
-      castShadow: this.activeQuality.shadowsEnabled && !this.isSoftwareGl,
-      onSetupMaterials: (obj) => this.csmRig.setupObjectMaterials(obj),
-      resolveCustomBuildingObject: (b, idx) => this.instantiateCustomBuildingForRect(b, idx),
-      matchCustomBuildingAsset: (b, idx, assetId) =>
-        resolveBuildingCustomAssignment(b, ROADS, idx).assetId === assetId,
-    });
-    this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, 0.5);
-
-    // Load real Greater Chennai Corporation geodata (public/geo/*.bin) as the primary 3D city world
+    // Load real Greater Chennai Corporation geodata (public/geo/*.bin) as the single default 3D world
+    this.skyAtmosphere.group.scale.setScalar(12);
+    this.camera.near = 1.2;
+    this.camera.far = 140_000;
+    this.camera.updateProjectionMatrix();
     this.chennaiPlayable = new ChennaiPlayableController(this.scene);
     this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();
-    this.setChennaiMacroMode(true);
+    this.lastFocusX = this.chennaiPlayable.x;
+    this.lastFocusZ = this.chennaiPlayable.z;
 
     // Bind CSM uniforms non-destructively to all lit PBR/Lambert materials built so far
     this.csmRig.setupObjectMaterials(this.scene);
@@ -1143,13 +1059,11 @@ export class ThreeRenderer implements Renderer {
       worldXMeters: Math.round(worldToMeters(this.lastPlayerX)),
       worldZMeters: Math.round(worldToMeters(this.lastPlayerZ)),
       worldStreamInfo: (() => {
-        const q = this.chunkStreamer.quadtreeStats;
-        const qtLabel = `Q[${q.tier0}/${q.tier1}/${q.tier2}/${q.tier3}]`;
-        if (this.chennaiMacroMode && this.chennaiMacro) {
+        if (this.chennaiMacro) {
           const t = this.chennaiMacro.getTelemetry();
           return `GCC 443.9km² · ${t.roadCount} rd · ${t.buildingCount} bld · Q[${t.tier0}/${t.tier1}/${t.tier2}/${t.tier3}] · FO#${t.rebaseCount}`;
         }
-        return `${this.chunkStreamer.loadedChunkCount}/${this.chunkStreamer.totalChunkCount} ch (${this.chunkStreamer.hlodChunkCount} HLOD) ${qtLabel} · ${getGroundHeightMeters(this.lastPlayerX, this.lastPlayerZ).toFixed(1)}m`;
+        return `GCC 443.9km² · streaming · ${getGroundHeightMeters(this.lastPlayerX, this.lastPlayerZ).toFixed(1)}m`;
       })(),
       modelPipelineInfo: (() => {
         const p = this.modelRegistry.getPipelineStats();
@@ -1406,16 +1320,8 @@ export class ThreeRenderer implements Renderer {
       }
     }
 
-    if (assetId === 'landmark_indo_saracenic_dome' && !this.landmarkDomeGroup) {
-      this.mountStaticHeritageDomes();
-    }
-    this.customWorld?.onAssetLoaded(assetId);
     this.chennaiMacro?.onAssetLoaded(assetId);
     this.chennaiPlayable?.onAssetLoaded(assetId);
-    if (ALL_CUSTOM_BUILDING_ASSET_IDS.includes(assetId)) {
-      this.upgradeCoreBuildingsForAsset(assetId);
-      this.chunkStreamer.refreshChunksForCustomBuildingAsset(assetId);
-    }
 
     for (const [id, rig] of this.npcRigs.entries()) {
       if (rig.glbRoot) continue;
@@ -1436,114 +1342,6 @@ export class ThreeRenderer implements Renderer {
           this.csmRig.setupObjectMaterials(rig.group);
         }
       }
-    }
-  }
-
-  /**
-   * Mounts static, non-functional Indo-Saracenic dome GLB crowns onto iconic grand heritage
-   * rooftops in Old Town & Marina Hills (e.g. High Court / Ripon / Senate House silhouettes).
-   * Frozen matrices (`matrixAutoUpdate = false`) guarantee zero per-frame animation overhead.
-   */
-  private mountStaticHeritageDomes(): void {
-    const group = new THREE.Group();
-    group.name = 'static_heritage_domes';
-    let placed = 0;
-
-    for (let i = 0; i < CORE_BUILDINGS.length && placed < 10; i++) {
-      const b = CORE_BUILDINGS[i];
-      if (b.id !== 'lighthouse') continue;
-      if (b.district !== 'old_town' && b.district !== 'marina_hills') continue;
-      if (b.w < 105 || b.h < 105) continue;
-
-      const dome = this.modelRegistry.instantiateStaticLandmark('landmark_indo_saracenic_dome');
-      if (!dome) break;
-
-      const cx = b.x + b.w * 0.5;
-      const cz = b.y + b.h * 0.5;
-      const groundY = getGroundHeight(cx, cz);
-      const podH = 22;
-      const totalH = 82 + b.heightOffset * 4.6;
-      const upperH = Math.max(36, totalH - podH);
-      const roofY = groundY + podH + upperH;
-
-      // Proportion dome cleanly to fit within 70% of building rooftop width
-      const targetSpan = Math.min(b.w, b.h) * 0.62;
-      const domeNominalSpan = 6.0 * 13.5; // 81 wu
-      const relScale = Math.max(0.55, Math.min(1.45, targetSpan / domeNominalSpan));
-
-      dome.position.set(cx, roofY - 1.5, cz);
-      dome.scale.setScalar(relScale);
-      dome.updateMatrixWorld(true);
-      dome.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          obj.castShadow = !this.isSoftwareGl;
-          obj.receiveShadow = true;
-          obj.matrixAutoUpdate = false;
-          obj.updateMatrix();
-        }
-      });
-      group.add(dome);
-      placed++;
-    }
-
-    if (placed > 0) {
-      group.visible = !this.chennaiMacroMode;
-      this.csmRig.setupObjectMaterials(group);
-      this.scene.add(group);
-      this.landmarkDomeGroup = group;
-    }
-  }
-
-  private instantiateCustomBuildingForRect(b: BuildingRect, index: number): THREE.Object3D | null {
-    const assign = resolveBuildingCustomAssignment(b, ROADS, index);
-    const obj = this.modelRegistry.instantiateStaticObject(assign.assetId, {
-      keepNativeAxis: true,
-      castShadow: this.activeQuality.shadowsEnabled && !this.isSoftwareGl,
-      receiveShadow: true,
-    });
-    if (!obj) return null;
-
-    const gy = getGroundHeight(assign.cx, assign.cz);
-    const wrapper = new THREE.Group();
-    wrapper.name = `core_glb_${b.id}`;
-    wrapper.position.set(assign.cx, gy + assign.yOffset, assign.cz);
-
-    obj.position.set(0, 0, 0);
-    obj.rotation.set(0, assign.rotY, 0);
-    obj.scale.set(
-      obj.scale.x * assign.scaleX,
-      obj.scale.y * assign.scaleY,
-      obj.scale.z * assign.scaleZ
-    );
-    wrapper.add(obj);
-
-    // Grounded masonry plinth skirt eliminates air gaps on coastal slopes & hilly lots
-    const plinthGeo = this.trackGeo(new THREE.BoxGeometry(b.w * 0.96, 16, b.h * 0.96));
-    const plinth = new THREE.Mesh(plinthGeo, this.materials.podiumMat);
-    plinth.position.set(0, -7.2, 0);
-    plinth.receiveShadow = true;
-    wrapper.add(plinth);
-
-    wrapper.updateMatrixWorld(true);
-    return wrapper;
-  }
-
-  private upgradeCoreBuildingsForAsset(assetId: string): void {
-    for (let i = 0; i < this.coreBuildingUpgradeSlots.length; i++) {
-      const slot = this.coreBuildingUpgradeSlots[i];
-      if (slot.replaced || slot.assetId !== assetId) continue;
-      const obj = this.instantiateCustomBuildingForRect(slot.b, slot.bIdx);
-      if (!obj) continue;
-      slot.replaced = true;
-      this.scene.remove(slot.fallbackGroup);
-      obj.traverse((ch) => {
-        if ((ch as THREE.Mesh).isMesh) {
-          ch.matrixAutoUpdate = false;
-          ch.updateMatrix();
-        }
-      });
-      this.csmRig.setupObjectMaterials(obj);
-      this.scene.add(obj);
     }
   }
 
@@ -1643,10 +1441,6 @@ export class ThreeRenderer implements Renderer {
       this.composer.setSize(this.viewW, this.viewH);
       this.postFx?.resize(this.viewW, this.viewH, pr);
     }
-    if (this.madrasCity) {
-      this.madrasCity.farHorizonGroup.visible =
-        this.activeQuality.farHorizonEnabled && !this.chennaiMacroMode;
-    }
     this.textureBudget.setBudgetMb(this.activeQuality.textureMemoryBudgetMb);
     this.atmosphereFx.setConfig({
       rainSplashesEnabled: this.activeQuality.rainSplashesEnabled && !this.isSoftwareGl,
@@ -1654,778 +1448,6 @@ export class ThreeRenderer implements Renderer {
       coastalMistEnabled: this.activeQuality.coastalMistEnabled && !this.isSoftwareGl,
       lightningBoltsEnabled: this.activeQuality.lightningBoltsEnabled && !this.isSoftwareGl,
     });
-    this.chunkStreamer.setQuality(
-      this.activeQuality.chunkLoadRadius,
-      this.activeQuality.terrainSegmentsPerChunk,
-      this.activeQuality.shadowsEnabled && !this.isSoftwareGl,
-      this.activeQuality.chunkHlodRadius,
-      this.activeQuality.modularBuildingDetailEnabled,
-      this.activeQuality.streetPropsDensity,
-      this.activeQuality.terrainDetailNormalsEnabled
-    );
-  }
-
-  private buildStaticCity(): void {
-    const cast = !this.isSoftwareGl;
-
-    // 1. Subdivided Realistic Animated Coastal Ocean extending seamlessly across the 1.54 km coast & horizon
-    const oceanGeo = this.trackGeo(new THREE.PlaneGeometry(36000, 36000, 112, 112));
-    oceanGeo.rotateX(-Math.PI / 2);
-    const ocean = new THREE.Mesh(oceanGeo, this.materials.oceanMat);
-    ocean.position.set(WORLD_WIDTH * 0.5, -2.5, WORLD_HEIGHT * 0.5);
-    ocean.receiveShadow = true;
-    this.scene.add(ocean);
-
-    // 2. Harbour Row Concrete Seawall Ledge + Instanced Coastal Bollards along migrated core shore
-    const coreMinX = CORE_CITY_BOUNDS.minX;
-    const coreMinY = CORE_CITY_BOUNDS.minY;
-    const harbourSeawallW = Math.max(400, (CORE_CITY_BOUNDS.minX + 2600) - coreMinX);
-    const southWallGeo = this.trackGeo(new THREE.BoxGeometry(harbourSeawallW, 14, 22));
-    const southWall = new THREE.Mesh(southWallGeo, this.materials.seawallMat);
-    const swX = coreMinX + harbourSeawallW * 0.5;
-    southWall.position.set(swX, getGroundHeight(swX, SEA_START_Y - 12) - 4.5, SEA_START_Y - 12);
-    southWall.receiveShadow = true;
-    this.scene.add(southWall);
-
-    // Instanced concrete coastal bollards along the core Marina promenade
-    const bollardPts: Array<[number, number]> = [];
-    for (let x = coreMinX + 220; x < BAY_EAST_X - 40; x += 110) {
-      bollardPts.push([x, SEA_START_Y - 22]);
-    }
-    for (let z = coreMinY + 220; z < SEA_START_Y - 40; z += 110) {
-      bollardPts.push([BAY_EAST_X - 22, z]);
-    }
-    if (bollardPts.length > 0) {
-      const bollGeo = this.trackGeo(new THREE.CylinderGeometry(2.0, 2.4, 9.5, 8));
-      bollGeo.translate(0, 4.75, 0);
-      const bollInst = new THREE.InstancedMesh(bollGeo, this.materials.concreteDetailMat, bollardPts.length);
-      bollardPts.forEach(([bx, bz], idx) => {
-        _dummy.position.set(bx, getGroundHeight(bx, bz) + 0.4, bz);
-        _dummy.rotation.set(0, 0, 0);
-        _dummy.scale.set(1, 1, 1);
-        _dummy.updateMatrix();
-        bollInst.setMatrixAt(idx, _dummy.matrix);
-      });
-      bollInst.instanceMatrix.needsUpdate = true;
-      bollInst.computeBoundingSphere();
-      this.scene.add(bollInst);
-    }
-
-    // 3. Hand-Authored Core Curbs, Wet Puddle-Mapped Monsoon Roads & Zebra Crosswalks (terrain-conformed)
-    const hRoads = CORE_ROADS.filter((r) => r.orientation === 'h');
-    const vRoads = CORE_ROADS.filter((r) => r.orientation === 'v');
-
-    for (const r of CORE_ROADS) {
-      const rCx = r.x + r.w / 2;
-      const rCz = r.y + r.h / 2;
-      const segX = r.orientation === 'h' ? Math.max(4, Math.ceil(r.w / 160)) : 2;
-      const segZ = r.orientation === 'v' ? Math.max(4, Math.ceil(r.h / 160)) : 2;
-
-      const curbGeo = this.trackGeo(new THREE.PlaneGeometry(r.w + 26, r.h + 26, segX, segZ));
-      curbGeo.rotateX(-Math.PI / 2);
-      const cPos = curbGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < cPos.count; i++) {
-        const wx = rCx + cPos.getX(i);
-        const wz = rCz + cPos.getZ(i);
-        cPos.setY(i, getGroundHeight(wx, wz) + 0.48);
-      }
-      curbGeo.computeVertexNormals();
-      const cUv = curbGeo.attributes.uv;
-      const cRepX = Math.max(1, (r.w + 26) / 48);
-      const cRepY = Math.max(1, (r.h + 26) / 48);
-      for (let i = 0; i < cUv.count; i++) {
-        cUv.setXY(i, cUv.getX(i) * cRepX, cUv.getY(i) * cRepY);
-      }
-      const curb = new THREE.Mesh(curbGeo, this.materials.curbMat);
-      curb.position.set(rCx, 0, rCz);
-      curb.receiveShadow = true;
-      this.scene.add(curb);
-
-      const roadGeo = this.trackGeo(new THREE.PlaneGeometry(r.w, r.h, segX, segZ));
-      roadGeo.rotateX(-Math.PI / 2);
-      const rPos = roadGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < rPos.count; i++) {
-        const wx = rCx + rPos.getX(i);
-        const wz = rCz + rPos.getZ(i);
-        rPos.setY(i, getGroundHeight(wx, wz) + 0.92);
-      }
-      roadGeo.computeVertexNormals();
-      const uv = roadGeo.attributes.uv;
-      const repX = r.orientation === 'h' ? Math.max(1, r.w / 160) : 1;
-      const repY = r.orientation === 'v' ? Math.max(1, r.h / 160) : 1;
-      for (let i = 0; i < uv.count; i++) {
-        uv.setXY(i, uv.getX(i) * repX, uv.getY(i) * repY);
-      }
-      const roadMesh = new THREE.Mesh(
-        roadGeo,
-        r.orientation === 'h' ? this.materials.roadMatH : this.materials.roadMatV
-      );
-      roadMesh.position.set(rCx, 0, rCz);
-      roadMesh.receiveShadow = true;
-      this.scene.add(roadMesh);
-    }
-
-    // Pedestrian Zebra Crosswalks on ALL 4 sides of Core H/V road intersections
-    const cwGeo = this.trackGeo(new THREE.PlaneGeometry(24, 96));
-    cwGeo.rotateX(-Math.PI / 2);
-    const cwMatrices: THREE.Matrix4[] = [];
-    for (const hr of hRoads) {
-      for (const vr of vRoads) {
-        const ix = vr.x + vr.w / 2;
-        const iz = hr.y + hr.h / 2;
-        if (ix >= hr.x && ix <= hr.x + hr.w && iz >= vr.y && iz <= vr.y + vr.h) {
-          // West & East crosswalks across horizontal road
-          _dummy.position.set(vr.x - 16, getGroundHeight(vr.x - 16, iz) + 1.05, iz);
-          _dummy.rotation.set(0, 0, 0);
-          _dummy.scale.set(1, 1, hr.h / 96);
-          _dummy.updateMatrix();
-          cwMatrices.push(_dummy.matrix.clone());
-
-          _dummy.position.set(vr.x + vr.w + 16, getGroundHeight(vr.x + vr.w + 16, iz) + 1.05, iz);
-          _dummy.updateMatrix();
-          cwMatrices.push(_dummy.matrix.clone());
-
-          // North & South crosswalks across vertical road
-          _dummy.position.set(ix, getGroundHeight(ix, hr.y - 16) + 1.05, hr.y - 16);
-          _dummy.rotation.set(0, Math.PI / 2, 0);
-          _dummy.scale.set(1, 1, vr.w / 96);
-          _dummy.updateMatrix();
-          cwMatrices.push(_dummy.matrix.clone());
-
-          _dummy.position.set(ix, getGroundHeight(ix, hr.y + hr.h + 16) + 1.05, hr.y + hr.h + 16);
-          _dummy.updateMatrix();
-          cwMatrices.push(_dummy.matrix.clone());
-        }
-      }
-    }
-    if (cwMatrices.length > 0) {
-      const cwInst = new THREE.InstancedMesh(cwGeo, this.materials.crosswalkMat, cwMatrices.length);
-      cwMatrices.forEach((m, i) => cwInst.setMatrixAt(i, m));
-      cwInst.instanceMatrix.needsUpdate = true;
-      cwInst.computeBoundingSphere();
-      this.scene.add(cwInst);
-    }
-
-    // 4. Multi-Layer Realistic 3D Core Architecture (Podiums, Normal-Mapped Towers, Cornices, Rooftop Penthouses & Neon)
-    const acPositions: Array<{ x: number; y: number; z: number }> = [];
-    const tankPositions: Array<{ x: number; y: number; z: number }> = [];
-    const penthousePositions: Array<{ x: number; y: number; z: number; sx: number; sz: number }> = [];
-    const awningPositions: Array<{ x: number; y: number; z: number; w: number; rotY: number; color: number }> = [];
-    const planterPositions: Array<{ x: number; y: number; z: number }> = [];
-
-    for (let bIdx = 0; bIdx < CORE_BUILDINGS.length; bIdx++) {
-      const b = CORE_BUILDINGS[bIdx];
-      const h = 82 + b.heightOffset * 4.6;
-      const cx = b.x + b.w / 2;
-      const cz = b.y + b.h / 2;
-      const groundY = getGroundHeight(cx, cz);
-
-      // Ground-floor Madras shopfront commercial podium (tiled shutter UVs, embedded 14 wu into slopes)
-      const podH = 22;
-      const embed = 14;
-      const podGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 2.5, podH + embed, b.h + 2.5));
-      const pUv = podGeo.attributes.uv;
-      const pNorm = podGeo.attributes.normal;
-      for (let i = 0; i < pUv.count; i++) {
-        const nx = Math.abs(pNorm.getX(i));
-        const ny = Math.abs(pNorm.getY(i));
-        if (ny < 0.5) {
-          const spanW = nx > 0.5 ? b.h : b.w;
-          pUv.setXY(i, pUv.getX(i) * Math.max(1, Math.round(spanW / 54)), pUv.getY(i));
-        }
-      }
-      const canUpgradeCoreWithGlb = b.id !== 'lighthouse';
-      const buildingTarget: THREE.Object3D = canUpgradeCoreWithGlb ? new THREE.Group() : this.scene;
-
-      const podMesh = new THREE.Mesh(podGeo, this.materials.podiumMat);
-      podMesh.position.set(cx, groundY - embed + (podH + embed) / 2, cz);
-      podMesh.castShadow = cast;
-      podMesh.receiveShadow = true;
-      buildingTarget.add(podMesh);
-
-      // Projecting first-floor architectural cornice band
-      const bandGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 6, 3.4, b.h + 6));
-      const bandMesh = new THREE.Mesh(bandGeo, this.materials.concreteDetailMat);
-      bandMesh.position.set(cx, groundY + podH + 1.5, cz);
-      buildingTarget.add(bandMesh);
-
-      // Upper main architectural tower with paired Albedo + Normal + Roughness + Emissive maps
-      const upperH = Math.max(36, h - podH);
-      const bGeo = this.trackGeo(new THREE.BoxGeometry(b.w, upperH, b.h));
-      const sideMat = this.materials.facadeMats[b.district];
-      const roofMat = this.materials.roofMats[b.district];
-
-      const uvAttr = bGeo.attributes.uv;
-      const normAttr = bGeo.attributes.normal;
-      for (let i = 0; i < uvAttr.count; i++) {
-        const nx = Math.abs(normAttr.getX(i));
-        const ny = Math.abs(normAttr.getY(i));
-        if (ny < 0.5) {
-          const spanW = nx > 0.5 ? b.h : b.w;
-          uvAttr.setXY(
-            i,
-            uvAttr.getX(i) * Math.max(1, Math.round(spanW / 86)),
-            uvAttr.getY(i) * Math.max(1, Math.round(upperH / 76))
-          );
-        }
-      }
-
-      const bMesh = new THREE.Mesh(bGeo, [sideMat, sideMat, roofMat, roofMat, sideMat, sideMat]);
-      bMesh.position.set(cx, groundY + podH + upperH / 2, cz);
-      bMesh.castShadow = cast;
-      bMesh.receiveShadow = true;
-      buildingTarget.add(bMesh);
-
-      // Rooftop concrete parapet lip
-      const paraGeo = this.trackGeo(new THREE.BoxGeometry(b.w + 5, 5.2, b.h + 5));
-      const para = new THREE.Mesh(paraGeo, this.materials.concreteDetailMat);
-      para.position.set(cx, groundY + h + 1.8, cz);
-      buildingTarget.add(para);
-
-      if (canUpgradeCoreWithGlb) {
-        const grp = buildingTarget as THREE.Group;
-        grp.name = `core_fallback_${b.id}`;
-        this.scene.add(grp);
-        const assign = resolveBuildingCustomAssignment(b, ROADS, bIdx);
-        this.coreBuildingUpgradeSlots.push({
-          b,
-          bIdx,
-          assetId: assign.assetId,
-          fallbackGroup: grp,
-          replaced: false,
-        });
-      }
-
-      // Rooftop mechanicals & shop awnings only for non-GLB buildings so nothing floats on 3D roofs
-      if (!canUpgradeCoreWithGlb && b.w >= 110 && b.h >= 72) {
-        acPositions.push({ x: b.x + 28, y: groundY + h + 8.5, z: b.y + 28 });
-        tankPositions.push({ x: b.x + b.w - 30, y: groundY + h + 12, z: b.y + 30 });
-        if (b.w >= 150 && b.h >= 100) {
-          penthousePositions.push({
-            x: cx,
-            y: groundY + h + 11.5,
-            z: cz,
-            sx: Math.min(48, b.w * 0.28),
-            sz: Math.min(42, b.h * 0.28),
-          });
-        }
-      }
-
-      if (!canUpgradeCoreWithGlb && (b.isTeaStall || b.neonSign || bIdx % 2 === 0)) {
-        const awColor = b.isTeaStall
-          ? 0xa63c2e
-          : b.district === 'film_street'
-            ? 0x26486e
-            : b.district === 'old_town'
-              ? 0x8f5129
-              : 0x285449;
-        awningPositions.push({
-          x: cx,
-          y: groundY + 19.5,
-          z: b.y + b.h + 5.5,
-          w: Math.min(b.w * 0.72, 110),
-          rotY: 0,
-          color: awColor,
-        });
-      }
-      if (b.w >= 95 && bIdx % 2 === 1) {
-        planterPositions.push(
-          { x: b.x + 12, y: getGroundHeight(b.x + 12, b.y + b.h + 11), z: b.y + b.h + 11 },
-          { x: b.x + b.w - 12, y: getGroundHeight(b.x + b.w - 12, b.y + b.h + 11), z: b.y + b.h + 11 }
-        );
-      }
-
-      // Glowing 1987 Dual-Script Neon Sign mounted inside a dark steel lightbox frame
-      if (b.neonSign) {
-        const sign = b.neonSign;
-        const signTex = this.materials.createNeonSignTexture(sign.text, sign.subText, sign.color);
-        const signW = Math.min(Math.max(94, sign.text.length * 8.5), Math.max(b.w, b.h) * 0.9);
-        const signH = sign.subText ? 26 : 19;
-
-        const signGroup = new THREE.Group();
-        const boxGeo = this.trackGeo(new THREE.BoxGeometry(signW + 4, signH + 4, 4.2));
-        const boxMesh = new THREE.Mesh(boxGeo, this.materials.podiumMat);
-        boxMesh.position.z = -2.2;
-
-        const faceGeo = this.trackGeo(new THREE.PlaneGeometry(signW, signH));
-        const signMat = this.trackMat(
-          new THREE.MeshStandardMaterial({
-            map: signTex,
-            emissive: 0xffffff,
-            emissiveMap: signTex,
-            emissiveIntensity: 1.45,
-            roughness: 0.2,
-            metalness: 0.1,
-          })
-        );
-        const faceMesh = new THREE.Mesh(faceGeo, signMat);
-        signGroup.add(boxMesh, faceMesh);
-
-        const sy = canUpgradeCoreWithGlb
-          ? groundY + Math.min(48, Math.max(24, Math.min(b.w, b.h) * 0.25))
-          : groundY + Math.min(h - 18, Math.max(38, h * 0.52));
-        const pad = canUpgradeCoreWithGlb ? 5.5 : 4.6;
-        if (sign.side === 'top') {
-          signGroup.position.set(cx, sy, b.y - pad);
-          signGroup.rotation.y = Math.PI;
-        } else if (sign.side === 'left') {
-          signGroup.position.set(b.x - pad, sy, cz);
-          signGroup.rotation.y = -Math.PI / 2;
-        } else if (sign.side === 'right') {
-          signGroup.position.set(b.x + b.w + pad, sy, cz);
-          signGroup.rotation.y = Math.PI / 2;
-        } else {
-          signGroup.position.set(cx, sy, b.y + b.h + pad);
-        }
-        this.scene.add(signGroup);
-        this.neonSignMats.push({ mat: signMat, seed: b.x * 0.13 + b.y * 0.07 });
-      }
-    }
-
-    // Instanced Rooftop Mechanicals & Street Awnings
-    if (acPositions.length > 0) {
-      const acGeo = this.trackGeo(new THREE.BoxGeometry(18, 11, 15));
-      const acMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x6f7c87, roughness: 0.55, metalness: 0.48 })
-      );
-      const acInst = new THREE.InstancedMesh(acGeo, acMat, acPositions.length);
-      acPositions.forEach((p, idx) => {
-        _dummy.position.set(p.x, p.y, p.z);
-        _dummy.rotation.set(0, (idx % 4) * (Math.PI / 2), 0);
-        _dummy.scale.set(1, 1, 1);
-        _dummy.updateMatrix();
-        acInst.setMatrixAt(idx, _dummy.matrix);
-      });
-      acInst.instanceMatrix.needsUpdate = true;
-      acInst.computeBoundingSphere();
-      this.scene.add(acInst);
-    }
-    if (tankPositions.length > 0) {
-      const tankGeo = this.trackGeo(new THREE.CylinderGeometry(11, 11, 19, 12));
-      const tankMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x3b5970, roughness: 0.48, metalness: 0.35 })
-      );
-      const tankInst = new THREE.InstancedMesh(tankGeo, tankMat, tankPositions.length);
-      tankPositions.forEach((p, idx) => {
-        _dummy.position.set(p.x, p.y, p.z);
-        _dummy.rotation.set(0, 0, 0);
-        _dummy.scale.set(1, 1, 1);
-        _dummy.updateMatrix();
-        tankInst.setMatrixAt(idx, _dummy.matrix);
-      });
-      tankInst.instanceMatrix.needsUpdate = true;
-      tankInst.computeBoundingSphere();
-      this.scene.add(tankInst);
-    }
-    if (penthousePositions.length > 0) {
-      const phGeo = this.trackGeo(new THREE.BoxGeometry(1, 18, 1));
-      const phInst = new THREE.InstancedMesh(phGeo, this.materials.concreteDetailMat, penthousePositions.length);
-      penthousePositions.forEach((p, idx) => {
-        _dummy.position.set(p.x, p.y, p.z);
-        _dummy.rotation.set(0, 0, 0);
-        _dummy.scale.set(p.sx, 1, p.sz);
-        _dummy.updateMatrix();
-        phInst.setMatrixAt(idx, _dummy.matrix);
-      });
-      phInst.instanceMatrix.needsUpdate = true;
-      phInst.computeBoundingSphere();
-      this.scene.add(phInst);
-    }
-    if (awningPositions.length > 0) {
-      const awGeo = this.trackGeo(new THREE.BoxGeometry(1, 1.8, 12));
-      const awMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.05 })
-      );
-      const awInst = new THREE.InstancedMesh(awGeo, awMat, awningPositions.length);
-      awningPositions.forEach((a, idx) => {
-        _dummy.position.set(a.x, a.y, a.z);
-        _dummy.rotation.set(0.24, a.rotY, 0);
-        _dummy.scale.set(a.w, 1, 1);
-        _dummy.updateMatrix();
-        awInst.setMatrixAt(idx, _dummy.matrix);
-        _color.setHex(a.color);
-        awInst.setColorAt(idx, _color);
-      });
-      awInst.instanceMatrix.needsUpdate = true;
-      if (awInst.instanceColor) awInst.instanceColor.needsUpdate = true;
-      awInst.computeBoundingSphere();
-      this.scene.add(awInst);
-    }
-    if (planterPositions.length > 0 && !this.isSoftwareGl) {
-      const boxGeo = this.trackGeo(new THREE.BoxGeometry(14, 7.5, 10));
-      const boxMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x7a6855, roughness: 0.9, metalness: 0.02 })
-      );
-      const shrubGeo = this.trackGeo(new THREE.IcosahedronGeometry(6.8, 1));
-      const shrubMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x2c6139, roughness: 0.86, metalness: 0.02 })
-      );
-      const boxInst = new THREE.InstancedMesh(boxGeo, boxMat, planterPositions.length);
-      const shrubInst = new THREE.InstancedMesh(shrubGeo, shrubMat, planterPositions.length);
-      boxInst.receiveShadow = true;
-      shrubInst.castShadow = cast;
-      planterPositions.forEach((p, idx) => {
-        _dummy.position.set(p.x, p.y + 3.8, p.z);
-        _dummy.rotation.set(0, 0, 0);
-        _dummy.scale.set(1, 1, 1);
-        _dummy.updateMatrix();
-        boxInst.setMatrixAt(idx, _dummy.matrix);
-
-        _dummy.position.set(p.x, p.y + 9.2, p.z);
-        _dummy.rotation.set(0, idx * 1.1, 0);
-        _dummy.scale.set(1.15, 0.82, 0.95);
-        _dummy.updateMatrix();
-        shrubInst.setMatrixAt(idx, _dummy.matrix);
-      });
-      boxInst.instanceMatrix.needsUpdate = true;
-      shrubInst.instanceMatrix.needsUpdate = true;
-      boxInst.computeBoundingSphere();
-      shrubInst.computeBoundingSphere();
-      this.scene.add(boxInst, shrubInst);
-    }
-
-    // 5. Realistic Curved Coconut Palm Trees in Core Districts (Procedural palms streamed per chunk)
-    if (CORE_PALM_TREES.length > 0) {
-      const palmGeos = createCurvedPalmGeometries();
-      this.trackGeo(palmGeos.trunkGeo);
-      this.trackGeo(palmGeos.crownGeo);
-      this.trackGeo(palmGeos.coconutGeo);
-
-      const trunkMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x6b523e, roughness: 0.92, metalness: 0.02 })
-      );
-      const crownMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          roughness: 0.65,
-          metalness: 0.04,
-          side: THREE.DoubleSide,
-        })
-      );
-      const cocoMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x4d351f, roughness: 0.85, metalness: 0.03 })
-      );
-
-      // Stage 3: Patch GPU monsoon wind bend onto trunk, coconuts & crown before CSM compilation
-      patchWindFoliageMaterial(trunkMat, this.windFoliageUniforms, false);
-      patchWindFoliageMaterial(crownMat, this.windFoliageUniforms, true);
-      patchWindFoliageMaterial(cocoMat, this.windFoliageUniforms, false);
-
-      const trunkInst = new THREE.InstancedMesh(palmGeos.trunkGeo, trunkMat, CORE_PALM_TREES.length);
-      const crownInst = new THREE.InstancedMesh(palmGeos.crownGeo, crownMat, CORE_PALM_TREES.length);
-      const cocoInst = new THREE.InstancedMesh(palmGeos.coconutGeo, cocoMat, CORE_PALM_TREES.length);
-      trunkInst.castShadow = cast;
-      crownInst.castShadow = cast;
-
-      CORE_PALM_TREES.forEach((palm, idx) => {
-        const s = 0.85 + (palm.r / 24) * 0.32;
-        const yaw = (idx * 2.17 + palm.x * 0.01) % (Math.PI * 2);
-        _dummy.position.set(palm.x, getGroundHeight(palm.x, palm.y), palm.y);
-        _dummy.rotation.set(0, yaw, 0);
-        _dummy.scale.set(s, s, s);
-        _dummy.updateMatrix();
-        trunkInst.setMatrixAt(idx, _dummy.matrix);
-        crownInst.setMatrixAt(idx, _dummy.matrix);
-        cocoInst.setMatrixAt(idx, _dummy.matrix);
-        _color.setHex(idx % 3 === 0 ? 0x265c34 : idx % 3 === 1 ? 0x2f6939 : 0x1f4f2d);
-        crownInst.setColorAt(idx, _color);
-      });
-      trunkInst.instanceMatrix.needsUpdate = true;
-      crownInst.instanceMatrix.needsUpdate = true;
-      cocoInst.instanceMatrix.needsUpdate = true;
-      if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-      trunkInst.computeBoundingSphere();
-      crownInst.computeBoundingSphere();
-      cocoInst.computeBoundingSphere();
-      this.scene.add(trunkInst, crownInst, cocoInst);
-    }
-
-    // 6. Realistic Galvanized Cobra-Head Streetlamps in Core Districts (Procedural lamps streamed per chunk)
-    if (CORE_STREET_LAMPS.length > 0) {
-      const lampGeos = createCobraStreetlampGeometries();
-      this.trackGeo(lampGeos.poleGeo);
-      this.trackGeo(lampGeos.armGeo);
-      this.trackGeo(lampGeos.housingGeo);
-      this.trackGeo(lampGeos.lensGeo);
-
-      const poleMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x4b5763, roughness: 0.42, metalness: 0.78 })
-      );
-      const housingMat = this.trackMat(
-        new THREE.MeshStandardMaterial({ color: 0x2c353d, roughness: 0.52, metalness: 0.65 })
-      );
-      this.lampLensMat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xfff0cc,
-          emissive: 0xffc66e,
-          emissiveIntensity: 2.2,
-          roughness: 0.15,
-        })
-      );
-
-      const poolGeo = this.trackGeo(new THREE.PlaneGeometry(92, 92));
-      poolGeo.rotateX(-Math.PI / 2);
-      this.lampPoolMat = this.trackMat(
-        new THREE.MeshBasicMaterial({
-          map: this.materials.lampPoolTex,
-          transparent: true,
-          opacity: 0.55,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-        })
-      );
-
-      const poleInst = new THREE.InstancedMesh(lampGeos.poleGeo, poleMat, CORE_STREET_LAMPS.length);
-      const armInst = new THREE.InstancedMesh(lampGeos.armGeo, poleMat, CORE_STREET_LAMPS.length);
-      const housingInst = new THREE.InstancedMesh(lampGeos.housingGeo, housingMat, CORE_STREET_LAMPS.length);
-      const lensInst = new THREE.InstancedMesh(lampGeos.lensGeo, this.lampLensMat, CORE_STREET_LAMPS.length);
-      const poolInst = new THREE.InstancedMesh(poolGeo, this.lampPoolMat, CORE_STREET_LAMPS.length);
-
-      CORE_STREET_LAMPS.forEach((lamp, idx) => {
-        const gy = getGroundHeight(lamp.x, lamp.y);
-        // Point mast arm cleanly out toward the road
-        const yaw = (idx % 2 === 0 ? 0 : Math.PI) + ((idx % 4) >= 2 ? Math.PI / 2 : 0);
-        _dummy.position.set(lamp.x, gy, lamp.y);
-        _dummy.rotation.set(0, yaw, 0);
-        _dummy.scale.set(1, 1, 1);
-        _dummy.updateMatrix();
-        poleInst.setMatrixAt(idx, _dummy.matrix);
-        armInst.setMatrixAt(idx, _dummy.matrix);
-        housingInst.setMatrixAt(idx, _dummy.matrix);
-        lensInst.setMatrixAt(idx, _dummy.matrix);
-
-        // Ground light pool centered under the cantilevered luminaire head
-        const poolX = lamp.x + Math.cos(-yaw) * 18;
-        const poolZ = lamp.y + Math.sin(-yaw) * 18;
-        _dummy.position.set(poolX, getGroundHeight(poolX, poolZ) + 1.08, poolZ);
-        _dummy.rotation.set(0, 0, 0);
-        _dummy.updateMatrix();
-        poolInst.setMatrixAt(idx, _dummy.matrix);
-
-        _color.setHex(parseHex(lamp.color, 0xffb35c));
-        poolInst.setColorAt(idx, _color);
-      });
-
-      poleInst.instanceMatrix.needsUpdate = true;
-      armInst.instanceMatrix.needsUpdate = true;
-      housingInst.instanceMatrix.needsUpdate = true;
-      lensInst.instanceMatrix.needsUpdate = true;
-      poolInst.instanceMatrix.needsUpdate = true;
-      if (poolInst.instanceColor) poolInst.instanceColor.needsUpdate = true;
-      poleInst.computeBoundingSphere();
-      armInst.computeBoundingSphere();
-      housingInst.computeBoundingSphere();
-      lensInst.computeBoundingSphere();
-      poolInst.computeBoundingSphere();
-      this.scene.add(poleInst, armInst, housingInst, lensInst, poolInst);
-    }
-
-    // 7. Stunt Ramps (Concrete/steel angled stunt wedges with hazard chevrons)
-    for (const ramp of STUNT_RAMPS) {
-      const shape = new THREE.Shape();
-      shape.moveTo(-ramp.length / 2, 0);
-      shape.lineTo(ramp.length / 2, 0);
-      shape.lineTo(ramp.length / 2, 16);
-      shape.closePath();
-      const geo = this.trackGeo(
-        new THREE.ExtrudeGeometry(shape, { depth: ramp.width, bevelEnabled: true, bevelSize: 0.4, bevelThickness: 0.4 })
-      );
-      geo.translate(0, 0, -ramp.width / 2);
-      const mat = this.trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xd97b29,
-          emissive: 0x7a3808,
-          emissiveIntensity: 0.32,
-          roughness: 0.58,
-          metalness: 0.35,
-        })
-      );
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.position.set(ramp.x, getGroundHeight(ramp.x, ramp.y) + 0.85, ramp.y);
-      mesh.rotation.y = -ramp.angle;
-      mesh.castShadow = cast;
-      mesh.receiveShadow = true;
-      this.scene.add(mesh);
-      this.rampMats.push({ id: ramp.id, mat });
-    }
-
-    // 8. Spinning Golden 1987 Film Reels
-    const reelGeo = this.trackGeo(new THREE.TorusGeometry(8.5, 2.4, 10, 20));
-    const reelMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffd166,
-        emissive: 0xff9e3d,
-        emissiveIntensity: 1.15,
-        roughness: 0.2,
-        metalness: 0.92,
-      })
-    );
-    for (const reel of FILM_REELS) {
-      const baseY = getGroundHeight(reel.x, reel.y) + 18;
-      const mesh = new THREE.Mesh(reelGeo, reelMat);
-      mesh.position.set(reel.x, baseY, reel.y);
-      this.scene.add(mesh);
-      this.reelMeshes.push({ id: reel.id, mesh, baseY });
-    }
-
-    // 9. Shop & Safehouse Ground Markers
-    const shopRingGeo = this.trackGeo(new THREE.RingGeometry(18, 24, 24));
-    shopRingGeo.rotateX(-Math.PI / 2);
-    for (const shop of SHOPS) {
-      const mat = this.trackMat(
-        new THREE.MeshBasicMaterial({
-          color: parseHex(shop.accent, 0x00e5ff),
-          transparent: true,
-          opacity: 0.65,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        })
-      );
-      const ring = new THREE.Mesh(shopRingGeo, mat);
-      ring.position.set(shop.x, getGroundHeight(shop.x, shop.y) + 1.25, shop.y);
-      this.scene.add(ring);
-      this.shopRings.push({ mesh: ring, x: shop.x, z: shop.y });
-    }
-
-    // 10. Hanging Old Town Laundry Lines
-    const linePts: number[] = [];
-    for (const line of LAUNDRY_LINES) {
-      const y1 = getGroundHeight(line.x1, line.y1) + 56;
-      const y2 = getGroundHeight(line.x2, line.y2) + 56;
-      linePts.push(line.x1, y1, line.y1, line.x2, y2, line.y2);
-    }
-    if (linePts.length > 0) {
-      const lGeo = this.trackGeo(new THREE.BufferGeometry());
-      lGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePts, 3));
-      const lMat = this.trackMat(
-        new THREE.LineBasicMaterial({ color: 0xc2cfd6, transparent: true, opacity: 0.42 })
-      );
-      this.scene.add(new THREE.LineSegments(lGeo, lMat));
-    }
-
-    // 11. Marina Lighthouse Landmark
-    const lh = LANDMARKS.lighthouse;
-    if (lh) {
-      this.lighthouseRig = this.models.createLighthouse();
-      const lhZ = lh.y + 38;
-      this.lighthouseRig.group.position.set(lh.x, Math.max(0, getGroundHeight(lh.x, lhZ)), lhZ);
-      this.scene.add(this.lighthouseRig.group);
-    }
-
-    // 12. 1987 Madras Modular Architectural Landmarks, Indo-Saracenic Domes, LIC Tower,
-    // Mylapore Gopuram, Cinema Hoardings, Harbour Cranes, Catenary Wires & Coastal Crows
-    this.madrasCity = buildMadrasArchitecturalDetails(
-      this.scene,
-      this.materials,
-      cast,
-      (g) => this.trackGeo(g),
-      (m) => this.trackMat(m)
-    );
-    this.madrasCity.farHorizonGroup.visible = this.activeQuality.farHorizonEnabled;
-
-    // 13. 1987 Madras Street Life (Chai Kadai tea stalls, Pallavan bus stops, stray cows, beach kites)
-    this.madrasStreetLife = buildMadrasStreetLife(
-      this.scene,
-      cast,
-      (g) => this.trackGeo(g),
-      (m) => this.trackMat(m)
-    );
-
-    // 14. Static Distant InstancedMesh Marina Promenade & Bazaar Crowd (48 onlookers in 3 draw calls!)
-    this.buildStaticInstancedCrowd(cast);
-
-    // 15. Custom 3D Models World Integration (Temple, Railway, Live Electric Train, Bridges, Tunnel, Gas Bay, Armory)
-    this.customWorld = createCustomWorldController(
-      this.scene,
-      this.modelRegistry,
-      this.csmRig,
-      cast,
-      (g) => this.trackGeo(g),
-      (m) => this.trackMat(m)
-    );
-  }
-
-  private buildStaticInstancedCrowd(castShadow: boolean): void {
-    const spots: Array<{ x: number; z: number; yaw: number; seed: number }> = [];
-    // Core Marina Beach promenade sea-wall strollers & onlookers (facing Bay of Bengal)
-    for (let i = 0; i < 30; i++) {
-      const px = CORE_CITY_BOUNDS.minX + 420 + i * 118 + ((i * 37) % 28);
-      if (px > BAY_EAST_X - 110) continue;
-      spots.push({
-        x: px,
-        z: SEA_START_Y - 30 - ((i * 19) % 16),
-        yaw: Math.PI * 0.5 + (((i * 23) % 10) - 5) * 0.14,
-        seed: 7000 + i * 17,
-      });
-    }
-    // East Bay promenade & Old Town bazaar edge clusters
-    for (let i = 0; i < 18; i++) {
-      const pz = CORE_CITY_BOUNDS.minY + 420 + i * 145 + ((i * 29) % 24);
-      if (pz > SEA_START_Y - 120) continue;
-      spots.push({
-        x: BAY_EAST_X - 32 - ((i * 13) % 14),
-        z: pz,
-        yaw: (((i * 31) % 10) - 5) * 0.2,
-        seed: 8100 + i * 23,
-      });
-    }
-    if (spots.length === 0) return;
-
-    const legsGeo = this.trackGeo(new THREE.CylinderGeometry(2.4, 2.7, 10.6, 8));
-    legsGeo.translate(0, 5.3, 0);
-    const torsoGeo = this.trackGeo(new THREE.CylinderGeometry(3.4, 2.6, 8.2, 8));
-    torsoGeo.scale(0.68, 1, 1.08);
-    torsoGeo.translate(0, 14.7, 0);
-    const headGeo = this.trackGeo(new THREE.SphereGeometry(1.75, 8, 6));
-    headGeo.translate(0, 21.1, 0);
-
-    const clothMat = this.trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0xffffff,
-        roughness: 0.9,
-        metalness: 0.02,
-        normalMap: this.materials.clothNormalMap,
-        normalScale: new THREE.Vector2(0.5, 0.5),
-      })
-    );
-    const skinMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.01 })
-    );
-
-    const legsInst = new THREE.InstancedMesh(legsGeo, clothMat, spots.length);
-    const torsoInst = new THREE.InstancedMesh(torsoGeo, clothMat, spots.length);
-    const headInst = new THREE.InstancedMesh(headGeo, skinMat, spots.length);
-    legsInst.castShadow = castShadow;
-    torsoInst.castShadow = castShadow;
-    legsInst.frustumCulled = false;
-    torsoInst.frustumCulled = false;
-    headInst.frustumCulled = false;
-
-    spots.forEach((sp, idx) => {
-      const v = resolveCharacterVariation(sp.seed, idx % 2 === 0 ? 'civilian_a' : 'civilian_b', false);
-      _dummy.position.set(sp.x, getGroundHeight(sp.x, sp.z) + 0.9, sp.z);
-      _dummy.rotation.set(0, sp.yaw, 0);
-      _dummy.scale.setScalar(v.heightScale);
-      _dummy.updateMatrix();
-      legsInst.setMatrixAt(idx, _dummy.matrix);
-      torsoInst.setMatrixAt(idx, _dummy.matrix);
-      headInst.setMatrixAt(idx, _dummy.matrix);
-
-      _color.setHex(v.pantsInt);
-      legsInst.setColorAt(idx, _color);
-      _color.setHex(v.shirtInt);
-      torsoInst.setColorAt(idx, _color);
-      _color.setHex(v.skinInt);
-      headInst.setColorAt(idx, _color);
-    });
-
-    legsInst.instanceMatrix.needsUpdate = true;
-    torsoInst.instanceMatrix.needsUpdate = true;
-    headInst.instanceMatrix.needsUpdate = true;
-    if (legsInst.instanceColor) legsInst.instanceColor.needsUpdate = true;
-    if (torsoInst.instanceColor) torsoInst.instanceColor.needsUpdate = true;
-    if (headInst.instanceColor) headInst.instanceColor.needsUpdate = true;
-    this.scene.add(legsInst, torsoInst, headInst);
   }
 
   private initPools(): void {
@@ -2641,7 +1663,7 @@ export class ThreeRenderer implements Renderer {
     );
     this.updateAtmosphereAndLights(state, t, dt);
     this.textureBudget.advanceFrame();
-    if (this.chennaiMacroMode) {
+    {
       const fx =
         this.chennaiPlayable && !this.chennaiPlayable.overview && state.mode === 'PLAYING'
           ? this.chennaiPlayable.x
@@ -2657,9 +1679,6 @@ export class ThreeRenderer implements Renderer {
         this.fog.color.getHex(),
         { x: this.lastSunDirX, y: this.lastSunDirY, z: this.lastSunDirZ }
       );
-    } else {
-      this.chunkStreamer.update(this.lastFocusX, this.lastFocusZ, env.nightLightStrength);
-      this.chennaiMacro?.updateFocus(this.lastFocusX, this.lastFocusZ);
     }
 
     // When 100+ NightCityLightSystem is active it renders wet-road decals for all lamps/neons;
@@ -3262,41 +2281,11 @@ export class ThreeRenderer implements Renderer {
     }
     this.trainsTupleScratch[0] = state.train;
     this.trainsTupleScratch[1] = state.secondaryTrain;
-    this.customWorld?.updateFrame(
-      this.trainsTupleScratch,
-      state.worldTime,
-      env.nightLightStrength,
-      t,
-      lodRefX,
-      lodRefZ,
-      this.camera,
-      this.nightLights,
-      reducedFlashing
-    );
-
-    if (this.chennaiMacroMode) {
-      this.playerRig.group.visible = false;
-      this.waypointGroup.visible = false;
-      this.hideoutGroup.visible = false;
-      if (this.landmarkDomeGroup) this.landmarkDomeGroup.visible = false;
-      for (const rig of this.vehicleRigs.values()) rig.group.visible = false;
-      for (const rig of this.npcRigs.values()) rig.group.visible = false;
-    } else if (state.waypoint) {
-      const isCustom = !state.hasActiveMission && state.hasCustomWaypoint;
-      const col = isCustom ? 0xffd166 : 0x00e5ff;
-      this.waypointGroup.visible = true;
-      this.waypointGroup.position.set(
-        state.waypoint.x,
-        getGroundHeight(state.waypoint.x, state.waypoint.y),
-        state.waypoint.y
-      );
-      this.waypointBeamMat.color.setHex(col);
-      this.waypointRingMat.color.setHex(col);
-      const pulse = 0.88 + Math.sin(state.worldTime * 4.2) * 0.2;
-      this.waypointRingMesh.scale.set(pulse, 1, pulse);
-    } else {
-      this.waypointGroup.visible = false;
-    }
+    this.playerRig.group.visible = false;
+    this.waypointGroup.visible = false;
+    this.hideoutGroup.visible = false;
+    for (const rig of this.vehicleRigs.values()) rig.group.visible = false;
+    for (const rig of this.npcRigs.values()) rig.group.visible = false;
 
     // 6. Sync Bullets, Fire Zones, Thrown Projectiles, Particles/Smoke, Skid Marks, Ripples & Muzzle Flashes
     let bIdx = 0;
@@ -3505,17 +2494,7 @@ export class ThreeRenderer implements Renderer {
 
     // Keep Rain Curtain & Madras Ambient World Life animated
     this.updateRain3D(state, dt);
-    if (this.madrasCity) {
-      updateMadrasCityAmbient(this.madrasCity, state.worldTime, env.nightLightStrength);
-    }
-    if (this.madrasStreetLife) {
-      updateMadrasStreetLife(
-        this.madrasStreetLife,
-        state.worldTime,
-        env.nightLightStrength,
-        this.lastSolar?.daylight ?? 0.5
-      );
-    }
+
     if (this.lastSolar) {
       applyMonsoonSurfaceMaterials(this.materials, env.weather, this.lastSolar, dt);
     }
@@ -3781,7 +2760,7 @@ export class ThreeRenderer implements Renderer {
       (0.00016 + (1 - dayClarity) * 0.00016) +
       humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
     // Gentle atmospheric aerial perspective across Greater Chennai skyline (never zero fog!)
-    this.fog.density = this.chennaiMacroMode ? baseFogDensity * 0.48 : baseFogDensity;
+    this.fog.density = baseFogDensity * 0.48;
 
     // Analytical Eye Adaptation (zero synchronous readRenderTargetPixels GPU stall)
     this.lastSkyTargetExposure = skyState.exposure;
@@ -3801,8 +2780,8 @@ export class ThreeRenderer implements Renderer {
       state.mode === 'TITLE_DEMO' || state.mode === 'CUTSCENE'
         ? lerp(state.cam.prevY, state.cam.y, alpha)
         : lerp(state.player.prevY, state.player.y, alpha);
-    this.lastFocusX = this.chennaiMacroMode && !state.benchmarkPose ? this.chennaiMacroTargetX : focusX;
-    this.lastFocusZ = this.chennaiMacroMode && !state.benchmarkPose ? this.chennaiMacroTargetZ : focusZ;
+    this.lastFocusX = !state.benchmarkPose ? this.chennaiMacroTargetX : focusX;
+    this.lastFocusZ = !state.benchmarkPose ? this.chennaiMacroTargetZ : focusZ;
 
     // Stage 4: Rolling cumulus/monsoon cloud-shadow sun modulation (Med/High/Ultra only)
     const cloudShadow =
@@ -3915,8 +2894,8 @@ export class ThreeRenderer implements Renderer {
 
     if (state.benchmarkPose) {
       const bp = state.benchmarkPose;
-      const foX = this.chennaiMacroMode && this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
-      const foZ = this.chennaiMacroMode && this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
+      const foX = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
+      const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
       const eyeX = bp.eyeX - foX;
       const eyeZ = bp.eyeZ - foZ;
       const tgtX = bp.targetX - foX;
@@ -3938,7 +2917,7 @@ export class ThreeRenderer implements Renderer {
       return;
     }
 
-    if (this.chennaiMacroMode && !state.benchmarkPose) {
+    if (!state.benchmarkPose) {
       const foX = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetX : 0;
       const foZ = this.chennaiMacro ? this.chennaiMacro.floatingOrigin.offsetZ : 0;
       const playable = this.chennaiPlayable;
@@ -4169,18 +3148,7 @@ export class ThreeRenderer implements Renderer {
         _activeVehOccluders.push(slot);
       }
 
-      if (this.madrasStreetLife) {
-        const slProps = this.madrasStreetLife.tallPropOccluders;
-        for (let i = 0; i < slProps.length; i++) {
-          const pr = slProps[i];
-          const dx = pr.x - px;
-          const dz = pr.z - py;
-          if (dx * dx + dz * dz <= 220 * 220) {
-            _activePropOccluders.push(pr);
-          }
-        }
-      }
-      this.chunkStreamer.collectPropOccludersNear(px, py, 220, _activePropOccluders);
+
 
       nearbyBuildings = BUILDING_GRID.queryRect(px - 220, py - 220, 440, 440) as readonly BuildingRect[];
     }
@@ -4499,13 +3467,11 @@ export class ThreeRenderer implements Renderer {
         return false;
       }
       this.chennaiMacro = ctrl;
-      ctrl.setMacroMode(this.chennaiMacroMode);
+      ctrl.setMacroMode(true);
       this.chennaiPlayable?.attachWorld(ctrl, this.modelRegistry);
-      if (this.chennaiMacroMode) {
-        const fx = this.chennaiPlayable ? this.chennaiPlayable.x : this.lastFocusX;
-        const fz = this.chennaiPlayable ? this.chennaiPlayable.z : this.lastFocusZ;
-        ctrl.updateFocus(fx, fz);
-      }
+      const fx = this.chennaiPlayable ? this.chennaiPlayable.x : this.lastFocusX;
+      const fz = this.chennaiPlayable ? this.chennaiPlayable.z : this.lastFocusZ;
+      ctrl.updateFocus(fx, fz);
       return true;
     } catch {
       return false;
@@ -4514,51 +3480,6 @@ export class ThreeRenderer implements Renderer {
 
   public ensureChennaiMacroLoaded(): Promise<boolean> {
     return this.chennaiMacroLoadPromise ?? Promise.resolve(false);
-  }
-
-  public getChennaiMacroMode(): boolean {
-    return this.chennaiMacroMode;
-  }
-
-  public setChennaiMacroMode(enabled: boolean): void {
-    this.chennaiMacroMode = enabled;
-    for (let i = 0; i < this.coreStaticChildren.length; i++) {
-      this.coreStaticChildren[i].visible = !enabled;
-    }
-    this.chunkStreamer.setVisible(!enabled);
-    this.decals.group.visible = !enabled;
-    this.hideoutGroup.visible = !enabled;
-    if (this.landmarkDomeGroup) {
-      this.landmarkDomeGroup.visible = !enabled;
-    }
-    if (this.customWorld) {
-      this.customWorld.rootGroup.visible = !enabled;
-    }
-    if (this.madrasCity) {
-      this.madrasCity.farHorizonGroup.visible =
-        enabled ? false : this.activeQuality.farHorizonEnabled;
-    }
-    if (enabled) {
-      this.playerRig.group.visible = false;
-      this.waypointGroup.visible = false;
-      for (const rig of this.vehicleRigs.values()) rig.group.visible = false;
-      for (const rig of this.npcRigs.values()) rig.group.visible = false;
-    }
-    this.skyAtmosphere.group.scale.setScalar(enabled ? 12 : 1);
-    this.chennaiMacro?.setMacroMode(enabled);
-    if (this.chennaiPlayable) {
-      this.chennaiPlayable.group.visible = enabled;
-    }
-    this.camera.near = enabled ? 1.2 : 2.0;
-    this.camera.far = enabled ? 140_000 : 5_200;
-    this.camera.updateProjectionMatrix();
-    if (enabled) {
-      this.lastFocusX = this.chennaiPlayable ? this.chennaiPlayable.x : this.chennaiMacroTargetX;
-      this.lastFocusZ = this.chennaiPlayable ? this.chennaiPlayable.z : this.chennaiMacroTargetZ;
-      if (this.chennaiMacro) {
-        this.chennaiMacro.updateFocus(this.lastFocusX, this.lastFocusZ);
-      }
-    }
   }
 
   public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
@@ -4670,13 +3591,10 @@ export class ThreeRenderer implements Renderer {
       this.csmRig.dispose(this.scene);
       this.nightLights.dispose(this.scene);
       this.decals.dispose();
-      this.chunkStreamer.dispose();
       this.chennaiPlayable?.dispose();
       this.chennaiPlayable = null;
       this.chennaiMacro?.dispose();
       this.chennaiMacro = null;
-      this.customWorld?.dispose();
-      this.customWorld = null;
       this.interiors.dispose();
       this.textureBudget.dispose();
       this.stage2Pass?.dispose();

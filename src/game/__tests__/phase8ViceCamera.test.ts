@@ -138,7 +138,7 @@ describe('Phase 8: GTA Vice City 3D Third-Person Chase Camera', () => {
       h: 120,
       wallColor: '#1b2b3b',
       roofColor: '#25394d',
-      district: 'harbour_row',
+      district: 'george_town',
       heightOffset: 16,
     };
 

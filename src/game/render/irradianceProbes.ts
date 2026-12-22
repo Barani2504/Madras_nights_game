@@ -1,4 +1,7 @@
-import { BAY_EAST_X, DISTRICT_SPLIT_X, DISTRICT_SPLIT_Y, SEA_START_Y } from '../worldData';
+import { BAY_EAST_X, SEA_START_Y } from '../worldData';
+
+const DISTRICT_SPLIT_X = 0;
+const DISTRICT_SPLIT_Y = 0;
 
 /**
  * irradianceProbes.ts — Stage 1 Lighting Foundation:
@@ -66,7 +69,7 @@ function hexToRgb01(hex: number): RgbColor {
  */
 export const MADRAS_IRRADIANCE_ZONES: readonly IrradianceProbeZone[] = [
   {
-    id: 'old_town_bazaar_alley',
+    id: 'george_town_bazaar_alley',
     name: 'Old Town Narrow Bazaar',
     centerX: DISTRICT_SPLIT_X * 0.48,
     centerZ: DISTRICT_SPLIT_Y * 0.52,
@@ -81,7 +84,7 @@ export const MADRAS_IRRADIANCE_ZONES: readonly IrradianceProbeZone[] = [
     envIntensityScale: 0.62,
   },
   {
-    id: 'old_town_overpass_shade',
+    id: 'george_town_overpass_shade',
     name: 'Central Overpass Underpass',
     centerX: DISTRICT_SPLIT_X * 0.78,
     centerZ: DISTRICT_SPLIT_Y * 0.85,
@@ -96,7 +99,7 @@ export const MADRAS_IRRADIANCE_ZONES: readonly IrradianceProbeZone[] = [
     envIntensityScale: 0.5,
   },
   {
-    id: 'film_street_neon',
+    id: 't_nagar_neon',
     name: 'Film Street Neon Strip',
     centerX: DISTRICT_SPLIT_X + (BAY_EAST_X - DISTRICT_SPLIT_X) * 0.45,
     centerZ: DISTRICT_SPLIT_Y * 0.5,

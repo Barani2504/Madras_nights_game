@@ -70,15 +70,12 @@ import { NavGrid } from './systems/navGrid';
 import { SpawnerSystem } from './systems/spawner';
 import { TrafficGraph } from './systems/trafficGraph';
 import {
-  decodeFootpathsLayer,
-  decodeRailLayer,
-  decodeRoadsLayer,
-  decodeWaterLayer,
-  fetchChennaiGeoMeta,
-  fetchMng1Layer,
-  type WardPopulationData,
-} from './world/chennaiGeoLoader';
-import { loadOsmRailNetwork, type OsmRailNetworkData } from './world/madrasRailNetwork';
+  type ChennaiWorldData,
+  createOfflineChennaiWorldData,
+  loadRealChennaiWorld,
+  MARINA_BEACH_SPAWN,
+} from './world/chennaiWorldBoot';
+import type { WardPopulationData } from './world/chennaiGeoLoader';
 import { coreToMacroWorld, macroToCoreWorld } from './render/chennaiMap2D';
 import type {
   PlayableChennaiHudState,
@@ -117,7 +114,6 @@ import {
   type TrainDriveControls,
   type TrainSimState,
 } from './systems/trainSimulation';
-import { GAS_STATION_SERVICE_BAY } from './world/madrasCustomWorld';
 import { getStarResponseProfile, type CrimeKind } from './systems/policeRules';
 import { getDistrictLabel, I18nKey, t } from './i18n';
 import {
@@ -138,11 +134,11 @@ import {
   BUILDING_GRID,
   DISTRICT_LABELS,
   FILM_REELS,
+  GAS_STATION_SERVICE_BAY,
   getDistrictAt,
   LANDMARKS,
   LIGHTHOUSE_PIER,
   RADIO_STATIONS,
-  ROADS,
   SEA_START_Y,
   SHOPS,
   STUNT_RAMPS,
@@ -192,9 +188,15 @@ export class MarinaEngine {
   private readonly vehiclePhysics: VehiclePhysicsSystem;
   private readonly combat: CombatSystem;
   private readonly ai: AiSystem;
+  private chennaiWorld: ChennaiWorldData;
   private chennaiFlowField: ChennaiFlowField | null = null;
   private osmTrafficGraph: TrafficGraph | null = null;
-  private osmRailNetwork: OsmRailNetworkData | null = null;
+  private osmRailNetwork: {
+    tracks: ChennaiWorldData['rail']['tracks'];
+    stations: ChennaiWorldData['rail']['stations'];
+    levelCrossings: ChennaiWorldData['levelCrossings'];
+    routeSummary: ChennaiWorldData['routeSummary'];
+  } | null = null;
   private chennaiGeoLoaded = false;
   private chennaiGeoPromise: Promise<boolean> | null = null;
   private readonly wanted: WantedSystem;
@@ -216,14 +218,14 @@ export class MarinaEngine {
   private envState: EnvironmentState;
 
   private readonly player: PlayerState = {
-    x: LANDMARKS.prison_gate?.x ?? 520,
-    y: LANDMARKS.prison_gate?.y ?? 2680,
-    prevX: LANDMARKS.prison_gate?.x ?? 520,
-    prevY: LANDMARKS.prison_gate?.y ?? 2680,
+    x: MARINA_BEACH_SPAWN.x,
+    y: MARINA_BEACH_SPAWN.z,
+    prevX: MARINA_BEACH_SPAWN.x,
+    prevY: MARINA_BEACH_SPAWN.z,
     vx: 0,
     vy: 0,
-    angle: 0,
-    prevAngle: 0,
+    angle: MARINA_BEACH_SPAWN.yaw,
+    prevAngle: MARINA_BEACH_SPAWN.yaw,
     hp: 100,
     maxHp: 100,
     armour: 50,
@@ -251,13 +253,64 @@ export class MarinaEngine {
   };
 
   private readonly cam: CameraState = {
-    x: LANDMARKS.regal_cinema?.x ?? 3500,
-    y: LANDMARKS.regal_cinema?.y ?? 1000,
-    prevX: LANDMARKS.regal_cinema?.x ?? 3500,
-    prevY: LANDMARKS.regal_cinema?.y ?? 1000,
+    x: MARINA_BEACH_SPAWN.x,
+    y: MARINA_BEACH_SPAWN.z,
+    prevX: MARINA_BEACH_SPAWN.x,
+    prevY: MARINA_BEACH_SPAWN.z,
     shake: 0,
     demoTime: 0,
   };
+
+  public get playerX(): number {
+    return this.player.x;
+  }
+
+  public get playerZ(): number {
+    return this.player.y;
+  }
+
+  /** Headless boot helper verifying the default world is real Greater Chennai at Marina Beach. */
+  public static async bootForTest(): Promise<MarinaEngine> {
+    const noopCanvas = {
+      width: 1280,
+      height: 720,
+      clientWidth: 1280,
+      clientHeight: 720,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
+      requestPointerLock: () => {},
+      style: {},
+    } as unknown as HTMLCanvasElement;
+    const noopAudio = new MarinaAudio();
+    const stubRenderer: Renderer = {
+      kind: 'webgl3d',
+      resize: () => {},
+      getViewportSize: () => ({ width: 1280, height: 720 }),
+      render: () => {},
+      dispose: () => {},
+    };
+    const { DEFAULT_SAVE, DEFAULT_SETTINGS } = await import('./save');
+    const engine = new MarinaEngine(
+      noopCanvas,
+      noopAudio,
+      { ...DEFAULT_SAVE },
+      { ...DEFAULT_SETTINGS },
+      {
+        onHudUpdate: () => {},
+        onMissionPassed: () => {},
+        onPlayerDown: () => {},
+        onSaveChanged: () => {},
+        onAutosave: () => {},
+        onTogglePause: () => {},
+        onToggleMap: () => {},
+        onStartOutroCutscene: () => {},
+      },
+      stubRenderer
+    );
+    engine.chennaiWorld = await loadRealChennaiWorld('./geo');
+    return engine;
+  }
 
   private hitstopTimer = 0;
   private slowMoTimer = 0;
@@ -352,16 +405,18 @@ export class MarinaEngine {
     this.collision = this.createWorldCollision();
     this.hidingSpots = resolveSafeHidingSpots(this.collision.findSafeSpotNear);
 
+    this.chennaiWorld = createOfflineChennaiWorldData();
     this.navGrid = new NavGrid({
       worldWidth: WORLD_WIDTH,
       worldHeight: WORLD_HEIGHT,
       seaStartY: SEA_START_Y,
       bayEastX: BAY_EAST_X,
-      roads: ROADS,
+      cellSize: 256,
+      roads: [],
       buildingGrid: BUILDING_GRID,
       lighthousePier: LIGHTHOUSE_PIER,
     });
-    this.trafficGraph = new TrafficGraph(ROADS);
+    this.trafficGraph = this.chennaiWorld.trafficGraph;
 
     this.spawner = new SpawnerSystem(this.rng, this.collision, this.trafficGraph, this.navGrid);
     this.vehiclePhysics = new VehiclePhysicsSystem(this.rng, this.collision, this.trafficGraph);
@@ -402,7 +457,7 @@ export class MarinaEngine {
           this.cycleRadio();
         },
         onHorn: () => {
-          if (this.renderer.getChennaiMacroMode?.() && !this.renderer.getChennaiOverview?.()) {
+          if (!this.renderer.getChennaiOverview?.()) {
             this.renderer.honkChennaiVehicle?.();
             this.audio.playHorn();
             return;
@@ -439,16 +494,24 @@ export class MarinaEngine {
     this.spawner.seedInitialVehicles(this.vehicles);
 
     this.boundResize = this.handleResize.bind(this);
-    window.addEventListener('resize', this.boundResize);
-    this.handleResize();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', this.boundResize);
+      this.handleResize();
+    }
 
     this.lastTimestamp = performance.now();
-    this.rafId = requestAnimationFrame(this.loop);
+    if (typeof requestAnimationFrame === 'function') {
+      this.rafId = requestAnimationFrame(this.loop);
+    }
   }
 
   public dispose(): void {
-    if (this.rafId !== null) cancelAnimationFrame(this.rafId);
-    window.removeEventListener('resize', this.boundResize);
+    if (this.rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.rafId);
+    }
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('resize', this.boundResize);
+    }
     this.input.dispose();
     this.renderer.dispose();
   }
@@ -1125,7 +1188,6 @@ export class MarinaEngine {
   ): { spawnedNpcs: number; spawnedVehicles: number } {
     this.benchmarkActive = true;
     this.mode = 'PLAYING';
-    this.renderer.setChennaiMacroMode?.(spec.mode === 'macro');
     this.missionRunner.clear();
     this.wanted.reset();
     this.player.vehicleId = null;
@@ -1159,7 +1221,6 @@ export class MarinaEngine {
   ): { spawnedNpcs: number; spawnedVehicles: number } {
     this.benchmarkActive = true;
     this.mode = 'PLAYING';
-    this.renderer.setChennaiMacroMode?.(spot.mode === 'macro');
     this.missionRunner.clear();
     this.wanted.reset();
     if (spot.wantedLevel > 0) {
@@ -1226,16 +1287,15 @@ export class MarinaEngine {
   public clearBenchmarkMode(): void {
     this.benchmarkActive = false;
     this.benchmarkPose = null;
-    this.renderer.setChennaiMacroMode?.(true);
     this.wanted.reset();
     this.environment.clearBenchmarkOverride();
     this.envState = this.environment.getState();
   }
 
   /**
-   * Loads real Greater Chennai Corporation open geodata layers (`public/geo/`) into live
-   * runtime systems: OSM pedestrian flow field (`ai.ts`), OSM `TrafficGraph`, and OSM rail
-   * routes + 128 station dwell points + real `rail ∩ road` level crossings.
+   * Loads the default real Greater Chennai Corporation world (`public/geo/`) via
+   * `loadRealChennaiWorld()`, upgrading `this.chennaiWorld`, OSM `TrafficGraph`,
+   * rail corridors/crossings, and the pedestrian `ChennaiFlowField`.
    */
   public enableRealChennaiGeoData(baseUrl = './geo'): Promise<boolean> {
     if (this.chennaiGeoLoaded) return Promise.resolve(true);
@@ -1243,52 +1303,46 @@ export class MarinaEngine {
     if (typeof fetch !== 'function') return Promise.resolve(false);
     this.chennaiGeoPromise = (async () => {
       try {
-      const [meta, roadsRaw, footpathsRaw, waterRaw, railRaw, popRes, osmRail] = await Promise.all([
-        fetchChennaiGeoMeta(baseUrl),
-        fetchMng1Layer(`${baseUrl}/roads.bin`),
-        fetchMng1Layer(`${baseUrl}/footpaths.bin`),
-        fetchMng1Layer(`${baseUrl}/water.bin`),
-        fetchMng1Layer(`${baseUrl}/rail.bin`),
-        fetch(`${baseUrl}/ward_population.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        loadOsmRailNetwork(baseUrl),
-      ]);
-      if (!meta) {
-        this.showToast('Offline: geo data unavailable — using fallback map');
-        return false;
-      }
-      if (meta.attribution.startsWith('Offline fallback')) {
-        this.showToast('Offline mode: showing cached Chennai fallback map');
-      }
-      const wuPerM = meta.worldScale.macroWuPerMeter || 1.35;
-      if (roadsRaw) {
-        this.osmTrafficGraph = TrafficGraph.fromOsmRoads(decodeRoadsLayer(roadsRaw), wuPerM);
-      }
-      if (osmRail) {
-        this.osmRailNetwork = osmRail;
-      }
-      let minX = -16_000, minZ = -30_000, maxX = 16_000, maxZ = 30_000;
-      if (meta.boundaryPolygonWu.length >= 3) {
-        minX = Infinity; minZ = Infinity; maxX = -Infinity; maxZ = -Infinity;
-        for (let i = 0; i < meta.boundaryPolygonWu.length; i++) {
-          const [bx, bz] = meta.boundaryPolygonWu[i];
-          if (bx < minX) minX = bx;
-          if (bx > maxX) maxX = bx;
-          if (bz < minZ) minZ = bz;
-          if (bz > maxZ) maxZ = bz;
+        const [world, popRes] = await Promise.all([
+          loadRealChennaiWorld(baseUrl),
+          fetch(`${baseUrl}/ward_population.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        ]);
+        this.chennaiWorld = world;
+        this.osmTrafficGraph = world.trafficGraph;
+        this.osmRailNetwork = {
+          tracks: world.rail.tracks,
+          stations: world.rail.stations,
+          levelCrossings: world.levelCrossings,
+          routeSummary: world.routeSummary,
+        };
+        const meta = world.meta;
+        if (world.isOfflineFallback) {
+          this.showToast('Offline mode: showing cached Chennai fallback map');
         }
-      }
-      this.chennaiFlowField = buildChennaiFlowField({
-        minX,
-        minZ,
-        maxX,
-        maxZ,
-        wuPerMeter: wuPerM,
-        originMeters: CHENNAI_ORIGIN_METERS,
-        footpaths: footpathsRaw ? decodeFootpathsLayer(footpathsRaw) : [],
-        water: waterRaw ? decodeWaterLayer(waterRaw) : [],
-        rail: railRaw ? decodeRailLayer(railRaw).tracks : [],
-        wardPopulation: popRes as WardPopulationData | null,
-      });
+        const wuPerM = meta.worldScale.macroWuPerMeter || 1.35;
+        let minX = -16_000, minZ = -30_000, maxX = 16_000, maxZ = 30_000;
+        if (meta.boundaryPolygonWu.length >= 3) {
+          minX = Infinity; minZ = Infinity; maxX = -Infinity; maxZ = -Infinity;
+          for (let i = 0; i < meta.boundaryPolygonWu.length; i++) {
+            const [bx, bz] = meta.boundaryPolygonWu[i];
+            if (bx < minX) minX = bx;
+            if (bx > maxX) maxX = bx;
+            if (bz < minZ) minZ = bz;
+            if (bz > maxZ) maxZ = bz;
+          }
+        }
+        this.chennaiFlowField = buildChennaiFlowField({
+          minX,
+          minZ,
+          maxX,
+          maxZ,
+          wuPerMeter: wuPerM,
+          originMeters: CHENNAI_ORIGIN_METERS,
+          footpaths: world.footpaths,
+          water: world.water,
+          rail: world.rail.tracks,
+          wardPopulation: popRes as WardPopulationData | null,
+        });
         this.chennaiGeoLoaded = true;
         return true;
       } catch {
@@ -1302,7 +1356,6 @@ export class MarinaEngine {
 
   public getChennaiGeoStatus(): {
     loaded: boolean;
-    macroMode: boolean;
     osmTrafficEdges: number;
     osmRailStations: number;
     osmLevelCrossings: number;
@@ -1310,7 +1363,6 @@ export class MarinaEngine {
   } {
     return {
       loaded: this.chennaiGeoLoaded,
-      macroMode: this.renderer.getChennaiMacroMode?.() ?? false,
       osmTrafficEdges: this.osmTrafficGraph ? this.osmTrafficGraph.edges.length : 0,
       osmRailStations: this.osmRailNetwork ? this.osmRailNetwork.stations.length : 0,
       osmLevelCrossings: this.osmRailNetwork ? this.osmRailNetwork.levelCrossings.length : 0,
@@ -1320,22 +1372,6 @@ export class MarinaEngine {
 
   public ensureChennaiMacroLoaded(): Promise<boolean> {
     return this.renderer.ensureChennaiMacroLoaded?.() ?? Promise.resolve(false);
-  }
-
-  public setChennaiMacroMode(enabled: boolean): void {
-    this.renderer.setChennaiMacroMode?.(enabled);
-    if (enabled) {
-      void this.enableRealChennaiGeoData('./geo');
-      void this.ensureChennaiMacroLoaded();
-      this.cam.x = 0;
-      this.cam.y = 0;
-      this.cam.prevX = 0;
-      this.cam.prevY = 0;
-    }
-  }
-
-  public getChennaiMacroMode(): boolean {
-    return this.renderer.getChennaiMacroMode?.() ?? false;
   }
 
   public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
@@ -1561,7 +1597,7 @@ export class MarinaEngine {
     }
     const searchZone = this.wanted.getSearchZone();
 
-    if (this.renderer.getChennaiMacroMode?.()) {
+    {
       const move = this.input.getMoveVector();
       const input: PlayableChennaiInput = {
         forward: this.input.isActionHeld('moveUp'),
@@ -1711,20 +1747,22 @@ export class MarinaEngine {
 
       // Functional Anna Salai Gas Station & Service Bay (slowly repairs & restores punctured tyres)
       if (this.player.vehicleId !== null) {
-        const pv = this.vehicles.find((v) => v.id === this.player.vehicleId);
-        if (pv) {
-          const spec = VEHICLE_SPECS[pv.kind];
-          const spd = Math.hypot(pv.vx, pv.vy);
-          const dist = Math.hypot(pv.x - GAS_STATION_SERVICE_BAY.x, pv.y - GAS_STATION_SERVICE_BAY.y);
+        const activeVehId = this.player.vehicleId;
+        for (let vi = 0; vi < this.vehicles.length; vi++) {
+          const veh = this.vehicles[vi];
+          if (veh.id !== activeVehId) continue;
+          const spec = VEHICLE_SPECS[veh.kind];
+          const spd = Math.hypot(veh.vx, veh.vy);
+          const dist = Math.hypot(veh.x - GAS_STATION_SERVICE_BAY.x, veh.y - GAS_STATION_SERVICE_BAY.y);
           if (
             dist <= GAS_STATION_SERVICE_BAY.radius &&
             spd < 95 &&
-            (pv.hp < spec.maxHp || pv.tiresPopped)
+            (veh.hp < spec.maxHp || veh.tiresPopped)
           ) {
-            pv.hp = Math.min(spec.maxHp, pv.hp + dt * 36);
-            if (pv.tiresPopped) pv.tiresPopped = false;
+            veh.hp = Math.min(spec.maxHp, veh.hp + dt * 36);
+            if (veh.tiresPopped) veh.tiresPopped = false;
             if (Math.random() < dt * 4) {
-              this.spawnParticle(pv.x, pv.y, 0, -24, 5, '#00e5ff', 0.45, 'spark');
+              this.spawnParticle(veh.x, veh.y, 0, -24, 5, '#00e5ff', 0.45, 'spark');
             }
             if (this.gasStationToastCooldown <= 0) {
               this.audio.playPickup();
@@ -1732,6 +1770,7 @@ export class MarinaEngine {
               this.gasStationToastCooldown = 4.5;
             }
           }
+          break;
         }
       }
     }
@@ -2162,7 +2201,7 @@ export class MarinaEngine {
   }
 
   private handleInteractOrVehicle(): void {
-    if (this.renderer.getChennaiMacroMode?.() && !this.renderer.getChennaiOverview?.()) {
+    if (!this.renderer.getChennaiOverview?.()) {
       const svc = this.renderer.triggerChennaiService?.();
       if (svc) {
         if (svc.kind === 'safehouse') {
@@ -3135,9 +3174,7 @@ export class MarinaEngine {
             this.hidingSpots
           )
         : null;
-    const playable = this.renderer.getChennaiMacroMode?.()
-      ? (this.renderer.getPlayableChennaiHud?.() ?? null)
-      : null;
+    const playable = this.renderer.getPlayableChennaiHud?.() ?? null;
     if (playable) {
       const corePos = macroToCoreWorld(playable.x, playable.z);
       const speedKmh = playable.speedKmh;

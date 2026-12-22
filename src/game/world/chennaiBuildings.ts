@@ -1,6 +1,22 @@
 import type { ChennaiGeoMeta, OsmBuildingFootprint, OsmRoadPolyline } from './chennaiGeoLoader';
 import { getGroundHeight } from './terrainHeight';
-import { overlapsReservedCustomZone } from './madrasCustomWorld';
+import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
+
+const HERO_LANDMARK_COORDS = [
+  chennaiLatLonToMacroWorld(REAL_CHENNAI_POIS.kapaleeshwarar.lat, REAL_CHENNAI_POIS.kapaleeshwarar.lon),
+  chennaiLatLonToMacroWorld(REAL_CHENNAI_POIS.marinaBeach.lat, REAL_CHENNAI_POIS.marinaBeach.lon),
+  chennaiLatLonToMacroWorld(REAL_CHENNAI_POIS.egmoreStation.lat, REAL_CHENNAI_POIS.egmoreStation.lon),
+];
+
+function overlapsHeroLandmarkZone(x: number, z: number, w: number, d: number): boolean {
+  const cx = x + w * 0.5;
+  const cz = z + d * 0.5;
+  for (let i = 0; i < HERO_LANDMARK_COORDS.length; i++) {
+    const lm = HERO_LANDMARK_COORDS[i];
+    if (Math.hypot(cx - lm.x, cz - lm.z) < 65) return true;
+  }
+  return false;
+}
 
 /**
  * chennaiBuildings.ts — OSM Building Archetypes, Extrusion & Real Landmark Anchoring
@@ -285,7 +301,7 @@ export function buildExtrudedOsmBuildings(
       levels: clampedLevels,
       isCore: fp.isCore,
       useReservedCustomLandmark: fp.isCore
-        ? overlapsReservedCustomZone(cx - w * 0.5, cz - d * 0.5, w, d)
+        ? overlapsHeroLandmarkZone(cx - w * 0.5, cz - d * 0.5, w, d)
         : false,
       archetype,
       yawRad,

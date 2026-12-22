@@ -86,8 +86,8 @@ const OBSERVER_SCRATCH: { x: number; y: number; angle: number; isVehicle: boolea
 };
 
 function getDistrictResponseMul(district: DistrictId): number {
-  if (district === 'marina_hills' || district === 'film_street') return 0.88;
-  if (district === 'harbour_row') return 1.12;
+  if (district === 'marina' || district === 't_nagar' || district === 'teynampet') return 0.88;
+  if (district === 'harbour' || district === 'royapuram' || district === 'george_town') return 1.12;
   return 1.0;
 }
 
@@ -122,7 +122,7 @@ export class WantedSystem {
     y: 0,
     radius: 215,
     active: false,
-    district: 'harbour_row',
+    district: 'marina',
     timeSinceVisual: 0,
   };
 

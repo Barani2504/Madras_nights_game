@@ -30,12 +30,12 @@ import {
 } from '../worldData';
 
 const TEST_LANDMARKS: Record<string, LandmarkMarker> = {
-  start: { id: 'start', name: 'Start', district: 'harbour_row', x: 200, y: 200 },
-  mid: { id: 'mid', name: 'Mid', district: 'film_street', x: 450, y: 200 },
-  end: { id: 'end', name: 'End', district: 'marina_hills', x: 700, y: 200 },
-  drop_a: { id: 'drop_a', name: 'Drop A', district: 'harbour_row', x: 320, y: 200 },
-  drop_b: { id: 'drop_b', name: 'Drop B', district: 'old_town', x: 520, y: 200 },
-  drop_c: { id: 'drop_c', name: 'Drop C', district: 'film_street', x: 720, y: 200 },
+  start: { id: 'start', name: 'Start', district: 'george_town', x: 200, y: 200 },
+  mid: { id: 'mid', name: 'Mid', district: 't_nagar', x: 450, y: 200 },
+  end: { id: 'end', name: 'End', district: 'marina', x: 700, y: 200 },
+  drop_a: { id: 'drop_a', name: 'Drop A', district: 'george_town', x: 320, y: 200 },
+  drop_b: { id: 'drop_b', name: 'Drop B', district: 'mylapore', x: 520, y: 200 },
+  drop_c: { id: 'drop_c', name: 'Drop C', district: 't_nagar', x: 720, y: 200 },
 };
 
 function makePlayer(x = 200, y = 200): PlayerState {
@@ -160,7 +160,7 @@ describe('Phase 4 — Mission Objectives, Checkpoints & Gold Medals', () => {
       act: 4,
       title: 'Stealth Test',
       subtitle: 'Act 4',
-      district: 'marina_hills',
+      district: 'marina',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 2000,
@@ -211,7 +211,7 @@ describe('Phase 4 — Mission Objectives, Checkpoints & Gold Medals', () => {
       act: 2,
       title: 'Club Holdout',
       subtitle: 'Act 2',
-      district: 'film_street',
+      district: 't_nagar',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 900,
@@ -258,7 +258,7 @@ describe('Phase 4 — Mission Objectives, Checkpoints & Gold Medals', () => {
       act: 3,
       title: 'Escort Meena',
       subtitle: 'Act 3',
-      district: 'film_street',
+      district: 't_nagar',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 1000,
@@ -309,7 +309,7 @@ describe('Phase 4 — Mission Objectives, Checkpoints & Gold Medals', () => {
       act: 3,
       title: 'Tail Dev',
       subtitle: 'Act 3',
-      district: 'film_street',
+      district: 't_nagar',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 800,
@@ -370,7 +370,7 @@ describe('Phase 4 — Mission Objectives, Checkpoints & Gold Medals', () => {
       act: 5,
       title: 'Ink and Blood',
       subtitle: 'Act 5',
-      district: 'film_street',
+      district: 't_nagar',
       startMarker: 'start',
       introCutscene: [],
       rewardCash: 1500,

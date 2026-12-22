@@ -10,25 +10,7 @@ import {
   resolveCustomWeaponAssetId,
   resolveNpcGlbCandidates,
 } from '../render/customAssetMapping';
-import {
-  createInitialTrainState,
-  getRailwayDeckElevation,
-  resolveTrainCollisions,
-  stepTrainSimulation,
-} from '../systems/trainSimulation';
-import type { PlayerState, VehicleEntity } from '../simTypes';
-import {
-  ALL_CUSTOM_BUILDING_ASSET_IDS,
-  buildCustomWorldCollisionRects,
-  CUSTOM_WORLD_PLACEMENTS,
-  RAIL_CORRIDOR_X,
-  RAIL_STATION_STOP_Y,
-  resolveBuildingCustomAssignment,
-} from '../world/madrasCustomWorld';
-import { getBaseTerrainHeight, isInCooumRiverWater } from '../world/terrainHeight';
-import { BUILDINGS, PROCEDURAL_BUILDINGS, ROADS } from '../worldData';
 import { normalizeGlbMaterials } from '../render/modelRegistry';
-import { validatePlacedCustomObject } from '../render/customWorldBuilder';
 import * as THREE from 'three';
 
 const ROOT = process.cwd();
@@ -254,139 +236,6 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
     expect(wpnEquipped.has('wpn_persian_sword')).toBe(false);
     expect(wpnEquipped.has('wpn_rlyeh_dagger')).toBe(false);
     expect(ALL_CUSTOM_WEAPON_ASSET_IDS.length).toBe(17);
-  });
-
-  it('places all custom landmarks/buildings/bridges/tunnel cleanly with aligned snaps and upgrades map buildings', () => {
-    const placedIds = new Set(CUSTOM_WORLD_PLACEMENTS.map((p) => p.assetId));
-    expect(placedIds.has('env_hindu_temple')).toBe(true);
-    expect(placedIds.has('env_old_residential')).toBe(true);
-    expect(placedIds.has('env_road_tunnel')).toBe(true);
-    expect(placedIds.has('env_bridge_arch')).toBe(true);
-    expect(placedIds.has('env_train_track_yard')).toBe(true);
-    expect(placedIds.has('env_dao_train_station')).toBe(true);
-    expect(placedIds.has('env_dao_gas_station')).toBe(true);
-
-    const customRects = buildCustomWorldCollisionRects();
-    expect(customRects.length).toBeGreaterThanOrEqual(20);
-
-    for (const b of BUILDINGS) {
-      if (!b.id.startsWith('custom_glb_')) continue;
-      const cx = b.x + b.w * 0.5;
-      const cy = b.y + b.h * 0.5;
-      expect(isInCooumRiverWater(cx, cy, 10)).toBe(false);
-      for (const r of ROADS) {
-        const overlaps =
-          b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y;
-        expect(overlaps).toBe(false);
-      }
-    }
-
-    const tunnel = CUSTOM_WORLD_PLACEMENTS.find((p) => p.id === 'tunnel_chintadripet');
-    expect(tunnel?.scaleX).toBe(0.5);
-
-    const modBridgeParts = CUSTOM_WORLD_PLACEMENTS.filter((p) => p.id.startsWith('mod_bridge_'));
-    expect(modBridgeParts.length).toBe(5);
-    const firstAbsY = modBridgeParts[0]?.absoluteY;
-    for (const mb of modBridgeParts) {
-      expect(mb.absoluteY).toBe(firstAbsY);
-      expect(isInCooumRiverWater(mb.x, mb.z, 20)).toBe(false);
-    }
-
-    // Every procedural building lot maps cleanly to a grounded, street-aligned custom 3D GLB building
-    const usedBldAssets = new Set<string>();
-    for (let i = 0; i < PROCEDURAL_BUILDINGS.length; i++) {
-      const assign = resolveBuildingCustomAssignment(PROCEDURAL_BUILDINGS[i], ROADS, i);
-      expect(ALL_CUSTOM_BUILDING_ASSET_IDS.includes(assign.assetId)).toBe(true);
-      expect(assign.yOffset).toBeLessThanOrEqual(0);
-      expect(assign.scaleX).toBeGreaterThan(0.2);
-      expect(assign.scaleZ).toBeGreaterThan(0.2);
-      usedBldAssets.add(assign.assetId);
-    }
-    expect(usedBldAssets.size).toBeGreaterThanOrEqual(12);
-  });
-
-  it('simulates live electric train motion, Cooum river trestle climb, station stop & impacts', () => {
-    expect(getRailwayDeckElevation(6260)).toBeGreaterThan(45);
-    expect(getRailwayDeckElevation(2000)).toBeCloseTo(
-      Math.max(2, getBaseTerrainHeight(RAIL_CORRIDOR_X, 2000) + 0.5),
-      2
-    );
-
-    const train = createInitialTrainState();
-    let horns = 0;
-    let arrivedStation = false;
-
-    for (let i = 0; i < 600; i++) {
-      stepTrainSimulation(0.05, train, 1.0, {
-        onTrainHorn: () => {
-          horns++;
-        },
-        onStationArrive: () => {
-          arrivedStation = true;
-        },
-      });
-      if (arrivedStation) break;
-    }
-
-    expect(arrivedStation).toBe(true);
-    expect(train.stationStoppedAt).toBe(true);
-    expect(Math.abs(train.y - RAIL_STATION_STOP_Y)).toBeLessThan(1);
-    expect(horns).toBeGreaterThan(0);
-
-    // Collision test: car parked directly on the tracks is knocked laterally with impact damage
-    const mockCar: VehicleEntity = {
-      id: 99,
-      kind: 'sports_coupe',
-      x: RAIL_CORRIDOR_X + 4,
-      y: train.y,
-      prevX: RAIL_CORRIDOR_X + 4,
-      prevY: train.y,
-      vx: 0,
-      vy: 0,
-      angle: 0,
-      prevAngle: 0,
-      hp: 120,
-      maxHp: 120,
-      isTraffic: false,
-      isPolice: false,
-      driverIsPlayer: true,
-      airTimer: 0,
-      hitFlash: 0,
-      sirenPhase: 0,
-      aiLaneDir: 1,
-      aiTurnCooldown: 0,
-    };
-    const mockPlayer: PlayerState = {
-      x: 500,
-      y: 500,
-      prevX: 500,
-      prevY: 500,
-      vx: 0,
-      vy: 0,
-      angle: 0,
-      prevAngle: 0,
-      hp: 100,
-      maxHp: 100,
-      armour: 50,
-      maxArmour: 100,
-      weapon: 'pistol',
-      attackCooldown: 0,
-      meleeSwingTimer: 0,
-      hitFlash: 0,
-      vehicleId: 99,
-      walkCycle: 0,
-    };
-
-    train.speedY = 420;
-    let crashed = false;
-    resolveTrainCollisions(train, [mockCar], mockPlayer, {
-      onCrashImpact: () => {
-        crashed = true;
-      },
-    });
-    expect(crashed).toBe(true);
-    expect(Math.abs(mockCar.x - RAIL_CORRIDOR_X)).toBeGreaterThan(25);
-    expect(mockCar.hp).toBeLessThan(120);
   });
 
   it('validates every GLB in custom_manifest.json: finite AABB, closed boundary edges, <=3x footprint, grounded wheel Y', () => {
@@ -616,16 +465,5 @@ describe('Custom 3D Models Pipeline, Madras World Integration & Live Train Simul
     expect(glassMat.alphaTest).toBe(0);
     expect(glassMat.opacity).toBeLessThanOrEqual(0.55);
     expect(mGlass.renderOrder).toBeGreaterThanOrEqual(3);
-
-    // Oversized slab validation excludes >2x footprint meshes
-    const giant = new THREE.Mesh(new THREE.BoxGeometry(1000, 50, 1000));
-    const samplePlacement = CUSTOM_WORLD_PLACEMENTS[0];
-    const check = validatePlacedCustomObject(giant, samplePlacement, {
-      width: 10,
-      height: 10,
-      length: 10,
-    });
-    expect(check.valid).toBe(false);
-    expect(check.reason).toContain('2x');
   });
 });

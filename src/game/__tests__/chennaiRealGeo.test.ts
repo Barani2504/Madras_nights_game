@@ -12,16 +12,17 @@ import { buildExtrudedOsmBuildings, extractRealLandmarkMatches } from '../world/
 import {
   type ChennaiGeoMeta,
   type WardPopulationData,
+  classifyOsmHighway,
   decodeBuildingsLayer,
   decodeFootpathsLayer,
   decodeLanduseLayer,
   decodeRailLayer,
   decodeRoadsLayer,
   decodeWaterLayer,
+  filterProceduralInfillWithoutOsmOverlap,
   parseMng1Binary,
 } from '../world/chennaiGeoLoader';
 import { computeOsmLevelCrossings, evaluateRailLodTier, summarizeOsmRailRoutes } from '../world/chennaiRailAndWater';
-import { classifyOsmHighway, filterProceduralInfillWithoutOsmOverlap } from '../world/cityGenerator';
 import { WorldQuadtree, classifyQuadtreeDistanceTier } from '../world/quadtreeStreaming';
 import {
   CHENNAI_CENTROID_LAT,
@@ -338,11 +339,12 @@ describe('Real Chennai Open Geodata, Scale, Quadtree Streaming, OSM Traffic/Rail
     const rendererSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'render', 'threeRenderer.ts'), 'utf8');
 
     expect(appSrc).not.toContain('Street Mode');
-    expect(appSrc).not.toContain('setChennaiMacroMode(false)');
+    expect(appSrc).not.toContain('setChennaiMacroMode');
     expect(titleSrc).not.toContain('onOpenRealChennai');
     expect(titleSrc).not.toContain('Madras 1987');
     expect(hudSrc).not.toContain('Switch to Street Mode');
-    expect(rendererSrc).toContain('private chennaiMacroMode = true;');
+    expect(rendererSrc).not.toContain('chennaiMacroMode');
+    expect(rendererSrc).toContain('this.chennaiPlayable = new ChennaiPlayableController(this.scene);');
     expect(rendererSrc).toContain('loadChennaiMacroLayer(this.scene, \'./geo\', this.modelRegistry)');
     expect(rendererSrc).toContain('this.chennaiMacro?.onAssetLoaded(assetId)');
   });

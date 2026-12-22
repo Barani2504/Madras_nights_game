@@ -1,14 +1,5 @@
-import rawMarinaMap from './data/marinaMap.json';
-import {
-  LoadedMarinaMap,
-  loadMarinaMap,
-  PalmTreeSpot,
-  RoadSegment,
-  validateMapJson,
-  VehicleSpawnPoint,
-} from './mapLoader';
 import { SpatialHashGrid } from './spatialGrid';
-import {
+import type {
   BuildingRect,
   DistrictId,
   FilmReelSpot,
@@ -23,119 +14,221 @@ import {
   WeaponDef,
   WeaponId,
 } from './types';
-import {
-  generateExpandedMadrasCity,
-  type GeneratedCityBundle,
-  type MarinaBeachVerticalSlice,
-} from './world/cityGenerator';
-import { buildCustomWorldCollisionRects } from './world/madrasCustomWorld';
-import { migrateMarinaMapData } from './world/worldCoords';
+import { chennaiLatLonToMacroWorld } from './world/worldCoords';
 
-export type { RoadSegment, VehicleSpawnPoint };
+export interface RoadSegment {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  orientation: 'h' | 'v';
+  name: string;
+  roadClass?: 'arterial' | 'collector' | 'alley' | 'flyover' | 'bridge';
+  isProcedural?: boolean;
+  chunkKey?: string;
+}
 
-function buildExpandedMarinaMap(): {
-  map: LoadedMarinaMap;
-  coreRoads: RoadSegment[];
-  coreBuildings: BuildingRect[];
-  coreStreetLamps: StreetLamp[];
-  corePalmTrees: PalmTreeSpot[];
-  generated: GeneratedCityBundle;
-} {
-  const validatedLegacy = validateMapJson(rawMarinaMap);
-  const migratedCore = migrateMarinaMapData(validatedLegacy);
-  const generated = generateExpandedMadrasCity(migratedCore.roads, migratedCore.buildings);
+export interface VehicleSpawnPoint {
+  kind: VehicleKind;
+  x: number;
+  y: number;
+  angle: number;
+}
 
-  const allRoads = [...migratedCore.roads, ...generated.roads];
-  const customBuildings = buildCustomWorldCollisionRects();
-  const allBuildings = [...migratedCore.buildings, ...generated.buildings, ...customBuildings];
-  const allStreetLamps = [...migratedCore.streetLamps, ...generated.streetLamps];
-  const allPalmTrees = [...migratedCore.palmTrees, ...generated.palmTrees];
+export interface ChennaiDistrictSpec {
+  readonly id: DistrictId;
+  readonly name: string;
+  readonly tamil: string;
+  readonly lat: number;
+  readonly lon: number;
+  readonly x: number;
+  readonly z: number;
+  readonly character: string;
+  readonly color: string;
+}
 
-  const landmarksById: Record<string, LandmarkMarker> = {};
-  for (const lm of migratedCore.landmarks) {
-    landmarksById[lm.id] = lm;
+function makeDistrict(
+  id: DistrictId,
+  name: string,
+  tamil: string,
+  lat: number,
+  lon: number,
+  character: string,
+  color: string
+): ChennaiDistrictSpec {
+  const pt = chennaiLatLonToMacroWorld(lat, lon);
+  return { id, name, tamil, lat, lon, x: pt.x, z: pt.z, character, color };
+}
+
+/** 15 real Greater Chennai Corporation districts anchored to verified WGS-84 coordinates. */
+export const CHENNAI_DISTRICTS: readonly ChennaiDistrictSpec[] = [
+  makeDistrict('george_town', 'George Town', 'ஜார்ஜ் டவுன்', 13.0955, 80.2835, 'Historic wholesale bazaars, Parry’s Corner & narrow lanes', '#f59e0b'),
+  makeDistrict('egmore', 'Egmore', 'எழும்பூர்', 13.0794, 80.2567, 'Colonial heritage rail hub, museum & Indo-Saracenic avenues', '#06b6d4'),
+  makeDistrict('nungambakkam', 'Nungambakkam', 'நுங்கம்பாக்கம்', 13.0600, 80.2450, 'High-street boulevards, consulates & midnight cafes', '#a855f7'),
+  makeDistrict('mylapore', 'Mylapore', 'மயிலாப்பூர்', 13.0338, 80.2699, 'Kapaleeshwarar temple tanks, agraharams & classical heritage', '#eab308'),
+  makeDistrict('santhome', 'Santhome', 'சாந்தோம்', 13.0324, 80.2786, 'Basilica coastline, fishing hamlets & breezy shore road', '#38bdf8'),
+  makeDistrict('marina', 'Marina & Chepauk', 'மரினா', 13.0500, 80.2824, 'Bay of Bengal promenade, Chepauk stadium & lighthouse', '#00e5ff'),
+  makeDistrict('t_nagar', 'T. Nagar', 'தி. நகர்', 13.0418, 80.2341, 'Pondy Bazaar silks, cinema marquees & crowded shopping spine', '#ec4899'),
+  makeDistrict('teynampet', 'Teynampet', 'தேனாம்பேட்டை', 13.0450, 80.2500, 'Anna Salai flyovers, Gemini Circle & commercial towers', '#fb7185'),
+  makeDistrict('anna_nagar', 'Anna Nagar', 'அண்ணா நகர்', 13.0850, 80.2101, 'Planned orthogonal avenues, Tower Park & broad boulevards', '#10b981'),
+  makeDistrict('adyar', 'Adyar', 'அடையாறு', 13.0000, 80.2667, 'Adyar estuary, banyan canopy & riverside residential drives', '#22c55e'),
+  makeDistrict('guindy', 'Guindy', 'கிண்டி', 13.0067, 80.2206, 'Industrial estate, Kathipara interchange & Race Course', '#f97316'),
+  makeDistrict('velachery', 'Velachery', 'வேளச்சேரி', 12.9815, 80.2180, 'MRTS southern terminal, marshland edge & tech transit hub', '#14b8a6'),
+  makeDistrict('omr', 'OMR Corridor', 'ஓஎம்ஆர்', 12.9480, 80.2440, 'IT expressway, glass parks & Buckingham Canal edge', '#6366f1'),
+  makeDistrict('royapuram', 'Royapuram', 'ராயபுரம்', 13.1050, 80.2900, 'Northern rail terminus, fishing harbour & coastal docklands', '#0ea5e9'),
+  makeDistrict('harbour', 'Harbour & Fort', 'துறைமுகம்', 13.0796, 80.2875, 'Chennai Port breakwaters, Fort St. George & cargo berths', '#64748b'),
+] as const;
+
+/** Returns the nearest real Chennai district for any macro world coordinate `(x, z)`. */
+export function districtForPoint(x: number, z: number): ChennaiDistrictSpec {
+  let best = CHENNAI_DISTRICTS[0];
+  let bestDistSq = Infinity;
+  for (let i = 0; i < CHENNAI_DISTRICTS.length; i++) {
+    const d = CHENNAI_DISTRICTS[i];
+    const dx = x - d.x;
+    const dz = z - d.z;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = d;
+    }
   }
+  return best;
+}
 
-  const buildingGrid = new SpatialHashGrid<BuildingRect>(256);
-  buildingGrid.insertAll(allBuildings);
+export const DISTRICT_LABELS: Record<DistrictId, string> = CHENNAI_DISTRICTS.reduce(
+  (acc, d) => {
+    acc[d.id] = d.name;
+    return acc;
+  },
+  {} as Record<DistrictId, string>
+);
 
-  const map: LoadedMarinaMap = {
-    ...migratedCore,
-    roads: allRoads,
-    buildings: allBuildings,
-    streetLamps: allStreetLamps,
-    palmTrees: allPalmTrees,
-    landmarksById,
-    buildingGrid,
-  };
+export const DISTRICT_SUBTITLES: Record<DistrictId, string> = CHENNAI_DISTRICTS.reduce(
+  (acc, d) => {
+    acc[d.id] = d.character;
+    return acc;
+  },
+  {} as Record<DistrictId, string>
+);
 
+export function getDistrictAt(x: number, z: number): DistrictId {
+  return districtForPoint(x, z).id;
+}
+
+/** Real Greater Chennai macro world envelope (`21.6 km × 42.7 km @ 1.35 wu/m`). */
+export const WORLD_WIDTH = 30_000;
+export const WORLD_HEIGHT = 58_000;
+export const SEA_START_Y = 28_000;
+export const BAY_EAST_X = 14_000;
+export const LIGHTHOUSE_PIER: RoadSegment | null = null;
+
+/** Indexed live from `chennaiWorld.buildings` on boot. */
+export const BUILDING_GRID = new SpatialHashGrid<BuildingRect>(256);
+
+function lm(id: string, name: string, lat: number, lon: number): LandmarkMarker {
+  const pt = chennaiLatLonToMacroWorld(lat, lon);
+  return { id, name, district: districtForPoint(pt.x, pt.z).id, x: pt.x, y: pt.z };
+}
+
+/** Mission & service landmark anchors mapped strictly to real Chennai lat/lon coordinates. */
+export const LANDMARKS: Record<string, LandmarkMarker> = {
+  chennai_central: lm('chennai_central', 'Chennai Central Station', 13.0830, 80.2754),
+  gemini_flyover: lm('gemini_flyover', 'Gemini Flyover', 13.0520, 80.2555),
+  prison_gate: lm('prison_gate', 'Chennai Central Station', 13.0830, 80.2754),
+  gears_garage: lm('gears_garage', 'Gemini Flyover Garage', 13.0520, 80.2555),
+  radio_marina: lm('radio_marina', 'AIR Santhome Studio', 13.0324, 80.2786),
+  rathnavel_office: lm('rathnavel_office', 'Chennai Port HQ', 13.0796, 80.2875),
+  sundari_dock: lm('sundari_dock', 'Chennai Port Docks', 13.0825, 80.2920),
+  sundari_pier_water: lm('sundari_pier_water', 'Harbour Breakwater', 13.0850, 80.3010),
+  bay_buoy_1: lm('bay_buoy_1', 'Bay of Bengal Buoy', 13.0540, 80.3040),
+  smuggle_3: lm('smuggle_3', 'Kasimedu Fishing Berth', 13.1160, 80.2980),
+  shop_1: lm('shop_1', 'Parry’s Corner Market', 13.0885, 80.2856),
+  shop_2: lm('shop_2', 'Pondy Bazaar Arcade', 13.0418, 80.2341),
+  shop_3: lm('shop_3', 'Mylapore Tank Stalls', 13.0338, 80.2699),
+  fish_market: lm('fish_market', 'Nochikuppam Fish Market', 13.0372, 80.2804),
+  regal_cinema: lm('regal_cinema', 'Anna Salai Theatre', 13.0650, 80.2640),
+  rival_garage: lm('rival_garage', 'Royapuram Yard', 13.1050, 80.2900),
+  neon_lotus: lm('neon_lotus', 'T. Nagar Club Strip', 13.0418, 80.2341),
+  seafront_start: lm('seafront_start', 'Marina Beach Promenade', 13.0499526, 80.2824026),
+  race_cp1: lm('race_cp1', 'Santhome Beachfront', 13.0324, 80.2786),
+  zafar_warehouse: lm('zafar_warehouse', 'George Town Godown', 13.0955, 80.2835),
+  highway_convoy: lm('highway_convoy', 'Guindy Kathipara Loop', 13.0067, 80.2206),
+  lighthouse: lm('lighthouse', 'Marina Lighthouse', 13.0398, 80.2794),
+  press_1: lm('press_1', 'Mount Road Press', 13.0580, 80.2580),
+  george_town_bazaar: lm('george_town_bazaar', 'George Town Bazaar', 13.0955, 80.2835),
+  police_depot: lm('police_depot', 'Egmore Police Commissioner', 13.0736, 80.2608),
+  marina_hospital: lm('marina_hospital', 'Rajiv Gandhi Govt Hospital', 13.0819, 80.2768),
+  commissioner_villa: lm('commissioner_villa', 'Adyar Estuary Villa', 13.0000, 80.2667),
+  egmore_station: lm('egmore_station', 'Chennai Egmore Station', 13.079444, 80.256667),
+  kapaleeshwarar: lm('kapaleeshwarar', 'Kapaleeshwarar Temple', 13.03376, 80.2699156),
+  omr_hub: lm('omr_hub', 'OMR IT Corridor', 12.9480, 80.2440),
+  velachery_hub: lm('velachery_hub', 'Velachery MRTS', 12.9815, 80.2180),
+  anna_nagar_tower: lm('anna_nagar_tower', 'Anna Nagar Tower Park', 13.0850, 80.2101),
+};
+
+function shop(
+  id: string,
+  name: string,
+  subtitle: string,
+  kind: ShopEntrance['kind'],
+  lat: number,
+  lon: number,
+  color: string,
+  accent: string,
+  radius = 48
+): ShopEntrance {
+  const pt = chennaiLatLonToMacroWorld(lat, lon);
   return {
-    map,
-    coreRoads: migratedCore.roads,
-    coreBuildings: migratedCore.buildings,
-    coreStreetLamps: migratedCore.streetLamps,
-    corePalmTrees: migratedCore.palmTrees,
-    generated,
+    id,
+    name,
+    subtitle,
+    kind,
+    district: districtForPoint(pt.x, pt.z).id,
+    x: pt.x,
+    y: pt.z,
+    color,
+    accent,
+    radius,
   };
 }
 
-const EXPANDED_WORLD_BUNDLE = buildExpandedMarinaMap();
+export const GAS_STATION_SERVICE_BAY = {
+  id: 'anna_salai_service',
+  name: 'Anna Salai Fuel & Service',
+  x: LANDMARKS.gemini_flyover.x,
+  y: LANDMARKS.gemini_flyover.y,
+  radius: 80,
+} as const;
 
-// Validate, migrate, expand, and index the external JSON map at module load
-export const MARINA_MAP: LoadedMarinaMap = EXPANDED_WORLD_BUNDLE.map;
-export const CORE_ROADS: RoadSegment[] = EXPANDED_WORLD_BUNDLE.coreRoads;
-export const CORE_BUILDINGS: BuildingRect[] = EXPANDED_WORLD_BUNDLE.coreBuildings;
-export const CORE_STREET_LAMPS: StreetLamp[] = EXPANDED_WORLD_BUNDLE.coreStreetLamps;
-export const CORE_PALM_TREES: PalmTreeSpot[] = EXPANDED_WORLD_BUNDLE.corePalmTrees;
-export const PROCEDURAL_ROADS: RoadSegment[] = EXPANDED_WORLD_BUNDLE.generated.roads;
-export const PROCEDURAL_BUILDINGS: BuildingRect[] = EXPANDED_WORLD_BUNDLE.generated.buildings;
-export const PROCEDURAL_STREET_LAMPS: StreetLamp[] = EXPANDED_WORLD_BUNDLE.generated.streetLamps;
-export const PROCEDURAL_PALM_TREES: PalmTreeSpot[] = EXPANDED_WORLD_BUNDLE.generated.palmTrees;
-export const MARINA_BEACH_SLICE: MarinaBeachVerticalSlice =
-  EXPANDED_WORLD_BUNDLE.generated.marinaBeachSlice;
-export const PROCEDURAL_TYPOLOGY_COUNTS = EXPANDED_WORLD_BUNDLE.generated.typologyCounts;
-export { loadMarinaMap };
+export const SHOPS: ShopEntrance[] = [
+  shop('shop_georgetown_arms', 'George Town Arms Supply', 'Hardware & Ammo', 'weapon', 13.0906, 80.2856, '#ff2e88', '#ffd166'),
+  shop('shop_tnagar_garage', 'T. Nagar Pay-n-Spray', 'Repair & Respray', 'garage', 13.0418, 80.2341, '#00e5ff', '#38bdf8'),
+  shop('shop_mylapore_cloth', 'Mylapore Silk Tailor', 'Outfits & Disguises', 'clothing', 13.0338, 80.2699, '#eab308', '#fde047'),
+  shop('shop_marina_safehouse', 'Marina Promenade Safehouse', 'Rest, Save & Heal', 'safehouse', 13.0500, 80.2824, '#10b981', '#34d399'),
+  shop('shop_omr_garage', 'OMR Corridor Garage', 'Repair & Respray', 'garage', 12.9788, 80.2508, '#6366f1', '#818cf8'),
+];
 
-export const WORLD_WIDTH = MARINA_MAP.width;
-export const WORLD_HEIGHT = MARINA_MAP.height;
-export const SEA_START_Y = MARINA_MAP.seaStartY;
-export const BAY_EAST_X = MARINA_MAP.bayEastX;
-export const DISTRICT_SPLIT_X = MARINA_MAP.districtSplitX;
-export const DISTRICT_SPLIT_Y = MARINA_MAP.districtSplitY;
+export const STUNT_RAMPS: StuntRamp[] = [
+  { id: 'ramp_marina', x: LANDMARKS.seafront_start.x, y: LANDMARKS.seafront_start.y, angle: -Math.PI / 2, length: 80, width: 40, name: 'Marina Beach Jump' },
+  { id: 'ramp_guindy', x: LANDMARKS.highway_convoy.x, y: LANDMARKS.highway_convoy.y, angle: 0, length: 84, width: 44, name: 'Kathipara Ramp' },
+];
 
-export const ROADS: RoadSegment[] = MARINA_MAP.roads;
-export const BUILDINGS: BuildingRect[] = MARINA_MAP.buildings;
-export const BUILDING_GRID = MARINA_MAP.buildingGrid;
-export const LANDMARKS: Record<string, LandmarkMarker> = MARINA_MAP.landmarksById;
-export const SHOPS: ShopEntrance[] = MARINA_MAP.shops;
-export const LIGHTHOUSE_PIER = ROADS.find((r) => r.name === 'Lighthouse Pier') ?? null;
-export const STUNT_RAMPS: StuntRamp[] = MARINA_MAP.stuntRamps;
-export const FILM_REELS: FilmReelSpot[] = MARINA_MAP.filmReels;
-export const LAUNDRY_LINES: LaundryLine[] = MARINA_MAP.laundryLines;
-export const STREET_LAMPS: StreetLamp[] = MARINA_MAP.streetLamps;
-export const PALM_TREES = MARINA_MAP.palmTrees;
-export const INITIAL_PARKED_VEHICLES: VehicleSpawnPoint[] = MARINA_MAP.vehicleSpawns;
+export const FILM_REELS: FilmReelSpot[] = [
+  { id: 'reel_marina', x: LANDMARKS.seafront_start.x, y: LANDMARKS.seafront_start.y, district: 'marina' },
+  { id: 'reel_egmore', x: LANDMARKS.egmore_station.x, y: LANDMARKS.egmore_station.y, district: 'egmore' },
+  { id: 'reel_mylapore', x: LANDMARKS.kapaleeshwarar.x, y: LANDMARKS.kapaleeshwarar.y, district: 'mylapore' },
+  { id: 'reel_georgetown', x: LANDMARKS.zafar_warehouse.x, y: LANDMARKS.zafar_warehouse.y, district: 'george_town' },
+  { id: 'reel_tnagar', x: LANDMARKS.neon_lotus.x, y: LANDMARKS.neon_lotus.y, district: 't_nagar' },
+];
 
-export const DISTRICT_LABELS: Record<DistrictId, string> = {
-  harbour_row: 'Harbour Row',
-  old_town: 'Old Town',
-  film_street: 'Film Street',
-  marina_hills: 'Marina Hills',
-};
-
-export const DISTRICT_SUBTITLES: Record<DistrictId, string> = {
-  harbour_row: 'Docks, Warehouses & The Lighthouse',
-  old_town: 'Narrow Lanes, Bazaars & Zafar’s Territory',
-  film_street: 'Cinemas, Nightclubs & Radio Marina 98.4',
-  marina_hills: 'Sea-Front Boulevards & Commissioner’s Villa',
-};
-
-export function getDistrictAt(x: number, y: number): DistrictId {
-  if (x < DISTRICT_SPLIT_X && y >= DISTRICT_SPLIT_Y) return 'harbour_row';
-  if (x < DISTRICT_SPLIT_X && y < DISTRICT_SPLIT_Y) return 'old_town';
-  if (x >= DISTRICT_SPLIT_X && y < DISTRICT_SPLIT_Y) return 'film_street';
-  return 'marina_hills';
-}
+export const LAUNDRY_LINES: LaundryLine[] = [];
+export const STREET_LAMPS: StreetLamp[] = [];
+export const INITIAL_PARKED_VEHICLES: VehicleSpawnPoint[] = [
+  { kind: 'rusty_sedan', x: LANDMARKS.seafront_start.x - 14, y: LANDMARKS.seafront_start.y + 8, angle: Math.PI / 2 },
+  { kind: 'taxi', x: LANDMARKS.chennai_central.x + 18, y: LANDMARKS.chennai_central.y + 12, angle: 0 },
+  { kind: 'auto_rickshaw', x: LANDMARKS.egmore_station.x - 16, y: LANDMARKS.egmore_station.y + 14, angle: Math.PI / 2 },
+];
 
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
   fists: {
@@ -279,7 +372,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   police_cruiser: {
     kind: 'police_cruiser',
-    name: 'Marina Police Gypsy',
+    name: 'Chennai Police Gypsy',
     width: 31,
     length: 60,
     maxSpeed: 420,
@@ -322,7 +415,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   gold_truck: {
     kind: 'gold_truck',
-    name: 'Sundari Gold Convoy',
+    name: 'Port Gold Convoy',
     width: 40,
     length: 84,
     maxSpeed: 315,
@@ -336,7 +429,7 @@ export const VEHICLE_SPECS: Record<VehicleKind, VehicleSpec> = {
   },
   speedboat: {
     kind: 'speedboat',
-    name: 'Smuggler Twin-Outboard',
+    name: 'Bay Twin-Outboard',
     width: 28,
     length: 66,
     maxSpeed: 455,
@@ -361,8 +454,8 @@ export const RADIO_STATIONS: RadioStation[] = [
     accent: '#00e5ff',
   },
   {
-    id: 'film_street',
-    name: 'Film Street FM',
+    id: 'anna_salai_fm',
+    name: 'Anna Salai FM',
     freq: '101.2 FM',
     host: 'DJ Vikram · Midnight Marquee',
     genre: 'Retro Cinema & Indie Disco',

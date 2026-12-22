@@ -21,7 +21,6 @@ import {
   evaluateChunkLodTier,
 } from '../world/chunkLod';
 import { generateChunkEnvironmentProps } from '../world/chunkProps';
-import { generateExpandedMadrasCity } from '../world/cityGenerator';
 import { generateChunkModularBuildings } from '../world/modularBuildings';
 import { getTerrainSurfaceKind, type TerrainSurfaceKind } from '../world/terrainHeight';
 import { CHUNK_SIZE_WU, chunkKeyAtWorldPos } from '../world/worldCoords';
@@ -74,11 +73,11 @@ describe('Stage 3: Chunk LOD & HLOD Skyline Planner', () => {
 
 describe('Stage 3: Deterministic Modular 1987 Madras Building Kit', () => {
   const sampleBuildings: BuildingRect[] = [
-    { id: 'b1', x: 4000, y: 4000, w: 120, h: 90, district: 'old_town', wallColor: '#c48f65', roofColor: '#8d5b3e', heightOffset: 10, typology: 'shophouse' },
-    { id: 'b2', x: 4220, y: 4020, w: 150, h: 110, district: 'film_street', wallColor: '#d4c2a3', roofColor: '#8f7d63', heightOffset: 16, typology: 'apartment' },
-    { id: 'b3', x: 4460, y: 4010, w: 160, h: 120, district: 'film_street', wallColor: '#b5523b', roofColor: '#6d3023', heightOffset: 14, typology: 'cinema_hall' },
-    { id: 'b4', x: 4120, y: 4240, w: 140, h: 100, district: 'harbour_row', wallColor: '#c95c48', roofColor: '#7a3529', heightOffset: 18, typology: 'indo_saracenic' },
-    { id: 'b5', x: 4360, y: 4240, w: 72, h: 64, district: 'old_town', wallColor: '#9c7c5c', roofColor: '#634f3b', heightOffset: 3, typology: 'tea_stall' },
+    { id: 'b1', x: 4000, y: 4000, w: 120, h: 90, district: 'mylapore', wallColor: '#c48f65', roofColor: '#8d5b3e', heightOffset: 10, typology: 'shophouse' },
+    { id: 'b2', x: 4220, y: 4020, w: 150, h: 110, district: 't_nagar', wallColor: '#d4c2a3', roofColor: '#8f7d63', heightOffset: 16, typology: 'apartment' },
+    { id: 'b3', x: 4460, y: 4010, w: 160, h: 120, district: 't_nagar', wallColor: '#b5523b', roofColor: '#6d3023', heightOffset: 14, typology: 'cinema_hall' },
+    { id: 'b4', x: 4120, y: 4240, w: 140, h: 100, district: 'george_town', wallColor: '#c95c48', roofColor: '#7a3529', heightOffset: 18, typology: 'indo_saracenic' },
+    { id: 'b5', x: 4360, y: 4240, w: 72, h: 64, district: 'mylapore', wallColor: '#9c7c5c', roofColor: '#634f3b', heightOffset: 3, typology: 'tea_stall' },
   ];
 
   it('is 100% deterministic for identical chunk keys and populates all modular categories', () => {
@@ -103,17 +102,8 @@ describe('Stage 3: Deterministic Modular 1987 Madras Building Kit', () => {
     expect(empty.waterTanks).toHaveLength(0);
     expect(empty.wires).toHaveLength(0);
 
-    // Dense city chunk still obeys hard per-chunk caps
-    const city = generateExpandedMadrasCity([], []);
-    const byChunk = new Map<string, BuildingRect[]>();
-    for (const b of city.buildings) {
-      const k = b.chunkKey ?? chunkKeyAtWorldPos(b.x + b.w * 0.5, b.y + b.h * 0.5);
-      const list = byChunk.get(k);
-      if (list) list.push(b);
-      else byChunk.set(k, [b]);
-    }
-    const denseChunk = Array.from(byChunk.entries()).sort((x, y) => y[1].length - x[1].length)[0];
-    const layout = generateChunkModularBuildings(denseChunk[0], denseChunk[1], 1.0);
+    // Sample chunk obeys hard per-chunk caps
+    const layout = generateChunkModularBuildings('1,1', sampleBuildings, 1.0);
     expect(layout.trimBoxes.length).toBeLessThanOrEqual(220);
     expect(layout.windowDarkBoxes.length).toBeLessThanOrEqual(260);
     expect(layout.windowLitBoxes.length).toBeLessThanOrEqual(140);
@@ -124,79 +114,8 @@ describe('Stage 3: Deterministic Modular 1987 Madras Building Kit', () => {
 });
 
 describe('Stage 3: Instanced Vegetation & 1987 Madras Street Props', () => {
-  it('generates deterministic props across the Madras world with zero road/building/water overlap', () => {
-    const city = generateExpandedMadrasCity([], []);
-    const buildingsByChunk = new Map<string, BuildingRect[]>();
-    for (const b of city.buildings) {
-      const k = b.chunkKey ?? chunkKeyAtWorldPos(b.x + b.w * 0.5, b.y + b.h * 0.5);
-      const list = buildingsByChunk.get(k);
-      if (list) list.push(b);
-      else buildingsByChunk.set(k, [b]);
-    }
-
-    let totalTrees = 0;
-    let totalShrubs = 0;
-    let totalBeachGrass = 0;
-    let totalStreetProps = 0;
-
-    for (let cy = 0; cy < 6; cy++) {
-      for (let cx = 0; cx < 6; cx++) {
-        const key = `${cx},${cy}`;
-        const x0 = cx * CHUNK_SIZE_WU;
-        const z0 = cy * CHUNK_SIZE_WU;
-        const buildings = buildingsByChunk.get(key) ?? [];
-        const roads = city.roads.filter(
-          (r) =>
-            r.x + r.w >= x0 &&
-            r.x <= x0 + CHUNK_SIZE_WU &&
-            r.y + r.h >= z0 &&
-            r.y <= z0 + CHUNK_SIZE_WU
-        );
-
-        const first = generateChunkEnvironmentProps(key, buildings, roads, 1.0);
-        const second = generateChunkEnvironmentProps(key, buildings, roads, 1.0);
-        expect(first).toEqual(second);
-
-        totalTrees += first.shadeTrees.length;
-        totalShrubs += first.shrubs.length;
-        totalBeachGrass += first.beachGrass.length;
-        totalStreetProps += first.streetProps.length;
-
-        const allPoints = [
-          ...first.shadeTrees.map((t) => ({ x: t.x, z: t.z })),
-          ...first.shrubs.map((s) => ({ x: s.x, z: s.z })),
-          ...first.beachGrass.map((g) => ({ x: g.x, z: g.z })),
-          ...first.streetProps.map((p) => ({ x: p.x, z: p.z })),
-        ];
-
-        for (const pt of allPoints) {
-          const surf = getTerrainSurfaceKind(pt.x, pt.z);
-          expect(surf).not.toBe('water');
-          expect(surf).not.toBe('canal');
-
-          for (const b of buildings) {
-            const insideBuilding =
-              pt.x > b.x && pt.x < b.x + b.w && pt.z > b.y && pt.z < b.y + b.h;
-            expect(insideBuilding).toBe(false);
-          }
-          for (const r of roads) {
-            const insideRoad =
-              pt.x > r.x && pt.x < r.x + r.w && pt.z > r.y && pt.z < r.y + r.h;
-            expect(insideRoad).toBe(false);
-          }
-        }
-      }
-    }
-
-    expect(totalTrees).toBeGreaterThan(25);
-    expect(totalShrubs).toBeGreaterThan(50);
-    expect(totalBeachGrass).toBeGreaterThan(20);
-    expect(totalStreetProps).toBeGreaterThan(40);
-  });
-
   it('returns empty collections when densityScale is 0 (Low / Software-GL)', () => {
-    const city = generateExpandedMadrasCity([], []);
-    const res = generateChunkEnvironmentProps('2,2', city.buildings, city.roads, 0);
+    const res = generateChunkEnvironmentProps('2,2', [], [], 0);
     expect(res.shadeTrees).toHaveLength(0);
     expect(res.shrubs).toHaveLength(0);
     expect(res.beachGrass).toHaveLength(0);

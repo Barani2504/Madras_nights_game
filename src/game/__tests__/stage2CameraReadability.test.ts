@@ -122,7 +122,7 @@ describe('Stage 2 Camera Readability — Multi-Occluder Collision & Dither-Clip 
       h: 65,
       wallColor: '#222',
       roofColor: '#333',
-      district: 'harbour_row',
+      district: 'george_town',
       heightOffset: 14,
     };
     const wallRight: BuildingRect = {
@@ -133,7 +133,7 @@ describe('Stage 2 Camera Readability — Multi-Occluder Collision & Dither-Clip 
       h: 65,
       wallColor: '#222',
       roofColor: '#333',
-      district: 'harbour_row',
+      district: 'george_town',
       heightOffset: 14,
     };
     const tallTruck: CameraVehicleOccluder = {

@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import type { BuildingRect, DistrictId } from '../types';
+import type { BuildingRect, DistrictId, StreetLamp } from '../types';
 import {
   BAY_EAST_X,
-  CORE_BUILDINGS,
-  CORE_STREET_LAMPS,
   SEA_START_Y,
   WORLD_HEIGHT,
   WORLD_WIDTH,
 } from '../worldData';
+
+const CORE_BUILDINGS: readonly BuildingRect[] = [];
+const CORE_STREET_LAMPS: readonly StreetLamp[] = [];
 import { getGroundHeight } from '../world/terrainHeight';
 import { legacyToWorldX } from '../world/worldCoords';
 import type { ThreeMaterialLibrary } from './threeMaterials';
@@ -56,12 +57,12 @@ export function classifyMadrasBuilding(b: BuildingRect, index: number): MadrasBu
   if (
     lbl.includes('temple') ||
     lbl.includes('kovil') ||
-    (b.district === 'marina_hills' && b.isLandmark && b.w >= 180)
+    (b.district === 'mylapore' && b.isLandmark && b.w >= 180)
   ) {
     return 'temple_gopuram';
   }
   if (
-    b.district === 'film_street' &&
+    b.district === 't_nagar' &&
     b.heightOffset >= 16 &&
     b.w >= 160 &&
     !lbl.includes('cinema')
@@ -69,7 +70,7 @@ export function classifyMadrasBuilding(b: BuildingRect, index: number): MadrasBu
     return 'lic_tower';
   }
   if (
-    b.district === 'harbour_row' &&
+    (b.district === 'george_town' || b.district === 'harbour') &&
     (lbl.includes('warehouse') || lbl.includes('dock') || lbl.includes('godown') || lbl.includes('shed') || index % 3 === 0)
   ) {
     return 'warehouse';

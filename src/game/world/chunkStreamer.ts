@@ -26,13 +26,48 @@ import {
   WorldQuadtree,
 } from './chunkLod';
 import { generateChunkEnvironmentProps } from './chunkProps';
-import type {
-  BeachVendorStallProp,
-  CoastalMonumentProp,
-  KattumaramBoatProp,
-  MarinaBeachVerticalSlice,
-  PromenadeSegmentProp,
-} from './cityGenerator';
+interface CoastalMonumentProp {
+  readonly id: string;
+  readonly name: string;
+  readonly style: 'kannagi' | 'gandhi' | 'triumph_labour';
+  readonly x: number;
+  readonly y: number;
+  readonly yaw: number;
+  readonly chunkKey: string;
+}
+interface BeachVendorStallProp {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly yaw: number;
+  readonly canopyHex: number;
+  readonly accentHex: number;
+  readonly chunkKey: string;
+}
+interface KattumaramBoatProp {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly yaw: number;
+  readonly length: number;
+  readonly hullHex: number;
+  readonly chunkKey: string;
+}
+interface PromenadeSegmentProp {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly orientation: 'h' | 'v';
+  readonly chunkKey: string;
+}
+interface MarinaBeachVerticalSlice {
+  readonly monuments: readonly CoastalMonumentProp[];
+  readonly vendorStalls: readonly BeachVendorStallProp[];
+  readonly fishingBoats: readonly KattumaramBoatProp[];
+  readonly promenadeSegments: readonly PromenadeSegmentProp[];
+}
 import { generateChunkModularBuildings } from './modularBuildings';
 import {
   COOUM_CANAL,

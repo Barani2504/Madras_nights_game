@@ -40,10 +40,10 @@ export type AudioCueId =
   | 'music_calm'
   | 'music_tension'
   | 'music_chase'
-  | 'amb_harbour_row'
-  | 'amb_old_town'
-  | 'amb_film_street'
-  | 'amb_marina_hills';
+  | 'amb_harbour'
+  | 'amb_bazaar'
+  | 'amb_city'
+  | 'amb_coast';
 
 export const DEFAULT_OGG_MANIFEST: Partial<Record<AudioCueId, string>> = {
   sfx_gunshot: './audio/sfx_gunshot.ogg',
@@ -61,20 +61,31 @@ export const DEFAULT_OGG_MANIFEST: Partial<Record<AudioCueId, string>> = {
   music_calm: './audio/music_calm.ogg',
   music_tension: './audio/music_tension.ogg',
   music_chase: './audio/music_chase.ogg',
-  amb_harbour_row: './audio/amb_harbour_row.ogg',
-  amb_old_town: './audio/amb_old_town.ogg',
-  amb_film_street: './audio/amb_film_street.ogg',
-  amb_marina_hills: './audio/amb_marina_hills.ogg',
+  amb_harbour: './audio/amb_harbour.ogg',
+  amb_bazaar: './audio/amb_bazaar.ogg',
+  amb_city: './audio/amb_city.ogg',
+  amb_coast: './audio/amb_coast.ogg',
 };
 
 const DISTRICT_AMBIENCE_PROFILE: Record<
   DistrictId,
   { filterHz: number; q: number; gain: number; droneHz: number; droneGain: number }
 > = {
-  harbour_row: { filterHz: 310, q: 0.7, gain: 0.055, droneHz: 68, droneGain: 0.022 },
-  old_town: { filterHz: 720, q: 1.1, gain: 0.048, droneHz: 110, droneGain: 0.012 },
-  film_street: { filterHz: 1220, q: 1.3, gain: 0.044, droneHz: 120, droneGain: 0.016 },
-  marina_hills: { filterHz: 460, q: 0.55, gain: 0.036, droneHz: 82, droneGain: 0.008 },
+  george_town: { filterHz: 720, q: 1.1, gain: 0.048, droneHz: 110, droneGain: 0.012 },
+  egmore: { filterHz: 520, q: 0.8, gain: 0.044, droneHz: 92, droneGain: 0.014 },
+  nungambakkam: { filterHz: 980, q: 1.0, gain: 0.040, droneHz: 108, droneGain: 0.012 },
+  mylapore: { filterHz: 620, q: 0.9, gain: 0.042, droneHz: 96, droneGain: 0.010 },
+  santhome: { filterHz: 460, q: 0.55, gain: 0.038, droneHz: 82, droneGain: 0.008 },
+  marina: { filterHz: 440, q: 0.55, gain: 0.036, droneHz: 80, droneGain: 0.008 },
+  t_nagar: { filterHz: 1220, q: 1.3, gain: 0.048, droneHz: 120, droneGain: 0.016 },
+  teynampet: { filterHz: 1050, q: 1.1, gain: 0.044, droneHz: 114, droneGain: 0.014 },
+  anna_nagar: { filterHz: 760, q: 0.8, gain: 0.036, droneHz: 98, droneGain: 0.010 },
+  adyar: { filterHz: 480, q: 0.65, gain: 0.034, droneHz: 84, droneGain: 0.008 },
+  guindy: { filterHz: 600, q: 0.9, gain: 0.050, droneHz: 76, droneGain: 0.018 },
+  velachery: { filterHz: 680, q: 0.95, gain: 0.042, droneHz: 90, droneGain: 0.012 },
+  omr: { filterHz: 880, q: 0.9, gain: 0.040, droneHz: 100, droneGain: 0.012 },
+  royapuram: { filterHz: 340, q: 0.72, gain: 0.052, droneHz: 70, droneGain: 0.020 },
+  harbour: { filterHz: 310, q: 0.7, gain: 0.055, droneHz: 68, droneGain: 0.022 },
 };
 
 export const ADAPTIVE_LAYER_GAINS: Record<
@@ -141,7 +152,7 @@ export class MarinaAudio {
   private radioVolume = 0.8;
   private stationId = 'radio_marina';
   private musicIntensity: MusicIntensity = 'calm';
-  private activeDistrict: DistrictId = 'harbour_row';
+  private activeDistrict: DistrictId = 'marina';
   private listenerX = 0;
   private listenerY = 0;
 
@@ -539,7 +550,7 @@ export class MarinaAudio {
         if (lFreq > 0) {
           this.synthNote(lFreq, 'sine', 0.16, 0.18, now, 1800, this.layerCalmGain);
         }
-      } else if (this.stationId === 'film_street') {
+      } else if (this.stationId === 'anna_salai_fm') {
         const bass = [146.83, 293.66, 146.83, 293.66, 174.61, 349.23, 196.0, 392.0];
         const lead = [587.33, 659.25, 783.99, 659.25, 880.0, 0, 783.99, 659.25];
         this.synthNote(bass[step % bass.length], 'sawtooth', 0.15, 0.16, now, 700, this.layerCalmGain);

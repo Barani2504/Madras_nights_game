@@ -20,8 +20,8 @@ import { LandmarkMarker } from '../types';
 import { LANDMARKS } from '../worldData';
 
 const TEST_LANDMARKS: Record<string, LandmarkMarker> = {
-  prison_gate: { id: 'prison_gate', name: 'Central Prison', district: 'harbour_row', x: 500, y: 1200 },
-  gears_garage: { id: 'gears_garage', name: 'Gears Garage', district: 'harbour_row', x: 900, y: 1400 },
+  prison_gate: { id: 'prison_gate', name: 'Central Prison', district: 'george_town', x: 500, y: 1200 },
+  gears_garage: { id: 'gears_garage', name: 'Gears Garage', district: 'george_town', x: 900, y: 1400 },
 };
 
 describe('Phase 5 — Audio Engine (OGG fallback, Adaptive Layers, Ambience, Spatial SFX)', () => {
@@ -55,10 +55,10 @@ describe('Phase 5 — Audio Engine (OGG fallback, Adaptive Layers, Ambience, Spa
     expect(ADAPTIVE_LAYER_GAINS.tension.tension).toBeGreaterThan(0);
     expect(ADAPTIVE_LAYER_GAINS.chase.chase).toBe(1);
 
-    audio.setDistrictAmbience('film_street');
-    expect(audio.getActiveDistrict()).toBe('film_street');
-    audio.setDistrictAmbience('marina_hills');
-    expect(audio.getActiveDistrict()).toBe('marina_hills');
+    audio.setDistrictAmbience('t_nagar');
+    expect(audio.getActiveDistrict()).toBe('t_nagar');
+    audio.setDistrictAmbience('marina');
+    expect(audio.getActiveDistrict()).toBe('marina');
 
     audio.setListenerPosition(1234, 567);
     expect(audio.getListenerPosition()).toEqual({ x: 1234, y: 567 });
@@ -210,8 +210,8 @@ describe('Phase 5 — Subtitles, Text Speed & i18n String Tables', () => {
     expect(t('hi', 'result.missionOf', { num: 5 })).toBe('MISSION 5 OF 25');
 
     // Localized district names
-    expect(getDistrictLabel('en', 'harbour_row')).toBe('Harbour Row');
-    expect(getDistrictLabel('ta', 'harbour_row')).toBe('துறைமுக வீதி');
-    expect(getDistrictLabel('hi', 'harbour_row')).toBe('हार्बर रो');
+    expect(getDistrictLabel('en', 'george_town')).toBe('Harbour Row');
+    expect(getDistrictLabel('ta', 'george_town')).toBe('துறைமுக வீதி');
+    expect(getDistrictLabel('hi', 'george_town')).toBe('हार्बर रो');
   });
 });

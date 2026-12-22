@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { BAY_EAST_X, BUILDINGS, ROADS, SEA_START_Y } from '../worldData';
+import type { BuildingRect } from '../types';
+import type { RoadSegment } from '../worldData';
+import { BAY_EAST_X, SEA_START_Y } from '../worldData';
+
+const BUILDINGS: readonly BuildingRect[] = [];
+const ROADS: readonly RoadSegment[] = [];
 import { getGroundHeight } from '../world/terrainHeight';
 import { legacyToWorldX, legacyToWorldY } from '../world/worldCoords';
 import { CameraPropOccluder, patchCameraDitherFade } from './cameraOcclusion';

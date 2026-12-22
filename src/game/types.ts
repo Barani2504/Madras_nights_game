@@ -9,7 +9,22 @@ export type GameScreen =
   | 'BUSTED'
   | 'FINALE';
 
-export type DistrictId = 'harbour_row' | 'old_town' | 'film_street' | 'marina_hills';
+export type DistrictId =
+  | 'george_town'
+  | 'egmore'
+  | 'nungambakkam'
+  | 'mylapore'
+  | 'santhome'
+  | 'marina'
+  | 't_nagar'
+  | 'teynampet'
+  | 'anna_nagar'
+  | 'adyar'
+  | 'guindy'
+  | 'velachery'
+  | 'omr'
+  | 'royapuram'
+  | 'harbour';
 
 export type CharacterId =
   | 'kai'
@@ -404,6 +419,9 @@ export interface GameSettings {
 
 export interface SaveState {
   version?: number;
+  district?: DistrictId;
+  playerX?: number;
+  playerZ?: number;
   cash: number;
   completedMissionIds: string[];
   completedSideIds?: string[];

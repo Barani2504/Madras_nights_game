@@ -1,3 +1,14 @@
+/**
+ * @deprecated — retained for one-time save migration only. Do not import from runtime modules.
+ */
+if (
+  typeof window !== 'undefined' &&
+  typeof window.location !== 'undefined' &&
+  !window.location.search.includes('migrate')
+) {
+  console.error('[mapLoader] imported in runtime path — this is a bug');
+}
+
 import {
   BuildingRect,
   DistrictId,
@@ -78,7 +89,7 @@ export class MapValidationError extends Error {
   }
 }
 
-const VALID_DISTRICTS: readonly DistrictId[] = [
+const VALID_DISTRICTS: readonly string[] = [
   'harbour_row',
   'old_town',
   'film_street',

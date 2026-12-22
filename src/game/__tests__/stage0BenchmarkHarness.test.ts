@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { decodeRoadsLayer, parseMng1Binary } from '../world/chennaiGeoLoader';
 import {
   BENCHMARK_SCENARIOS,
   BenchmarkSampleBuffer,
@@ -21,8 +24,6 @@ import { TrafficGraph } from '../systems/trafficGraph';
 import {
   BAY_EAST_X,
   BUILDING_GRID,
-  BUILDINGS,
-  ROADS,
   SEA_START_Y,
   WORLD_HEIGHT,
   WORLD_WIDTH,
@@ -166,10 +167,15 @@ describe('Stage 0 Deterministic Benchmark Harness (?bench=1)', () => {
       worldHeight: WORLD_HEIGHT,
       seaStartY: SEA_START_Y,
       bayEastX: BAY_EAST_X,
-      roads: ROADS,
+      roads: [],
       buildingGrid: BUILDING_GRID,
     });
-    const trafficGraph = new TrafficGraph(ROADS);
+    const rawBuf = fs.readFileSync(path.join(process.cwd(), 'public', 'geo', 'roads.bin'));
+    const allOsmRoads = decodeRoadsLayer(parseMng1Binary(rawBuf.buffer, rawBuf.byteOffset, rawBuf.byteLength));
+    const trafficGraph = TrafficGraph.fromOsmRoads(
+      allOsmRoads.filter((r) => r.points[0] > 300 && r.points[0] < 10_000 && r.points[1] > 300 && r.points[1] < 20_000),
+      1.35
+    );
     const spawnerA = new SpawnerSystem(new SeededRng(1987), collision, trafficGraph, navGrid);
     const spawnerB = new SpawnerSystem(new SeededRng(1987), collision, trafficGraph, navGrid);
 

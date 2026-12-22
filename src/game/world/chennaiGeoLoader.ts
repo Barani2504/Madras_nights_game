@@ -421,3 +421,58 @@ export async function fetchMng1Layer(url: string): Promise<Mng1BinaryLayer | nul
   _layerCache.set(url, p);
   return p;
 }
+
+export function classifyOsmHighway(
+  highwayTag: string
+): 'arterial' | 'collector' | 'local' | 'pedestrian' | null {
+  switch (highwayTag) {
+    case 'motorway':
+    case 'trunk':
+    case 'primary':
+    case 'motorway_link':
+    case 'trunk_link':
+    case 'primary_link':
+      return 'arterial';
+    case 'secondary':
+    case 'tertiary':
+    case 'secondary_link':
+    case 'tertiary_link':
+      return 'collector';
+    case 'residential':
+    case 'unclassified':
+    case 'service':
+    case 'living_street':
+      return 'local';
+    case 'footway':
+    case 'cycleway':
+    case 'path':
+    case 'pedestrian':
+    case 'steps':
+      return 'pedestrian';
+    default:
+      return null;
+  }
+}
+
+export function filterProceduralInfillWithoutOsmOverlap<
+  T extends { x: number; y: number; w: number; h: number },
+>(
+  proceduralRoads: readonly T[],
+  osmBounds: readonly { minX: number; minZ: number; maxX: number; maxZ: number }[],
+  clearanceWu = 32
+): T[] {
+  return proceduralRoads.filter((pr) => {
+    for (let i = 0; i < osmBounds.length; i++) {
+      const ob = osmBounds[i];
+      if (
+        pr.x < ob.maxX + clearanceWu &&
+        pr.x + pr.w + clearanceWu > ob.minX &&
+        pr.y < ob.maxZ + clearanceWu &&
+        pr.y + pr.h + clearanceWu > ob.minZ
+      ) {
+        return false;
+      }
+    }
+    return true;
+  });
+}

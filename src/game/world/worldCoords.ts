@@ -1,17 +1,9 @@
-import type { MarinaMapData } from '../mapLoader';
-
 /**
- * worldCoords.ts — Stage 1 Expanded World Scale & Legacy Coordinate Migration
+ * worldCoords.ts — Greater Chennai Equirectangular Projection, WorldScale & Floating Origin
  *
- * Expands Marina Nights from the original 415 m × 308 m (5,600 × 4,160 wu) block
- * into a 1,536 m × 1,536 m (20,736 × 20,736 wu @ 13.5 wu/m = 2.36 km², ~1.68 km² land)
- * open-world Madras coastal city divided into a 6 × 6 grid of 256 m (3,456 wu) streaming chunks.
- *
- * All hand-authored districts, 6 core landmark areas, roads, shops, stunt ramps, film reels,
- * and mission anchors from `marinaMap.json` are migrated onto the south-eastern coastal quadrant
- * via a pure, invertible translation (`LEGACY_OFFSET_X`, `LEGACY_OFFSET_Y`) so the Lighthouse,
- * Sundari Dock, Marina Beach, Commissioner's Villa, Regal Cinema, and Old Town remain flush with
- * the Bay of Bengal shoreline and every relative mission / nav path stays 100% intact.
+ * Maps real WGS-84 coordinates (lat/lon) inside Greater Chennai Corporation (443.94 km²)
+ * onto macro world units (`1.35 wu/m`) anchored at the verified GCC polygon centroid
+ * `(13.062105°N, 80.230681°E)` with floating-origin rebasing every 10,000 wu.
  */
 
 export const WU_PER_METER = 13.5;
@@ -19,7 +11,7 @@ export const WU_PER_METER = 13.5;
 /**
  * Dual-scale configuration bridging the real Greater Chennai Corporation macro map
  * (`macroWuPerMeter = 1.35`, ~42.6 × 21.6 km bounding box) and the high-detail coastal
- * core overlay (`coreWuPerMeter = 13.5`, `marinaMap.json`).
+ * core overlay (`coreWuPerMeter = 13.5`).
  */
 export interface WorldScale {
   readonly macroWuPerMeter: number;
@@ -178,9 +170,8 @@ export const LEGACY_BAY_EAST_X = 4860;
 export const LEGACY_SEA_START_Y = 3320;
 
 /**
- * Coastal-anchored translation offset migrating legacy `marinaMap.json` coordinates
- * into the expanded 1.54 km × 1.54 km world while keeping the Bay of Bengal to the East
- * and the South Sea to the South.
+ * Legacy offset retained only as numeric constant for coordinate helper compatibility.
+ * Real Chennai gameplay uses `chennaiLatLonToMacroWorld()` anchored at the GCC centroid.
  */
 export const LEGACY_OFFSET_X = 13100;
 export const LEGACY_OFFSET_Y = 13960;
@@ -266,95 +257,4 @@ export function isInsideCoreCityBounds(x: number, y: number, pad = 0): boolean {
   );
 }
 
-/**
- * Pure, deterministic migration of a legacy `marinaMap.json` dataset into the expanded
- * 20,736 × 20,736 wu coordinate space, preserving every hand-authored district, road,
- * building, shop, ramp, reel, lamp, palm, and landmark relationship.
- */
-export function migrateMarinaMapData(legacy: MarinaMapData): MarinaMapData {
-  // Already migrated? Return as-is to keep function idempotent.
-  if (legacy.width >= EXPANDED_WORLD_WIDTH && legacy.height >= EXPANDED_WORLD_HEIGHT) {
-    return legacy;
-  }
-
-  return {
-    ...legacy,
-    version: Math.max(2, legacy.version),
-    width: EXPANDED_WORLD_WIDTH,
-    height: EXPANDED_WORLD_HEIGHT,
-    bayEastX: legacyToWorldX(legacy.bayEastX),
-    seaStartY: legacyToWorldY(legacy.seaStartY),
-    districtSplitX: legacyToWorldX(legacy.districtSplitX),
-    districtSplitY: legacyToWorldY(legacy.districtSplitY),
-    roads: legacy.roads.map((r) => {
-      const x = legacyToWorldX(r.x);
-      const y = legacyToWorldY(r.y);
-      return {
-        ...r,
-        x,
-        y,
-        roadClass: r.roadClass ?? (Math.min(r.w, r.h) >= 110 ? 'arterial' : 'collector'),
-        isProcedural: false,
-        chunkKey: chunkKeyAtWorldPos(x + r.w * 0.5, y + r.h * 0.5),
-      };
-    }),
-    buildings: legacy.buildings.map((b) => {
-      const x = legacyToWorldX(b.x);
-      const y = legacyToWorldY(b.y);
-      return {
-        ...b,
-        x,
-        y,
-        isProcedural: false,
-        chunkKey: chunkKeyAtWorldPos(x + b.w * 0.5, y + b.h * 0.5),
-      };
-    }),
-    landmarks: legacy.landmarks.map((lm) => ({
-      ...lm,
-      x: legacyToWorldX(lm.x),
-      y: legacyToWorldY(lm.y),
-    })),
-    shops: legacy.shops.map((s) => ({
-      ...s,
-      x: legacyToWorldX(s.x),
-      y: legacyToWorldY(s.y),
-    })),
-    stuntRamps: legacy.stuntRamps.map((sr) => ({
-      ...sr,
-      x: legacyToWorldX(sr.x),
-      y: legacyToWorldY(sr.y),
-    })),
-    filmReels: legacy.filmReels.map((fr) => ({
-      ...fr,
-      x: legacyToWorldX(fr.x),
-      y: legacyToWorldY(fr.y),
-    })),
-    laundryLines: legacy.laundryLines.map((ll) => ({
-      x1: legacyToWorldX(ll.x1),
-      y1: legacyToWorldY(ll.y1),
-      x2: legacyToWorldX(ll.x2),
-      y2: legacyToWorldY(ll.y2),
-    })),
-    streetLamps: legacy.streetLamps.map((sl) => ({
-      ...sl,
-      x: legacyToWorldX(sl.x),
-      y: legacyToWorldY(sl.y),
-    })),
-    palmTrees: legacy.palmTrees.map((pt) => {
-      const x = legacyToWorldX(pt.x);
-      const y = legacyToWorldY(pt.y);
-      return {
-        ...pt,
-        x,
-        y,
-        isProcedural: false,
-        chunkKey: chunkKeyAtWorldPos(x, y),
-      };
-    }),
-    vehicleSpawns: legacy.vehicleSpawns.map((vs) => ({
-      ...vs,
-      x: legacyToWorldX(vs.x),
-      y: legacyToWorldY(vs.y),
-    })),
-  };
-}
+// Default boot loads real Greater Chennai OSM data anchored at the GCC centroid.

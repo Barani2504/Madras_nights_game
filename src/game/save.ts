@@ -1,6 +1,7 @@
 import { DEFAULT_KEY_BINDINGS, sanitizeKeyBindings } from './accessibility';
 import {
   ColorblindMode,
+  DistrictId,
   GameSettings,
   GraphicsEffectToggles,
   KaiOutfitId,
@@ -13,13 +14,44 @@ import {
   ViceCameraPreset,
   WeaponId,
 } from './types';
+import { chennaiLatLonToMacroWorld } from './world/worldCoords';
 
 export const SAVE_KEY = 'marina_nights_save_v1';
 export const SAVE_SLOT_PREFIX = 'marina_nights_slot_v3_';
 export const ACTIVE_SLOT_KEY = 'marina_nights_active_slot_v3';
 export const SETTINGS_KEY = 'marina_nights_settings_v1';
-export const CURRENT_SAVE_VERSION = 3;
+export const CURRENT_SAVE_VERSION = 2;
 export const CURRENT_SETTINGS_VERSION = 2;
+
+const LEGACY_DISTRICT_TO_CHENNAI: Record<
+  string,
+  { id: DistrictId; lat: number; lon: number }
+> = {
+  harbour_row: { id: 'george_town', lat: 13.0955, lon: 80.2835 },
+  old_town: { id: 'mylapore', lat: 13.0338, lon: 80.2699 },
+  film_street: { id: 't_nagar', lat: 13.0418, lon: 80.2341 },
+  marina_hills: { id: 'marina', lat: 13.0500, lon: 80.2824 },
+};
+
+/**
+ * One-time migration from invented legacy marina grid saves (unversioned or old 4-district IDs)
+ * to Greater Chennai real coordinates (`version = 2`). Preserves cash, weapons, outfits, and
+ * stored vehicles while resetting legacy mission progress and dropping player at district centre.
+ */
+export function migrateLegacySaveToChennai(save: SaveState & { district?: string }): SaveState {
+  const mapped = save.district ? LEGACY_DISTRICT_TO_CHENNAI[save.district] : undefined;
+  const fallbackPt = chennaiLatLonToMacroWorld(13.0500, 80.2824);
+  const pt = mapped ? chennaiLatLonToMacroWorld(mapped.lat, mapped.lon) : fallbackPt;
+  return {
+    ...save,
+    version: 2,
+    district: mapped ? mapped.id : 'marina',
+    playerX: pt.x,
+    playerZ: pt.z,
+    completedMissionIds: [],
+    currentMissionIndex: 0,
+  };
+}
 
 export const SAVE_SLOTS: readonly SaveSlotId[] = ['slot_1', 'slot_2', 'slot_3', 'autosave'];
 export const MANUAL_SAVE_SLOTS: readonly SaveSlotId[] = ['slot_1', 'slot_2', 'slot_3'];
@@ -197,8 +229,8 @@ export function migrateSaveState(raw: unknown): SaveState {
       ? record.epilogueChoice
       : undefined;
 
-  return {
-    version: CURRENT_SAVE_VERSION,
+  const baseSave: SaveState = {
+    version: typeof record.version === 'number' ? record.version : CURRENT_SAVE_VERSION,
     cash,
     completedMissionIds,
     completedSideIds,
@@ -211,8 +243,20 @@ export function migrateSaveState(raw: unknown): SaveState {
     storedVehicles,
     ownedOutfits,
     equippedOutfit,
+    ...(typeof record.district === 'string' ? { district: record.district as DistrictId } : {}),
+    ...(typeof record.playerX === 'number' && Number.isFinite(record.playerX) ? { playerX: record.playerX } : {}),
+    ...(typeof record.playerZ === 'number' && Number.isFinite(record.playerZ) ? { playerZ: record.playerZ } : {}),
     ...(epilogueChoice ? { epilogueChoice } : {}),
   };
+
+  if (
+    record.version === undefined ||
+    (typeof record.version === 'number' && record.version < 2) ||
+    (typeof record.district === 'string' && record.district in LEGACY_DISTRICT_TO_CHENNAI)
+  ) {
+    return migrateLegacySaveToChennai(baseSave);
+  }
+  return { ...baseSave, version: CURRENT_SAVE_VERSION };
 }
 
 export function migrateSaveEnvelope(raw: unknown, slotId: SaveSlotId): SaveEnvelope | null {

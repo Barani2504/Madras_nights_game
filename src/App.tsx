@@ -106,8 +106,8 @@ const INITIAL_HUD: HudSnapshot = {
   wantedCooldownPct: 0,
   weapon: 'fists',
   unlockedWeapons: ['fists'],
-  district: 'harbour_row',
-  districtLabel: 'Marina Beach',
+  district: 'marina',
+  districtLabel: 'Marina & Chepauk',
   inVehicle: false,
   vehicleName: '',
   vehicleSpeedKmh: 0,
@@ -194,7 +194,6 @@ export default function App() {
   const [debugOpen, setDebugOpen] = useState(false);
   const [debugStats, setDebugStats] = useState<RenderDebugStats | null>(null);
   const [threeError, setThreeError] = useState<string | null>(null);
-  const [realChennaiMode] = useState<boolean>(true);
   const [chennaiOverview, setChennaiOverview] = useState<boolean>(false);
   const [chennaiDockOpen, setChennaiDockOpen] = useState<boolean>(false);
   const [activeChennaiStop, setActiveChennaiStop] = useState<string>('marina');
@@ -375,8 +374,7 @@ export default function App() {
 
       engineRef.current = engine;
       engineInstance = engine;
-      // Always boot straight into Real Greater Chennai 3D City and honestly await geodata + macro layer
-      engine.setChennaiMacroMode(true);
+      // Boot straight into the default Real Greater Chennai 3D City (Marina Beach spawn)
       const marina = chennaiLatLonToMacroWorld(
         REAL_CHENNAI_POIS.marinaBeach.lat,
         REAL_CHENNAI_POIS.marinaBeach.lon
@@ -548,7 +546,6 @@ export default function App() {
     setLastMission(null);
     setChennaiOverview(false);
     engineRef.current?.startFreeRoam();
-    engineRef.current?.setChennaiMacroMode(true);
     engineRef.current?.setChennaiOverview(false);
     if (!preservePosition) {
       const marina = chennaiLatLonToMacroWorld(
@@ -565,7 +562,6 @@ export default function App() {
   const handleToggleChennaiView = useCallback(() => {
     setChennaiOverview((prev) => {
       const next = !prev;
-      engineRef.current?.setChennaiMacroMode(true);
       engineRef.current?.setChennaiOverview(next);
       setActiveChennaiStop(next ? 'overview' : 'marina');
       return next;
@@ -577,7 +573,6 @@ export default function App() {
     const isOverview = dist >= 8_000;
     setChennaiOverview(isOverview);
     setActiveChennaiStop(isOverview ? 'overview' : 'custom');
-    engineRef.current?.setChennaiMacroMode(true);
     engineRef.current?.teleportPlayableChennai(x, z, isOverview);
     engineRef.current?.setMode('PLAYING');
     setScreen('PLAYING');
@@ -944,7 +939,7 @@ export default function App() {
             onToggleMute={handleToggleMute}
             onSelectWeapon={handleSelectWeapon}
             onWeaponWheelToggle={handleWeaponWheelToggle}
-            realChennaiActive={realChennaiMode}
+            realChennaiActive={true}
             chennaiOverview={chennaiOverview}
             disableShortcuts={activeShop !== null}
             onToggleRealChennai={handleToggleChennaiView}
@@ -1048,7 +1043,7 @@ export default function App() {
           onImportSlot={handleImportSlot}
           onResetSave={handleResetSave}
           onReturnTitle={handleReturnTitle}
-          realChennaiMode={realChennaiMode}
+          realChennaiMode={true}
           onJumpToChennaiSpot={handleJumpToChennaiSpot}
         />
       )}
