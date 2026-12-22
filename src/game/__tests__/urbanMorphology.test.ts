@@ -7,6 +7,7 @@ import {
   RoadSpatialHash,
   classifyChennaiRoadClass,
   computeRoadCharacter,
+  synthesizeResidentialPlots,
   synthesizeStreetWall,
 } from '../world/urbanMorphology';
 import { decodeBuildingsLayer, decodeRoadsLayer, parseMng1Binary } from '../world/chennaiGeoLoader';
@@ -184,5 +185,41 @@ describe('Chennai Regional Partitioning (Z0-Z7) & O(1) RoadSpatialHash', () => {
     const signsWithin300 = combined.filter((b) => b.hasSignboard && Math.hypot(b.cx, b.cz - focusZ) <= 300 * wuPerM);
     expect(within200.length).toBeGreaterThanOrEqual(150);
     expect(signsWithin300.length).toBeGreaterThanOrEqual(20);
+  });
+
+  it('synthesizes >= 30 residential plots per 500 m in Anna Nagar (Z4) & Velachery (Z5) with y=0 trees & 1.8 m walls', () => {
+    const wuPerM = 1.35;
+    const road500m = {
+      name: '2nd Avenue Cross Street',
+      widthMeters: 9,
+      pointCount: 2,
+      points: new Float32Array([0, 0, 500 * wuPerM, 0]),
+    };
+    const rdChar = computeRoadCharacter({
+      name: road500m.name,
+      osmClass: 'local',
+      widthMeters: 9,
+      isOneway: false,
+      zoneId: 4,
+    });
+    const plotsZ4 = synthesizeResidentialPlots(road500m, rdChar, CHENNAI_ZONES[4], {
+      wuPerMeter: wuPerM,
+      period: '1987',
+      maxCount: 200,
+    });
+    expect(plotsZ4.length).toBeGreaterThanOrEqual(30);
+    expect(plotsZ4.every((p) => p.compoundWall.heightM === 1.8)).toBe(true);
+    expect(plotsZ4.every((p) => p.treePos.y === 0)).toBe(true);
+    expect(plotsZ4.every((p) => p.heightM <= 12.01)).toBe(true); // TNCDBR cap for 9 m road in 1987
+
+    const plotsZ5 = synthesizeResidentialPlots(road500m, rdChar, CHENNAI_ZONES[5], {
+      wuPerMeter: wuPerM,
+      period: '1987',
+      maxCount: 200,
+    });
+    expect(plotsZ5.length).toBeGreaterThanOrEqual(30);
+    // Corner shops are rare on quiet residential lanes
+    const cornerCount = plotsZ5.filter((p) => p.isCornerShop).length;
+    expect(cornerCount).toBeLessThanOrEqual(4);
   });
 });

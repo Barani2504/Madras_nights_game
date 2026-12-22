@@ -1,7 +1,7 @@
 import type { OsmRoadClass, OsmRoadPolyline } from './chennaiGeoLoader';
 import { CHENNAI_ZONES, type ChennaiZoneId, type ChennaiZoneSpec } from './chennaiRegions';
 import { CHENNAI_STOREFRONT_NAMES, type BuildingArchetypeId } from './chennaiBuildings';
-import { frontSetbackMeters } from './tncdbrRules';
+import { frontSetbackMeters, maxBuildingHeightMeters, type GamePeriod } from './tncdbrRules';
 
 /**
  * urbanMorphology.ts — Chennai Road Character Classification & O(1) RoadSpatialHash
@@ -307,6 +307,162 @@ export function synthesizeStreetWall(
         });
 
         cursorM += actualFrontM;
+      }
+    }
+  }
+  return out;
+}
+
+export interface SynthesizedResidentialPlot {
+  readonly cx: number;
+  readonly cz: number;
+  readonly w: number; // plot frontage along road (wu)
+  readonly d: number; // plot depth (wu)
+  readonly houseW: number;
+  readonly houseD: number;
+  readonly heightM: number;
+  readonly heightWu: number;
+  readonly floors: number;
+  readonly yawRad: number;
+  readonly side: -1 | 1;
+  readonly archetype: BuildingArchetypeId;
+  readonly isCornerShop: boolean;
+  readonly setbackM: number;
+  readonly compoundWall: {
+    readonly frontX: number;
+    readonly frontZ: number;
+    readonly heightM: number; // 1.8 m
+    readonly gateWidthM: number; // 2.8 m gap
+  };
+  readonly treePos: { readonly x: number; readonly y: 0; readonly z: number };
+  readonly treeType: ChennaiZoneSpec['morphology']['treeType'];
+  readonly parkedVehicle: 'two_wheeler' | 'car';
+  readonly zoneId: ChennaiZoneId;
+  readonly roadName: string;
+}
+
+/**
+ * Synthesizes realistic Chennai residential plot rows for Zones Z4 (Anna Nagar/Kilpauk/Perambur),
+ * Z5 (Saidapet/Guindy/Velachery/Adyar), and Z2 (Mylapore residential lanes).
+ * Each plot includes a G/G+1 house (or G+3..G+5 apartment on main collectors), 1.8 m compound
+ * wall with gate gap, parked vehicle marker, and 1 tree grounded strictly at `y = 0`.
+ */
+export function synthesizeResidentialPlots(
+  roadPolyline: Pick<OsmRoadPolyline, 'points' | 'pointCount' | 'name' | 'widthMeters'>,
+  roadChar: RoadCharacter,
+  zoneProfile: ChennaiZoneSpec,
+  opts?: {
+    wuPerMeter?: number;
+    period?: GamePeriod;
+    hasExistingBuilding?: (x: number, z: number, radiusWu: number) => boolean;
+    maxCount?: number;
+  }
+): SynthesizedResidentialPlot[] {
+  if (zoneProfile.id !== 2 && zoneProfile.id !== 4 && zoneProfile.id !== 5) {
+    return [];
+  }
+  if (
+    roadChar.roadClass !== 'RESIDENTIAL_STREET' &&
+    roadChar.roadClass !== 'COLLECTOR' &&
+    roadChar.roadClass !== 'BUS_ROUTE_ROAD'
+  ) {
+    return [];
+  }
+  const wuPerM = opts?.wuPerMeter ?? 1.35;
+  const period: GamePeriod = opts?.period ?? '1987';
+  const maxCount = opts?.maxCount ?? 200;
+  const isMainCollector = roadChar.roadClass === 'COLLECTOR' || roadChar.roadClass === 'BUS_ROUTE_ROAD';
+  const setbackM = Math.max(1.5, frontSetbackMeters(roadChar.widthMeters));
+  const tncdbrCapM = maxBuildingHeightMeters(roadChar.widthMeters, period);
+  const halfRoadM = Math.max(3.5, roadChar.widthMeters * 0.5);
+
+  const out: SynthesizedResidentialPlot[] = [];
+  let seed = roadPolyline.points[0] * 0.19 + roadPolyline.points[1] * 0.31;
+
+  for (let i = 0; i < roadPolyline.pointCount - 1 && out.length < maxCount; i++) {
+    const ax = roadPolyline.points[i * 2];
+    const az = roadPolyline.points[i * 2 + 1];
+    const bx = roadPolyline.points[(i + 1) * 2];
+    const bz = roadPolyline.points[(i + 1) * 2 + 1];
+    const dx = bx - ax;
+    const dz = bz - az;
+    const segLenWu = Math.hypot(dx, dz);
+    const segLenM = segLenWu / wuPerM;
+    if (segLenM < 8.0) continue;
+
+    const tx = dx / segLenWu;
+    const tz = dz / segLenWu;
+    const nx = -tz;
+    const nz = tx;
+
+    for (const side of [-1, 1] as const) {
+      let cursorM = 0;
+      let plotIdx = 0;
+      while (cursorM < segLenM - 4.0 && out.length < maxCount) {
+        seed += 1.73;
+        const frontageM = 7.0 + hashDet(seed) * 3.0; // 7..10 m plot frontage
+        const actualFrontM = Math.min(frontageM, segLenM - cursorM);
+        if (actualFrontM < 6.5) break;
+        const depthM = 14.0 + hashDet(seed * 1.4) * 6.0; // 14..20 m plot depth
+        const midM = cursorM + actualFrontM * 0.5;
+        const frontDistWu = (halfRoadM + 0.6) * wuPerM;
+        const cx = ax + tx * (midM * wuPerM) + nx * side * (frontDistWu + depthM * 0.5 * wuPerM);
+        const cz = az + tz * (midM * wuPerM) + nz * side * (frontDistWu + depthM * 0.5 * wuPerM);
+
+        if (opts?.hasExistingBuilding && opts.hasExistingBuilding(cx, cz, 4.0 * wuPerM)) {
+          cursorM += actualFrontM;
+          plotIdx++;
+          continue;
+        }
+
+        const r2 = hashDet(seed * 2.31);
+        const isCornerShop = plotIdx === 0 && r2 > 0.88; // occasional corner tea shop / bakery
+        const isApt = !isCornerShop && isMainCollector && r2 > 0.45;
+        const rawFloors = isApt ? 4 + Math.floor(r2 * 2) : isCornerShop ? 1 : 1 + Math.floor(r2 * 2); // G / G+1 or G+3..G+4
+        const rawH = rawFloors * 3.2;
+        const heightM = Math.min(tncdbrCapM, Math.max(3.4, rawH));
+        const floors = Math.max(1, Math.min(rawFloors, Math.floor(heightM / 3.0)));
+        const archetype: BuildingArchetypeId = isCornerShop
+          ? 'shophouse_george_town'
+          : isApt
+            ? 'concrete_apartment_block'
+            : 'madras_terrace_house';
+        const yawRad = Math.atan2(-nx * side, -nz * side);
+        const frontX = ax + tx * (midM * wuPerM) + nx * side * frontDistWu;
+        const frontZ = az + tz * (midM * wuPerM) + nz * side * frontDistWu;
+        const treeX = frontX + tx * (actualFrontM * 0.34 * wuPerM) + nx * side * (0.9 * wuPerM);
+        const treeZ = frontZ + tz * (actualFrontM * 0.34 * wuPerM) + nz * side * (0.9 * wuPerM);
+
+        out.push({
+          cx,
+          cz,
+          w: actualFrontM * wuPerM,
+          d: depthM * wuPerM,
+          houseW: Math.max(4.5 * wuPerM, (actualFrontM - 1.4) * wuPerM),
+          houseD: Math.max(6.5 * wuPerM, (depthM - setbackM - 2.0) * wuPerM),
+          heightM,
+          heightWu: heightM * wuPerM,
+          floors,
+          yawRad,
+          side,
+          archetype,
+          isCornerShop,
+          setbackM,
+          compoundWall: {
+            frontX,
+            frontZ,
+            heightM: 1.8,
+            gateWidthM: 2.8,
+          },
+          treePos: { x: treeX, y: 0, z: treeZ },
+          treeType: zoneProfile.morphology.treeType,
+          parkedVehicle: r2 > 0.55 ? 'car' : 'two_wheeler',
+          zoneId: zoneProfile.id,
+          roadName: roadPolyline.name || 'Chennai Residential Street',
+        });
+
+        cursorM += actualFrontM;
+        plotIdx++;
       }
     }
   }

@@ -47,6 +47,7 @@ import {
   RoadSpatialHash,
   classifyChennaiRoadClass,
   computeRoadCharacter,
+  synthesizeResidentialPlots,
   synthesizeStreetWall,
 } from '../world/urbanMorphology';
 import { getMtcBusShelterTexture, getShopSignboardAtlas, getSignboardUvRect } from './chennaiSignage';
@@ -3612,6 +3613,105 @@ export async function loadChennaiMacroLayer(
         synthAdded++;
         buildingCount++;
       }
+    }
+
+    // Synthesize realistic residential plots (G/G+1 houses, 1.8 m compound walls w/ gate gap, y=0 trees) in Z4/Z5/Z2 Mylapore
+    const resHubs = [
+      chennaiLatLonToMacroWorld(13.0850, 80.2101, wuPerM), // Anna Nagar (Z4)
+      chennaiLatLonToMacroWorld(12.9815, 80.2180, wuPerM), // Velachery (Z5)
+      chennaiLatLonToMacroWorld(13.0338, 80.2699, wuPerM), // Mylapore (Z2)
+    ];
+    const compoundWallSegments: Array<{ x: number; z: number; len: number; yaw: number }> = [];
+    let resAdded = 0;
+    const maxResTotal = 420;
+    for (let ri = 0; ri < decodedRoads.length && resAdded < maxResTotal; ri++) {
+      const rd = decodedRoads[ri];
+      if (rd.pointCount < 2 || (rd.roadClass !== 'local' && rd.roadClass !== 'collector')) continue;
+      const mx = rd.points[0];
+      const mz = rd.points[1];
+      const zone = getZoneAt(mx, mz, wuPerM);
+      if (zone.id !== 2 && zone.id !== 4 && zone.id !== 5) continue;
+      if (!resHubs.some((h) => Math.hypot(mx - h.x, mz - h.z) < 880 * wuPerM)) continue;
+      const rdChar = computeRoadCharacter({
+        name: rd.name,
+        osmClass: rd.roadClass,
+        widthMeters: rd.widthMeters,
+        isOneway: rd.oneway,
+        zoneId: zone.id,
+      });
+      const plots = synthesizeResidentialPlots(rd, rdChar, zone, {
+        wuPerMeter: wuPerM,
+        period: activePeriod,
+        maxCount: Math.min(36, maxResTotal - resAdded),
+        hasExistingBuilding: (sx, sz, rWu) => {
+          const list = buildingGrid.get(`${Math.floor(sx / BLD_CELL)},${Math.floor(sz / BLD_CELL)}`);
+          if (!list) return false;
+          for (let bi = 0; bi < list.length; bi++) {
+            const box = list[bi];
+            if (sx >= box.minX - rWu && sx <= box.maxX + rWu && sz >= box.minZ - rWu && sz <= box.maxZ + rWu) return true;
+          }
+          return false;
+        },
+      });
+      for (let pi = 0; pi < plots.length; pi++) {
+        const pl = plots[pi];
+        if (isInsideLandmarkCourtyard(pl.cx, pl.cz) || overlapsRoadOrRail(pl.cx, pl.cz, 1.8)) continue;
+        const asBld: ExtrudedOsmBuilding = {
+          id: `synth_res_${resAdded}`,
+          cx: pl.cx,
+          cz: pl.cz,
+          groundY: 0,
+          w: pl.houseW,
+          d: pl.houseD,
+          heightWu: pl.heightWu,
+          heightWu1987: Math.min(54 * wuPerM, pl.heightWu),
+          heightWu2026: pl.heightWu,
+          levels: pl.floors,
+          isCore: false,
+          useReservedCustomLandmark: false,
+          archetype: pl.archetype,
+          yawRad: pl.yawRad,
+          roofVariant: 'flat_parapet',
+          storefrontName: pl.isCornerShop ? 'Corner Tea Stall · தேநீர் கடை' : null,
+          storefrontIndex: pl.isCornerShop ? 0 : -1,
+          nearestRoadClass: rd.roadClass,
+          tncdbrCapApplied: true,
+        };
+        const atlasKey = archetypeToAtlas(asBld.archetype);
+        const list = buckets.get(atlasKey) ?? [];
+        list.push(asBld);
+        buckets.set(atlasKey, list);
+        addBldCollider(asBld.cx, asBld.cz, asBld.w * 0.45, asBld.d * 0.45);
+        // 1.8 m compound wall wings flanking a 2.8 m gate gap grounded flush at y=0
+        const wingLen = Math.max(1.2 * wuPerM, (pl.w - pl.compoundWall.gateWidthM * wuPerM) * 0.5);
+        const rx = Math.cos(pl.yawRad);
+        const rz = -Math.sin(pl.yawRad);
+        const offset = pl.compoundWall.gateWidthM * wuPerM * 0.5 + wingLen * 0.5;
+        compoundWallSegments.push(
+          { x: pl.compoundWall.frontX + rx * offset, z: pl.compoundWall.frontZ + rz * offset, len: wingLen, yaw: pl.yawRad },
+          { x: pl.compoundWall.frontX - rx * offset, z: pl.compoundWall.frontZ - rz * offset, len: wingLen, yaw: pl.yawRad }
+        );
+        resAdded++;
+        buildingCount++;
+      }
+    }
+    if (compoundWallSegments.length > 0) {
+      const cwGeo = trackGeo(new THREE.BoxGeometry(1, 1.8 * wuPerM, 0.25 * wuPerM));
+      const cwMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xcbc2b3, roughness: 0.9, metalness: 0.02 }));
+      const cwInst = new THREE.InstancedMesh(cwGeo, cwMat, compoundWallSegments.length);
+      cwInst.name = 'chennai_residential_compound_walls';
+      const cd = new THREE.Object3D();
+      for (let i = 0; i < compoundWallSegments.length; i++) {
+        const seg = compoundWallSegments[i];
+        cd.position.set(seg.x, 0.9 * wuPerM, seg.z); // bottom strictly flush at y = 0
+        cd.rotation.set(0, seg.yaw, 0);
+        cd.scale.set(seg.len, 1, 1);
+        cd.updateMatrix();
+        cwInst.setMatrixAt(i, cd.matrix);
+      }
+      cwInst.instanceMatrix.needsUpdate = true;
+      cwInst.computeBoundingSphere();
+      rootGroup.add(cwInst);
     }
 
     const boxGeo = trackGeo(new THREE.BoxGeometry(1, 1, 1));
