@@ -926,16 +926,15 @@ export async function loadChennaiMacroLayer(
         atlases.medianHedge.repeat.set(1, 14);
         atlases.medianHedge.needsUpdate = true;
       }
+      const wideArterials = byClass.arterial.filter((r) => r.widthMeters >= 18);
       const medianGeo = trackGeo(
         buildSweptPolylineRibbon(
-          byClass.arterial
-            .filter((r) => r.widthMeters >= 14)
-            .map((r) => ({
-              points: r.points,
-              pointCount: r.pointCount,
-              halfWidthWu: 0.95 * wuPerM,
-            })),
-          3.28,
+          wideArterials.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            halfWidthWu: 0.95 * wuPerM,
+          })),
+          3.34,
           true
         )
       );
@@ -948,6 +947,113 @@ export async function loadChennaiMacroLayer(
         })
       );
       rootGroup.add(new THREE.Mesh(medianGeo, medMat));
+
+      // Raised 0.2 m granite curbs along BOTH edges of arterial carriageways (2 batched draw calls total)
+      const curbMat = palette.curb_granite;
+      const curbL = trackGeo(
+        buildOffsetRailRibbon(
+          byClass.arterial.map((r) => ({ points: r.points, pointCount: r.pointCount })),
+          -14.2 * wuPerM,
+          0.25 * wuPerM,
+          3.28
+        )
+      );
+      const curbR = trackGeo(
+        buildOffsetRailRibbon(
+          byClass.arterial.map((r) => ({ points: r.points, pointCount: r.pointCount })),
+          14.2 * wuPerM,
+          0.25 * wuPerM,
+          3.28
+        )
+      );
+      rootGroup.add(new THREE.Mesh(curbL, curbMat), new THREE.Mesh(curbR, curbMat));
+
+      // Double-yellow center line + white dashed lane dividers (6 m dash / 4 m gap) with polygonOffset
+      const yellowLineMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xfacc15,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        })
+      );
+      const whiteDashMat = trackMat(
+        new THREE.MeshBasicMaterial({
+          color: 0xf1f5f9,
+          side: THREE.DoubleSide,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        })
+      );
+      const midOnlyArterials = byClass.arterial.filter((r) => r.widthMeters < 18);
+      if (midOnlyArterials.length > 0) {
+        const yL = trackGeo(buildOffsetRailRibbon(midOnlyArterials, -0.22 * wuPerM, 0.1 * wuPerM, 3.22));
+        const yR = trackGeo(buildOffsetRailRibbon(midOnlyArterials, 0.22 * wuPerM, 0.1 * wuPerM, 3.22));
+        rootGroup.add(new THREE.Mesh(yL, yellowLineMat), new THREE.Mesh(yR, yellowLineMat));
+      }
+      // Dashed lane dividers along wide arterials (single merged BufferGeometry, 1 draw call)
+      const dashPos: number[] = [];
+      const dashIdx: number[] = [];
+      const dashLenWu = 6.0 * wuPerM;
+      const gapLenWu = 4.0 * wuPerM;
+      const stepWu = dashLenWu + gapLenWu;
+      let dashCount = 0;
+      for (let ri = 0; ri < wideArterials.length && dashCount < 3500; ri++) {
+        const r = wideArterials[ri];
+        const laneOff = 4.2 * wuPerM;
+        for (let k = 0; k < r.pointCount - 1 && dashCount < 3500; k++) {
+          const x0 = r.points[k * 2];
+          const z0 = r.points[k * 2 + 1];
+          const x1 = r.points[(k + 1) * 2];
+          const z1 = r.points[(k + 1) * 2 + 1];
+          const dx = x1 - x0;
+          const dz = z1 - z0;
+          const segLen = Math.hypot(dx, dz);
+          if (segLen < stepWu) continue;
+          const tx = dx / segLen;
+          const tz = dz / segLen;
+          const nx = -tz;
+          const nz = tx;
+          for (let d = 0; d + dashLenWu <= segLen && dashCount < 3500; d += stepWu) {
+            for (const sgn of [-1, 1]) {
+              const bx = x0 + tx * d + nx * sgn * laneOff;
+              const bz = z0 + tz * d + nz * sgn * laneOff;
+              const ex = bx + tx * dashLenWu;
+              const ez = bz + tz * dashLenWu;
+              const hw = 0.14 * wuPerM;
+              const base = dashPos.length / 3;
+              dashPos.push(
+                bx - nx * hw, 3.24, bz - nz * hw,
+                bx + nx * hw, 3.24, bz + nz * hw,
+                ex + nx * hw, 3.24, ez + nz * hw,
+                ex - nx * hw, 3.24, ez - nz * hw
+              );
+              dashIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+              dashCount++;
+            }
+          }
+        }
+      }
+      if (dashIdx.length > 0) {
+        const dashGeo = trackGeo(new THREE.BufferGeometry());
+        dashGeo.setAttribute('position', new THREE.Float32BufferAttribute(dashPos, 3));
+        dashGeo.setIndex(dashIdx);
+        dashGeo.computeVertexNormals();
+        rootGroup.add(new THREE.Mesh(dashGeo, whiteDashMat));
+      }
+    }
+
+    // Open concrete storm drain edge channels along collector (bus route) & residential streets
+    const drainSample = byClass.collector.slice(0, 420);
+    if (drainSample.length > 0) {
+      const drainL = trackGeo(buildOffsetRailRibbon(drainSample, -9.8 * wuPerM, 0.35 * wuPerM, 1.92));
+      const drainR = trackGeo(buildOffsetRailRibbon(drainSample, 9.8 * wuPerM, 0.35 * wuPerM, 1.92));
+      rootGroup.add(
+        new THREE.Mesh(drainL, palette.storm_drain_concrete),
+        new THREE.Mesh(drainR, palette.storm_drain_concrete)
+      );
     }
 
     // Collector & Local sidewalk/shoulder aprons so every road blends cleanly into landuse terrain
@@ -1040,17 +1146,20 @@ export async function loadChennaiMacroLayer(
       })
     );
 
+    // Local surface classification: concrete/unpaved lanes use matching PBR material instead of uniform black
+    const laneList = byClass.local.filter((r) => r.widthMeters < 6.0);
+    const streetList = byClass.local.filter((r) => r.widthMeters >= 6.0);
     const configs = [
-      { cls: 'arterial' as const, y: 3.1, minHalf: 13, mat: arterialMat, uv: true },
-      { cls: 'collector' as const, y: 2.15, minHalf: 8, mat: collectorMat, uv: false },
-      { cls: 'local' as const, y: 1.35, minHalf: 4.5, mat: localMat, uv: false },
+      { list: byClass.arterial, y: 3.1, minHalf: 13, mat: arterialMat, uv: true },
+      { list: byClass.collector, y: 2.15, minHalf: 8, mat: collectorMat, uv: false },
+      { list: streetList, y: 1.35, minHalf: 4.5, mat: localMat, uv: false },
+      { list: laneList, y: 1.30, minHalf: 2.6, mat: palette.concrete_road, uv: false },
     ];
     for (const cfg of configs) {
-      const list = byClass[cfg.cls];
-      if (list.length === 0) continue;
+      if (cfg.list.length === 0) continue;
       const geo = trackGeo(
         buildSweptPolylineRibbon(
-          list.map((r) => ({
+          cfg.list.map((r) => ({
             points: r.points,
             pointCount: r.pointCount,
             halfWidthWu: Math.max(r.widthMeters * 0.58, cfg.minHalf) * wuPerM,

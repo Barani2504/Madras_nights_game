@@ -11,6 +11,10 @@ import * as THREE from 'three';
 export interface MacroMaterialPalette {
   asphalt_wet: THREE.MeshPhysicalMaterial;
   asphalt_dry: THREE.MeshPhysicalMaterial;
+  concrete_road: THREE.MeshPhysicalMaterial;
+  paving_stones: THREE.MeshPhysicalMaterial;
+  unpaved_dirt: THREE.MeshPhysicalMaterial;
+  storm_drain_concrete: THREE.MeshPhysicalMaterial;
   concrete_sidewalk: THREE.MeshPhysicalMaterial;
   curb_granite: THREE.MeshPhysicalMaterial;
   sand_beach: THREE.MeshPhysicalMaterial;
@@ -62,6 +66,53 @@ export function createMacroMaterialPalette(): MacroMaterialPalette {
       roughness: 0.86,
       metalness: 0.04,
       envMapIntensity: 0.4,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  const concrete_road = reg(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x8b9094,
+      roughness: 0.88,
+      metalness: 0.03,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+
+  const paving_stones = reg(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x9c8f7d,
+      roughness: 0.86,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+
+  const unpaved_dirt = reg(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x6f553c,
+      roughness: 0.96,
+      metalness: 0.01,
+      clearcoat: 0.14, // subtle rainwater puddles
+      clearcoatRoughness: 0.32,
+      side: THREE.DoubleSide,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    })
+  );
+
+  const storm_drain_concrete = reg(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x3f4347,
+      roughness: 0.92,
+      metalness: 0.04,
       side: THREE.DoubleSide,
     })
   );
@@ -272,6 +323,10 @@ export function createMacroMaterialPalette(): MacroMaterialPalette {
   return {
     asphalt_wet,
     asphalt_dry,
+    concrete_road,
+    paving_stones,
+    unpaved_dirt,
+    storm_drain_concrete,
     concrete_sidewalk,
     curb_granite,
     sand_beach,

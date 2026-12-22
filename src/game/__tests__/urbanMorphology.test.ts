@@ -78,6 +78,29 @@ describe('Chennai Regional Partitioning (Z0-Z7) & O(1) RoadSpatialHash', () => {
     expect(annaMaxW).toBeGreaterThanOrEqual(24);
     expect(classifyChennaiRoadClass('ORR | Chennai Outer Ring Road', 'arterial', 122)).toBe('ARTERIAL_CORRIDOR');
 
+    // Cross-section morphology flags: arterial has median & sidewalk; LANE has neither
+    const artChar = computeRoadCharacter({
+      name: 'Anna Salai',
+      osmClass: 'arterial',
+      widthMeters: 30,
+      isOneway: false,
+      zoneId: 0,
+    });
+    expect(artChar.roadClass).toBe('ARTERIAL_CORRIDOR');
+    expect(artChar.hasMedian).toBe(true);
+    expect(artChar.hasSidewalk).toBe(true);
+
+    const laneChar = computeRoadCharacter({
+      name: 'Back Lane',
+      osmClass: 'local',
+      widthMeters: 5.5,
+      isOneway: false,
+      zoneId: 1,
+    });
+    expect(laneChar.roadClass).toBe('LANE');
+    expect(laneChar.hasMedian).toBe(false);
+    expect(laneChar.hasSidewalk).toBe(false);
+
     // Buildings near Anna Salai segments must orient yawRad along road tangent (not all 0)
     const annaRoad = roads.find((r) => /anna salai|mount road/i.test(r.name) && r.pointCount >= 2)!;
     const buildings = decodeBuildingsLayer(readMng1('buildings.bin'));
