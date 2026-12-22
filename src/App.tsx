@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BenchmarkOverlay } from './components/BenchmarkOverlay';
+import { CheatCodeBuffer } from './game/world/chennaiAircraft';
 import { CutsceneOverlay } from './components/CutsceneOverlay';
 import { DebugOverlay } from './components/DebugOverlay';
 import { GameHud } from './components/GameHud';
@@ -823,12 +824,20 @@ export default function App() {
   // WASD/Arrows pan ONLY in Aerial City Overview and never fire while a shop modal is open.
   useEffect(() => {
     if (screen !== 'PLAYING' || activeShop !== null) return;
+    const cheatBuf = new CheatCodeBuffer();
     const onWheel = (e: WheelEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest('button, input, select')) return;
       engineRef.current?.zoomChennaiMacro(e.deltaY > 0 ? 1.14 : 0.88);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select')) return;
+      const cheatMatch = cheatBuf.pushKey(e.key);
+      if (cheatMatch) {
+        engineRef.current?.summonChennaiAircraft(cheatMatch.kind);
+        return;
+      }
       if (e.code === 'KeyO') {
         handleToggleChennaiView();
         return;

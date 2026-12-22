@@ -1461,6 +1461,17 @@ export class MarinaEngine {
     return res;
   }
 
+  /** GTA-style cheat code handler: summons a flyable Helicopter or Aeroplane right ahead of Kai. */
+  public summonChennaiAircraft(kind: 'helicopter' | 'aeroplane'): string | null {
+    const name = this.renderer.summonChennaiAircraft?.(kind) ?? null;
+    if (name) {
+      this.showToast(`CHEAT ACTIVATED: ${name} · Press F to fly (Space climb, Shift descend)`);
+      this.audio.playHorn();
+      this.emitHud();
+    }
+    return name;
+  }
+
   public honkChennaiVehicle(): void {
     this.renderer.honkChennaiVehicle?.();
     this.audio.playHorn();

@@ -1156,13 +1156,13 @@ export async function loadChennaiMacroLayer(
     );
     const localMat = trackMat(
       new THREE.MeshStandardMaterial({
-        color: 0x222831,
-        roughness: 0.92,
+        color: 0x2c3440,
+        roughness: 0.90,
         metalness: 0.03,
         side: THREE.DoubleSide,
         polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
       })
     );
 
@@ -3801,16 +3801,59 @@ export async function loadChennaiMacroLayer(
   );
   let busShelterInst: THREE.InstancedMesh | null = null;
   if (busShelters.length > 0) {
-    const shelterGeo = trackGeo(new THREE.BoxGeometry(6.8 * wuPerM, 3.1 * wuPerM, 2.4 * wuPerM));
-    shelterGeo.translate(0, 1.55 * wuPerM, 0);
+    // Open multi-part MTC Bus Shelter (4 slim posts + overhanging canopy roof + back wall + bench)
+    // Replaces the solid opaque box that blocked the street chase camera!
+    const parts: Array<[number, number, number, number, number, number]> = [
+      // Canopy roof slab
+      [0, 2.82 * wuPerM, 0, 6.4 * wuPerM, 0.22 * wuPerM, 2.2 * wuPerM],
+      // Thin back shelter wall
+      [0, 1.48 * wuPerM, -0.96 * wuPerM, 6.0 * wuPerM, 2.5 * wuPerM, 0.14 * wuPerM],
+      // Low seating bench
+      [0, 0.56 * wuPerM, -0.42 * wuPerM, 4.8 * wuPerM, 0.14 * wuPerM, 0.58 * wuPerM],
+      // 4 slim steel corner pillars
+      [-2.9 * wuPerM, 1.4 * wuPerM, -0.92 * wuPerM, 0.16 * wuPerM, 2.8 * wuPerM, 0.16 * wuPerM],
+      [2.9 * wuPerM, 1.4 * wuPerM, -0.92 * wuPerM, 0.16 * wuPerM, 2.8 * wuPerM, 0.16 * wuPerM],
+      [-2.9 * wuPerM, 1.4 * wuPerM, 0.88 * wuPerM, 0.16 * wuPerM, 2.8 * wuPerM, 0.16 * wuPerM],
+      [2.9 * wuPerM, 1.4 * wuPerM, 0.88 * wuPerM, 0.16 * wuPerM, 2.8 * wuPerM, 0.16 * wuPerM],
+    ];
+    const posArr: number[] = [];
+    const nrmArr: number[] = [];
+    const uvArr: number[] = [];
+    const idxArr: number[] = [];
+    for (const [px, py, pz, sw, sh, sd] of parts) {
+      const bGeo = new THREE.BoxGeometry(sw, sh, sd);
+      bGeo.translate(px, py, pz);
+      const baseV = posArr.length / 3;
+      const pAttr = bGeo.getAttribute('position');
+      const nAttr = bGeo.getAttribute('normal');
+      const uAttr = bGeo.getAttribute('uv');
+      for (let vi = 0; vi < pAttr.count; vi++) {
+        posArr.push(pAttr.getX(vi), pAttr.getY(vi), pAttr.getZ(vi));
+        nrmArr.push(nAttr.getX(vi), nAttr.getY(vi), nAttr.getZ(vi));
+        uvArr.push(uAttr.getX(vi), uAttr.getY(vi));
+      }
+      const bIdx = bGeo.getIndex();
+      if (bIdx) {
+        for (let ii = 0; ii < bIdx.count; ii++) {
+          idxArr.push(baseV + bIdx.getX(ii));
+        }
+      }
+      bGeo.dispose();
+    }
+    const shelterGeo = trackGeo(new THREE.BufferGeometry());
+    shelterGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3));
+    shelterGeo.setAttribute('normal', new THREE.Float32BufferAttribute(nrmArr, 3));
+    shelterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2));
+    shelterGeo.setIndex(idxArr);
     const mtcTex = getMtcBusShelterTexture();
     if (mtcTex) trackTex(mtcTex);
     const shelterMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: 0xffffff,
         map: mtcTex ?? undefined,
-        roughness: 0.58,
-        metalness: 0.28,
+        roughness: 0.56,
+        metalness: 0.30,
+        side: THREE.DoubleSide,
       })
     );
     busShelterInst = new THREE.InstancedMesh(shelterGeo, shelterMat, Math.min(240, busShelters.length));
@@ -4234,7 +4277,7 @@ export async function loadChennaiMacroLayer(
     for (let i = 0; i < customGlbEmissiveMats.length; i++) {
       customGlbEmissiveMats[i].emissiveIntensity = 0.08 + clampedNight * 0.58;
     }
-    const lampGlow = 0.25 + clampedNight * 1.15;
+    const lampGlow = 0.22 + clampedNight * 0.72;
     if (streetLampInst) {
       const m = streetLampInst.material as THREE.MeshStandardMaterial;
       m.emissiveIntensity = lampGlow;
@@ -4243,10 +4286,10 @@ export async function loadChennaiMacroLayer(
       marinaBulbMaterials[i].emissiveIntensity = lampGlow;
     }
     for (let i = 0; i < marinaLampPoolMaterials.length; i++) {
-      marinaLampPoolMaterials[i].opacity = 0.16 + clampedNight * 0.56;
+      marinaLampPoolMaterials[i].opacity = 0.08 + clampedNight * 0.24;
     }
     for (let i = 0; i < marinaPointLights.length; i++) {
-      marinaPointLights[i].intensity = clampedNight > 0.1 ? 26 + clampedNight * 34 : 0;
+      marinaPointLights[i].intensity = clampedNight > 0.1 ? 10 + clampedNight * 12 : 0;
     }
     if (signalInst) {
       const m = signalInst.material as THREE.MeshStandardMaterial;

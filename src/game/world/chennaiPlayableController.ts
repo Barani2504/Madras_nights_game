@@ -5,6 +5,12 @@ import { getNearestRealChennaiArea } from '../render/chennaiMap2D';
 import { instantiateGroundedGlb } from '../render/chennaiCustomModels';
 import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
 import { SpatialHashGrid } from '../spatialGrid';
+import {
+  type AircraftKind,
+  buildAeroplaneMesh,
+  buildHelicopterMesh,
+  stepAircraftPhysics,
+} from './chennaiAircraft';
 
 export type ChennaiServiceKind = 'safehouse' | 'tea_stall' | 'garage' | 'arms';
 
@@ -92,7 +98,7 @@ const RESPRAY_COLORS = [0x0ea5e9, 0xef4444, 0x10b981, 0xf59e0b, 0xf8fafc, 0x3341
 export interface ChennaiVehicleSpec {
   readonly assetId: string;
   readonly displayName: string;
-  readonly kind: 'car' | 'auto' | 'bike' | 'police' | 'sports';
+  readonly kind: 'car' | 'auto' | 'bike' | 'police' | 'sports' | 'helicopter' | 'aeroplane';
   readonly targetHeightWu: number;
   readonly maxFootprintWu: number;
   readonly maxSpeedWu: number;
@@ -310,6 +316,11 @@ interface DrivableVehicleInstance {
   glbMounted: boolean;
   wheels: THREE.Mesh[];
   taillightMat: THREE.MeshStandardMaterial | null;
+  vy?: number;
+  mainRotor?: THREE.Object3D;
+  tailRotor?: THREE.Object3D;
+  propeller?: THREE.Object3D;
+  strobeMat?: THREE.MeshStandardMaterial;
 }
 
 interface PedestrianNpc {
@@ -1064,9 +1075,21 @@ export class ChennaiPlayableController {
         meshCount++;
         m.visible = true;
         m.frustumCulled = false;
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat && !mat.transparent) {
+            mat.depthWrite = true;
+            mat.side = THREE.DoubleSide;
+          }
+        }
       }
     });
     if (meshCount === 0) return;
+    glb.updateMatrixWorld(true);
+    const bounds = new THREE.Box3().setFromObject(glb);
+    const size = new THREE.Vector3();
+    bounds.getSize(size);
+    if (bounds.isEmpty() || !Number.isFinite(size.y) || size.y < 1.0) return;
     this.playerBuilt.fallbackBody.visible = false;
     this.playerGlbWrapper = glb;
     this.playerRigBones = bindAndRelaxCharacterRig(glb);
@@ -1399,12 +1422,20 @@ export class ChennaiPlayableController {
     if (this.activeVehicleId !== null) {
       const v = this.vehicles.find((item) => item.id === this.activeVehicleId);
       if (v) {
+        const isAir = v.spec.kind === 'helicopter' || v.spec.kind === 'aeroplane';
         v.speed = 0;
         const rx = Math.cos(v.yaw);
         const rz = -Math.sin(v.yaw);
-        this.x = v.x + rx * 5.2;
-        this.z = v.z + rz * 5.2;
-        this.y = v.y;
+        this.x = v.x + rx * (isAir ? 6.8 : 5.2);
+        this.z = v.z + rz * (isAir ? 6.8 : 5.2);
+        if (isAir) {
+          v.vy = 0;
+          v.bodyPitch = 0;
+          v.bodyRoll = 0;
+          this.y = this.macro ? this.macro.getSurfaceInfo(this.x, this.z).y : 3.1;
+        } else {
+          this.y = v.y;
+        }
         this.yaw = v.yaw;
         this.activeVehicleId = null;
         this.speed = 0;
@@ -1448,6 +1479,55 @@ export class ChennaiPlayableController {
 
     if (!this.overview) {
       if (activeVeh) {
+        if (activeVeh.spec.kind === 'helicopter' || activeVeh.spec.kind === 'aeroplane') {
+          const groundY = this.macro ? this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z).y : 3.1;
+          const fState = {
+            kind: activeVeh.spec.kind,
+            x: activeVeh.x,
+            y: activeVeh.y,
+            z: activeVeh.z,
+            yaw: activeVeh.yaw,
+            speed: activeVeh.speed,
+            vy: activeVeh.vy ?? 0,
+            pitch: activeVeh.bodyPitch,
+            roll: activeVeh.bodyRoll,
+          };
+          stepAircraftPhysics(fState, {
+            forward: input.forward,
+            backward: input.backward,
+            left: input.left,
+            right: input.right,
+            climb: input.handbrake,
+            descend: input.sprint,
+            groundY,
+            dt,
+          });
+          activeVeh.x = Math.max(-16_500, Math.min(11_500, fState.x));
+          activeVeh.z = Math.max(-26_000, Math.min(24_000, fState.z));
+          activeVeh.y = fState.y;
+          activeVeh.yaw = fState.yaw;
+          activeVeh.speed = fState.speed;
+          activeVeh.vy = fState.vy;
+          activeVeh.bodyPitch = fState.pitch;
+          activeVeh.bodyRoll = fState.roll;
+          if (activeVeh.mainRotor) activeVeh.mainRotor.rotation.y += dt * 22;
+          if (activeVeh.tailRotor) activeVeh.tailRotor.rotation.x += dt * 28;
+          if (activeVeh.propeller) {
+            activeVeh.propeller.rotation.z += dt * (8 + Math.abs(activeVeh.speed) * 0.25);
+          }
+          if (activeVeh.strobeMat) {
+            activeVeh.strobeMat.emissiveIntensity = Math.sin(performance.now() * 0.01) > 0.65 ? 3.2 : 0.25;
+          }
+          if (this.macro) {
+            const surf = this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z);
+            if (surf.roadName) this.streetName = surf.roadName;
+          }
+          this.x = activeVeh.x;
+          this.y = activeVeh.y;
+          this.z = activeVeh.z;
+          this.yaw = activeVeh.yaw;
+          this.speed = activeVeh.speed;
+        } else {
         const throttle =
           (input.forward ? 1 : 0) -
           (input.backward ? 1 : 0) +
@@ -1581,6 +1661,7 @@ export class ChennaiPlayableController {
         this.z = activeVeh.z;
         this.yaw = activeVeh.yaw;
         this.speed = activeVeh.speed;
+        }
       } else {
         // Exact camera-relative on-foot movement matching ThreeRenderer chase eye vector:
         // Camera looks along (+sin(camYaw), +cos(camYaw)); right = forward x up = (-cos(camYaw), +sin(camYaw))
@@ -1825,6 +1906,64 @@ export class ChennaiPlayableController {
     if (this.activeVehicleId === null) return false;
     const v = this.vehicles.find((item) => item.id === this.activeVehicleId);
     return v?.spec.kind === 'bike';
+  }
+
+  public isInAircraft(): boolean {
+    if (this.activeVehicleId === null) return false;
+    const v = this.vehicles.find((item) => item.id === this.activeVehicleId);
+    return v?.spec.kind === 'helicopter' || v?.spec.kind === 'aeroplane';
+  }
+
+  /** Summons a flyable Helicopter or Aeroplane right ahead of Kai (GTA-style cheat code). */
+  public spawnAircraft(kind: AircraftKind): string {
+    const dist = kind === 'aeroplane' ? 30 : 24;
+    const sx = this.x + Math.sin(this.yaw) * dist;
+    const sz = this.z + Math.cos(this.yaw) * dist;
+    const sy = this.macro ? this.macro.getSurfaceInfo(sx, sz).y : 3.1;
+    const build = kind === 'helicopter' ? buildHelicopterMesh(0x0ea5e9) : buildAeroplaneMesh(0xf59e0b);
+    const displayName = kind === 'helicopter' ? 'Marina Air Chopper' : 'Chennai Sky Plane';
+    const spec: ChennaiVehicleSpec = {
+      assetId: kind === 'helicopter' ? 'aircraft_helicopter' : 'aircraft_aeroplane',
+      displayName,
+      kind,
+      targetHeightWu: kind === 'helicopter' ? 5.4 : 5.2,
+      maxFootprintWu: kind === 'helicopter' ? 16 : 20,
+      maxSpeedWu: kind === 'helicopter' ? 145 : 230,
+      accelWu: kind === 'helicopter' ? 80 : 95,
+      turnRate: kind === 'helicopter' ? 1.95 : 1.45,
+      bodyColor: kind === 'helicopter' ? 0x0ea5e9 : 0xf59e0b,
+    };
+    const root = new THREE.Group();
+    root.name = `chennai_${kind}_${this.vehicles.length + 1}`;
+    root.add(build.group);
+    root.position.set(sx, sy, sz);
+    root.rotation.set(0, this.yaw, 0);
+    this.vehiclesGroup.add(root);
+
+    const inst: DrivableVehicleInstance = {
+      id: Date.now() + this.vehicles.length + 1,
+      spec,
+      x: sx,
+      y: sy,
+      z: sz,
+      yaw: this.yaw,
+      speed: 0,
+      vy: 0,
+      hp: 100,
+      bodyPitch: 0,
+      bodyRoll: 0,
+      group: root,
+      fallbackGroup: build.group,
+      glbMounted: true,
+      wheels: [],
+      taillightMat: null,
+      mainRotor: build.mainRotor,
+      tailRotor: build.tailRotor,
+      propeller: build.propeller,
+      strobeMat: build.strobeMat,
+    };
+    this.vehicles.push(inst);
+    return displayName;
   }
 
   public getHudState(): PlayableChennaiHudState {

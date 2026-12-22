@@ -74,6 +74,8 @@ export interface Renderer {
   setChennaiPeriod?(period: ChennaiPeriod): void;
   /** Returns the active historical period for Greater Chennai. */
   getChennaiPeriod?(): ChennaiPeriod;
+  /** Summons a flyable Helicopter or Aeroplane right ahead of Kai (GTA cheat code). */
+  summonChennaiAircraft?(kind: 'helicopter' | 'aeroplane'): string | null;
   /** Returns live HUD snapshot data for the playable Real Chennai controller. */
   getPlayableChennaiHud?(): PlayableChennaiHudState | null;
 }

@@ -263,9 +263,22 @@ function harmonizeGlbMaterial(
           }
         }
       } else if (blendMode === 'vehicle') {
+        const isGlassOrLight =
+          std.transparent ||
+          /glass|window|windshield|lens|beacon/.test(mName);
         std.roughness = Math.max(0.18, Number.isFinite(std.roughness) ? std.roughness : 0.32);
-        std.metalness = Math.min(0.92, Number.isFinite(std.metalness) ? std.metalness : 0.48);
-        std.envMapIntensity = 1.12;
+        std.metalness = Math.min(0.88, Number.isFinite(std.metalness) ? std.metalness : 0.45);
+        std.envMapIntensity = 1.05;
+        if (isGlassOrLight && std.transparent) {
+          std.depthWrite = false;
+          std.opacity = Math.max(0.28, Math.min(0.72, std.opacity));
+          std.side = THREE.DoubleSide;
+        } else {
+          // Ensure opaque vehicle body panels render from both sides so thin/decimated fenders never vanish
+          std.transparent = false;
+          std.depthWrite = true;
+          std.side = THREE.DoubleSide;
+        }
       } else if (blendMode === 'train') {
         std.roughness = Math.max(0.32, Number.isFinite(std.roughness) ? std.roughness : 0.46);
         std.envMapIntensity = 0.90;

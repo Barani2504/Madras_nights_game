@@ -660,10 +660,10 @@ export class ThreeRenderer implements Renderer {
     });
 
     // Load real Greater Chennai Corporation geodata (public/geo/*.bin) as the single default 3D world
-    this.skyAtmosphere.group.scale.setScalar(12);
     this.camera.near = 1.2;
     this.camera.far = 140_000;
     this.camera.updateProjectionMatrix();
+    this.skyAtmosphere.group.scale.setScalar(Math.max(2.5, (this.camera.far * 0.65) / 4600));
     this.chennaiPlayable = new ChennaiPlayableController(this.scene);
     this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();
     this.lastFocusX = this.chennaiPlayable.x;
@@ -2930,22 +2930,31 @@ export class ThreeRenderer implements Renderer {
       if (playable && !playable.overview && state.mode === 'PLAYING') {
         // Snap immediately when transitioning from Title/Cutscene/Overview into Street Chase Cam
         // so the camera never sweeps blindly through buildings or the Marina Lighthouse.
+        const inAircraft = playable.isInAircraft();
+        const desiredFar = inAircraft ? 36_000 : 24_000;
         const modeSwitched = !this.cameraInitialized || this.prevMode !== state.mode || this.camera.near > 5;
-        if (this.camera.near !== 1.0 || this.camera.far !== 24_000) {
+        if (this.camera.near !== 1.0 || this.camera.far !== desiredFar) {
           this.camera.near = 1.0;
-          this.camera.far = 24_000;
+          this.camera.far = desiredFar;
           this.camera.updateProjectionMatrix();
         }
-        // Smooth third-person GTA-style chase camera directly behind Kai, motorcycle, or driven car
+        // Keep sky dome (base radius 4600) strictly inside camera.far so street & flight views never clip to black
+        const skyScaleStreet = Math.max(2.5, (desiredFar * 0.65) / 4600);
+        if (Math.abs(this.skyAtmosphere.group.scale.x - skyScaleStreet) > 0.05) {
+          this.skyAtmosphere.group.scale.setScalar(skyScaleStreet);
+        }
+        // Smooth third-person GTA-style chase camera directly behind Kai, motorcycle, car, or aircraft
         const inCar = playable.activeVehicleId !== null;
         const onBike = playable.isOnBike();
-        const speedNorm = Math.min(1, Math.abs(playable.speed) / 95);
-        const chaseDist = onBike
-          ? Math.max(12.5, Math.min(19, 13.5 + speedNorm * 4.5))
-          : inCar
-            ? Math.max(18, Math.min(44, this.chennaiMacroDistance + speedNorm * 10))
-            : 15.5;
-        const chaseH = onBike ? 5.2 + speedNorm * 1.1 : inCar ? 8.2 + speedNorm * 2.0 : 5.8;
+        const speedNorm = Math.min(1, Math.abs(playable.speed) / (inAircraft ? 200 : 95));
+        const chaseDist = inAircraft
+          ? Math.max(32, Math.min(56, 36 + speedNorm * 18))
+          : onBike
+            ? Math.max(12.5, Math.min(19, 13.5 + speedNorm * 4.5))
+            : inCar
+              ? Math.max(18, Math.min(44, this.chennaiMacroDistance + speedNorm * 10))
+              : 15.5;
+        const chaseH = inAircraft ? 12 + speedNorm * 6 : onBike ? 5.2 + speedNorm * 1.1 : inCar ? 8.2 + speedNorm * 2.0 : 5.8;
         const lookYaw = playable.yaw + this.userOrbitOffset;
         const shoulderRight = inCar ? 0 : 1.1;
         const desiredEyeX =
@@ -2989,6 +2998,10 @@ export class ThreeRenderer implements Renderer {
       if (Math.abs(this.camera.near - desiredNear) > 0.5 || this.camera.far !== desiredFar) {
         this.camera.near = desiredNear;
         this.camera.far = desiredFar;
+      }
+      const skyScaleOverview = Math.max(2.5, (desiredFar * 0.65) / 4600);
+      if (Math.abs(this.skyAtmosphere.group.scale.x - skyScaleOverview) > 0.05) {
+        this.skyAtmosphere.group.scale.setScalar(skyScaleOverview);
       }
       updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
       this.camera.up.set(0, 1, 0);
@@ -3577,6 +3590,10 @@ export class ThreeRenderer implements Renderer {
 
   public toggleChennaiVehicle(): { entered: boolean; name: string } | null {
     return this.chennaiPlayable?.toggleEnterExitVehicle() ?? null;
+  }
+
+  public summonChennaiAircraft(kind: 'helicopter' | 'aeroplane'): string | null {
+    return this.chennaiPlayable?.spawnAircraft(kind) ?? null;
   }
 
   public honkChennaiVehicle(): void {
