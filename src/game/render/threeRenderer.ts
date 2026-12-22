@@ -2764,8 +2764,11 @@ export class ThreeRenderer implements Renderer {
     const baseFogDensity =
       (0.00016 + (1 - dayClarity) * 0.00016) +
       humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
-    // Gentle atmospheric aerial perspective across Greater Chennai skyline (blends far edge cleanly into sky!)
-    this.fog.density = baseFogDensity * 0.86;
+    // Keep high-altitude aircraft & City Overview razor-sharp instead of washing out 444 km² into flat fog!
+    const isAerialView = (this.chennaiPlayable?.overview ?? false) || this.camera.position.y > 140;
+    this.fog.density = isAerialView
+      ? Math.min(0.000038, baseFogDensity * 0.12)
+      : baseFogDensity * 0.72;
 
     // Analytical Eye Adaptation (zero synchronous readRenderTargetPixels GPU stall)
     this.lastSkyTargetExposure = skyState.exposure;
@@ -3575,9 +3578,9 @@ export class ThreeRenderer implements Renderer {
     if (!this.chennaiPlayable) return;
     this.chennaiPlayable.overview = enabled;
     if (enabled) {
-      this.chennaiMacroTargetX = 0;
-      this.chennaiMacroTargetZ = 0;
-      this.chennaiMacroDistance = 12_000;
+      this.chennaiMacroTargetX = this.chennaiPlayable.x;
+      this.chennaiMacroTargetZ = this.chennaiPlayable.z;
+      this.chennaiMacroDistance = 4_800;
     } else {
       this.chennaiMacroDistance = 28;
       this.userOrbitOffset = 0;
@@ -3606,7 +3609,7 @@ export class ThreeRenderer implements Renderer {
     this.chennaiPlayable.teleportTo(x, z, true);
     this.chennaiMacroTargetX = this.chennaiPlayable.x;
     this.chennaiMacroTargetZ = this.chennaiPlayable.z;
-    this.chennaiMacroDistance = overview ? 12_000 : 28;
+    this.chennaiMacroDistance = overview ? 4_800 : 28;
     this.userOrbitOffset = 0;
     this.cameraInitialized = false;
   }
