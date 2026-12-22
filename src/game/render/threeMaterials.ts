@@ -1322,7 +1322,7 @@ export function createThreeMaterialLibrary(maxAnisotropy: number): ThreeMaterial
          float oTotalFoam = clamp(oShoreFoam + oWhitecap, 0.0, 0.82);
          vec3 oFoamCol = mix(vec3(0.52, 0.68, 0.76), vec3(0.84, 0.92, 0.95), 0.55);
          gl_FragColor.rgb = mix(gl_FragColor.rgb, oFoamCol, oTotalFoam);
-         if (any(isnan(gl_FragColor.rgb)) || any(isinf(gl_FragColor.rgb))) {
+         if (!(gl_FragColor.r >= -64000.0 && gl_FragColor.r <= 64000.0) || !(gl_FragColor.g >= -64000.0 && gl_FragColor.g <= 64000.0) || !(gl_FragColor.b >= -64000.0 && gl_FragColor.b <= 64000.0)) {
            gl_FragColor.rgb = vec3(0.03, 0.08, 0.14);
          }
          #include <dithering_fragment>`

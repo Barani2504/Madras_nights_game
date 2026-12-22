@@ -95,9 +95,9 @@ function createAtmosphericGradientDome(): {
         vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
         col = mix(col, uZenithColor, smoothstep(0.22, 0.88, h));
 
-        // Subtle below-horizon coastal reflection so water/camera never reveals a void seam
+        // Smooth below-horizon reflection matching horizon fog so aerial overview never shows a black band
         if (d.y < 0.0) {
-          col = mix(uHorizonColor * 0.72, uZenithColor * 0.35, clamp(-d.y * 4.0, 0.0, 1.0));
+          col = mix(uHorizonColor * 0.92, uHorizonColor * 0.56, clamp(-d.y * 2.5, 0.0, 1.0));
         }
 
         // Directional sunrise/sunset/twilight horizon scattering (Bay of Bengal East at 05:24!)
@@ -212,11 +212,11 @@ export class SkyAtmosphere {
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
     this.starMat = new THREE.PointsMaterial({
-      size: 2.2,
+      size: 2.9,
       sizeAttenuation: false,
       vertexColors: true,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.92,
       depthWrite: false,
       fog: false,
     });
@@ -226,11 +226,11 @@ export class SkyAtmosphere {
     this.group.add(this.starPoints);
 
     // 3. Moon Disc with soft halo
-    const moonGeo = new THREE.SphereGeometry(76, 16, 12);
+    const moonGeo = new THREE.SphereGeometry(120, 18, 14);
     this.moonMat = new THREE.MeshBasicMaterial({
-      color: 0xe6f0ff,
+      color: 0xeef5ff,
       transparent: true,
-      opacity: 0.92,
+      opacity: 0.96,
       fog: false,
     });
     this.moonMesh = new THREE.Mesh(moonGeo, this.moonMat);
@@ -332,15 +332,15 @@ export class SkyAtmosphere {
     let fogColorHex = 0x1e2c44;
 
     if (isPreDawn) {
-      // Iconic Chennai 05:24 pre-dawn over the Bay of Bengal: deep indigo zenith -> cobalt mid -> peach/amber East!
+      // Iconic Chennai 05:24 pre-dawn over the Bay of Bengal: crisp indigo zenith -> cobalt mid -> rose/peach East!
       const t = Math.max(0, Math.min(1, (h - 4.2) / 2.2));
-      zenithHex = lerpHex(0x0c1833, 0x22518c, t);
-      midHex = lerpHex(0x1f3561, 0x4b74a8, t);
-      horizonHex = lerpHex(0x4f6180, 0xd49c82, t);
+      zenithHex = lerpHex(0x11254a, 0x22518c, t);
+      midHex = lerpHex(0x284e87, 0x4b74a8, t);
+      horizonHex = lerpHex(0x52749e, 0xd49c82, t);
       glowHex = 0xf2a36b;
-      glowStrength = 0.55 + Math.sin(t * Math.PI) * 0.55;
+      glowStrength = 0.52 + Math.sin(t * Math.PI) * 0.52;
       sunDiscStrength = Math.max(0, (solar.altitudeDeg + 1.0) / 8.0);
-      fogColorHex = lerpHex(0x2d3c56, 0xa88276, t * 0.85);
+      fogColorHex = lerpHex(0x304a70, 0xa88276, t * 0.68);
       // Orient eastern dawn glow directly toward Bay of Bengal (+X)
       gu.uGlowDir.value.set(0.96, Math.max(0.03, solar.dirY), -0.18).normalize();
     } else if (isDusk) {
@@ -364,15 +364,15 @@ export class SkyAtmosphere {
       fogColorHex = heavyStorm ? 0x5e707d : overcast ? 0x89a4b5 : 0xa5cde6;
       gu.uGlowDir.value.set(solar.dirX, Math.max(0.08, solar.dirY), solar.dirZ).normalize();
     } else {
-      // Luminous humid Chennai night (rich coastal indigo + horizon city glow — NEVER black)
-      zenithHex = heavyStorm ? 0x101c33 : 0x162b52;
-      midHex = heavyStorm ? 0x1b2f4d : 0x26467a;
-      horizonHex = heavyStorm ? 0x283f5e : 0x426191;
-      glowHex = 0x5c80b3;
-      glowStrength = 0.34;
+      // Luminous humid Chennai night (GTA San Andreas coastal indigo + warm city horizon glow — NEVER black)
+      zenithHex = heavyStorm ? 0x162642 : 0x1d3869;
+      midHex = heavyStorm ? 0x223b61 : 0x315891;
+      horizonHex = heavyStorm ? 0x334e70 : 0x5678a8;
+      glowHex = 0x8f7766;
+      glowStrength = 0.42;
       sunDiscStrength = 0.0;
-      fogColorHex = heavyStorm ? 0x1b2a40 : 0x2a4068;
-      gu.uGlowDir.value.set(lunar.dirX, Math.max(0.12, lunar.dirY), lunar.dirZ).normalize();
+      fogColorHex = heavyStorm ? 0x243752 : 0x334d78;
+      gu.uGlowDir.value.set(lunar.dirX, Math.max(0.14, lunar.dirY), lunar.dirZ).normalize();
     }
 
     gu.uZenithColor.value.setHex(zenithHex);
@@ -463,27 +463,27 @@ export class SkyAtmosphere {
 
     const stormAtten = 1.0 - cover * 0.36;
     const sunIntensity = isPreDawn
-      ? 1.12
+      ? 1.24
       : solar.daylight < 0.12
-        ? 0.72
-        : (0.85 + solar.daylight * 1.45) * stormAtten;
+        ? 0.90
+        : (0.95 + solar.daylight * 1.45) * stormAtten;
 
     const hemiSkyHex = isPreDawn
-      ? 0x6f8cc2
+      ? 0x7b99cc
       : isDusk
         ? 0xd99b84
         : solar.daylight < 0.15
-          ? 0x5d7db3
+          ? 0x6f94cc
           : heavyStorm
             ? 0x7b8f9e
             : 0xa4d2f5;
-    const hemiGroundHex = solar.daylight < 0.15 && !isPreDawn ? 0x262e3a : 0x5f5446;
+    const hemiGroundHex = solar.daylight < 0.15 && !isPreDawn ? 0x34404f : 0x695d4f;
     const hemiIntensity = isPreDawn
-      ? 0.85
-      : (0.62 + solar.daylight * 0.42) * (1.0 - cover * 0.12);
+      ? 0.96
+      : (0.78 + solar.daylight * 0.36) * (1.0 - cover * 0.12);
 
     // Calibrated AgX exposure: readable pre-dawn/night streets, crisp unblown midday
-    const exposure = isPreDawn ? 1.08 : solar.daylight < 0.2 ? 1.12 : isTwilight ? 0.96 : 0.90;
+    const exposure = isPreDawn ? 1.12 : solar.daylight < 0.2 ? 1.18 : isTwilight ? 0.98 : 0.92;
 
     return {
       solar,

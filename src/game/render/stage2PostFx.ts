@@ -408,7 +408,8 @@ const WET_SSR_FRAG = /* glsl */ `
       prevRayPos = rayPos;
     }
 
-    if (hitConfidence <= 0.01 || any(isnan(hitColor)) || any(isinf(hitColor))) {
+    bool hcBad = !(hitColor.r >= -64000.0 && hitColor.r <= 64000.0) || !(hitColor.g >= -64000.0 && hitColor.g <= 64000.0) || !(hitColor.b >= -64000.0 && hitColor.b <= 64000.0);
+    if (hitConfidence <= 0.01 || hcBad) {
       fragColor = vec4(0.0);
       return;
     }
@@ -438,9 +439,13 @@ const SSR_BLUR_FRAG = /* glsl */ `
     return (2.0 * uCameraNear * uCameraFar) / max(0.0001, (uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear)));
   }
 
+  bool isNonFinite4(vec4 v) {
+    return !(v.x >= -64000.0 && v.x <= 64000.0) || !(v.y >= -64000.0 && v.y <= 64000.0) || !(v.z >= -64000.0 && v.z <= 64000.0) || !(v.w >= -64000.0 && v.w <= 64000.0);
+  }
+
   void main() {
     vec4 center = textureLod(tSsr, vUv, 0.0);
-    if (any(isnan(center)) || any(isinf(center))) center = vec4(0.0);
+    if (isNonFinite4(center)) center = vec4(0.0);
     float dC = linearizeDepth(textureLod(tDepth, vUv, 0.0).r);
     float tol = max(3.5, dC * 0.07);
 
@@ -456,7 +461,7 @@ const SSR_BLUR_FRAG = /* glsl */ `
     for (int i = 0; i < 4; i++) {
       vec2 uvN = clamp(vUv + offs[i], vec2(0.002), vec2(0.998));
       vec4 s = textureLod(tSsr, uvN, 0.0);
-      if (any(isnan(s)) || any(isinf(s))) continue;
+      if (isNonFinite4(s)) continue;
       float dN = linearizeDepth(textureLod(tDepth, uvN, 0.0).r);
       float diff = abs(dN - dC) / tol;
       float w = 0.165 * exp(-diff * diff * 1.6);
@@ -465,7 +470,7 @@ const SSR_BLUR_FRAG = /* glsl */ `
     }
 
     vec4 res = accum / max(0.0001, wSum);
-    fragColor = (any(isnan(res)) || any(isinf(res))) ? vec4(0.0) : res;
+    fragColor = isNonFinite4(res) ? vec4(0.0) : res;
   }
 `;
 
@@ -538,15 +543,25 @@ const COMPOSITE_FRAG = /* glsl */ `
     return wSum > 0.0001 ? (ssrSum / wSum) : textureLod(tSsr, uv, 0.0);
   }
 
+  bool isNonFinite1(float x) {
+    return !(x >= -64000.0 && x <= 64000.0);
+  }
+  bool isNonFinite3(vec3 v) {
+    return isNonFinite1(v.x) || isNonFinite1(v.y) || isNonFinite1(v.z);
+  }
+  bool isNonFinite4(vec4 v) {
+    return isNonFinite3(v.xyz) || isNonFinite1(v.w);
+  }
+
   void main() {
     vec4 scene = texture(tDiffuse, vUv);
-    vec3 col = (any(isnan(scene.rgb)) || any(isinf(scene.rgb))) ? vec3(0.0) : scene.rgb;
+    vec3 col = isNonFinite3(scene.rgb) ? vec3(0.0) : scene.rgb;
     float rawDepth = textureLod(tDepth, vUv, 0.0).r;
     float linearD = rawDepth < 0.99985 ? linearizeDepth(rawDepth) : 2000.0;
 
     if (uAoEnabled > 0.5 && rawDepth < 0.99985) {
       float ao = sampleAoBilateral(vUv, clamp(linearD / 2000.0, 0.0, 1.0));
-      if (!isnan(ao) && !isinf(ao)) {
+      if (!isNonFinite1(ao)) {
         ao = clamp(ao, 0.25, 1.0);
         // Colored indirect shadow preservation (subtle cool indigo bounce inside AO crevices)
         vec3 aoTint = mix(vec3(0.84, 0.89, 0.98) * ao, vec3(1.0), ao);
@@ -556,14 +571,14 @@ const COMPOSITE_FRAG = /* glsl */ `
 
     if (uSsrEnabled > 0.5 && rawDepth < 0.99985) {
       vec4 ssr = sampleSsrBilateral(vUv, linearD);
-      if (!any(isnan(ssr)) && !any(isinf(ssr))) {
+      if (!isNonFinite4(ssr)) {
         float a = clamp(ssr.a, 0.0, 0.54);
         // Preserve dark charcoal wet asphalt while showing crisp colored neon/sky reflections
         col = mix(col, col * 0.50 + ssr.rgb * 0.72, a);
       }
     }
 
-    if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+    if (isNonFinite3(col)) col = vec3(0.0);
     fragColor = vec4(clamp(col, vec3(0.0), vec3(24.0)), scene.a);
   }
 `;

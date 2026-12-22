@@ -229,39 +229,50 @@ function harmonizeGlbMaterial(
   }
 
   if (std.isMeshStandardMaterial || (std as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) {
-    // Clamp harsh dark/blown-out albedo extremes gently toward Chennai sunlit atmosphere
+    const mName = (std.name || '').toLowerCase();
+    const isRealLightSurface =
+      Boolean(std.emissiveMap) ||
+      /window|lamp|light|neon|sign|glow|screen|bulb|marquee|headlight|taillight|beacon/.test(mName);
+
+    // Clamp harsh dark/blown-out albedo extremes gently toward Chennai sunlit/moonlit atmosphere
     if (std.color) {
       const lum = std.color.r * 0.2126 + std.color.g * 0.7152 + std.color.b * 0.0722;
       if (blendMode === 'building' || blendMode === 'landmark' || blendMode === 'bridge') {
-        if (lum > 0.92 && !std.map) {
-          std.color.multiplyScalar(0.86);
+        if (lum > 0.88 && !std.map) {
+          std.color.multiplyScalar(0.82);
         } else if (lum < 0.05 && !std.map) {
-          std.color.setRGB(0.08, 0.085, 0.095);
+          std.color.setRGB(0.09, 0.095, 0.11);
         }
-        std.roughness = Math.max(0.58, Number.isFinite(std.roughness) ? std.roughness : 0.78);
-        std.metalness = Math.min(0.42, Number.isFinite(std.metalness) ? std.metalness : 0.08);
-        std.envMapIntensity = blendMode === 'landmark' ? 0.85 : 0.65;
-        // Subtle warm coastal night interior glow for buildings & stations without glowing walls in daylight
+        std.roughness = Math.max(0.62, Number.isFinite(std.roughness) ? std.roughness : 0.80);
+        std.metalness = Math.min(0.38, Number.isFinite(std.metalness) ? std.metalness : 0.08);
+        std.envMapIntensity = blendMode === 'landmark' ? 0.72 : 0.56;
+        // CRITICAL: Never apply flat uniform emissive onto solid exterior walls without an emissiveMap
+        // (prevents blown-out glowing peach/beige lightbox buildings like "NAILS SALON" at night).
         if (blendMode === 'building' || blendMode === 'landmark') {
-          if (!std.emissive || (std.emissive.r === 0 && std.emissive.g === 0 && std.emissive.b === 0)) {
-            std.emissive = new THREE.Color(blendMode === 'landmark' ? 0xffcf88 : 0xffd599);
-            std.emissiveIntensity = 0.03;
+          if (isRealLightSurface) {
+            if (!std.emissive || (std.emissive.r === 0 && std.emissive.g === 0 && std.emissive.b === 0)) {
+              std.emissive = new THREE.Color(0xffd28a);
+            }
+            std.emissiveIntensity = Math.min(0.42, Number.isFinite(std.emissiveIntensity) ? std.emissiveIntensity : 0.25);
             emissiveOut.push(std);
           } else {
-            emissiveOut.push(std);
+            if (std.emissive) {
+              std.emissive.setRGB(0, 0, 0);
+            }
+            std.emissiveIntensity = 0.0;
           }
         }
       } else if (blendMode === 'vehicle') {
-        std.roughness = Math.max(0.18, Number.isFinite(std.roughness) ? std.roughness : 0.34);
-        std.metalness = Math.min(0.92, Number.isFinite(std.metalness) ? std.metalness : 0.42);
-        std.envMapIntensity = 1.05;
+        std.roughness = Math.max(0.18, Number.isFinite(std.roughness) ? std.roughness : 0.32);
+        std.metalness = Math.min(0.92, Number.isFinite(std.metalness) ? std.metalness : 0.48);
+        std.envMapIntensity = 1.12;
       } else if (blendMode === 'train') {
-        std.roughness = Math.max(0.32, Number.isFinite(std.roughness) ? std.roughness : 0.48);
-        std.envMapIntensity = 0.88;
+        std.roughness = Math.max(0.32, Number.isFinite(std.roughness) ? std.roughness : 0.46);
+        std.envMapIntensity = 0.90;
       } else {
         // prop / character
-        std.roughness = Math.max(0.48, Number.isFinite(std.roughness) ? std.roughness : 0.72);
-        std.envMapIntensity = 0.72;
+        std.roughness = Math.max(0.50, Number.isFinite(std.roughness) ? std.roughness : 0.72);
+        std.envMapIntensity = 0.78;
       }
     }
   }

@@ -959,7 +959,7 @@ export class ChennaiPlayableController {
 
   private upgradePlayerGlb(): void {
     if (!this.registry || this.playerGlbMounted) return;
-    const glb = instantiateGroundedGlb(this.registry, 'char_kai', 5.2, 5.4, {
+    const glb = instantiateGroundedGlb(this.registry, 'char_kai', 5.6, 5.8, {
       blendMode: 'character',
       castShadow: true,
     });
@@ -998,6 +998,11 @@ export class ChennaiPlayableController {
         }
       );
       if (!glb) continue;
+      let meshCount = 0;
+      glb.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) meshCount++;
+      });
+      if (meshCount === 0) continue;
       v.fallbackGroup.visible = false;
       v.group.add(glb);
       v.glbMounted = true;
@@ -1142,29 +1147,48 @@ export class ChennaiPlayableController {
     if (needed <= 0) return;
 
     const slots = this.macro.getRoadSpawnSlots(centerX, centerZ, needed, 520);
-    // Guarantee at least 3 immediate hero vehicles right beside the player spawn road
-    if (slots.length < 3) {
-      const near = this.macro.findNearestRoadPoint(centerX, centerZ);
-      const fx = Math.sin(near.yaw);
-      const fz = Math.cos(near.yaw);
+    // Guarantee 4 iconic hero GLB vehicles + 1 motorbike parked visibly AHEAD along the direction Kai faces (north-facing!)
+    {
+      const near = this.macro.findNearestRoadPoint(centerX, centerZ, 1400, 'arterial');
+      const faceYaw = Math.cos(near.yaw) > 0 ? near.yaw + Math.PI : near.yaw;
+      const fx = Math.sin(faceYaw);
+      const fz = Math.cos(faceYaw);
       const rx = -fz;
       const rz = fx;
-      for (let k = 0; k < 3; k++) {
+      const heroOffsets: Array<{ fwd: number; lat: number; rev: boolean }> = [
+        { fwd: 18, lat: -8.5, rev: false },
+        { fwd: 48, lat: 8.5, rev: false },
+        { fwd: 68, lat: -8.5, rev: false },
+        { fwd: 92, lat: 8.5, rev: false },
+        { fwd: 26, lat: 8.5, rev: false },
+      ];
+      for (let k = heroOffsets.length - 1; k >= 0; k--) {
+        const ho = heroOffsets[k];
         slots.unshift({
-          x: near.x + fx * (18 + k * 24) + rx * (k % 2 === 0 ? 5.5 : -5.5),
-          z: near.z + fz * (18 + k * 24) + rz * (k % 2 === 0 ? 5.5 : -5.5),
+          x: near.x + fx * ho.fwd + rx * ho.lat,
+          z: near.z + fz * ho.fwd + rz * ho.lat,
           y: near.y,
-          yaw: near.yaw,
+          yaw: faceYaw + (ho.rev ? Math.PI : 0),
           roadName: near.roadName,
           roadClass: near.roadClass,
         });
       }
     }
 
+    const HERO_FIRST_ASSETS = [
+      'veh_porsche_992',
+      'veh_police_cruiser',
+      'veh_tuktuk',
+      'veh_alfa_stradale',
+      'veh_street_motorbike',
+    ];
     for (let i = 0; i < slots.length && this.vehicles.length < desired; i++) {
       const s = slots[i];
-      if (this.vehicles.some((v) => Math.hypot(v.x - s.x, v.z - s.z) < 30)) continue;
-      const spec = CHENNAI_DRIVABLE_CATALOG[(this.nextVehId + i) % CHENNAI_DRIVABLE_CATALOG.length];
+      if (this.vehicles.some((v) => Math.hypot(v.x - s.x, v.z - s.z) < 18)) continue;
+      const heroId = i < HERO_FIRST_ASSETS.length ? HERO_FIRST_ASSETS[i] : null;
+      const spec =
+        (heroId ? CHENNAI_DRIVABLE_CATALOG.find((c) => c.assetId === heroId) : undefined) ??
+        CHENNAI_DRIVABLE_CATALOG[(this.nextVehId + i) % CHENNAI_DRIVABLE_CATALOG.length];
       const grp = new THREE.Group();
       // Always mount the grounded contact shadow on the outer group so GLB cars keep their shadow!
       const shadowRx = spec.kind === 'bike' ? 1.6 : spec.kind === 'auto' ? 2.5 : 3.5;
@@ -1243,11 +1267,16 @@ export class ChennaiPlayableController {
 
   public teleportTo(targetX: number, targetZ: number, spawnFreshCars = true): void {
     if (this.macro) {
-      const road = this.macro.findNearestRoadPoint(targetX, targetZ);
-      this.x = road.x;
-      this.z = road.z;
+      const road = this.macro.findNearestRoadPoint(targetX, targetZ, 1400, 'arterial');
+      // Face north (-Z) along coastal arterials so Bay of Bengal sits cleanly right (+X) and storefronts sit left (-X)
+      const faceYaw = Math.cos(road.yaw) > 0 ? road.yaw + Math.PI : road.yaw;
+      const rx = -Math.cos(faceYaw);
+      const rz = Math.sin(faceYaw);
+      // Step slightly onto the left asphalt lane instead of standing directly on the center grass median
+      this.x = road.x + rx * 6.5;
+      this.z = road.z + rz * 6.5;
       this.y = road.y;
-      this.yaw = road.yaw;
+      this.yaw = faceYaw;
       this.streetName = road.roadName || 'Chennai Road';
       // Ensure a starter hero car is parked right ahead on the exact road
       if (spawnFreshCars) {

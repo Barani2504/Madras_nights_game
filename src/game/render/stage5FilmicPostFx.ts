@@ -166,8 +166,8 @@ const OPTICS_FRAG = /* glsl */ `
       }
     }
 
-    if (any(isnan(col)) || any(isinf(col))) col = baseSample.rgb;
-    if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+    if (!(col.x >= -64000.0 && col.x <= 64000.0) || !(col.y >= -64000.0 && col.y <= 64000.0) || !(col.z >= -64000.0 && col.z <= 64000.0)) col = baseSample.rgb;
+    if (!(col.x >= -64000.0 && col.x <= 64000.0) || !(col.y >= -64000.0 && col.y <= 64000.0) || !(col.z >= -64000.0 && col.z <= 64000.0)) col = vec3(0.0);
     fragColor = vec4(clamp(col, 0.0, 1.0), baseSample.a);
   }
 `;
@@ -185,9 +185,16 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
   in vec2 vUv;
   out vec4 fragColor;
 
+  bool isNonFinite2(vec2 v) {
+    return !(v.x >= -64000.0 && v.x <= 64000.0) || !(v.y >= -64000.0 && v.y <= 64000.0);
+  }
+  bool isNonFinite3(vec3 v) {
+    return !(v.x >= -64000.0 && v.x <= 64000.0) || !(v.y >= -64000.0 && v.y <= 64000.0) || !(v.z >= -64000.0 && v.z <= 64000.0);
+  }
+
   void main() {
     vec4 currSample = texture(tCurrent, vUv);
-    vec3 curr = (any(isnan(currSample.rgb)) || any(isinf(currSample.rgb))) ? vec3(0.0) : clamp(currSample.rgb, 0.0, 1.0);
+    vec3 curr = isNonFinite3(currSample.rgb) ? vec3(0.0) : clamp(currSample.rgb, 0.0, 1.0);
 
     if (uTaaParams.y > 0.5 || uTaaParams.x <= 0.001) {
       fragColor = vec4(curr, currSample.a);
@@ -205,7 +212,7 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
     }
 
     // Reject off-screen or non-finite reprojected UVs cleanly
-    if (any(isnan(prevUv)) || any(isinf(prevUv)) || prevUv.x <= 0.002 || prevUv.x >= 0.998 || prevUv.y <= 0.002 || prevUv.y >= 0.998) {
+    if (isNonFinite2(prevUv) || prevUv.x <= 0.002 || prevUv.x >= 0.998 || prevUv.y <= 0.002 || prevUv.y >= 0.998) {
       fragColor = vec4(curr, currSample.a);
       return;
     }
@@ -241,7 +248,7 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
     float histWeight = clamp(1.0 - uTaaParams.x, 0.70, 0.92) * motionAtten * edgeAtten * 0.38;
 
     vec3 hist = texture(tHistory, prevUv).rgb;
-    if (any(isnan(hist)) || any(isinf(hist))) hist = curr;
+    if (isNonFinite3(hist)) hist = curr;
     vec3 clampedHist = clamp(hist, minC, maxC);
     vec3 resolved = mix(curr, clampedHist, histWeight);
 
@@ -252,7 +259,7 @@ const TAA_RESOLVE_FRAG = /* glsl */ `
       resolved = clamp(sharp, minC, maxC);
     }
 
-    if (any(isnan(resolved)) || any(isinf(resolved))) resolved = curr;
+    if (isNonFinite3(resolved)) resolved = curr;
     fragColor = vec4(clamp(resolved, 0.0, 1.0), currSample.a);
   }
 `;
@@ -330,7 +337,7 @@ const LUT_ANAMORPHIC_FRAG = /* glsl */ `
       }
     }
 
-    if (any(isnan(col)) || any(isinf(col))) col = vec3(0.0);
+    if (!(col.x >= -64000.0 && col.x <= 64000.0) || !(col.y >= -64000.0 && col.y <= 64000.0) || !(col.z >= -64000.0 && col.z <= 64000.0)) col = vec3(0.0);
     fragColor = vec4(clamp(col, 0.0, 1.0), base.a);
   }
 `;

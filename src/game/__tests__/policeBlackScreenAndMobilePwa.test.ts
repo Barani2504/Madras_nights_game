@@ -178,13 +178,16 @@ describe('Police Car Blender Polish, Anti-Black-Screen Guards, Mobile Performanc
     const modernPostFxSrc = fs.readFileSync(path.join(renderDir, 'modernPostFx.ts'), 'utf8');
     const threeRendererSrc = fs.readFileSync(path.join(renderDir, 'threeRenderer.ts'), 'utf8');
 
-    expect(stage2Src).toContain('isnan');
+    expect(stage2Src).toContain('isNonFinite');
     expect(stage2Src).toContain('crossLen < 1e-6');
-    expect(stage3Src).toContain('isnan');
-    expect(stage5Src).toContain('isnan');
-    expect(stage5Src).toContain('isinf');
-    expect(threeRendererSrc).toContain('any(isnan(c.rgb)) || any(isinf(c.rgb))');
-    expect(modernPostFxSrc).toContain('isnan');
+    expect(stage3Src).toContain('isNonFinite');
+    expect(stage5Src).toContain('isNonFinite');
+    expect(threeRendererSrc).toContain('!(c.r >= -64000.0 && c.r <= 64000.0)');
+    expect(modernPostFxSrc).toContain('!(col.r >= -64000.0 && col.r <= 64000.0)');
+    // Ensure zero HLSL/ANGLE X3577-triggering isnan()/isinf() calls remain in shaders
+    for (const src of [stage2Src, stage3Src, stage5Src, modernPostFxSrc, threeRendererSrc]) {
+      expect(src).not.toMatch(/\b(isnan|isinf)\s*\(/);
+    }
   });
 
   it('includes valid PNG/ICO/SVG PWA icons for Desktop and Android installation', () => {

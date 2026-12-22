@@ -136,8 +136,8 @@ const VOLUMETRIC_GATHER_FRAG = /* glsl */ `
     }
 
     vec3 totalScatter = min(vec3(0.75), fogScatter + shaftScatter);
-    if (any(isnan(totalScatter)) || any(isinf(totalScatter))) totalScatter = vec3(0.0);
-    if (isnan(fogAlpha) || isinf(fogAlpha)) fogAlpha = 0.0;
+    if (!(totalScatter.x >= -64000.0 && totalScatter.x <= 64000.0) || !(totalScatter.y >= -64000.0 && totalScatter.y <= 64000.0) || !(totalScatter.z >= -64000.0 && totalScatter.z <= 64000.0)) totalScatter = vec3(0.0);
+    if (!(fogAlpha >= -64000.0 && fogAlpha <= 64000.0)) fogAlpha = 0.0;
     fragColor = vec4(max(vec3(0.0), totalScatter), clamp(fogAlpha, 0.0, 0.58));
   }
 `;
@@ -160,9 +160,13 @@ const VOLUMETRIC_SOFTEN_FRAG = /* glsl */ `
     return (2.0 * uCameraNear * uCameraFar) / max(0.0001, (uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear)));
   }
 
+  bool isNonFinite4(vec4 v) {
+    return !(v.x >= -64000.0 && v.x <= 64000.0) || !(v.y >= -64000.0 && v.y <= 64000.0) || !(v.z >= -64000.0 && v.z <= 64000.0) || !(v.w >= -64000.0 && v.w <= 64000.0);
+  }
+
   void main() {
     vec4 center = textureLod(tVol, vUv, 0.0);
-    if (any(isnan(center)) || any(isinf(center))) center = vec4(0.0);
+    if (isNonFinite4(center)) center = vec4(0.0);
     float dC = linearizeDepth(textureLod(tDepth, vUv, 0.0).r);
     float tol = max(18.0, dC * 0.16);
 
@@ -178,7 +182,7 @@ const VOLUMETRIC_SOFTEN_FRAG = /* glsl */ `
     for (int i = 0; i < 4; i++) {
       vec2 suv = clamp(vUv + offs[i], vec2(0.002), vec2(0.998));
       vec4 s = textureLod(tVol, suv, 0.0);
-      if (any(isnan(s)) || any(isinf(s))) continue;
+      if (isNonFinite4(s)) continue;
       float dN = linearizeDepth(textureLod(tDepth, suv, 0.0).r);
       float diff = abs(dN - dC) / tol;
       float w = 0.165 * exp(-diff * diff * 1.25);
@@ -187,7 +191,7 @@ const VOLUMETRIC_SOFTEN_FRAG = /* glsl */ `
     }
 
     vec4 res = accum / max(0.0001, wSum);
-    fragColor = (any(isnan(res)) || any(isinf(res))) ? vec4(0.0) : res;
+    fragColor = isNonFinite4(res) ? vec4(0.0) : res;
   }
 `;
 
@@ -210,6 +214,13 @@ const VOLUMETRIC_COMPOSITE_FRAG = /* glsl */ `
     return (2.0 * uCameraNear * uCameraFar) / max(0.0001, (uCameraFar + uCameraNear - z * (uCameraFar - uCameraNear)));
   }
 
+  bool isNonFinite3(vec3 v) {
+    return !(v.x >= -64000.0 && v.x <= 64000.0) || !(v.y >= -64000.0 && v.y <= 64000.0) || !(v.z >= -64000.0 && v.z <= 64000.0);
+  }
+  bool isNonFinite4(vec4 v) {
+    return isNonFinite3(v.xyz) || !(v.w >= -64000.0 && v.w <= 64000.0);
+  }
+
   vec4 sampleVolBilateral(vec2 uv) {
     float dC = linearizeDepth(textureLod(tDepth, uv, 0.0).r);
     float tol = max(16.0, dC * 0.15);
@@ -226,7 +237,7 @@ const VOLUMETRIC_COMPOSITE_FRAG = /* glsl */ `
     for (int i = 0; i < 4; i++) {
       vec2 suv = clamp(uv + offs[i], vec2(0.001), vec2(0.999));
       vec4 s = textureLod(tVol, suv, 0.0);
-      if (any(isnan(s)) || any(isinf(s))) continue;
+      if (isNonFinite4(s)) continue;
       float dN = linearizeDepth(textureLod(tDepth, suv, 0.0).r);
       float diff = abs(dN - dC) / tol;
       float w = exp(-diff * diff * 1.35);
@@ -238,15 +249,15 @@ const VOLUMETRIC_COMPOSITE_FRAG = /* glsl */ `
 
   void main() {
     vec4 scene = texture(tDiffuse, vUv);
-    vec3 safeScene = (any(isnan(scene.rgb)) || any(isinf(scene.rgb))) ? vec3(0.0) : scene.rgb;
+    vec3 safeScene = isNonFinite3(scene.rgb) ? vec3(0.0) : scene.rgb;
     vec4 vol = sampleVolBilateral(vUv);
-    if (any(isnan(vol)) || any(isinf(vol))) vol = vec4(0.0);
+    if (isNonFinite4(vol)) vol = vec4(0.0);
     // Gentle atmospheric contrast extinction + highlight-safe scattering (never blows ground white)
     vec3 col = safeScene * (1.0 - clamp(vol.a, 0.0, 0.58) * 0.28);
     float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float highlightDamp = 1.0 / (1.0 + max(0.0, lum) * 0.55);
     col += max(vec3(0.0), vol.rgb) * highlightDamp;
-    if (any(isnan(col)) || any(isinf(col))) col = safeScene;
+    if (isNonFinite3(col)) col = safeScene;
     fragColor = vec4(clamp(col, vec3(0.0), vec3(24.0)), scene.a);
   }
 `;

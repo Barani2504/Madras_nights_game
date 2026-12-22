@@ -160,9 +160,9 @@ export function applyMonsoonSurfaceMaterials(
 export function buildMacroWaterMaterial(
   kind: 'ocean' | 'river' | 'lake'
 ): THREE.ShaderMaterial {
-  const deepHex = kind === 'ocean' ? 0x052840 : kind === 'river' ? 0x19383e : 0x0c445c;
-  const shallowHex = kind === 'ocean' ? 0x136e8f : kind === 'river' ? 0x2c565c : 0x1d7c9c;
-  const monsoonHex = 0x3e5259;
+  const deepHex = kind === 'ocean' ? 0x0b4366 : kind === 'river' ? 0x1d434a : 0x11526e;
+  const shallowHex = kind === 'ocean' ? 0x1e83a6 : kind === 'river' ? 0x33656c : 0x248eb0;
+  const monsoonHex = 0x425a63;
 
   return new THREE.ShaderMaterial({
     uniforms: {
@@ -232,7 +232,7 @@ export function buildMacroWaterMaterial(
         // Fresnel sky reflection so ocean mirrors pre-dawn peach, midday blue, or indigo night
         vec3 viewDir = normalize(cameraPosition - vWorldPos);
         float ndotv = max(dot(nrm, viewDir), 0.0);
-        float fresnel = pow(1.0 - ndotv, 4.0) * 0.72 + 0.08;
+        float fresnel = pow(1.0 - ndotv, 4.0) * 0.68 + 0.22;
         vec3 skyRefl = mix(uSkyColor, vec3(0.92, 0.66, 0.50), max(0.0, uSunDir.x) * (1.0 - uNightBlend * 0.45) * 0.42);
         vec3 baseCol = mix(waterCol, skyRefl, fresnel);
 
@@ -251,8 +251,8 @@ export function buildMacroWaterMaterial(
         float spec = pow(max(dot(nrm, halfVec), 0.0), 64.0) * (1.0 - uNightBlend * 0.45);
         baseCol += vec3(1.0, 0.88, 0.70) * spec * (uKind < 0.5 ? 0.95 : 0.45);
 
-        // Subtle night visibility retention (never solid black slab)
-        baseCol *= mix(1.0, 0.68, uNightBlend);
+        // Subtle night visibility retention (never solid black slab in overview)
+        baseCol *= mix(1.0, 0.82, uNightBlend);
         gl_FragColor = vec4(baseCol, uKind < 0.5 ? 0.98 : 0.94);
       }
     `,

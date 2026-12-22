@@ -713,11 +713,11 @@ export class ThreeRenderer implements Renderer {
             out vec4 fragColor;
             void main() {
               vec4 c = texture(tDiffuse, vUv);
-              if (any(isnan(c.rgb)) || any(isinf(c.rgb))) {
+              if (!(c.r >= -64000.0 && c.r <= 64000.0) || !(c.g >= -64000.0 && c.g <= 64000.0) || !(c.b >= -64000.0 && c.b <= 64000.0)) {
                 c.rgb = vec3(0.03, 0.05, 0.09);
               }
               c.rgb = clamp(c.rgb, vec3(0.0), vec3(18.0));
-              c.a = clamp(isnan(c.a) || isinf(c.a) ? 1.0 : c.a, 0.0, 1.0);
+              c.a = clamp(!(c.a >= -64000.0 && c.a <= 64000.0) ? 1.0 : c.a, 0.0, 1.0);
               fragColor = c;
             }
           `,
@@ -2759,8 +2759,8 @@ export class ThreeRenderer implements Renderer {
     const baseFogDensity =
       (0.00016 + (1 - dayClarity) * 0.00016) +
       humidity * (env.weather === 'heavy_monsoon' ? 0.00034 : 0.00020);
-    // Gentle atmospheric aerial perspective across Greater Chennai skyline (never zero fog!)
-    this.fog.density = baseFogDensity * 0.48;
+    // Gentle atmospheric aerial perspective across Greater Chennai skyline (blends far edge cleanly into sky!)
+    this.fog.density = baseFogDensity * 0.86;
 
     // Analytical Eye Adaptation (zero synchronous readRenderTargetPixels GPU stall)
     this.lastSkyTargetExposure = skyState.exposure;
@@ -2923,32 +2923,40 @@ export class ThreeRenderer implements Renderer {
       const playable = this.chennaiPlayable;
 
       if (playable && !playable.overview && state.mode === 'PLAYING') {
+        // Snap immediately when transitioning from Title/Cutscene/Overview into Street Chase Cam
+        // so the camera never sweeps blindly through buildings or the Marina Lighthouse.
+        const modeSwitched = !this.cameraInitialized || this.prevMode !== state.mode || this.camera.near > 5;
+        if (this.camera.near !== 1.0 || this.camera.far !== 24_000) {
+          this.camera.near = 1.0;
+          this.camera.far = 24_000;
+          this.camera.updateProjectionMatrix();
+        }
         // Smooth third-person GTA-style chase camera directly behind Kai or driven car
         const inCar = playable.activeVehicleId !== null;
         const speedNorm = Math.min(1, Math.abs(playable.speed) / 95);
         const chaseDist = inCar
-          ? Math.max(18, Math.min(48, this.chennaiMacroDistance + speedNorm * 10))
-          : Math.max(13, Math.min(20, this.chennaiMacroDistance * 0.42));
-        const chaseH = inCar ? 8.8 + speedNorm * 2.2 : 6.4;
+          ? Math.max(18, Math.min(44, this.chennaiMacroDistance + speedNorm * 10))
+          : 15.5;
+        const chaseH = inCar ? 8.2 + speedNorm * 2.0 : 5.8;
         const lookYaw = playable.yaw + this.userOrbitOffset;
-        const shoulderRight = inCar ? 0 : 1.15;
+        const shoulderRight = inCar ? 0 : 1.1;
         const desiredEyeX =
           playable.x - foX - Math.sin(lookYaw) * chaseDist - Math.cos(lookYaw) * shoulderRight;
         const desiredEyeZ =
           playable.z - foZ - Math.cos(lookYaw) * chaseDist + Math.sin(lookYaw) * shoulderRight;
         const desiredEyeY = playable.y + chaseH + Math.max(-2, this.userPitchOffset * 10);
-        const desiredTgtX = playable.x - foX + Math.sin(playable.yaw) * (inCar ? 9 : 4.2);
-        const desiredTgtZ = playable.z - foZ + Math.cos(playable.yaw) * (inCar ? 9 : 4.2);
-        const desiredTgtY = playable.y + (inCar ? 3.2 : 3.4);
+        const desiredTgtX = playable.x - foX + Math.sin(playable.yaw) * (inCar ? 10 : 6.0);
+        const desiredTgtZ = playable.z - foZ + Math.cos(playable.yaw) * (inCar ? 10 : 6.0);
+        const desiredTgtY = playable.y + (inCar ? 3.2 : 3.6);
 
         updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
         this.camera.up.set(0, 1, 0);
         _v1.set(desiredEyeX, desiredEyeY, desiredEyeZ);
         _v2.set(desiredTgtX, desiredTgtY, desiredTgtZ);
-        const smoothK = this.cameraInitialized ? 1 - Math.exp(-8.5 * dt) : 1;
+        const smoothK = modeSwitched ? 1 : 1 - Math.exp(-8.5 * dt);
         this.camera.position.lerp(_v1, smoothK);
         this.currentTarget.lerp(_v2, smoothK);
-        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, inCar ? 58 + speedNorm * 10 : 54, 6, dt);
+        this.camera.fov = THREE.MathUtils.damp(this.camera.fov, inCar ? 58 + speedNorm * 10 : 56, 6, dt);
         this.camera.updateProjectionMatrix();
         this.camera.lookAt(this.currentTarget);
         this.cameraInitialized = true;
@@ -2960,18 +2968,25 @@ export class ThreeRenderer implements Renderer {
       const centerX = playable && !playable.overview ? playable.x : this.chennaiMacroTargetX;
       const centerZ = playable && !playable.overview ? playable.z : this.chennaiMacroTargetZ;
       const angle = state.worldTime * 0.03 + this.userOrbitOffset;
-      const radius = state.mode === 'TITLE_DEMO' ? 680 : Math.max(240, this.chennaiMacroDistance);
+      const radius = state.mode === 'TITLE_DEMO' ? 165 : Math.max(240, this.chennaiMacroDistance);
       const pitchRatio = Math.max(0.18, Math.min(1.15, 0.44 + this.userPitchOffset * 0.45));
       const eyeX = centerX - foX + Math.cos(angle) * radius;
-      const eyeY = Math.max(72, radius * pitchRatio);
+      const eyeY = state.mode === 'TITLE_DEMO' ? 46 : Math.max(72, radius * pitchRatio);
       const eyeZ = centerZ - foZ + Math.sin(angle) * radius;
       const tgtX = centerX - foX;
       const tgtZ = centerZ - foZ;
+      // Scale camera near plane proportionally in high aerial overview to eliminate depth-buffer z-fighting stripes
+      const desiredNear = state.mode === 'TITLE_DEMO' ? 1.5 : Math.max(18, radius * 0.018);
+      const desiredFar = state.mode === 'TITLE_DEMO' ? 28_000 : 120_000;
+      if (Math.abs(this.camera.near - desiredNear) > 0.5 || this.camera.far !== desiredFar) {
+        this.camera.near = desiredNear;
+        this.camera.far = desiredFar;
+      }
       updateSharedCameraDitherUniforms(false, 0, 0, 0, 0, 0, 0);
       this.camera.up.set(0, 1, 0);
       this.camera.position.set(eyeX, eyeY, eyeZ);
       this.currentEye.set(eyeX, eyeY, eyeZ);
-      this.currentTarget.set(tgtX, 24, tgtZ);
+      this.currentTarget.set(tgtX, state.mode === 'TITLE_DEMO' ? 10 : 24, tgtZ);
       this.camera.fov = 56;
       this.camera.updateProjectionMatrix();
       this.camera.lookAt(this.currentTarget);

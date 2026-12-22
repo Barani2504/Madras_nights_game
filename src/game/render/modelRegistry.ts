@@ -1613,6 +1613,9 @@ export class ModelRegistry {
       const parsed = (await res.json()) as ModelManifest;
       if (!parsed || typeof parsed !== 'object' || !parsed.assets) return 0;
       this.setManifest(parsed);
+      // Start streaming custom hero GLBs (vehicles, landmarks, storefront buildings) immediately in parallel
+      // so the player sees Porsche/Police/TukTuk/Shop GLBs right away without waiting for all legacy assets!
+      const customPromise = this.loadCustomManifestFromUrl('./models/custom_manifest.json');
       let loadedCount = 0;
       for (const entry of Object.values(parsed.assets)) {
         if (entry.available === true) {
@@ -1643,8 +1646,7 @@ export class ModelRegistry {
           loadedCount++;
         }
       }
-      // Load all custom compiled 3D models from 3d models/ in parallel batches
-      loadedCount += await this.loadCustomManifestFromUrl('./models/custom_manifest.json');
+      loadedCount += await customPromise;
       return loadedCount;
     } catch {
       return 0;
