@@ -56,3 +56,9 @@ Every fact or item marked **low confidence** or not yet verified in a live brows
     - All 6 fictional radio stations (`radioAndWorldEvents.ts`) define station metadata, DJ banter, and fictional ads. Original music tracks & recorded DJ voice clips must be supplied before enabling streamed station audio.
 15. **Interactive Shop / Gym / Property UI Panels (`pending UI wiring`)**
     - Data & state mutation APIs (`statsAndAppearance.ts`, `propertiesAndTurf.ts`, `sideActivitiesAndCollectibles.ts`, `qaCheats.ts`) are complete and persisted in Save Schema `v4`. In-world trigger markers and modal menus remain to be hooked into `GameHud` / `engine.ts`.
+
+## Stage 5 Items
+16. **3D Interior Cell Meshes (`needs real art`)**
+    - All 8 interior cell layouts (`garage`, `tea_shop`, `cinema_lobby`, `police_station`, `hospital`, `gym`, `barber`, `clothing_store`) are fully data-defined in `src/game/world/chennaiInteriors.ts`. Custom GLB interior rooms and seamless door transition portals remain future art/engine work.
+17. **Live Measured Frame Budgets (`pending local Playwright run`)**
+    - `ADAPTIVE_POPULATION_CAPS` defines Low/Medium/High target budgets (`33.3 / 16.7 / 16.7 ms`), awaiting live `tools/runtime_audit.ts` measurement on target hardware.
