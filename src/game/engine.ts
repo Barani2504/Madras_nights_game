@@ -84,7 +84,25 @@ import type {
   PlayableChennaiHudState,
   PlayableChennaiInput,
 } from './world/chennaiPlayableController';
-import { CHENNAI_ORIGIN_METERS } from './world/worldCoords';
+import { CHENNAI_ORIGIN_METERS, chennaiLatLonToMacroWorld, worldToLatLon } from './world/worldCoords';
+import { CHENNAI_CAMPAIGN_1987 } from './missions/chennaiCampaign1987';
+import { LANDMARK_BY_ID } from './world/landmarks';
+import {
+  CHENNAI_FAST_TRAVEL_NODES,
+  computeFastTravelQuote,
+  type FastTravelNode,
+  type FastTravelQuote,
+} from './world/fastTravel';
+import { type RegionId } from './world/regions';
+import { evaluateRegionAccess } from './world/regionUnlocks';
+import {
+  DEFAULT_PLAYER_STATS,
+  applyFoodMeal,
+  applyGymSession,
+  type PlayerProgressionStats,
+} from './systems/statsAndAppearance';
+import { purchaseProperty } from './systems/propertiesAndTurf';
+import type { QaCheatAction } from './systems/qaCheats';
 import { VehiclePhysicsSystem } from './systems/vehiclePhysics';
 import {
   findNearestHidingSpot,
@@ -1482,6 +1500,156 @@ export class MarinaEngine {
   public honkChennaiVehicle(): void {
     this.renderer.honkChennaiVehicle?.();
     this.audio.playHorn();
+  }
+
+  public getSaveSnapshot(): SaveState {
+    return { ...this.save };
+  }
+
+  private persistCurrentSave(): void {
+    this.callbacks.onSaveChanged({ ...this.save });
+  }
+
+  /** Returns live period-aware fast-travel nodes with INR fares from the player's current position. */
+  public getFastTravelOptions(): Array<{ node: FastTravelNode; quote: FastTravelQuote }> {
+    const period = this.getChennaiPeriod();
+    const unlocked = (this.save.unlockedRegions ?? ['marina_mylapore']) as RegionId[];
+    const cheat = Boolean(this.save.unlockAllRegionsCheat);
+    const focus = this.renderer.getChennaiMacroFocus?.();
+    const px = focus?.x ?? this.playerX;
+    const pz = focus?.z ?? this.playerZ;
+    const ll = worldToLatLon(px, pz, 1.35, CHENNAI_ORIGIN_METERS);
+    return CHENNAI_FAST_TRAVEL_NODES.filter((n) => n.era === 'both' || period === '2026').map((node) => ({
+      node,
+      quote: computeFastTravelQuote(ll.lat, ll.lon, node, this.save.cash, period, unlocked, cheat),
+    }));
+  }
+
+  public travelToFastTravelNode(nodeId: string): boolean {
+    const target = CHENNAI_FAST_TRAVEL_NODES.find((n) => n.id === nodeId);
+    if (!target) return false;
+    const period = this.getChennaiPeriod();
+    const unlocked = (this.save.unlockedRegions ?? ['marina_mylapore']) as RegionId[];
+    const cheat = Boolean(this.save.unlockAllRegionsCheat);
+    const focus = this.renderer.getChennaiMacroFocus?.();
+    const ll = worldToLatLon(focus?.x ?? this.playerX, focus?.z ?? this.playerZ, 1.35, CHENNAI_ORIGIN_METERS);
+    const quote = computeFastTravelQuote(ll.lat, ll.lon, target, this.save.cash, period, unlocked, cheat);
+    if (!quote.allowed) {
+      this.showToast(quote.reason ?? 'Route unavailable');
+      this.emitHud();
+      return false;
+    }
+    this.save.cash -= quote.fareInr;
+    const discovered = new Set(this.save.discoveredFastTravelIds ?? []);
+    discovered.add(target.id);
+    this.save.discoveredFastTravelIds = Array.from(discovered);
+    const dest = chennaiLatLonToMacroWorld(target.lat, target.lon, 1.35);
+    this.renderer.teleportPlayableChennai?.(dest.x, dest.z, false);
+    this.showToast(`Arrived: ${target.nameEn} (−₹${quote.fareInr})`);
+    this.persistCurrentSave?.();
+    this.emitHud();
+    return true;
+  }
+
+  /** Evaluates soft bridge/checkpoint barriers at world `(x, z)` and returns bilingual toast if locked. */
+  public checkRegionBarrierAt(x: number, z: number): { allowed: boolean; toastMessage: string | null } {
+    const unlocked = (this.save.unlockedRegions ?? ['marina_mylapore']) as RegionId[];
+    const res = evaluateRegionAccess(x, z, unlocked, Boolean(this.save.unlockAllRegionsCheat));
+    if (!res.allowed && res.toastMessage) {
+      this.showToast(res.toastMessage);
+    }
+    return { allowed: res.allowed, toastMessage: res.toastMessage };
+  }
+
+  public getPlayerStats(): PlayerProgressionStats {
+    return { ...(this.save.playerStats ?? DEFAULT_PLAYER_STATS) };
+  }
+
+  public doGymActivity(activity: 'treadmill' | 'weights' | 'boxing'): PlayerProgressionStats {
+    const next = applyGymSession(this.getPlayerStats(), activity);
+    this.save.playerStats = next;
+    this.showToast(`Gym complete (${activity}) · Fitness ${next.fitness} · Muscle ${next.muscle} · Stamina ${next.stamina}`);
+    this.persistCurrentSave?.();
+    this.emitHud();
+    return next;
+  }
+
+  public buyFoodMeal(meal: 'idli_sambar' | 'filter_coffee' | 'biryani' | 'street_bajji'): boolean {
+    const res = applyFoodMeal(this.getPlayerStats(), meal);
+    if (this.save.cash < res.costInr) {
+      this.showToast(`Need ₹${res.costInr} for ${meal.replace('_', ' ')}`);
+      return false;
+    }
+    this.save.cash -= res.costInr;
+    this.save.playerStats = res.stats;
+    this.showToast(`Meal enjoyed (−₹${res.costInr}) · +${res.healthGain} HP`);
+    this.persistCurrentSave?.();
+    this.emitHud();
+    return true;
+  }
+
+  public buyChennaiProperty(propertyId: string): { ok: boolean; reason?: string } {
+    const res = purchaseProperty(this.save.ownedPropertyIds ?? [], this.save.cash, propertyId);
+    if (!res.ok) {
+      this.showToast(res.reason ?? 'Cannot purchase property');
+      return { ok: false, reason: res.reason };
+    }
+    this.save.ownedPropertyIds = res.ownedIds;
+    this.save.cash = res.cashInr;
+    this.showToast('Property purchased! Passive daily income active.');
+    this.persistCurrentSave?.();
+    this.emitHud();
+    return { ok: true };
+  }
+
+  public pinCampaignMission(missionId: string): boolean {
+    const mission = CHENNAI_CAMPAIGN_1987.find((m) => m.id === missionId);
+    if (!mission) return false;
+    const lm = LANDMARK_BY_ID[mission.startLandmarkId];
+    if (!lm) return false;
+    const pt = chennaiLatLonToMacroWorld(lm.lat, lm.lon, 1.35);
+    this.renderer.setPlayableChennaiWaypoint?.({ x: pt.x, z: pt.z });
+    this.showToast(`Pinned: ${mission.title} (${lm.nameEn})`);
+    this.emitHud();
+    return true;
+  }
+
+  /** Executes conflict-free QA & aircraft cheat codes. */
+  public applyQaCheat(action: QaCheatAction): boolean {
+    if (action === 'summon_helicopter') {
+      return Boolean(this.summonChennaiAircraft('helicopter'));
+    }
+    if (action === 'summon_aeroplane') {
+      return Boolean(this.summonChennaiAircraft('aeroplane'));
+    }
+    if (action === 'unlock_all_regions') {
+      this.save.unlockAllRegionsCheat = true;
+      this.showToast('QA CHEAT: All Chennai Regions Unlocked!');
+      this.persistCurrentSave?.();
+      this.emitHud();
+      return true;
+    }
+    if (action === 'toggle_period') {
+      const next = this.getChennaiPeriod() === '1987' ? '2026' : '1987';
+      this.setChennaiPeriod(next);
+      this.showToast(`QA CHEAT: Switched Era to ${next === '2026' ? '2026 Modern' : '1987 Madras'}`);
+      return true;
+    }
+    if (action === 'max_stats') {
+      this.save.playerStats = {
+        fitness: 100,
+        muscle: 100,
+        stamina: 100,
+        drivingSkill: 100,
+        weaponSkill: 100,
+        respect: 100,
+      };
+      this.showToast('QA CHEAT: All RPG Stats Maxed (100/100)!');
+      this.persistCurrentSave?.();
+      this.emitHud();
+      return true;
+    }
+    return false;
   }
 
   public teleportPlayableChennai(x: number, z: number, overview = false): void {

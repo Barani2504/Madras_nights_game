@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BenchmarkOverlay } from './components/BenchmarkOverlay';
 import { CheatCodeBuffer } from './game/world/chennaiAircraft';
+import { ChennaiWorldModal } from './components/ChennaiWorldModal';
+import { resolveQaCheat } from './game/systems/qaCheats';
+import { DEFAULT_PLAYER_STATS } from './game/systems/statsAndAppearance';
 import { CutsceneOverlay } from './components/CutsceneOverlay';
 import { DebugOverlay } from './components/DebugOverlay';
 import { GameHud } from './components/GameHud';
@@ -200,6 +203,7 @@ export default function App() {
     () => loadSettings().gamePeriod ?? '1987'
   );
   const [chennaiDockOpen, setChennaiDockOpen] = useState<boolean>(false);
+  const [cityHubOpen, setCityHubOpen] = useState<boolean>(false);
   const [activeChennaiStop, setActiveChennaiStop] = useState<string>('marina');
   const [rendererStatus, setRendererStatus] = useState<{
     kind: 'webgl3d';
@@ -825,6 +829,7 @@ export default function App() {
   useEffect(() => {
     if (screen !== 'PLAYING' || activeShop !== null) return;
     const cheatBuf = new CheatCodeBuffer();
+    let qaTail = '';
     const onWheel = (e: WheelEvent) => {
       if (e.target instanceof HTMLElement && e.target.closest('button, input, select')) return;
       engineRef.current?.zoomChennaiMacro(e.deltaY > 0 ? 1.14 : 0.88);
@@ -837,6 +842,19 @@ export default function App() {
       if (cheatMatch) {
         engineRef.current?.summonChennaiAircraft(cheatMatch.kind);
         return;
+      }
+      if (/^[a-zA-Z]$/.test(e.key)) {
+        qaTail = (qaTail + e.key.toUpperCase()).slice(-8);
+        const qa = resolveQaCheat(qaTail);
+        if (qa && (qa.action === 'unlock_all_regions' || qa.action === 'toggle_period' || qa.action === 'max_stats')) {
+          qaTail = '';
+          engineRef.current?.applyQaCheat(qa.action);
+          if (qa.action === 'toggle_period') {
+            setChennaiPeriod(engineRef.current?.getChennaiPeriod() ?? '1987');
+          }
+          setSave((prev) => ({ ...prev, ...(engineRef.current?.getSaveSnapshot?.() ?? {}) }));
+          return;
+        }
       }
       if (e.code === 'KeyO') {
         handleToggleChennaiView();
@@ -1021,6 +1039,13 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setCityHubOpen(true)}
+                  className="px-3 py-1.5 rounded-md bg-pink-600/25 hover:bg-pink-500/40 border border-pink-400/45 text-[11px] font-mono-num uppercase tracking-wider text-pink-100 cursor-pointer whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.55)]"
+                >
+                  City Hub
+                </button>
+                <button
+                  type="button"
                   onClick={() => setChennaiDockOpen((v) => !v)}
                   className="px-3.5 py-1.5 rounded-md bg-[#070b12]/88 hover:bg-[#101c2d] border border-cyan-400/35 text-[11px] font-mono-num uppercase tracking-wider text-cyan-200 cursor-pointer whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.55)]"
                 >
@@ -1029,6 +1054,36 @@ export default function App() {
               </div>
             </div>
           )}
+          <ChennaiWorldModal
+            open={cityHubOpen}
+            onClose={() => setCityHubOpen(false)}
+            cashInr={save.cash}
+            period={chennaiPeriod}
+            stats={save.playerStats ?? DEFAULT_PLAYER_STATS}
+            ownedPropertyIds={save.ownedPropertyIds ?? []}
+            capturedTurfIds={save.capturedTurfIds ?? []}
+            collectibleIds={save.collectibleIds ?? []}
+            fastTravelOptions={engineRef.current?.getFastTravelOptions() ?? []}
+            onFastTravel={(id) => {
+              engineRef.current?.travelToFastTravelNode(id);
+              setSave((prev) => ({ ...prev, ...(engineRef.current?.getSaveSnapshot?.() ?? {}) }));
+            }}
+            onGym={(act) => {
+              engineRef.current?.doGymActivity(act);
+              setSave((prev) => ({ ...prev, ...(engineRef.current?.getSaveSnapshot?.() ?? {}) }));
+            }}
+            onMeal={(meal) => {
+              engineRef.current?.buyFoodMeal(meal);
+              setSave((prev) => ({ ...prev, ...(engineRef.current?.getSaveSnapshot?.() ?? {}) }));
+            }}
+            onBuyProperty={(propId) => {
+              engineRef.current?.buyChennaiProperty(propId);
+              setSave((prev) => ({ ...prev, ...(engineRef.current?.getSaveSnapshot?.() ?? {}) }));
+            }}
+            onPinMission={(missionId) => {
+              engineRef.current?.pinCampaignMission(missionId);
+            }}
+          />
           <TouchControls
             mode={settings.touchControls ?? 'auto'}
             inVehicle={hud.inVehicle}
