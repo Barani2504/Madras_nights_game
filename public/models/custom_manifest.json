@@ -1436,6 +1436,50 @@
       "sha256Lod0": "2182c06191099df885f879393294571824ec82fa90ae3869632fd418d4efe4c7",
       "bytesLod1": 1055864,
       "sha256Lod1": "2e2bf4fb49858cbc1e3d0b267cf61d5fd7d9c96b1a819ab6721c88a7294cd972"
+    },
+    "veh_attack_heli": {
+      "id": "veh_attack_heli",
+      "category": "vehicle",
+      "sourceFile": "attack_helicopter_gltp model/scene.gltf",
+      "url": "/models/custom/veh_attack_heli_lod0.glb",
+      "lod1Url": "/models/custom/veh_attack_heli_lod0.glb",
+      "scale": 13.5,
+      "trianglesLod0": 35315,
+      "trianglesLod1": 35315,
+      "isClosed": false,
+      "dimensionsMeters": {
+        "width": 16.754,
+        "height": 5.639,
+        "length": 19.209
+      },
+      "bytesLod0": 3145700,
+      "bytesLod1": 3145700,
+      "sha256Lod0": "eb1ceb8633980ad5c2849768ff3635d2bf8dc79005d18e8a2c39f177db0e7433",
+      "sha256Lod1": "eb1ceb8633980ad5c2849768ff3635d2bf8dc79005d18e8a2c39f177db0e7433",
+      "sha256": "eb1ceb8633980ad5c2849768ff3635d2bf8dc79005d18e8a2c39f177db0e7433",
+      "available": true
+    },
+    "veh_aeroplane": {
+      "id": "veh_aeroplane",
+      "category": "vehicle",
+      "sourceFile": "aeroplane_gltf/scene.gltf",
+      "url": "/models/custom/veh_aeroplane_lod0.glb",
+      "lod1Url": "/models/custom/veh_aeroplane_lod0.glb",
+      "scale": 13.5,
+      "trianglesLod0": 39570,
+      "trianglesLod1": 39570,
+      "isClosed": false,
+      "dimensionsMeters": {
+        "width": 41.906,
+        "height": 11.689,
+        "length": 49.655
+      },
+      "bytesLod0": 1868988,
+      "bytesLod1": 1868988,
+      "sha256Lod0": "6db482c076b738d5d46a7cc7f368b96ac9fc598d020e17e1d3b5713273ed4fcb",
+      "sha256Lod1": "6db482c076b738d5d46a7cc7f368b96ac9fc598d020e17e1d3b5713273ed4fcb",
+      "sha256": "6db482c076b738d5d46a7cc7f368b96ac9fc598d020e17e1d3b5713273ed4fcb",
+      "available": true
     }
   }
 }

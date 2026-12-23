@@ -7,7 +7,9 @@ import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
 import { SpatialHashGrid } from '../spatialGrid';
 import { CHENNAI_LAYER_Y } from './chennaiSectorElevation';
 import {
+  AIRCRAFT_GLB_IDS,
   type AircraftKind,
+  bindAircraftGlbRotors,
   buildAeroplaneMesh,
   buildHelicopterMesh,
   stepAircraftPhysics,
@@ -1050,8 +1052,36 @@ export class ChennaiPlayableController {
       this.upgradeCitizenGlbs(assetId);
       return;
     }
+    if (assetId === 'veh_attack_heli' || assetId === 'veh_aeroplane') {
+      this.upgradeAircraftGlbs(assetId);
+      return;
+    }
     if (!assetId.startsWith('veh_')) return;
     this.upgradeVehicleGlbs(assetId);
+  }
+
+  private upgradeAircraftGlbs(filterAssetId?: string): void {
+    if (!this.registry) return;
+    for (const v of this.vehicles) {
+      if (v.glbMounted) continue;
+      if (v.spec.kind !== 'helicopter' && v.spec.kind !== 'aeroplane') continue;
+      if (filterAssetId && filterAssetId !== v.spec.assetId) continue;
+      const glb = instantiateGroundedGlb(
+        this.registry,
+        v.spec.assetId,
+        v.spec.targetHeightWu,
+        v.spec.maxFootprintWu,
+        { blendMode: 'vehicle', castShadow: true }
+      );
+      if (!glb) continue;
+      const bound = bindAircraftGlbRotors(glb);
+      v.fallbackGroup.visible = false;
+      v.group.add(glb);
+      if (bound.mainRotor) v.mainRotor = bound.mainRotor;
+      if (bound.tailRotor) v.tailRotor = bound.tailRotor;
+      if (bound.propeller) v.propeller = bound.propeller;
+      v.glbMounted = true;
+    }
   }
 
   public setRaining(raining: boolean): void {
@@ -1915,20 +1945,21 @@ export class ChennaiPlayableController {
     return v?.spec.kind === 'helicopter' || v?.spec.kind === 'aeroplane';
   }
 
-  /** Summons a flyable Helicopter or Aeroplane right ahead of Kai (GTA-style cheat code). */
+  /** Summons a flyable GLB Attack Helicopter or Airbus Aeroplane right ahead of Kai. */
   public spawnAircraft(kind: AircraftKind): string {
-    const dist = kind === 'aeroplane' ? 30 : 24;
+    const dist = kind === 'aeroplane' ? 42 : 28;
     const sx = this.x + Math.sin(this.yaw) * dist;
     const sz = this.z + Math.cos(this.yaw) * dist;
     const sy = this.macro ? this.macro.getSurfaceInfo(sx, sz).y : CHENNAI_LAYER_Y.arterialRoad;
     const build = kind === 'helicopter' ? buildHelicopterMesh(0x0ea5e9) : buildAeroplaneMesh(0xf59e0b);
-    const displayName = kind === 'helicopter' ? 'Marina Air Chopper' : 'Chennai Sky Plane';
+    const displayName = kind === 'helicopter' ? 'Marina Attack Chopper' : 'Chennai Airbus Skyjet';
+    const glbAssetId = AIRCRAFT_GLB_IDS[kind];
     const spec: ChennaiVehicleSpec = {
-      assetId: kind === 'helicopter' ? 'aircraft_helicopter' : 'aircraft_aeroplane',
+      assetId: glbAssetId,
       displayName,
       kind,
-      targetHeightWu: kind === 'helicopter' ? 5.4 : 5.2,
-      maxFootprintWu: kind === 'helicopter' ? 16 : 20,
+      targetHeightWu: kind === 'helicopter' ? 6.4 : 10.2,
+      maxFootprintWu: kind === 'helicopter' ? 22 : 48,
       maxSpeedWu: kind === 'helicopter' ? 145 : 230,
       accelWu: kind === 'helicopter' ? 80 : 95,
       turnRate: kind === 'helicopter' ? 1.95 : 1.45,
@@ -1955,7 +1986,7 @@ export class ChennaiPlayableController {
       bodyRoll: 0,
       group: root,
       fallbackGroup: build.group,
-      glbMounted: true,
+      glbMounted: false,
       wheels: [],
       taillightMat: null,
       mainRotor: build.mainRotor,
@@ -1964,6 +1995,12 @@ export class ChennaiPlayableController {
       strobeMat: build.strobeMat,
     };
     this.vehicles.push(inst);
+    this.upgradeAircraftGlbs(glbAssetId);
+    if (!inst.glbMounted && this.registry) {
+      void this.registry.preloadAsset(glbAssetId).then((ok) => {
+        if (ok) this.upgradeAircraftGlbs(glbAssetId);
+      });
+    }
     return displayName;
   }
 

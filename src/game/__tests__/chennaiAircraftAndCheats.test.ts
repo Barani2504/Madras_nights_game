@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   AIRCRAFT_CHEAT_CODES,
+  AIRCRAFT_GLB_IDS,
   CheatCodeBuffer,
+  bindAircraftGlbRotors,
   buildAeroplaneMesh,
   buildHelicopterMesh,
   stepAircraftPhysics,
@@ -9,19 +14,24 @@ import {
 } from '../world/chennaiAircraft';
 
 describe('Chennai Aircraft & GTA-Style Cheat Codes', () => {
-  it('matches all 6 short GTA-style aircraft cheat codes case-insensitively with prefix noise and resets after match', () => {
+  it('matches all 6 short conflict-free GTA-style aircraft cheat codes case-insensitively with prefix noise and resets after match', () => {
     expect(AIRCRAFT_CHEAT_CODES.map((c) => c.code)).toEqual([
       'BUZZ',
-      'CHOP',
-      'GARUDA',
-      'JETX',
-      'KITE',
-      'VIMA',
+      'ZING',
+      'LYNX',
+      'ZULU',
+      'BLITZ',
+      'VULT',
     ]);
+    // Guarantee zero overlap with bound gameplay/UI hotkeys (W,A,S,D,F,C,Q,R,H,M,O,E)
+    const forbidden = new Set(['W', 'A', 'S', 'D', 'F', 'C', 'Q', 'R', 'H', 'M', 'O', 'E']);
     const buf = new CheatCodeBuffer();
     for (const entry of AIRCRAFT_CHEAT_CODES) {
       expect(entry.code.length).toBeGreaterThanOrEqual(4);
       expect(entry.code.length).toBeLessThanOrEqual(6);
+      for (const ch of entry.code) {
+        expect(forbidden.has(ch)).toBe(false);
+      }
       buf.reset();
       // Feed arbitrary gameplay WASD noise before the code
       for (const noise of 'wsad123 ') {
@@ -151,5 +161,69 @@ describe('Chennai Aircraft & GTA-Style Cheat Codes', () => {
     expect(state.y).toBeGreaterThan(4.0);
     expect(state.yaw).toBeLessThan(-0.3);
     expect(state.roll).toBeGreaterThan(0);
+  });
+
+  it('ships optimized veh_attack_heli & veh_aeroplane GLBs, binds rotor nodes, and spools helicopter rotorRpm realistically', () => {
+    const heliPath = path.join(process.cwd(), 'public', 'models', 'custom', `${AIRCRAFT_GLB_IDS.helicopter}_lod0.glb`);
+    const aeroPath = path.join(process.cwd(), 'public', 'models', 'custom', `${AIRCRAFT_GLB_IDS.aeroplane}_lod0.glb`);
+    expect(fs.existsSync(heliPath)).toBe(true);
+    expect(fs.existsSync(aeroPath)).toBe(true);
+    expect(fs.statSync(heliPath).size).toBeLessThan(4_500_000);
+    expect(fs.statSync(aeroPath).size).toBeLessThan(3_000_000);
+
+    // Inspect the real compiled veh_attack_heli_lod0.glb for baked rotor & tail-rotor pivots
+    const heliBuf = fs.readFileSync(heliPath);
+    const jLen = heliBuf.readUInt32LE(12);
+    const heliJson = JSON.parse(heliBuf.subarray(20, 20 + jLen).toString('utf8'));
+    const nodeNames = (heliJson.nodes as Array<{ name: string; mesh?: number }>).map((n) => n.name);
+    expect(nodeNames).toContain('veh_attack_heli_body');
+    expect(nodeNames).toContain('main_rotor_pivot');
+    expect(nodeNames).toContain('tail_rotor_pivot');
+    const mainNode = heliJson.nodes.find((n: { name: string }) => n.name === 'main_rotor_pivot');
+    const mainPosAcc = heliJson.accessors[heliJson.meshes[mainNode.mesh].primitives[0].attributes.POSITION];
+    const mainSpanX = mainPosAcc.max[0] - mainPosAcc.min[0];
+    expect(mainSpanX).toBeGreaterThan(12); // full 16.75m rotor blade assembly spins together!
+
+    // Verify bindAircraftGlbRotors prioritizes baked pivot nodes
+    const mockRoot = new THREE.Group();
+    const mr = new THREE.Object3D();
+    mr.name = 'rotorbladehub_low';
+    const tr = new THREE.Object3D();
+    tr.name = 'tailrotorblades_low';
+    const sp = new THREE.Object3D();
+    sp.name = 'engine_spinner';
+    mockRoot.add(mr, tr, sp);
+    const bound = bindAircraftGlbRotors(mockRoot);
+    expect(bound.mainRotor).toBe(mr);
+    expect(bound.tailRotor).toBe(tr);
+    expect(bound.propeller).toBe(sp);
+
+    // Realistic helicopter spool-up from cold idle (rotorRpm = 0)
+    const coldHeli: AircraftFlightState = {
+      kind: 'helicopter',
+      x: 0,
+      y: 0.62,
+      z: 0,
+      yaw: 0,
+      speed: 0,
+      vy: 0,
+      pitch: 0,
+      roll: 0,
+      rotorRpm: 0,
+    };
+    for (let i = 0; i < 20; i++) {
+      stepAircraftPhysics(coldHeli, {
+        forward: false,
+        backward: false,
+        left: false,
+        right: false,
+        climb: true,
+        descend: false,
+        groundY: 0.62,
+        dt: 0.05,
+      });
+    }
+    expect(coldHeli.rotorRpm).toBeGreaterThan(0.75);
+    expect(coldHeli.y).toBeGreaterThan(2.0);
   });
 });

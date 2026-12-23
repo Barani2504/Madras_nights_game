@@ -3,9 +3,9 @@ import * as THREE from 'three';
 /**
  * chennaiAircraft.ts — Flyable 3D Helicopter & Aeroplane Models, Flight Physics & GTA-Style Cheat Codes
  *
- * Cheat codes (type directly while playing — no console needed):
- *   - BUZZ / CHOP / GARUDA -> Summons Marina Air Chopper (Helicopter)
- *   - JETX / KITE / VIMA   -> Summons Chennai Sky Plane (Aeroplane)
+ * Cheat codes (type directly while playing — ZERO conflicts with WASD/F/C/Q/R/H/M/O/E):
+ *   - BUZZ / ZING / LYNX  -> Summons Marina Attack Chopper (Helicopter)
+ *   - ZULU / BLITZ / VULT -> Summons Chennai Airbus Skyjet (Aeroplane)
  */
 
 export type AircraftKind = 'helicopter' | 'aeroplane';
@@ -17,12 +17,12 @@ export interface AircraftCheatMatch {
 }
 
 export const AIRCRAFT_CHEAT_CODES: readonly AircraftCheatMatch[] = [
-  { code: 'BUZZ', kind: 'helicopter', label: 'Marina Air Chopper' },
-  { code: 'CHOP', kind: 'helicopter', label: 'Marina Air Chopper' },
-  { code: 'GARUDA', kind: 'helicopter', label: 'Marina Air Chopper' },
-  { code: 'JETX', kind: 'aeroplane', label: 'Chennai Sky Plane' },
-  { code: 'KITE', kind: 'aeroplane', label: 'Chennai Sky Plane' },
-  { code: 'VIMA', kind: 'aeroplane', label: 'Chennai Sky Plane' },
+  { code: 'BUZZ', kind: 'helicopter', label: 'Marina Attack Chopper' },
+  { code: 'ZING', kind: 'helicopter', label: 'Marina Attack Chopper' },
+  { code: 'LYNX', kind: 'helicopter', label: 'Marina Attack Chopper' },
+  { code: 'ZULU', kind: 'aeroplane', label: 'Chennai Airbus Skyjet' },
+  { code: 'BLITZ', kind: 'aeroplane', label: 'Chennai Airbus Skyjet' },
+  { code: 'VULT', kind: 'aeroplane', label: 'Chennai Airbus Skyjet' },
 ] as const;
 
 export interface AircraftSpawnPadSpec {
@@ -270,6 +270,38 @@ export function buildAeroplaneMesh(bodyColor = 0xf59e0b): AircraftMeshBuild {
   return { group, propeller, strobeMat };
 }
 
+export const AIRCRAFT_GLB_IDS = {
+  helicopter: 'veh_attack_heli',
+  aeroplane: 'veh_aeroplane',
+} as const;
+
+export interface BoundAircraftParts {
+  mainRotor?: THREE.Object3D;
+  tailRotor?: THREE.Object3D;
+  propeller?: THREE.Object3D;
+}
+
+/** Locates real rotating rotor/tail-rotor/spinner nodes inside compiled aircraft GLBs. */
+export function bindAircraftGlbRotors(root: THREE.Object3D): BoundAircraftParts {
+  const found: BoundAircraftParts = {};
+  root.traverse((obj) => {
+    const nm = (obj.name || '').toLowerCase();
+    // Prefer exact baked +Y-up / +X-axis pivots emitted by tools/build_aircraft_glbs.py
+    if (nm === 'main_rotor_pivot') {
+      found.mainRotor = obj;
+    } else if (nm === 'tail_rotor_pivot') {
+      found.tailRotor = obj;
+    } else if (!found.mainRotor && (nm === 'rotorbladehub_low' || nm.includes('mainrotor') || nm.includes('rotorhub'))) {
+      found.mainRotor = obj;
+    } else if (!found.tailRotor && (nm === 'tailrotorblades_low' || nm.includes('tailrotor'))) {
+      found.tailRotor = obj;
+    } else if (!found.propeller && (nm.includes('engine_spinner') || nm.includes('propeller'))) {
+      found.propeller = obj;
+    }
+  });
+  return found;
+}
+
 export interface AircraftFlightState {
   kind: AircraftKind;
   x: number;
@@ -280,6 +312,8 @@ export interface AircraftFlightState {
   vy: number;
   pitch: number;
   roll: number;
+  /** Optional rotor spool fraction (0..1); defaults to 1.0 when omitted for immediate response. */
+  rotorRpm?: number;
 }
 
 export interface AircraftFlightInput {
@@ -302,10 +336,17 @@ export function stepAircraftPhysics(state: AircraftFlightState, input: AircraftF
   const damp = 1 - Math.exp(-6.5 * dt);
 
   if (state.kind === 'helicopter') {
+    // Realistic rotor spool-up before full collective lift
+    const rpm = state.rotorRpm === undefined ? 1.0 : Math.max(0, Math.min(1, state.rotorRpm));
+    if (state.rotorRpm !== undefined) {
+      const targetRpm = input.climb || input.forward || input.backward || input.left || input.right ? 1.0 : state.y > input.groundY + 0.3 ? 0.92 : 0.48;
+      state.rotorRpm = rpm + (targetRpm - rpm) * (1 - Math.exp(-2.4 * dt));
+    }
+    const liftFactor = state.rotorRpm === undefined ? 1.0 : Math.max(0.25, state.rotorRpm);
     const maxSpeed = 145;
-    state.speed += (throttle * maxSpeed - state.speed) * (1 - Math.exp(-2.8 * dt));
+    state.speed += (throttle * maxSpeed * liftFactor - state.speed) * (1 - Math.exp(-2.8 * dt));
     state.yaw += steer * 1.95 * dt;
-    const targetVy = vert * 58;
+    const targetVy = vert * 58 * liftFactor;
     state.vy += (targetVy - state.vy) * (1 - Math.exp(-5.0 * dt));
     state.y = Math.max(input.groundY, Math.min(580, state.y + state.vy * dt));
     if (state.y <= input.groundY + 0.05 && state.vy < 0) state.vy = 0;

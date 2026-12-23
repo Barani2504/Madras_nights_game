@@ -24,9 +24,12 @@ import {
 } from '../render/chennaiDistrictLandmarks';
 import {
   CHENNAI_GTA_STORY_MISSIONS,
+  CHENNAI_MISSION_ANCHORS,
+  CHENNAI_MISSION_DEFS,
   CHENNAI_SIDE_ACTIVITIES,
   ChennaiMissionRunner,
   POLICE_ESCALATION_TABLE,
+  resolveMissionStageForPeriod,
 } from '../missions/chennaiStorySystem';
 import { migrateSaveState } from '../save';
 
@@ -156,5 +159,29 @@ describe('Phase A–C: Floating Origin, Z0–Z7 Landmarks, Ped Corridors & GTA M
     expect(saved.unlockedSafehouses).toEqual(['safehouse_marina', 'safehouse_tnagar']);
     expect(saved.bestRaceTimesSec?.side_race_marina).toBeCloseTo(48.2, 2);
     expect(saved.completedStoryActs).toEqual(['act_1']);
+
+    // Verify Mission Design Document v1.0 schema (M01–M10, 3 stages each, verified WGS-84 anchors & M09 1987 toggle)
+    expect(CHENNAI_MISSION_DEFS.length).toBe(10);
+    expect(CHENNAI_MISSION_ANCHORS.vomm_rwy07.headingDeg).toBeCloseTo(68.8, 1);
+    expect(CHENNAI_MISSION_ANCHORS.vomm_rwy25.headingDeg).toBeCloseTo(248.8, 1);
+    for (const def of CHENNAI_MISSION_DEFS) {
+      expect(def.stages.length).toBe(3);
+      for (const st of def.stages) {
+        const pt = chennaiLatLonToMacroWorld(st.lat, st.lon, 1.35);
+        expect(Number.isFinite(pt.x) && Number.isFinite(pt.z)).toBe(true);
+      }
+    }
+    const tidel = CHENNAI_MISSION_DEFS.find((m) => m.id === 'act3_tidel_park')!;
+    const s2026 = resolveMissionStageForPeriod(tidel.stages[0], '2026');
+    const s1987 = resolveMissionStageForPeriod(tidel.stages[0], '1987');
+    expect(s2026.labelEn).toContain('Tidel Park');
+    expect(s1987.labelEn).toContain('Taramani Industrial Data Depot');
+
+    // Verify ChennaiMissionRunner executes MissionDef IDs directly with period switching
+    const docRunner = new ChennaiMissionRunner(1.35);
+    expect(docRunner.startBriefing('act3_tidel_park', '1987')).toBe(true);
+    expect(docRunner.getSnapshot().objectiveLabel).toContain('Taramani Industrial Data Depot');
+    expect(docRunner.startBriefing('act3_tidel_park', '2026')).toBe(true);
+    expect(docRunner.getSnapshot().objectiveLabel).toContain('Tidel Park');
   });
 });
