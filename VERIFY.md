@@ -44,3 +44,9 @@ Every fact or item marked **low confidence** or not yet verified in a live brows
     - `lm_cooum_bridge_chintadripet` opening year (`1955`), `lm_perambur_crossing` exact gate coords, `lm_adyar_bus_depot` opening year (`1972`), and `lm_orr_west_depot` (`1978`) need verification if strict historical dates are required.
 11. **TN SETC Bus Livery (`low`)**
     - `veh_tn_setc_bus` uses a 2017–2026 livery mesh to stand in for classic TTC/SETC interstate coaches in `1987`. Acceptable placeholder until a vintage 1980s TTC coach GLB is supplied.
+
+## Stage 3 Items
+12. **Tamil & Hindi Dialogue Translations (`pending localization`)**
+    - All 36 missions and 12 characters include English text with Tamil flavour and stable `i18nKey` IDs (`mission.c1_m01.open`, `cast.kai.line1`, etc.). Tamil and Hindi translation tables still need native speaker authoring.
+13. **Minor Typo Check & Voiceover (`low`)**
+    - Review `c6_m02` objective label (`GuideKavya’s`) before recording/exporting UI strings — flagged for quick polish in next commit.
