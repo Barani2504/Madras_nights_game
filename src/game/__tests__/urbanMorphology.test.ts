@@ -7,6 +7,9 @@ import {
   RoadSpatialHash,
   classifyChennaiRoadClass,
   computeRoadCharacter,
+  getRoadHalfWidthWu,
+  isOnMarinaBeachSand,
+  synthesizeAllSectorInfill,
   synthesizeResidentialPlots,
   synthesizeStreetWall,
 } from '../world/urbanMorphology';
@@ -252,5 +255,59 @@ describe('Chennai Regional Partitioning (Z0-Z7) & O(1) RoadSpatialHash', () => {
     ] as const) {
       expect(spotIds.has(id)).toBe(true);
     }
+  });
+
+  it('keeps canonical getRoadHalfWidthWu monotonic and prevents oneway dual-carriageway inflation', () => {
+    const wu = 1.35;
+    const art18Two = getRoadHalfWidthWu({ roadClass: 'arterial', widthMeters: 18, oneway: false }, wu);
+    const art30Two = getRoadHalfWidthWu({ roadClass: 'arterial', widthMeters: 30, oneway: false }, wu);
+    const art32Two = getRoadHalfWidthWu({ roadClass: 'arterial', widthMeters: 32, oneway: false }, wu);
+    expect(art18Two).toBeLessThan(art30Two);
+    expect(art30Two).toBeLessThan(art32Two);
+    expect(art18Two / wu).toBeCloseTo(9.0, 2);
+    expect(art30Two / wu).toBeCloseTo(15.0, 2);
+
+    const art20One = getRoadHalfWidthWu({ roadClass: 'arterial', widthMeters: 20, oneway: true }, wu);
+    const art20Two = getRoadHalfWidthWu({ roadClass: 'arterial', widthMeters: 20, oneway: false }, wu);
+    expect(art20One).toBeLessThan(art20Two);
+    expect(art20One / wu).toBeCloseTo(7.2, 2);
+
+    const col = getRoadHalfWidthWu({ roadClass: 'collector', widthMeters: 13, oneway: false }, wu);
+    const locStreet = getRoadHalfWidthWu({ roadClass: 'local', widthMeters: 8, oneway: false }, wu);
+    const locLane = getRoadHalfWidthWu({ roadClass: 'local', widthMeters: 4, oneway: false }, wu);
+    expect(col).toBeGreaterThan(locStreet);
+    expect(locStreet).toBeGreaterThan(locLane);
+  });
+
+  it('populates sparse outer sectors Z4-Z7 via synthesizeAllSectorInfill with 1987 cap <= 54 m and open Marina Beach sand', () => {
+    const roads = decodeRoadsLayer(readMng1('roads.bin'));
+    const infill1987 = synthesizeAllSectorInfill(roads, {
+      wuPerMeter: 1.35,
+      period: '1987',
+      getZoneId: (x, z) => getZoneAt(x, z, 1.35).id,
+    });
+    const byZone1987 = new Int32Array(8);
+    for (const b of infill1987) {
+      byZone1987[b.zoneId]++;
+      expect(b.heightM).toBeLessThanOrEqual(54.01);
+      if (b.zoneId === 2) {
+        expect(isOnMarinaBeachSand(b.cx, b.cz, 1.35)).toBe(false);
+      }
+      if (b.zoneId === 6) {
+        expect(b.archetype).not.toBe('it_glass_tower');
+      }
+    }
+    expect(byZone1987[4]).toBeGreaterThanOrEqual(1500);
+    expect(byZone1987[5]).toBeGreaterThanOrEqual(1500);
+    expect(byZone1987[6]).toBeGreaterThanOrEqual(1500);
+    expect(byZone1987[7]).toBeGreaterThanOrEqual(1500);
+
+    const infill2026 = synthesizeAllSectorInfill(roads, {
+      wuPerMeter: 1.35,
+      period: '2026',
+      zoneQuotas: { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 200, 7: 0 },
+      getZoneId: (x, z) => getZoneAt(x, z, 1.35).id,
+    });
+    expect(infill2026.some((b) => b.zoneId === 6 && b.archetype === 'it_glass_tower')).toBe(true);
   });
 });

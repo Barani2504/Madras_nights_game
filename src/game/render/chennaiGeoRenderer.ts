@@ -56,6 +56,8 @@ import {
   RoadSpatialHash,
   classifyChennaiRoadClass,
   computeRoadCharacter,
+  getRoadHalfWidthWu,
+  synthesizeAllSectorInfill,
   synthesizeResidentialPlots,
   synthesizeStreetWall,
 } from '../world/urbanMorphology';
@@ -81,6 +83,7 @@ import type { ModelRegistry } from './modelRegistry';
 import {
   CHENNAI_BUILDING_GLB_POOL,
   CHENNAI_LANDMARK_GLB_MAP,
+  CHENNAI_ZIP_LANDMARK_SLOTS,
   MAJOR_STATION_HUB_KEYWORDS,
   MISSING_CHENNAI_MODEL_SLOTS,
   buildBroadleafTreeGeos,
@@ -328,6 +331,50 @@ function buildOffsetRailRibbon(
       const rz = dx / len;
       const cx = x + rx * lateralOffset;
       const cz = z + rz * lateralOffset;
+      positions.push(cx - rx * halfWidth, yOffset, cz - rz * halfWidth);
+      positions.push(cx + rx * halfWidth, yOffset, cz + rz * halfWidth);
+      if (i < n - 1) {
+        const v0 = base + i * 2;
+        indices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds lateral-offset ribbons (curbs, edge drains, shoulder strips) where each road
+ * uses its own canonical `lateralOffset` derived from `getRoadHalfWidthWu()`.
+ */
+function buildPerRoadOffsetRibbon(
+  lines: readonly { points: Float32Array; pointCount: number; lateralOffset: number }[],
+  halfWidth: number,
+  yOffset: number
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let li = 0; li < lines.length; li++) {
+    const ln = lines[li];
+    const n = ln.pointCount;
+    if (n < 2) continue;
+    const base = positions.length / 3;
+    const lat = ln.lateralOffset;
+    for (let i = 0; i < n; i++) {
+      const x = ln.points[i * 2];
+      const z = ln.points[i * 2 + 1];
+      const prevI = Math.max(0, i - 1);
+      const nextI = Math.min(n - 1, i + 1);
+      const dx = ln.points[nextI * 2] - ln.points[prevI * 2];
+      const dz = ln.points[nextI * 2 + 1] - ln.points[prevI * 2 + 1];
+      const len = Math.hypot(dx, dz) || 1;
+      const rx = -dz / len;
+      const rz = dx / len;
+      const cx = x + rx * lat;
+      const cz = z + rz * lat;
       positions.push(cx - rx * halfWidth, yOffset, cz - rz * halfWidth);
       positions.push(cx + rx * halfWidth, yOffset, cz + rz * halfWidth);
       if (i < n - 1) {
@@ -931,7 +978,7 @@ export async function loadChennaiMacroLayer(
       }
     }
 
-    // Arterial sidewalk apron beneath asphalt (textured concrete pavers)
+    // Arterial sidewalk apron beneath asphalt (canonical half-width + sidewalk margin per road)
     if (byClass.arterial.length > 0) {
       if (atlases.sidewalkPaver) {
         atlases.sidewalkPaver.repeat.set(1.5, 4.0);
@@ -942,7 +989,7 @@ export async function loadChennaiMacroLayer(
           byClass.arterial.map((r) => ({
             points: r.points,
             pointCount: r.pointCount,
-            halfWidthWu: (Math.max(r.widthMeters * 0.58, 13) + 3.8) * wuPerM,
+            halfWidthWu: getRoadHalfWidthWu(r, wuPerM) + 2.8 * wuPerM,
           })),
           CHENNAI_LAYER_Y.sidewalkSurface,
           true
@@ -961,49 +1008,58 @@ export async function loadChennaiMacroLayer(
         : palette.concrete_sidewalk;
       rootGroup.add(new THREE.Mesh(sidewalkGeo, sidewalkMat));
 
-      // Center median hedge ribbon on wider arterials (tiled cleanly without UV streaking!)
-      if (atlases.medianHedge) {
-        atlases.medianHedge.repeat.set(1, 14);
-        atlases.medianHedge.needsUpdate = true;
+      // Center median hedge ribbon ONLY on two-way wide arterials — never paint hedges down
+      // the middle of oneway dual-carriageway halves (89% of arterials in OSM roads.bin).
+      const dividedTwoWayArterials = byClass.arterial.filter((r) => !r.oneway && r.widthMeters >= 18);
+      if (dividedTwoWayArterials.length > 0) {
+        if (atlases.medianHedge) {
+          atlases.medianHedge.repeat.set(1, 14);
+          atlases.medianHedge.needsUpdate = true;
+        }
+        const medianGeo = trackGeo(
+          buildSweptPolylineRibbon(
+            dividedTwoWayArterials.map((r) => ({
+              points: r.points,
+              pointCount: r.pointCount,
+              halfWidthWu: Math.min(0.95 * wuPerM, getRoadHalfWidthWu(r, wuPerM) * 0.1),
+            })),
+            CHENNAI_LAYER_Y.arterialRoad + 0.14,
+            true
+          )
+        );
+        const medMat = trackMat(
+          new THREE.MeshStandardMaterial({
+            color: 0xd0d8cc,
+            map: atlases.medianHedge ?? undefined,
+            roughness: 0.92,
+            side: THREE.DoubleSide,
+          })
+        );
+        rootGroup.add(new THREE.Mesh(medianGeo, medMat));
       }
-      const wideArterials = byClass.arterial.filter((r) => r.widthMeters >= 18);
-      const medianGeo = trackGeo(
-        buildSweptPolylineRibbon(
-          wideArterials.map((r) => ({
-            points: r.points,
-            pointCount: r.pointCount,
-            halfWidthWu: 0.95 * wuPerM,
-          })),
-          CHENNAI_LAYER_Y.arterialRoad + 0.14,
-          true
-        )
-      );
-      const medMat = trackMat(
-        new THREE.MeshStandardMaterial({
-          color: 0xd0d8cc,
-          map: atlases.medianHedge ?? undefined,
-          roughness: 0.92,
-          side: THREE.DoubleSide,
-        })
-      );
-      rootGroup.add(new THREE.Mesh(medianGeo, medMat));
 
-      // Raised 0.2 m granite curbs along BOTH edges of arterial carriageways (2 batched draw calls total)
+      // Raised 0.2 m granite curbs aligned per-road to exact carriageway edge (2 batched draw calls)
       const curbMat = palette.curb_granite;
       const curbL = trackGeo(
-        buildOffsetRailRibbon(
-          byClass.arterial.map((r) => ({ points: r.points, pointCount: r.pointCount })),
-          -14.2 * wuPerM,
+        buildPerRoadOffsetRibbon(
+          byClass.arterial.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            lateralOffset: -(getRoadHalfWidthWu(r, wuPerM) + 0.25 * wuPerM),
+          })),
           0.25 * wuPerM,
-          CHENNAI_LAYER_Y.arterialRoad + 0.10
+          CHENNAI_LAYER_Y.arterialRoad + 0.08
         )
       );
       const curbR = trackGeo(
-        buildOffsetRailRibbon(
-          byClass.arterial.map((r) => ({ points: r.points, pointCount: r.pointCount })),
-          14.2 * wuPerM,
+        buildPerRoadOffsetRibbon(
+          byClass.arterial.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            lateralOffset: getRoadHalfWidthWu(r, wuPerM) + 0.25 * wuPerM,
+          })),
           0.25 * wuPerM,
-          CHENNAI_LAYER_Y.arterialRoad + 0.10
+          CHENNAI_LAYER_Y.arterialRoad + 0.08
         )
       );
       rootGroup.add(new THREE.Mesh(curbL, curbMat), new THREE.Mesh(curbR, curbMat));
@@ -1027,23 +1083,29 @@ export async function loadChennaiMacroLayer(
           polygonOffsetUnits: -3,
         })
       );
-      const midOnlyArterials = byClass.arterial.filter((r) => r.widthMeters < 18);
+      const midOnlyArterials = byClass.arterial.filter((r) => !r.oneway && r.widthMeters < 18);
       if (midOnlyArterials.length > 0) {
         const yL = trackGeo(buildOffsetRailRibbon(midOnlyArterials, -0.22 * wuPerM, 0.1 * wuPerM, CHENNAI_LAYER_Y.arterialRoad + 0.04));
         const yR = trackGeo(buildOffsetRailRibbon(midOnlyArterials, 0.22 * wuPerM, 0.1 * wuPerM, CHENNAI_LAYER_Y.arterialRoad + 0.04));
         rootGroup.add(new THREE.Mesh(yL, yellowLineMat), new THREE.Mesh(yR, yellowLineMat));
       }
-      // Dashed lane dividers along wide arterials (single merged BufferGeometry, 1 draw call)
+      // Dashed lane dividers scaled per road's true carriageway width (1 draw call)
       const dashPos: number[] = [];
       const dashIdx: number[] = [];
       const dashLenWu = 6.0 * wuPerM;
       const gapLenWu = 4.0 * wuPerM;
       const stepWu = dashLenWu + gapLenWu;
       let dashCount = 0;
-      for (let ri = 0; ri < wideArterials.length && dashCount < 3500; ri++) {
+      const wideArterials = byClass.arterial.filter((r) => r.widthMeters >= 18);
+      for (let ri = 0; ri < wideArterials.length && dashCount < 4500; ri++) {
         const r = wideArterials[ri];
-        const laneOff = 4.2 * wuPerM;
-        for (let k = 0; k < r.pointCount - 1 && dashCount < 3500; k++) {
+        const roadHw = getRoadHalfWidthWu(r, wuPerM);
+        const laneOffsets = r.oneway
+          ? roadHw >= 9.0 * wuPerM
+            ? [-roadHw * 0.34, roadHw * 0.34]
+            : [0]
+          : [-roadHw * 0.48, roadHw * 0.48];
+        for (let k = 0; k < r.pointCount - 1 && dashCount < 4500; k++) {
           const x0 = r.points[k * 2];
           const z0 = r.points[k * 2 + 1];
           const x1 = r.points[(k + 1) * 2];
@@ -1056,13 +1118,13 @@ export async function loadChennaiMacroLayer(
           const tz = dz / segLen;
           const nx = -tz;
           const nz = tx;
-          for (let d = 0; d + dashLenWu <= segLen && dashCount < 3500; d += stepWu) {
-            for (const sgn of [-1, 1]) {
-              const bx = x0 + tx * d + nx * sgn * laneOff;
-              const bz = z0 + tz * d + nz * sgn * laneOff;
+          for (let d = 0; d + dashLenWu <= segLen && dashCount < 4500; d += stepWu) {
+            for (const laneOff of laneOffsets) {
+              const bx = x0 + tx * d + nx * laneOff;
+              const bz = z0 + tz * d + nz * laneOff;
               const ex = bx + tx * dashLenWu;
               const ez = bz + tz * dashLenWu;
-              const hw = 0.14 * wuPerM;
+              const hw = 0.13 * wuPerM;
               const base = dashPos.length / 3;
               dashPos.push(
                 bx - nx * hw, CHENNAI_LAYER_Y.arterialRoad + 0.05, bz - nz * hw,
@@ -1085,25 +1147,45 @@ export async function loadChennaiMacroLayer(
       }
     }
 
-    // Open concrete storm drain edge channels along collector (bus route) & residential streets
-    const drainSample = byClass.collector.slice(0, 420);
+    // Open concrete storm drain edge channels aligned per-road along collector (bus route) edges
+    const drainSample = byClass.collector.slice(0, 600);
     if (drainSample.length > 0) {
-      const drainL = trackGeo(buildOffsetRailRibbon(drainSample, -9.8 * wuPerM, 0.35 * wuPerM, CHENNAI_LAYER_Y.collectorRoad - 0.08));
-      const drainR = trackGeo(buildOffsetRailRibbon(drainSample, 9.8 * wuPerM, 0.35 * wuPerM, CHENNAI_LAYER_Y.collectorRoad - 0.08));
+      const drainL = trackGeo(
+        buildPerRoadOffsetRibbon(
+          drainSample.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            lateralOffset: -(getRoadHalfWidthWu(r, wuPerM) + 0.35 * wuPerM),
+          })),
+          0.32 * wuPerM,
+          CHENNAI_LAYER_Y.collectorRoad - 0.06
+        )
+      );
+      const drainR = trackGeo(
+        buildPerRoadOffsetRibbon(
+          drainSample.map((r) => ({
+            points: r.points,
+            pointCount: r.pointCount,
+            lateralOffset: getRoadHalfWidthWu(r, wuPerM) + 0.35 * wuPerM,
+          })),
+          0.32 * wuPerM,
+          CHENNAI_LAYER_Y.collectorRoad - 0.06
+        )
+      );
       rootGroup.add(
         new THREE.Mesh(drainL, palette.storm_drain_concrete),
         new THREE.Mesh(drainR, palette.storm_drain_concrete)
       );
     }
 
-    // Collector & Local sidewalk/shoulder aprons so every road blends cleanly into landuse terrain
+    // Collector & Local sidewalk/shoulder aprons aligned via canonical getRoadHalfWidthWu()
     if (byClass.collector.length > 0) {
       const colShoulderGeo = trackGeo(
         buildSweptPolylineRibbon(
           byClass.collector.map((r) => ({
             points: r.points,
             pointCount: r.pointCount,
-            halfWidthWu: (Math.max(r.widthMeters * 0.58, 8) + 2.6) * wuPerM,
+            halfWidthWu: getRoadHalfWidthWu(r, wuPerM) + 2.0 * wuPerM,
           })),
           CHENNAI_LAYER_Y.collectorRoad - 0.04,
           false
@@ -1128,7 +1210,7 @@ export async function loadChennaiMacroLayer(
           byClass.local.map((r) => ({
             points: r.points,
             pointCount: r.pointCount,
-            halfWidthWu: (Math.max(r.widthMeters * 0.58, 4.5) + 1.5) * wuPerM,
+            halfWidthWu: getRoadHalfWidthWu(r, wuPerM) + 1.2 * wuPerM,
           })),
           CHENNAI_LAYER_Y.localLane - 0.04,
           false
@@ -1190,10 +1272,10 @@ export async function loadChennaiMacroLayer(
     const laneList = byClass.local.filter((r) => r.widthMeters < 6.0);
     const streetList = byClass.local.filter((r) => r.widthMeters >= 6.0);
     const configs = [
-      { list: byClass.arterial, y: CHENNAI_LAYER_Y.arterialRoad, minHalf: 13, mat: arterialMat, uv: true },
-      { list: byClass.collector, y: CHENNAI_LAYER_Y.collectorRoad, minHalf: 8, mat: collectorMat, uv: false },
-      { list: streetList, y: CHENNAI_LAYER_Y.localStreet, minHalf: 4.5, mat: localMat, uv: false },
-      { list: laneList, y: CHENNAI_LAYER_Y.localLane, minHalf: 2.6, mat: palette.concrete_road, uv: false },
+      { list: byClass.arterial, y: CHENNAI_LAYER_Y.arterialRoad, mat: arterialMat, uv: true },
+      { list: byClass.collector, y: CHENNAI_LAYER_Y.collectorRoad, mat: collectorMat, uv: false },
+      { list: streetList, y: CHENNAI_LAYER_Y.localStreet, mat: localMat, uv: false },
+      { list: laneList, y: CHENNAI_LAYER_Y.localLane, mat: palette.concrete_road, uv: false },
     ];
     for (const cfg of configs) {
       if (cfg.list.length === 0) continue;
@@ -1202,7 +1284,7 @@ export async function loadChennaiMacroLayer(
           cfg.list.map((r) => ({
             points: r.points,
             pointCount: r.pointCount,
-            halfWidthWu: Math.max(r.widthMeters * 0.58, cfg.minHalf) * wuPerM,
+            halfWidthWu: getRoadHalfWidthWu(r, wuPerM),
           })),
           cfg.y,
           cfg.uv
@@ -1304,7 +1386,7 @@ export async function loadChennaiMacroLayer(
         const nx = -dz / len;
         const nz = dx / len;
         const side = i % 2 === 0 ? 1 : -1;
-        const edgeDist = (Math.max(rd.widthMeters * 0.58, 13) + 1.8) * wuPerM;
+        const edgeDist = getRoadHalfWidthWu(rd, wuPerM) + 1.6 * wuPerM;
         const lx = (x0 + x1) * 0.5 + nx * side * edgeDist;
         const lz = (z0 + z1) * 0.5 + nz * side * edgeDist;
         // Rotate overhang arm (+X) inward toward road centerline (-side * nx, -side * nz)
@@ -1344,14 +1426,14 @@ export async function loadChennaiMacroLayer(
         }
       }
     };
-    const classSpecs: Array<{ cls: 'arterial' | 'collector' | 'local'; y: number; minHalf: number }> = [
-      { cls: 'arterial', y: CHENNAI_LAYER_Y.arterialRoad, minHalf: 13 },
-      { cls: 'collector', y: CHENNAI_LAYER_Y.collectorRoad, minHalf: 8 },
-      { cls: 'local', y: CHENNAI_LAYER_Y.localStreet, minHalf: 4.5 },
+    const classSpecs: Array<{ cls: 'arterial' | 'collector' | 'local'; y: number }> = [
+      { cls: 'arterial', y: CHENNAI_LAYER_Y.arterialRoad },
+      { cls: 'collector', y: CHENNAI_LAYER_Y.collectorRoad },
+      { cls: 'local', y: CHENNAI_LAYER_Y.localStreet },
     ];
     for (const spec of classSpecs) {
       for (const rd of byClass[spec.cls]) {
-        const hw = Math.max(rd.widthMeters * 0.58, spec.minHalf) * wuPerM;
+        const hw = getRoadHalfWidthWu(rd, wuPerM);
         for (let i = 0; i < rd.pointCount - 1; i++) {
           const sx0 = rd.points[i * 2];
           const sz0 = rd.points[i * 2 + 1];
@@ -2399,6 +2481,7 @@ export async function loadChennaiMacroLayer(
   const placedDetailTrackGlbs = new Set<number>();
   const placedPropGlbs = new Set<string>();
   const placedInfraGlbs = new Set<string>();
+  const placedZipGlbs = new Set<string>();
   const customGlbEmissiveMats: THREE.MeshStandardMaterial[] = [];
   const reservedGlbFootprints: Array<{ x: number; z: number; r: number }> = [];
   let customGlbCount = 0;
@@ -3051,9 +3134,16 @@ export async function loadChennaiMacroLayer(
   const zeroMat = new THREE.Matrix4().makeScale(0, 0, 0);
   const populateCustomAssets = (filterAssetId?: string): void => {
     if (!modelRegistry) return;
-    // Skip re-scanning city arrays when vehicles, characters, or weapons finish streaming
+    // Skip re-scanning city arrays when unrelated vehicles, characters, or weapons finish streaming
+    // (Allow our zip-archive Chennai buses & Marina cameo character through!)
+    const isZipBusOrCameo =
+      filterAssetId === 'veh_tn_setc_bus' ||
+      filterAssetId === 'veh_city_bus' ||
+      filterAssetId === 'veh_mtc_coach_alt' ||
+      filterAssetId === 'char_tommy_hero';
     if (
       filterAssetId &&
+      !isZipBusOrCameo &&
       (filterAssetId.startsWith('veh_') ||
         filterAssetId.startsWith('char_') ||
         filterAssetId.startsWith('wpn_'))
@@ -3400,6 +3490,39 @@ export async function loadChennaiMacroLayer(
         customGlbCount++;
       }
     }
+
+    // 7. Zip-archive GLBs mapped to real Greater Chennai WGS-84 coordinates (buses, steamers,
+    // overhead tanks, heritage blocks, apartments, hotels, 2026 towers/metro portals & cameo)
+    for (let zi = 0; zi < CHENNAI_ZIP_LANDMARK_SLOTS.length; zi++) {
+      const slot = CHENNAI_ZIP_LANDMARK_SLOTS[zi];
+      if (placedZipGlbs.has(slot.key)) continue;
+      if (filterAssetId && filterAssetId !== slot.assetId) continue;
+      const res = instantiateGroundedGlbDetailed(modelRegistry, slot.assetId, slot.targetHeightWu, slot.maxFootWu, {
+        blendMode: slot.blendMode,
+        addPlinth: slot.blendMode === 'landmark' || slot.blendMode === 'building',
+        addContactShadow: !slot.onWater,
+        castShadow: false,
+      });
+      if (!res) continue;
+      const pos = chennaiLatLonToMacroWorld(slot.lat, slot.lon, wuPerM);
+      const baseY = slot.onWater
+        ? CHENNAI_LAYER_Y.seaLevel + 0.1
+        : slot.assetId.startsWith('veh_') || slot.assetId === 'char_tommy_hero'
+          ? CHENNAI_LAYER_Y.sidewalkSurface
+          : sampleChennaiGroundY(pos.x, pos.z, wuPerM);
+      res.group.position.set(pos.x, baseY, pos.z);
+      res.group.rotation.y = slot.yawRad;
+      res.group.userData.cullDist = slot.cullDist;
+      res.group.userData.zipSlotKey = slot.key;
+      if (slot.era === '2026') {
+        mrtsObjects.push(res.group);
+        res.group.visible = activePeriod === '2026';
+      }
+      customModelsGroup.add(res.group);
+      customGlbEmissiveMats.push(...res.emissiveMats);
+      placedZipGlbs.add(slot.key);
+      customGlbCount++;
+    }
   };
   populateCustomAssets();
 
@@ -3626,7 +3749,7 @@ export async function loadChennaiMacroLayer(
       chennaiLatLonToMacroWorld(13.0780, 80.2616, wuPerM), // Egmore / Central (Z3)
     ];
     let synthAdded = 0;
-    const maxSynthTotal = 680;
+    const maxSynthTotal = 1400;
     for (let ri = 0; ri < decodedRoads.length && synthAdded < maxSynthTotal; ri++) {
       const rd = decodedRoads[ri];
       if (rd.pointCount < 2 || (rd.roadClass !== 'arterial' && rd.roadClass !== 'collector')) continue;
@@ -3634,7 +3757,7 @@ export async function loadChennaiMacroLayer(
       const mz = rd.points[1];
       const zone = getZoneAt(mx, mz, wuPerM);
       if (zone.id !== 0 && zone.id !== 1 && zone.id !== 3) continue;
-      if (!wallHubs.some((h) => Math.hypot(mx - h.x, mz - h.z) < 950 * wuPerM)) continue;
+      if (!wallHubs.some((h) => Math.hypot(mx - h.x, mz - h.z) < 1600 * wuPerM)) continue;
       const rdChar = computeRoadCharacter({
         name: rd.name,
         osmClass: rd.roadClass,
@@ -3712,7 +3835,7 @@ export async function loadChennaiMacroLayer(
     ];
     const compoundWallSegments: Array<{ x: number; z: number; len: number; yaw: number }> = [];
     let resAdded = 0;
-    const maxResTotal = 420;
+    const maxResTotal = 1000;
     for (let ri = 0; ri < decodedRoads.length && resAdded < maxResTotal; ri++) {
       const rd = decodedRoads[ri];
       if (rd.pointCount < 2 || (rd.roadClass !== 'local' && rd.roadClass !== 'collector')) continue;
@@ -3720,7 +3843,7 @@ export async function loadChennaiMacroLayer(
       const mz = rd.points[1];
       const zone = getZoneAt(mx, mz, wuPerM);
       if (zone.id !== 2 && zone.id !== 4 && zone.id !== 5) continue;
-      if (!resHubs.some((h) => Math.hypot(mx - h.x, mz - h.z) < 880 * wuPerM)) continue;
+      if (!resHubs.some((h) => Math.hypot(mx - h.x, mz - h.z) < 1500 * wuPerM)) continue;
       const rdChar = computeRoadCharacter({
         name: rd.name,
         osmClass: rd.roadClass,
@@ -3784,6 +3907,55 @@ export async function loadChennaiMacroLayer(
         buildingCount++;
       }
     }
+    // All-sector road-aligned urban block infill covering Z0..Z7 (0 extra draw calls — reuses facade-atlas buckets)
+    const allSectorInfill = synthesizeAllSectorInfill(decodedRoads, {
+      wuPerMeter: wuPerM,
+      period: activePeriod,
+      getZoneId: (sx, sz) => getZoneAt(sx, sz, wuPerM).id,
+      isBlocked: (sx, sz, rWu) => isInsideLandmarkCourtyard(sx, sz) || overlapsRoadOrRail(sx, sz, rWu),
+      hasExistingBuilding: (sx, sz, rWu) => {
+        const list = buildingGrid.get(`${Math.floor(sx / BLD_CELL)},${Math.floor(sz / BLD_CELL)}`);
+        if (!list) return false;
+        for (let bi = 0; bi < list.length; bi++) {
+          const box = list[bi];
+          if (sx >= box.minX - rWu && sx <= box.maxX + rWu && sz >= box.minZ - rWu && sz <= box.maxZ + rWu) {
+            return true;
+          }
+        }
+        return false;
+      },
+    });
+    for (let ii = 0; ii < allSectorInfill.length; ii++) {
+      const inf = allSectorInfill[ii];
+      const asBld: ExtrudedOsmBuilding = {
+        id: `infill_z${inf.zoneId}_${ii}`,
+        cx: inf.cx,
+        cz: inf.cz,
+        groundY: 0,
+        w: inf.w,
+        d: inf.d,
+        heightWu: inf.heightWu,
+        heightWu1987: inf.heightWu1987,
+        heightWu2026: inf.heightWu2026,
+        levels: inf.floors,
+        isCore: inf.zoneId <= 3,
+        useReservedCustomLandmark: false,
+        archetype: inf.archetype,
+        yawRad: inf.yawRad,
+        roofVariant: 'flat_parapet',
+        storefrontName: inf.storefrontName,
+        storefrontIndex: inf.storefrontIndex,
+        nearestRoadClass: inf.roadClass,
+        tncdbrCapApplied: true,
+      };
+      const atlasKey = archetypeToAtlas(asBld.archetype);
+      const list = buckets.get(atlasKey) ?? [];
+      list.push(asBld);
+      buckets.set(atlasKey, list);
+      addBldCollider(asBld.cx, asBld.cz, asBld.w * 0.44, asBld.d * 0.44);
+      buildingCount++;
+    }
+
     if (compoundWallSegments.length > 0) {
       const cwGeo = trackGeo(new THREE.BoxGeometry(1, 1.8 * wuPerM, 0.25 * wuPerM));
       const cwMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xcbc2b3, roughness: 0.9, metalness: 0.02 }));

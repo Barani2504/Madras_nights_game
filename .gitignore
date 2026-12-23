@@ -8,3 +8,7 @@ coverage/
 .env*
 !.env.example
 tools/cache/raw_osm_*.json
+tools/__pycache__/
+/*.zip
+aeroplane_gltf/
+attack_helicopter_gltp model/
