@@ -34,3 +34,13 @@ Every fact or item marked **low confidence** or not yet verified in a live brows
    - `ft_rail_velachery` (MRTS Velachery extension) gated to `2026` (opened 2007).
    - CMRL Phase 1 Metro stations gated strictly to `2026` (opened 2015–2019).
    - Confirm exact opening year for Broadway MTC Terminus & Adyar Bus Depot (assumed pre-1987).
+
+## Stage 2 Items
+8. **Spencer's Plaza vs Historic Store (`low`)**
+   - `lm_spencers_plaza` uses original Spencer's founding year (`1863`). The modern Spencer Plaza mall structure opened in 1991 (Phase I) / 2000 (Phase III). Verify whether 1987 should show the pre-fire heritage store facade or keep it excluded.
+9. **Madhya Kailash Flyover Date (`low`)**
+   - Junction existed in 1976 (`lm_madhya_kailash`), while the modern L-shaped flyover works are post-2020. Marked `low` confidence until confirmed.
+10. **Approximate Minor Landmarks (`low`)**
+    - `lm_cooum_bridge_chintadripet` opening year (`1955`), `lm_perambur_crossing` exact gate coords, `lm_adyar_bus_depot` opening year (`1972`), and `lm_orr_west_depot` (`1978`) need verification if strict historical dates are required.
+11. **TN SETC Bus Livery (`low`)**
+    - `veh_tn_setc_bus` uses a 2017–2026 livery mesh to stand in for classic TTC/SETC interstate coaches in `1987`. Acceptable placeholder until a vintage 1980s TTC coach GLB is supplied.
