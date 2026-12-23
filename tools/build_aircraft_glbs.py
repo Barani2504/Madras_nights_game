@@ -398,7 +398,9 @@ def cluster_decimate(pos: np.ndarray, uv: np.ndarray | None, idx: np.ndarray, ce
     for k in range(3):
         np.add.at(new_nrm, new_idx[:, k], fn)
     lens = np.linalg.norm(new_nrm, axis=1, keepdims=True)
-    lens[lens < 1e-8] = 1.0
+    bad = ~np.isfinite(lens) | (lens < 1e-6)
+    new_nrm[bad[:, 0]] = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+    lens[bad] = 1.0
     new_nrm = (new_nrm / lens).astype(np.float32)
 
     return new_pos, new_nrm, new_uv, new_idx.reshape(-1)

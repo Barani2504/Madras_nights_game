@@ -1476,10 +1476,11 @@
       },
       "bytesLod0": 1868988,
       "bytesLod1": 1868988,
-      "sha256Lod0": "6db482c076b738d5d46a7cc7f368b96ac9fc598d020e17e1d3b5713273ed4fcb",
-      "sha256Lod1": "6db482c076b738d5d46a7cc7f368b96ac9fc598d020e17e1d3b5713273ed4fcb",
-      "sha256": "6db482c076b738d5d46a7cc7f368b96ac9fc598d020e17e1d3b5713273ed4fcb",
-      "available": true
+      "sha256Lod0": "dd34644136415d6df3fbb359361180357c2ecfc39ccbb4262fed4a2264cfc4e7",
+      "sha256Lod1": "dd34644136415d6df3fbb359361180357c2ecfc39ccbb4262fed4a2264cfc4e7",
+      "sha256": "dd34644136415d6df3fbb359361180357c2ecfc39ccbb4262fed4a2264cfc4e7",
+      "available": true,
+      "bytes": 1868988
     },
     "veh_tn_setc_bus": {
       "id": "veh_tn_setc_bus",
