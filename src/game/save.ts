@@ -14,13 +14,14 @@ import {
   ViceCameraPreset,
   WeaponId,
 } from './types';
+import { DEFAULT_PLAYER_STATS } from './systems/statsAndAppearance';
 import { chennaiLatLonToMacroWorld } from './world/worldCoords';
 
 export const SAVE_KEY = 'marina_nights_save_v1';
 export const SAVE_SLOT_PREFIX = 'marina_nights_slot_v3_';
 export const ACTIVE_SLOT_KEY = 'marina_nights_active_slot_v3';
 export const SETTINGS_KEY = 'marina_nights_settings_v1';
-export const CURRENT_SAVE_VERSION = 3;
+export const CURRENT_SAVE_VERSION = 4;
 export const CURRENT_SETTINGS_VERSION = 2;
 
 const LEGACY_DISTRICT_TO_CHENNAI: Record<
@@ -114,6 +115,12 @@ export const DEFAULT_SAVE: SaveState = {
   unlockedRegions: ['marina_mylapore'],
   unlockAllRegionsCheat: false,
   discoveredFastTravelIds: ['ft_auto_marina', 'ft_auto_mylapore'],
+  playerStats: { ...DEFAULT_PLAYER_STATS },
+  hairstyleId: 'classic_side_part',
+  ownedPropertyIds: [],
+  capturedTurfIds: [],
+  collectibleIds: [],
+  completedSchools: [],
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -269,6 +276,22 @@ export function migrateSaveState(raw: unknown): SaveState {
     discoveredFastTravelIds: Array.isArray(record.discoveredFastTravelIds)
       ? sanitizeStringArray(record.discoveredFastTravelIds)
       : ['ft_auto_marina', 'ft_auto_mylapore'],
+    playerStats:
+      record.playerStats && typeof record.playerStats === 'object'
+        ? {
+            fitness: Number((record.playerStats as Record<string, unknown>).fitness ?? DEFAULT_PLAYER_STATS.fitness),
+            muscle: Number((record.playerStats as Record<string, unknown>).muscle ?? DEFAULT_PLAYER_STATS.muscle),
+            stamina: Number((record.playerStats as Record<string, unknown>).stamina ?? DEFAULT_PLAYER_STATS.stamina),
+            drivingSkill: Number((record.playerStats as Record<string, unknown>).drivingSkill ?? DEFAULT_PLAYER_STATS.drivingSkill),
+            weaponSkill: Number((record.playerStats as Record<string, unknown>).weaponSkill ?? DEFAULT_PLAYER_STATS.weaponSkill),
+            respect: Number((record.playerStats as Record<string, unknown>).respect ?? DEFAULT_PLAYER_STATS.respect),
+          }
+        : { ...DEFAULT_PLAYER_STATS },
+    hairstyleId: typeof record.hairstyleId === 'string' ? record.hairstyleId : 'classic_side_part',
+    ownedPropertyIds: Array.isArray(record.ownedPropertyIds) ? sanitizeStringArray(record.ownedPropertyIds) : [],
+    capturedTurfIds: Array.isArray(record.capturedTurfIds) ? sanitizeStringArray(record.capturedTurfIds) : [],
+    collectibleIds: Array.isArray(record.collectibleIds) ? sanitizeStringArray(record.collectibleIds) : [],
+    completedSchools: Array.isArray(record.completedSchools) ? sanitizeStringArray(record.completedSchools) : [],
     ...(record.bestRaceTimesSec && typeof record.bestRaceTimesSec === 'object'
       ? {
           bestRaceTimesSec: Object.fromEntries(

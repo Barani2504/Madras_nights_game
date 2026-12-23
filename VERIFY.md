@@ -50,3 +50,9 @@ Every fact or item marked **low confidence** or not yet verified in a live brows
     - All 36 missions and 12 characters include English text with Tamil flavour and stable `i18nKey` IDs (`mission.c1_m01.open`, `cast.kai.line1`, etc.). Tamil and Hindi translation tables still need native speaker authoring.
 13. **Minor Typo Check & Voiceover (`low`)**
     - Review `c6_m02` objective label (`GuideKavya’s`) before recording/exporting UI strings — flagged for quick polish in next commit.
+
+## Stage 4 Items
+14. **Licensed / Original Radio Audio (`needs real audio`)**
+    - All 6 fictional radio stations (`radioAndWorldEvents.ts`) define station metadata, DJ banter, and fictional ads. Original music tracks & recorded DJ voice clips must be supplied before enabling streamed station audio.
+15. **Interactive Shop / Gym / Property UI Panels (`pending UI wiring`)**
+    - Data & state mutation APIs (`statsAndAppearance.ts`, `propertiesAndTurf.ts`, `sideActivitiesAndCollectibles.ts`, `qaCheats.ts`) are complete and persisted in Save Schema `v4`. In-world trigger markers and modal menus remain to be hooked into `GameHud` / `engine.ts`.

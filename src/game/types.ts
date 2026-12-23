@@ -451,6 +451,25 @@ export interface SaveState {
   unlockAllRegionsCheat?: boolean;
   /** Discovered fast-travel node IDs. */
   discoveredFastTravelIds?: string[];
+  /** Stage 4 RPG progression stats (0..100). */
+  playerStats?: {
+    fitness: number;
+    muscle: number;
+    stamina: number;
+    drivingSkill: number;
+    weaponSkill: number;
+    respect: number;
+  };
+  /** Active hairstyle ID from barbers. */
+  hairstyleId?: string;
+  /** Owned buyable properties/shops/workshops/garages. */
+  ownedPropertyIds?: string[];
+  /** Captured fictional turf zone IDs. */
+  capturedTurfIds?: string[];
+  /** Collected Stage 4 regional collectibles (60 total). */
+  collectibleIds?: string[];
+  /** Completed training schools (driving_school / flight_school). */
+  completedSchools?: string[];
 }
 
 export interface HudSnapshot {
