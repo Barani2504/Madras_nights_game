@@ -1,4 +1,6 @@
 // FILE: src/index.css
+// LINES: 96
+
 @import "tailwindcss";
 
 @layer base {

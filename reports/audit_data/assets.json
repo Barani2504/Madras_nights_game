@@ -1,1118 +1,151 @@
 {
-  "customManifestPresent": true,
-  "customManifestVersion": 1,
-  "customAssetCount": 72,
-  "customEntries": [
-    {
-      "id": "veh_porsche_992",
-      "category": "vehicle",
-      "sourceFile": "2024_porsche_992_gt3_r.glb",
-      "url": "/models/custom/veh_porsche_992_lod0.glb",
-      "exists": true,
-      "bytes": 1449684,
-      "lod1Url": "/models/custom/veh_porsche_992_lod1.glb",
-      "lod1Bytes": 1093132,
-      "trianglesLod0": 17150,
-      "trianglesLod1": 7875
-    },
-    {
-      "id": "veh_alfa_stradale",
-      "category": "vehicle",
-      "sourceFile": "alfa_romeo_stradale_1967.glb",
-      "url": "/models/custom/veh_alfa_stradale_lod0.glb",
-      "exists": true,
-      "bytes": 1663288,
-      "lod1Url": "/models/custom/veh_alfa_stradale_lod1.glb",
-      "lod1Bytes": 962016,
-      "trianglesLod0": 33141,
-      "trianglesLod1": 18499
-    },
-    {
-      "id": "veh_police_cruiser",
-      "category": "vehicle",
-      "sourceFile": "police_car.glb",
-      "url": "/models/custom/veh_police_cruiser_lod0.glb",
-      "exists": true,
-      "bytes": 679928,
-      "lod1Url": "/models/custom/veh_police_cruiser_lod1.glb",
-      "lod1Bytes": 313676,
-      "trianglesLod0": 17218,
-      "trianglesLod1": 4003
-    },
-    {
-      "id": "veh_rusty_sedan",
-      "category": "vehicle",
-      "sourceFile": "old_rusty_car_2.glb",
-      "url": "/models/custom/veh_rusty_sedan_lod0.glb",
-      "exists": true,
-      "bytes": 188096,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 2512,
-      "trianglesLod1": 2512
-    },
-    {
-      "id": "veh_tuktuk",
-      "category": "vehicle",
-      "sourceFile": "low_poly_autorickshaw_aka_tuktuk.glb",
-      "url": "/models/custom/veh_tuktuk_lod0.glb",
-      "exists": true,
-      "bytes": 219892,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 4798,
-      "trianglesLod1": 4798
-    },
-    {
-      "id": "veh_city_car_1",
-      "category": "vehicle",
-      "sourceFile": "low-poly_cars.glb",
-      "url": "/models/custom/veh_city_car_1_lod0.glb",
-      "exists": true,
-      "bytes": 144984,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1247,
-      "trianglesLod1": 1247
-    },
-    {
-      "id": "veh_city_car_2",
-      "category": "vehicle",
-      "sourceFile": "low-poly_cars.glb",
-      "url": "/models/custom/veh_city_car_2_lod0.glb",
-      "exists": true,
-      "bytes": 200264,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1810,
-      "trianglesLod1": 1810
-    },
-    {
-      "id": "veh_city_car_3",
-      "category": "vehicle",
-      "sourceFile": "low-poly_cars.glb",
-      "url": "/models/custom/veh_city_car_3_lod0.glb",
-      "exists": true,
-      "bytes": 120548,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1001,
-      "trianglesLod1": 1001
-    },
-    {
-      "id": "veh_city_car_4",
-      "category": "vehicle",
-      "sourceFile": "low-poly_cars.glb",
-      "url": "/models/custom/veh_city_car_4_lod0.glb",
-      "exists": true,
-      "bytes": 79888,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 578,
-      "trianglesLod1": 578
-    },
-    {
-      "id": "veh_police_harley",
-      "category": "vehicle",
-      "sourceFile": "harley-davidson_police.glb",
-      "url": "/models/custom/veh_police_harley_lod0.glb",
-      "exists": true,
-      "bytes": 1333036,
-      "lod1Url": "/models/custom/veh_police_harley_lod1.glb",
-      "lod1Bytes": 587384,
-      "trianglesLod0": 46851,
-      "trianglesLod1": 20826
-    },
-    {
-      "id": "veh_classic_motorbike",
-      "category": "vehicle",
-      "sourceFile": "classic_motorbike.glb",
-      "url": "/models/custom/veh_classic_motorbike_lod0.glb",
-      "exists": true,
-      "bytes": 770860,
-      "lod1Url": "/models/custom/veh_classic_motorbike_lod1.glb",
-      "lod1Bytes": 500628,
-      "trianglesLod0": 17597,
-      "trianglesLod1": 5653
-    },
-    {
-      "id": "veh_street_motorbike",
-      "category": "vehicle",
-      "sourceFile": "motorbike.glb",
-      "url": "/models/custom/veh_street_motorbike_lod0.glb",
-      "exists": true,
-      "bytes": 778460,
-      "lod1Url": "/models/custom/veh_street_motorbike_lod1.glb",
-      "lod1Bytes": 487996,
-      "trianglesLod0": 17364,
-      "trianglesLod1": 5185
-    },
-    {
-      "id": "veh_nmax_scooter",
-      "category": "vehicle",
-      "sourceFile": "nmax_motorbike.glb",
-      "url": "/models/custom/veh_nmax_scooter_lod0.glb",
-      "exists": true,
-      "bytes": 812388,
-      "lod1Url": "/models/custom/veh_nmax_scooter_lod1.glb",
-      "lod1Bytes": 554072,
-      "trianglesLod0": 22305,
-      "trianglesLod1": 14296
-    },
-    {
-      "id": "veh_raider_moto",
-      "category": "vehicle",
-      "sourceFile": "postapo_motorcycle_low.glb",
-      "url": "/models/custom/veh_raider_moto_lod0.glb",
-      "exists": true,
-      "bytes": 1437384,
-      "lod1Url": "/models/custom/veh_raider_moto_lod1.glb",
-      "lod1Bytes": 1013256,
-      "trianglesLod0": 16719,
-      "trianglesLod1": 5744
-    },
-    {
-      "id": "char_police_fuse",
-      "category": "character",
-      "sourceFile": "police_character_fuse_made.glb",
-      "url": "/models/custom/char_police_fuse_lod0.glb",
-      "exists": true,
-      "bytes": 347900,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 8023,
-      "trianglesLod1": 8023
-    },
-    {
-      "id": "wpn_tommy_gun",
-      "category": "weapon",
-      "sourceFile": "gangster_tommy_gun.glb",
-      "url": "/models/custom/wpn_tommy_gun_lod0.glb",
-      "exists": true,
-      "bytes": 421208,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 11963,
-      "trianglesLod1": 11963
-    },
-    {
-      "id": "wpn_mp40",
-      "category": "weapon",
-      "sourceFile": "mp_40_submachine_gun.glb",
-      "url": "/models/custom/wpn_mp40_lod0.glb",
-      "exists": true,
-      "bytes": 519044,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 13527,
-      "trianglesLod1": 13527
-    },
-    {
-      "id": "wpn_vickers_mg",
-      "category": "weapon",
-      "sourceFile": "vickers_machine_gun.glb",
-      "url": "/models/custom/wpn_vickers_mg_lod0.glb",
-      "exists": true,
-      "bytes": 404780,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 13286,
-      "trianglesLod1": 13286
-    },
-    {
-      "id": "wpn_persian_sword",
-      "category": "weapon",
-      "sourceFile": "persian_sword.glb",
-      "url": "/models/custom/wpn_persian_sword_lod0.glb",
-      "exists": true,
-      "bytes": 142700,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1064,
-      "trianglesLod1": 1064
-    },
-    {
-      "id": "wpn_rlyeh_dagger",
-      "category": "weapon",
-      "sourceFile": "rlyeh_dagger.glb",
-      "url": "/models/custom/wpn_rlyeh_dagger_lod0.glb",
-      "exists": true,
-      "bytes": 325764,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 3756,
-      "trianglesLod1": 3756
-    },
-    {
-      "id": "wpn_pack_pistol",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_pistol_lod0.glb",
-      "exists": true,
-      "bytes": 58464,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 852,
-      "trianglesLod1": 852
-    },
-    {
-      "id": "wpn_pack_1",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_1_lod0.glb",
-      "exists": true,
-      "bytes": 192996,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 2896,
-      "trianglesLod1": 2896
-    },
-    {
-      "id": "wpn_pack_2",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_2_lod0.glb",
-      "exists": true,
-      "bytes": 97396,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1512,
-      "trianglesLod1": 1512
-    },
-    {
-      "id": "wpn_pack_3",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_3_lod0.glb",
-      "exists": true,
-      "bytes": 48628,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 718,
-      "trianglesLod1": 718
-    },
-    {
-      "id": "wpn_pack_4",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_4_lod0.glb",
-      "exists": true,
-      "bytes": 78476,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1166,
-      "trianglesLod1": 1166
-    },
-    {
-      "id": "wpn_pack_5",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_5_lod0.glb",
-      "exists": true,
-      "bytes": 90144,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1404,
-      "trianglesLod1": 1404
-    },
-    {
-      "id": "wpn_pack_6",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_6_lod0.glb",
-      "exists": true,
-      "bytes": 112636,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1800,
-      "trianglesLod1": 1800
-    },
-    {
-      "id": "wpn_pack_7",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_7_lod0.glb",
-      "exists": true,
-      "bytes": 109724,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1650,
-      "trianglesLod1": 1650
-    },
-    {
-      "id": "wpn_pack_8",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_8_lod0.glb",
-      "exists": true,
-      "bytes": 79720,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1238,
-      "trianglesLod1": 1238
-    },
-    {
-      "id": "wpn_pack_9",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_9_lod0.glb",
-      "exists": true,
-      "bytes": 78832,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1228,
-      "trianglesLod1": 1228
-    },
-    {
-      "id": "wpn_pack_10",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_10_lod0.glb",
-      "exists": true,
-      "bytes": 82236,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1186,
-      "trianglesLod1": 1186
-    },
-    {
-      "id": "wpn_pack_11",
-      "category": "weapon",
-      "sourceFile": "low-poly_guns_pack.glb",
-      "url": "/models/custom/wpn_pack_11_lod0.glb",
-      "exists": true,
-      "bytes": 60332,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 912,
-      "trianglesLod1": 912
-    },
-    {
-      "id": "env_hindu_temple",
-      "category": "landmark",
-      "sourceFile": "hindu_temple.glb",
-      "url": "/models/custom/env_hindu_temple_lod0.glb",
-      "exists": true,
-      "bytes": 959756,
-      "lod1Url": "/models/custom/env_hindu_temple_lod1.glb",
-      "lod1Bytes": 568516,
-      "trianglesLod0": 22751,
-      "trianglesLod1": 8917
-    },
-    {
-      "id": "env_old_residential",
-      "category": "building",
-      "sourceFile": "old_residential_building_4k.glb",
-      "url": "/models/custom/env_old_residential_lod0.glb",
-      "exists": true,
-      "bytes": 1345012,
-      "lod1Url": "/models/custom/env_old_residential_lod1.glb",
-      "lod1Bytes": 664972,
-      "trianglesLod0": 17512,
-      "trianglesLod1": 5556
-    },
-    {
-      "id": "env_bld_0",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_0_lod0.glb",
-      "exists": true,
-      "bytes": 131768,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 256,
-      "trianglesLod1": 256
-    },
-    {
-      "id": "env_bld_1",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_1_lod0.glb",
-      "exists": true,
-      "bytes": 123124,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 162,
-      "trianglesLod1": 162
-    },
-    {
-      "id": "env_bld_2",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_2_lod0.glb",
-      "exists": true,
-      "bytes": 119136,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 196,
-      "trianglesLod1": 196
-    },
-    {
-      "id": "env_bld_3",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_3_lod0.glb",
-      "exists": true,
-      "bytes": 163948,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 546,
-      "trianglesLod1": 546
-    },
-    {
-      "id": "env_bld_4",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_4_lod0.glb",
-      "exists": true,
-      "bytes": 116096,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 162,
-      "trianglesLod1": 162
-    },
-    {
-      "id": "env_bld_5",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_5_lod0.glb",
-      "exists": true,
-      "bytes": 90648,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 236,
-      "trianglesLod1": 236
-    },
-    {
-      "id": "env_bld_6",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_6_lod0.glb",
-      "exists": true,
-      "bytes": 137512,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 360,
-      "trianglesLod1": 360
-    },
-    {
-      "id": "env_bld_7",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_7_lod0.glb",
-      "exists": true,
-      "bytes": 127676,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 220,
-      "trianglesLod1": 220
-    },
-    {
-      "id": "env_bld_8",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_8_lod0.glb",
-      "exists": true,
-      "bytes": 80296,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 126,
-      "trianglesLod1": 126
-    },
-    {
-      "id": "env_bld_9",
-      "category": "building",
-      "sourceFile": "buildings.glb",
-      "url": "/models/custom/env_bld_9_lod0.glb",
-      "exists": true,
-      "bytes": 128628,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 204,
-      "trianglesLod1": 204
-    },
-    {
-      "id": "env_dao_m3tv",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_m3tv_lod0.glb",
-      "exists": true,
-      "bytes": 39716,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 232,
-      "trianglesLod1": 232
-    },
-    {
-      "id": "env_dao_red",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_red_lod0.glb",
-      "exists": true,
-      "bytes": 500272,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 5163,
-      "trianglesLod1": 5163
-    },
-    {
-      "id": "env_dao_apothecary",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_apothecary_lod0.glb",
-      "exists": true,
-      "bytes": 325612,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 6993,
-      "trianglesLod1": 6993
-    },
-    {
-      "id": "env_dao_coffeeshop",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_coffeeshop_lod0.glb",
-      "exists": true,
-      "bytes": 1306796,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 11691,
-      "trianglesLod1": 11691
-    },
-    {
-      "id": "env_dao_train_station",
-      "category": "landmark",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_train_station_lod0.glb",
-      "exists": true,
-      "bytes": 325636,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 3313,
-      "trianglesLod1": 3313
-    },
-    {
-      "id": "env_dao_water_tower",
-      "category": "prop",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_water_tower_lod0.glb",
-      "exists": true,
-      "bytes": 306876,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 3569,
-      "trianglesLod1": 3569
-    },
-    {
-      "id": "env_dao_abandoned",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_abandoned_lod0.glb",
-      "exists": true,
-      "bytes": 695272,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 3362,
-      "trianglesLod1": 3362
-    },
-    {
-      "id": "env_dao_shop",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_shop_lod0.glb",
-      "exists": true,
-      "bytes": 115196,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1637,
-      "trianglesLod1": 1637
-    },
-    {
-      "id": "env_dao_garage",
-      "category": "landmark",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_garage_lod0.glb",
-      "exists": true,
-      "bytes": 910956,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 13307,
-      "trianglesLod1": 13307
-    },
-    {
-      "id": "env_dao_phonebox",
-      "category": "prop",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_phonebox_lod0.glb",
-      "exists": true,
-      "bytes": 36780,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 196,
-      "trianglesLod1": 196
-    },
-    {
-      "id": "env_dao_yellowshop",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_yellowshop_lod0.glb",
-      "exists": true,
-      "bytes": 485068,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 13316,
-      "trianglesLod1": 13316
-    },
-    {
-      "id": "env_dao_bankless",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_bankless_lod0.glb",
-      "exists": true,
-      "bytes": 464592,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 4647,
-      "trianglesLod1": 4647
-    },
-    {
-      "id": "env_dao_factory",
-      "category": "building",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_factory_lod0.glb",
-      "exists": true,
-      "bytes": 401196,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 4078,
-      "trianglesLod1": 4078
-    },
-    {
-      "id": "env_dao_gas_station",
-      "category": "landmark",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_gas_station_lod0.glb",
-      "exists": true,
-      "bytes": 241256,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 3337,
-      "trianglesLod1": 3337
-    },
-    {
-      "id": "env_dao_bountyboard",
-      "category": "prop",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_bountyboard_lod0.glb",
-      "exists": true,
-      "bytes": 85644,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 840,
-      "trianglesLod1": 840
-    },
-    {
-      "id": "env_dao_generator",
-      "category": "prop",
-      "sourceFile": "daotown_building_kit.glb",
-      "url": "/models/custom/env_dao_generator_lod0.glb",
-      "exists": true,
-      "bytes": 20328,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 12,
-      "trianglesLod1": 12
-    },
-    {
-      "id": "env_bridge_arch",
-      "category": "infrastructure",
-      "sourceFile": "bridge_road_lowpoly_2.glb",
-      "url": "/models/custom/env_bridge_arch_lod0.glb",
-      "exists": true,
-      "bytes": 406604,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 2947,
-      "trianglesLod1": 2947
-    },
-    {
-      "id": "env_mod_bridge_corner",
-      "category": "infrastructure",
-      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
-      "url": "/models/custom/env_mod_bridge_corner_lod0.glb",
-      "exists": true,
-      "bytes": 293236,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 7827,
-      "trianglesLod1": 7827
-    },
-    {
-      "id": "env_mod_bridge_straight",
-      "category": "infrastructure",
-      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
-      "url": "/models/custom/env_mod_bridge_straight_lod0.glb",
-      "exists": true,
-      "bytes": 576416,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 7085,
-      "trianglesLod1": 7085
-    },
-    {
-      "id": "env_mod_bridge_short",
-      "category": "infrastructure",
-      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
-      "url": "/models/custom/env_mod_bridge_short_lod0.glb",
-      "exists": true,
-      "bytes": 247060,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1477,
-      "trianglesLod1": 1477
-    },
-    {
-      "id": "env_mod_bridge_junction",
-      "category": "infrastructure",
-      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
-      "url": "/models/custom/env_mod_bridge_junction_lod0.glb",
-      "exists": true,
-      "bytes": 251236,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 9330,
-      "trianglesLod1": 9330
-    },
-    {
-      "id": "env_mod_bridge_ramp",
-      "category": "infrastructure",
-      "sourceFile": "modular_bridge__low_poly__game_ready..glb",
-      "url": "/models/custom/env_mod_bridge_ramp_lod0.glb",
-      "exists": true,
-      "bytes": 260440,
-      "lod1Url": null,
-      "lod1Bytes": null,
-      "trianglesLod0": 1692,
-      "trianglesLod1": 1692
-    },
-    {
-      "id": "env_road_tunnel",
-      "category": "infrastructure",
-      "sourceFile": "game-ready_extra_low_poly_tileable_road_tunnel_v.glb",
-      "url": "/models/custom/env_road_tunnel_lod0.glb",
-      "exists": true,
-      "bytes": 1145976,
-      "lod1Url": "/models/custom/env_road_tunnel_lod1.glb",
-      "lod1Bytes": 683764,
-      "trianglesLod0": 20253,
-      "trianglesLod1": 7333
-    },
-    {
-      "id": "env_train_track",
-      "category": "railway",
-      "sourceFile": "train_track.glb",
-      "url": "/models/custom/env_train_track_lod0.glb",
-      "exists": true,
-      "bytes": 150476,
-      "lod1Url": "/models/custom/env_train_track_lod1.glb",
-      "lod1Bytes": 48984,
-      "trianglesLod0": 1812,
-      "trianglesLod1": 372
-    },
-    {
-      "id": "env_train_track_yard",
-      "category": "railway",
-      "sourceFile": "train_track_-_modular_pack.glb",
-      "url": "/models/custom/env_train_track_yard_lod0.glb",
-      "exists": true,
-      "bytes": 646788,
-      "lod1Url": "/models/custom/env_train_track_yard_lod1.glb",
-      "lod1Bytes": 62044,
-      "trianglesLod0": 19281,
-      "trianglesLod1": 7043
-    },
-    {
-      "id": "env_electric_train",
-      "category": "railway",
-      "sourceFile": "er-9-p_electric_train.glb",
-      "url": "/models/custom/env_electric_train_lod0.glb",
-      "exists": true,
-      "bytes": 2529520,
-      "lod1Url": "/models/custom/env_electric_train_lod1.glb",
-      "lod1Bytes": 2125624,
-      "trianglesLod0": 43236,
-      "trianglesLod1": 22205
-    },
-    {
-      "id": "env_train_loco",
-      "category": "railway",
-      "sourceFile": "er-9-p_electric_train.glb",
-      "url": "/models/custom/env_train_loco_lod0.glb",
-      "exists": true,
-      "bytes": 1484288,
-      "lod1Url": "/models/custom/env_train_loco_lod1.glb",
-      "lod1Bytes": 1061300,
-      "trianglesLod0": 11771,
-      "trianglesLod1": 6664
-    },
-    {
-      "id": "env_train_coach",
-      "category": "railway",
-      "sourceFile": "er-9-p_electric_train.glb",
-      "url": "/models/custom/env_train_coach_lod0.glb",
-      "exists": true,
-      "bytes": 1411416,
-      "lod1Url": "/models/custom/env_train_coach_lod1.glb",
-      "lod1Bytes": 1055864,
-      "trianglesLod0": 12552,
-      "trianglesLod1": 6346
-    }
-  ],
-  "stdManifestPresent": true,
-  "stdManifestAssetCount": 16,
-  "targetInspections": {
+  "customManifestCount": 72,
+  "baseManifestCount": 16,
+  "heroReports": {
     "env_hindu_temple": {
-      "id": "env_hindu_temple",
-      "compiledPath": "/models/custom/env_hindu_temple_lod0.glb",
-      "compiledBytes": 959756,
-      "sourceFile": "hindu_temple.glb",
-      "sourceCandidates": [
-        {
-          "path": "3d models/hindu_temple.glb",
-          "bytes": 54037872
-        }
+      "present": true,
+      "bytes": 959756,
+      "nodeCount": 2,
+      "meshCount": 1,
+      "primitiveCount": 10,
+      "totalPositionCount": 23200,
+      "totalIndexCount": 68253,
+      "alphaModeMaterials": [],
+      "doubleSidedCount": 0,
+      "nonIdentityNodeTransforms": [],
+      "bboxMin": [
+        -10.9496613,
+        0.0,
+        -10.7896128
       ],
-      "inspection": {
-        "path": "C:\\Users\\baran\\Downloads\\Madras_nights_game\\public\\models\\custom\\env_hindu_temple_lod0.glb",
-        "bytes": 959756,
-        "mtime": 1797932336.3620243,
-        "gltfVersion": 2,
-        "declaredLength": 959756,
-        "nodeCount": 2,
-        "meshCount": 1,
-        "primitiveCount": 10,
-        "totalPositionCount": 23200,
-        "totalIndexCount": 68253,
-        "trianglesApprox": 22751,
-        "materialsTotal": 1,
-        "materialsWithAlphaMode": [],
-        "materialsWithDoubleSided": [],
-        "nodesWithNonIdentityTransform": [],
-        "nodeNames": [
-          "env_hindu_temple_root",
-          "hindu_temple"
-        ],
-        "bbox": {
-          "min": [
-            -10.9496613,
-            0.0,
-            -10.7896128
-          ],
-          "max": [
-            10.9496613,
-            24.5379887,
-            10.7896128
-          ]
-        },
-        "extensionsUsed": []
-      }
+      "bboxMax": [
+        10.9496613,
+        24.5379887,
+        10.7896128
+      ],
+      "minY": 0.0,
+      "id": "env_hindu_temple",
+      "sourceFile": "hindu_temple.glb"
     },
     "veh_porsche_992": {
-      "id": "veh_porsche_992",
-      "compiledPath": "/models/custom/veh_porsche_992_lod0.glb",
-      "compiledBytes": 1449684,
-      "sourceFile": "2024_porsche_992_gt3_r.glb",
-      "sourceCandidates": [
+      "present": true,
+      "bytes": 1449684,
+      "nodeCount": 9,
+      "meshCount": 8,
+      "primitiveCount": 143,
+      "totalPositionCount": 16415,
+      "totalIndexCount": 51450,
+      "alphaModeMaterials": [
         {
-          "path": "3d models/2024_porsche_992_gt3_r.glb",
-          "bytes": 39967176
+          "name": "EXT_Glass_Emissive_Rear",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "EXT_Glass_Emissive_Front",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "EXT_Windows",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "EXT_Banner",
+          "alphaMode": "MASK"
+        },
+        {
+          "name": "EXT_Windows_0",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "INT_Windows",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "INT_DECALS",
+          "alphaMode": "MASK"
+        },
+        {
+          "name": "INT_Glass",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "INT_Windshield",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "INT_BANNER",
+          "alphaMode": "MASK"
         }
       ],
-      "inspection": {
-        "path": "C:\\Users\\baran\\Downloads\\Madras_nights_game\\public\\models\\custom\\veh_porsche_992_lod0.glb",
-        "bytes": 1449684,
-        "mtime": 1797932336.3249817,
-        "gltfVersion": 2,
-        "declaredLength": 1449684,
-        "nodeCount": 9,
-        "meshCount": 8,
-        "primitiveCount": 143,
-        "totalPositionCount": 16415,
-        "totalIndexCount": 51450,
-        "trianglesApprox": 17150,
-        "materialsTotal": 81,
-        "materialsWithAlphaMode": [
-          {
-            "name": "EXT_Glass_Emissive_Rear",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "EXT_Glass_Emissive_Front",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "EXT_Windows",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "EXT_Banner",
-            "alphaMode": "MASK",
-            "alphaCutoff": 0.5
-          },
-          {
-            "name": "EXT_Windows_0",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "INT_Windows",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "INT_DECALS",
-            "alphaMode": "MASK",
-            "alphaCutoff": 0.5
-          },
-          {
-            "name": "INT_Glass",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "INT_Windshield",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "INT_BANNER",
-            "alphaMode": "MASK",
-            "alphaCutoff": 0.5
-          }
-        ],
-        "materialsWithDoubleSided": [
-          "EXT_Glass_Emissive_Rear",
-          "EXT_Glass_Emissive_Front",
-          "EXT_Windows",
-          "EXT_Banner",
-          "EXT_Windows_0",
-          "INT_Windows",
-          "INT_DECALS",
-          "INT_Glass",
-          "INT_Windshield",
-          "INT_BANNER"
-        ],
-        "nodesWithNonIdentityTransform": [],
-        "nodeNames": [
-          "veh_porsche_992_root",
-          "body_chassis",
-          "glass_windshield",
-          "headlight_C",
-          "brakelight_C",
-          "wheel_FL",
-          "wheel_FR",
-          "wheel_RL",
-          "wheel_RR"
-        ],
-        "bbox": {
-          "min": [
-            -0.965,
-            -0.3802563,
-            -2.26
-          ],
-          "max": [
-            0.965,
-            1.33,
-            2.2306015
-          ]
-        },
-        "extensionsUsed": []
-      }
+      "doubleSidedCount": 10,
+      "nonIdentityNodeTransforms": [
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ],
+      "bboxMin": [
+        -0.965,
+        -0.3802563,
+        -2.26
+      ],
+      "bboxMax": [
+        0.965,
+        1.33,
+        2.2306015
+      ],
+      "minY": -0.3802563,
+      "id": "veh_porsche_992",
+      "sourceFile": "2024_porsche_992_gt3_r.glb"
     },
     "veh_police_harley": {
-      "id": "veh_police_harley",
-      "compiledPath": "/models/custom/veh_police_harley_lod0.glb",
-      "compiledBytes": 1333036,
-      "sourceFile": "harley-davidson_police.glb",
-      "sourceCandidates": [
+      "present": true,
+      "bytes": 1333036,
+      "nodeCount": 6,
+      "meshCount": 5,
+      "primitiveCount": 80,
+      "totalPositionCount": 30330,
+      "totalIndexCount": 140553,
+      "alphaModeMaterials": [
         {
-          "path": "3d models/harley-davidson_police.glb",
-          "bytes": 21496776
+          "name": "circle_logo",
+          "alphaMode": "MASK"
+        },
+        {
+          "name": "red_glass",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "orange_glass",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "white_glass",
+          "alphaMode": "BLEND"
+        },
+        {
+          "name": "trunk_logo",
+          "alphaMode": "MASK"
         }
       ],
-      "inspection": {
-        "path": "C:\\Users\\baran\\Downloads\\Madras_nights_game\\public\\models\\custom\\veh_police_harley_lod0.glb",
-        "bytes": 1333036,
-        "mtime": 1797932336.3477485,
-        "gltfVersion": 2,
-        "declaredLength": 1333036,
-        "nodeCount": 6,
-        "meshCount": 5,
-        "primitiveCount": 80,
-        "totalPositionCount": 30330,
-        "totalIndexCount": 140553,
-        "trianglesApprox": 46851,
-        "materialsTotal": 21,
-        "materialsWithAlphaMode": [
-          {
-            "name": "circle_logo",
-            "alphaMode": "MASK",
-            "alphaCutoff": 0.5
-          },
-          {
-            "name": "red_glass",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "orange_glass",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "white_glass",
-            "alphaMode": "BLEND",
-            "alphaCutoff": null
-          },
-          {
-            "name": "trunk_logo",
-            "alphaMode": "MASK",
-            "alphaCutoff": 0.5
-          }
-        ],
-        "materialsWithDoubleSided": [
-          "circle_logo",
-          "red_glass",
-          "orange_glass",
-          "white_glass",
-          "trunk_logo"
-        ],
-        "nodesWithNonIdentityTransform": [],
-        "nodeNames": [
-          "veh_police_harley_root",
-          "body_chassis",
-          "headlight_C",
-          "siren_red",
-          "wheel_FL",
-          "wheel_RL"
-        ],
-        "bbox": {
-          "min": [
-            -0.4041218,
-            -0.2929706,
-            -1.1507964
-          ],
-          "max": [
-            0.4197796,
-            1.3951902,
-            1.1674765
-          ]
-        },
-        "extensionsUsed": []
-      }
+      "doubleSidedCount": 5,
+      "nonIdentityNodeTransforms": [
+        "wheel_FL",
+        "wheel_RL"
+      ],
+      "bboxMin": [
+        -0.4041218,
+        -0.2929706,
+        -1.1507964
+      ],
+      "bboxMax": [
+        0.4197796,
+        1.3951902,
+        1.1674765
+      ],
+      "minY": -0.2929706,
+      "id": "veh_police_harley",
+      "sourceFile": "harley-davidson_police.glb"
     }
   }
 }

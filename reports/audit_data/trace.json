@@ -1,1022 +1,248 @@
-{
-  "q4_oldDistrictIdsInSrc": {
-    "totalHits": 14,
-    "sample": [
-      {
-        "file": "src/game/__tests__/bootGate.test.ts",
-        "line": 16,
-        "text": "    const old = ['harbour_row', 'old_town', 'film_street', 'marina_hills'];"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 93,
-        "text": "  'harbour_row',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 94,
-        "text": "  'old_town',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 95,
-        "text": "  'film_street',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 96,
-        "text": "  'marina_hills',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 190,
-        "text": "    district: (getTiledProp(o.properties, 'district') as DistrictId) ?? 'harbour_row',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 203,
-        "text": "    district: (getTiledProp(o.properties, 'district') as DistrictId) ?? 'harbour_row',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 297,
-        "text": "      district: (getLdtkField(e.fieldInstances, 'district') as DistrictId) ?? 'harbour_row',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 309,
-        "text": "      district: (getLdtkField(e.fieldInstances, 'district') as DistrictId) ?? 'harbour_row',"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 502,
-        "text": "            district: (s.district as DistrictId) ?? 'harbour_row',"
-      },
-      {
-        "file": "src/game/save.ts",
-        "line": 30,
-        "text": "  harbour_row: { id: 'george_town', lat: 13.0955, lon: 80.2835 },"
-      },
-      {
-        "file": "src/game/save.ts",
-        "line": 31,
-        "text": "  old_town: { id: 'mylapore', lat: 13.0338, lon: 80.2699 },"
-      },
-      {
-        "file": "src/game/save.ts",
-        "line": 32,
-        "text": "  film_street: { id: 't_nagar', lat: 13.0418, lon: 80.2341 },"
-      },
-      {
-        "file": "src/game/save.ts",
-        "line": 33,
-        "text": "  marina_hills: { id: 'marina', lat: 13.0500, lon: 80.2824 },"
-      }
+[
+  {
+    "id": 1,
+    "question": "Default boot world loader?",
+    "answer": "Real Chennai public/geo/*.bin via initChennaiMacroLayer()",
+    "evidence": [
+      "src/game/render/threeRenderer.ts:309: private chennaiMacroLoadPromise: Promise<boolean> | null = null;",
+      "src/game/render/threeRenderer.ts:668: this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();",
+      "src/game/render/threeRenderer.ts:3500: private async initChennaiMacroLayer(): Promise<boolean> {",
+      "src/game/render/threeRenderer.ts:3522: return this.chennaiMacroLoadPromise ?? Promise.resolve(false);"
     ]
   },
-  "q6_cityGeneratorInSrc": {
-    "totalHits": 1,
-    "sample": [
-      {
-        "file": "src/game/__tests__/bootGate.test.ts",
-        "line": 33,
-        "text": "      expect(src).not.toMatch(/cityGenerator/);"
-      }
+  {
+    "id": 2,
+    "question": "setMacroMode(true) called on boot?",
+    "answer": "YES \u2014 called inside initChennaiMacroLayer()",
+    "evidence": [
+      "src/game/render/threeRenderer.ts:3509: ctrl.setMacroMode(true);"
     ]
   },
-  "q8_facadeArchetypeSignage": {
-    "totalHits": 166,
-    "sample": [
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 179,
-        "text": "    expect(b1987Wide.archetype).not.toBe('it_glass_tower');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRealGeo.test.ts",
-        "line": 213,
-        "text": "  it('provides graceful offline fallback, 12 building archetypes, macro terrain splats, water shaders, and vegetation', async () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRealGeo.test.ts",
-        "line": 241,
-        "text": "    // Storefront names & archetypes"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRealGeo.test.ts",
-        "line": 243,
-        "text": "    expect(blds.selectBuildingArchetype(0, 0, 12, 800, 5, 'commercial')).toBe('it_glass_tower');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRealGeo.test.ts",
-        "line": 244,
-        "text": "    expect(blds.selectBuildingArchetype(0, 0, 1, 600, 7, 'industrial')).toBe('warehouse_godown');"
-      },
-      {
-        "file": "src/game/__tests__/phase11RealisticModels.test.ts",
-        "line": 9,
-        "text": "  resolveVehicleArchetype,"
-      },
-      {
-        "file": "src/game/__tests__/phase11RealisticModels.test.ts",
-        "line": 236,
-        "text": "    const archetypesSeen = new Set<string>();"
-      },
-      {
-        "file": "src/game/__tests__/phase11RealisticModels.test.ts",
-        "line": 251,
-        "text": "        const arch = resolveVehicleArchetype(kind, seed);"
-      },
-      {
-        "file": "src/game/__tests__/phase11RealisticModels.test.ts",
-        "line": 252,
-        "text": "        if (archetypesSeen.has(arch)) continue;"
-      },
-      {
-        "file": "src/game/__tests__/phase11RealisticModels.test.ts",
-        "line": 253,
-        "text": "        archetypesSeen.add(arch);"
-      },
-      {
-        "file": "src/game/__tests__/phase11RealisticModels.test.ts",
-        "line": 256,
-        "text": "        expect(rig.archetype).toBe(arch);"
-      },
-      {
-        "file": "src/game/__tests__/phase11RealisticModels.test.ts",
-        "line": 282,
-        "text": "      expect(archetypesSeen.has(expected)).toBe(true);"
-      },
-      {
-        "file": "src/game/__tests__/phase4GameplayDepth.test.ts",
-        "line": 574,
-        "text": "      archetype: 'sniper',"
-      },
-      {
-        "file": "src/game/__tests__/phase4GameplayDepth.test.ts",
-        "line": 589,
-        "text": "      archetype: 'boss_rathnavel',"
-      },
-      {
-        "file": "src/game/__tests__/stage2ModelsAndLod.test.ts",
-        "line": 25,
-        "text": "  MadrasVehicleArchetype,"
-      },
-      {
-        "file": "src/game/__tests__/stage2ModelsAndLod.test.ts",
-        "line": 68,
-        "text": "  it('resolves all 12 Madras vehicle archetypes & character variants to canonical IDs and normalizes legacy _1987 aliases', () => {"
-      },
-      {
-        "file": "src/game/__tests__/stage2ModelsAndLod.test.ts",
-        "line": 69,
-        "text": "    const archetypes: MadrasVehicleArchetype[] = ["
-      },
-      {
-        "file": "src/game/__tests__/stage2ModelsAndLod.test.ts",
-        "line": 83,
-        "text": "    for (const arch of archetypes) {"
-      },
-      {
-        "file": "src/game/engine.ts",
-        "line": 1867,
-        "text": "            boss.archetype === 'boss_rathnavel'"
-      },
-      {
-        "file": "src/game/render/assetCatalog.ts",
-        "line": 3,
-        "text": "import type { MadrasVehicleArchetype } from './threeModels';"
-      },
-      {
-        "file": "src/game/render/assetCatalog.ts",
-        "line": 267,
-        "text": "/** Maps any 1987 Madras vehicle archetype to its canonical `manifest.json` GLB asset ID. */"
-      },
-      {
-        "file": "src/game/render/assetCatalog.ts",
-        "line": 268,
-        "text": "export function resolveVehicleAssetId(archetype: MadrasVehicleArchetype): string {"
-      },
-      {
-        "file": "src/game/render/assetCatalog.ts",
-        "line": 269,
-        "text": "  switch (archetype) {"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 16,
-        "text": "  type BuildingArchetypeId,"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 43,
-        "text": "import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 301,
-        "text": "function archetypeToAtlas(archetype: BuildingArchetypeId): FacadeAtlasKind {"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 302,
-        "text": "  switch (archetype) {"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 1554,
-        "text": "      // Save Kamarajar Salai hero road anchor for custom GLB beachfront storefronts"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 2641,
-        "text": "    // Place storefronts going NORTH (-Z) directly ahead along the west sidewalk from Kamarajar Salai spawn"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 3142,
-        "text": "  // 6. Per-archetype InstancedMesh buildings + spatial collision grid"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 3184,
-        "text": "      const atlasKey = archetypeToAtlas(b.archetype);"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 3229,
-        "text": "      // 2 draw calls per archetype (walls + roof) \u2014 zero window grids on rooftops!"
-      },
-      {
-        "file": "src/game/render/customAssetMapping.ts",
-        "line": 7,
-        "text": "import type { MadrasVehicleArchetype } from './threeModels';"
-      },
-      {
-        "file": "src/game/render/customAssetMapping.ts",
-        "line": 68,
-        "text": " * Returns the ordered candidate GLB asset IDs for a spawned vehicle `(kind, seed, canonicalArchetype)`."
-      },
-      {
-        "file": "src/game/render/customAssetMapping.ts",
-        "line": 70,
-        "text": " * the final candidate is always the canonical procedural/manifest archetype ID."
-      },
-      {
-        "file": "src/game/render/customAssetMapping.ts",
-        "line": 75,
-        "text": "  canonicalArchetype: MadrasVehicleArchetype"
-      },
-      {
-        "file": "src/game/render/customAssetMapping.ts",
-        "line": 77,
-        "text": "  const canonicalId = resolveVehicleAssetId(canonicalArchetype);"
-      },
-      {
-        "file": "src/game/render/facadeAtlas.ts",
-        "line": 4,
-        "text": " * facadeAtlas.ts \u2014 100% Offline Procedural Facade & Road CanvasTextures for Macro Chennai"
-      },
-      {
-        "file": "src/game/render/facadeAtlas.ts",
-        "line": 10,
-        "text": " *   2. shophouse        (ground-floor rolling shutters, Tamil/English signboards, upper flats)"
-      },
-      {
-        "file": "src/game/render/facadeAtlas.ts",
-        "line": 189,
-        "text": "    // Ground-floor awning / signboard fascia + corrugated shutters"
-      }
+  {
+    "id": 3,
+    "question": "Renderer drawing ground in default boot?",
+    "answer": "chennaiGeoRenderer (landMesh at CHENNAI_LAYER_Y.landBase = -0.35)",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:767: landMesh.position.y = CHENNAI_LAYER_Y.landBase;"
     ]
   },
-  "q9_metroRefs": {
-    "totalHits": 155,
-    "sample": [
-      {
-        "file": "src/App.tsx",
-        "line": 1004,
-        "text": "                  title=\"Toggle 1987 Madras (default) vs 2026 Modern Chennai (Metro, MRTS, high-rise towers)\""
-      },
-      {
-        "file": "src/components/PauseModal.tsx",
-        "line": 993,
-        "text": "                      1987 enforces LIC 54 m skyline cap (no Metro/MRTS). 2026 unlocks Metro Phase 1 &amp; 2, MRTS, ORR/OMR &amp; tall towers."
-      },
-      {
-        "file": "src/components/Radar.tsx",
-        "line": 175,
-        "text": "        showMetro: gamePeriod === '2026',"
-      },
-      {
-        "file": "src/components/Radar.tsx",
-        "line": 176,
-        "text": "        showPhase2Metro: gamePeriod === '2026',"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 48,
-        "text": "  /** Historical era ('1987' hides Metro/MRTS; '2026' renders Blue/Green + Phase 2 Metro). */"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 91,
-        "text": "  const [showMetroLayer, setShowMetroLayer] = useState(true);"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 206,
-        "text": "    const showMetro = gamePeriod === '2026' && showMetroLayer;"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 207,
-        "text": "    const baked = !showMetro && camera.zoom <= 1.85 ? getOrBakeFullChennaiBaseCanvas(mapData) : null;"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 243,
-        "text": "        showMetro,"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 244,
-        "text": "        showPhase2Metro: showMetro,"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 330,
-        "text": "  }, [mapData, size, camera, playerMacroX, playerMacroZ, waypointMacro, hasMissionWaypoint, getCurrentView, gamePeriod, showMetroLayer]);"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 504,
-        "text": "        {/* Legend inside bottom-right (includes Metro toggle & Phase 2 dashed in 2026 mode) */}"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 519,
-        "text": "                onClick={() => setShowMetroLayer((v) => !v)}"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 521,
-        "text": "                  showMetroLayer"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 527,
-        "text": "                Metro {showMetroLayer ? 'ON' : 'OFF'}"
-      },
-      {
-        "file": "src/components/RealChennaiMap.tsx",
-        "line": 529,
-        "text": "              {showMetroLayer && ("
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 6,
-        "text": "  computeMetroFareInr,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 7,
-        "text": "  findNearestMetroStation,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 8,
-        "text": "  getMetroNetworkForPeriod,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 9,
-        "text": "  getOperationalMetroLines,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 10,
-        "text": "  getUnderConstructionMetroLines,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 12,
-        "text": "} from '../world/chennaiMetroData';"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 13,
-        "text": "import { decodeMetroLayer, parseMng1Binary } from '../world/chennaiGeoLoader';"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 17,
-        "text": "const METRO_BIN = path.resolve(process.cwd(), 'public/geo/metro.bin');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 19,
-        "text": "describe('Chennai Metro (Phase 1 Operational & Phase 2 Under Construction)', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 20,
-        "text": "  it('models Blue Line (26), Green Line (17), 41 unique stations, and Central/Alandur interchanges', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 21,
-        "text": "    const op = getOperationalMetroLines('2026');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 32,
-        "text": "    expect(blue!.stations.some((s) => s.name.includes('Alandur') && s.interchange)).toBe(true);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 33,
-        "text": "    expect(green!.stations.some((s) => s.name.includes('Alandur') && s.interchange)).toBe(true);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 37,
-        "text": "    const uc = getUnderConstructionMetroLines('2026');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 43,
-        "text": "  it('has zero metro lines or stations in 1987 default mode', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 44,
-        "text": "    expect(getMetroNetworkForPeriod('1987')).toEqual([]);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 47,
-        "text": "    expect(findNearestMetroStation(central.x, central.z, '1987')).toBeNull();"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 52,
-        "text": "    const match = findNearestMetroStation(central.x, central.z, '2026');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 55,
-        "text": "    expect(computeMetroFareInr(1)).toBe(10);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 56,
-        "text": "    expect(computeMetroFareInr(15)).toBe(50);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 60,
-        "text": "  it('validates compiled public/geo/metro.bin alignment within 200 m of canonical coords', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiMetro.test.ts",
-        "line": 65,
-        "text": "    const decoded = decodeMetroLayer(layer);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 15,
-        "text": "  getMetroNetworkForPeriod,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 16,
-        "text": "  getOperationalMetroLines,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 17,
-        "text": "  getUnderConstructionMetroLines,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 18,
-        "text": "} from '../world/chennaiMetroData';"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 22,
-        "text": "describe('Greater Chennai Period Toggle (1987 vs 2026), GCC Inventory, TNCDBR & Metro', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 126,
-        "text": "  it('gates Chennai Metro Phase 1 & Phase 2 strictly behind 2026 mode', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 127,
-        "text": "    expect(getMetroNetworkForPeriod('1987')).toEqual([]);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 128,
-        "text": "    expect(getOperationalMetroLines('1987')).toEqual([]);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 129,
-        "text": "    expect(getUnderConstructionMetroLines('1987')).toEqual([]);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 131,
-        "text": "    const op = getOperationalMetroLines('2026');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 139,
-        "text": "    expect(blue.stations.some((s) => s.name === 'Arignar Anna Alandur' && s.interchange)).toBe(true);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 140,
-        "text": "    expect(blue.stations.some((s) => s.name === 'Wimco Nagar Depot' && s.depot)).toBe(true);"
-      }
+  {
+    "id": 4,
+    "question": "Legacy district IDs in src/?",
+    "answer": "Checked harbour_row|old_town|film_street|marina_hills",
+    "evidence": [
+      "src/game/__tests__/bootGate.test.ts:16: const old = ['harbour_row', 'old_town', 'film_street', 'marina_hills'];",
+      "src/game/mapLoader.ts:93: 'harbour_row',",
+      "src/game/mapLoader.ts:94: 'old_town',",
+      "src/game/mapLoader.ts:95: 'film_street',",
+      "src/game/mapLoader.ts:96: 'marina_hills',"
     ]
   },
-  "q10_tncdbrRefs": {
-    "totalHits": 94,
-    "sample": [
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 8,
-        "text": "  computeHighRiseAllRoundSetbackM,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 22,
-        "text": "describe('Greater Chennai Period Toggle (1987 vs 2026), GCC Inventory, TNCDBR & Metro', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 58,
-        "text": "  it('computes TNCDBR 2019 (2026 norms) road-width height, setback, and FSI rules accurately', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 60,
-        "text": "      frontSetbackM: 1.5,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 61,
-        "text": "      maxHeightM: 12,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 67,
-        "text": "      frontSetbackM: 3.0,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 68,
-        "text": "      maxHeightM: 12,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 71,
-        "text": "      frontSetbackM: 3.0,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 72,
-        "text": "      maxHeightM: 15,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 77,
-        "text": "      frontSetbackM: 3.0,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 78,
-        "text": "      maxHeightM: 19.5,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 83,
-        "text": "      frontSetbackM: 4.5,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 84,
-        "text": "      maxHeightM: 19.5,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 91,
-        "text": "      frontSetbackM: 6.0,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 92,
-        "text": "      maxHeightM: 54,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 97,
-        "text": "      frontSetbackM: 6.0,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 98,
-        "text": "      maxHeightM: 172,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 102,
-        "text": "    expect(computeHighRiseAllRoundSetbackM(28)).toBe(7);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 103,
-        "text": "    expect(computeHighRiseAllRoundSetbackM(36)).toBe(8);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 104,
-        "text": "    expect(computeHighRiseAllRoundSetbackM(172)).toBe(20);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiPeriodAndMetro.test.ts",
-        "line": 148,
-        "text": "  it('enforces TNCDBR height caps & zero groundY in buildExtrudedOsmBuildings', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 3,
-        "text": "  frontSetbackMeters,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 7,
-        "text": "  sideRearSetbackMeters,"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 9,
-        "text": "} from '../world/tncdbrRules';"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 17,
-        "text": "describe('TNCDBR Rules & Period-Aware Chennai Skyline (1987 vs 2026)', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 28,
-        "text": "  it('computes front and side/rear setbacks matching the TNCDBR table', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 29,
-        "text": "    expect(frontSetbackMeters(8)).toBe(1.5);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 30,
-        "text": "    expect(frontSetbackMeters(12)).toBe(3.0);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 31,
-        "text": "    expect(frontSetbackMeters(20)).toBe(4.5);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 32,
-        "text": "    expect(frontSetbackMeters(36)).toBe(6.0);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 34,
-        "text": "    expect(sideRearSetbackMeters(7)).toBe(1.0);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 35,
-        "text": "    expect(sideRearSetbackMeters(10)).toBe(1.5);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 36,
-        "text": "    expect(sideRearSetbackMeters(14)).toBe(2.5);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 37,
-        "text": "    expect(sideRearSetbackMeters(18)).toBe(3.0);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 38,
-        "text": "    expect(sideRearSetbackMeters(25)).toBe(7.0);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 39,
-        "text": "    expect(sideRearSetbackMeters(36)).toBe(8.0);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 40,
-        "text": "    expect(sideRearSetbackMeters(180)).toBe(20.0);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 43,
-        "text": "  it('computes FSI, special-use minimum road widths, and layout street widths', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 76,
-        "text": "  it('flags tncdbrCapApplied when OSM building height exceeds TNCDBR cap', () => {"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRoadsAndTncdbr.test.ts",
-        "line": 95,
-        "text": "    expect(b1987.tncdbrCapApplied).toBe(true);"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 34,
-        "text": "import { frontSetbackMeters } from '../world/tncdbrRules';"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 2702,
-        "text": "      const setbackM = frontSetbackMeters(rd.widthMeters);"
-      },
-      {
-        "file": "src/game/render/chennaiGeoRenderer.ts",
-        "line": 2703,
-        "text": "      const offsetWu = (rd.widthMeters * 0.58 + setbackM + 18) * wuPerM;"
-      },
-      {
-        "file": "src/game/systems/trafficGraph.ts",
-        "line": 225,
-        "text": "      roadWidth: number"
-      },
-      {
-        "file": "src/game/systems/trafficGraph.ts",
-        "line": 228,
-        "text": "      const laneOffset = Math.max(LANE_OFFSET, Math.min(44, Math.round(roadWidth * 0.235)));"
-      },
-      {
-        "file": "src/game/world/chennaiBuildings.ts",
-        "line": 7,
-        "text": "import { maxBuildingHeightMeters } from './tncdbrRules';"
-      },
-      {
-        "file": "src/game/world/chennaiBuildings.ts",
-        "line": 129,
-        "text": "  readonly tncdbrCapApplied: boolean;"
-      },
-      {
-        "file": "src/game/world/chennaiBuildings.ts",
-        "line": 319,
-        "text": "    // Apply TNCDBR 2019 (2026 norms) road-width -> height / floor envelope."
-      },
-      {
-        "file": "src/game/world/chennaiBuildings.ts",
-        "line": 324,
-        "text": "    const roadWidthM = hasRoadLookup ? findNearestRoadWidthMeters(cx, cz, nearbyRoads, 12) : fp.isCore ? 32 : 24;"
-      },
-      {
-        "file": "src/game/world/chennaiBuildings.ts",
-        "line": 325,
-        "text": "    const env = computeTncdbrEnvelope(roadWidthM, period);"
-      }
+  {
+    "id": 5,
+    "question": "chennaiGeoRenderer instantiated in default boot?",
+    "answer": "YES \u2014 via initChennaiMacroLayer() in threeRenderer.ts",
+    "evidence": [
+      "src/game/render/threeRenderer.ts:61: } from './chennaiGeoRenderer';"
     ]
   },
-  "q11_pcfSoftShadowMap": {
-    "totalHits": 1,
-    "sample": [
-      {
-        "file": "src/game/render/threeRenderer.ts",
-        "line": 456,
-        "text": "    // Three.js 0.187+: PCFSoftShadowMap was removed; PCFShadowMap is the active filtered shadow map"
-      }
+  {
+    "id": 6,
+    "question": "cityGenerator imported/called in default boot?",
+    "answer": "Checked cityGenerator|generateCity",
+    "evidence": [
+      "src/game/__tests__/bootGate.test.ts:33: expect(src).not.toMatch(/cityGenerator/);"
     ]
   },
-  "q1_marinaMapInSrc": {
-    "totalHits": 4,
-    "sample": [
-      {
-        "file": "src/game/__tests__/bootGate.test.ts",
-        "line": 31,
-        "text": "      expect(src).not.toMatch(/loadMarinaMap/);"
-      },
-      {
-        "file": "src/game/__tests__/bootGate.test.ts",
-        "line": 32,
-        "text": "      expect(src).not.toMatch(/migrateMarinaMapData/);"
-      },
-      {
-        "file": "src/game/mapLoader.ts",
-        "line": 523,
-        "text": "export function loadMarinaMap(raw: unknown, gridCellSize = 256): LoadedMarinaMap {"
-      },
-      {
-        "file": "src/game/world/chennaiBuildings.ts",
-        "line": 346,
-        "text": "      // never elevate core buildings onto legacy marinaMap terrain hills (causes floating sky-stairways!)."
-      }
+  {
+    "id": 7,
+    "question": "buildings.bin passed to InstancedMesh?",
+    "answer": "YES \u2014 buildExtrudedOsmBuildings -> InstancedMesh per facade atlas",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:17: buildExtrudedOsmBuildings,",
+      "src/game/render/chennaiGeoRenderer.ts:3579: const extruded = buildExtrudedOsmBuildings(",
+      "src/game/render/chennaiGeoRenderer.ts:3839: const inst = new THREE.InstancedMesh(boxGeo, cubeMats, list.length);"
     ]
   },
-  "q2_chennaiMacroModeInSrc": {
-    "totalHits": 5,
-    "sample": [
-      {
-        "file": "src/game/__tests__/bootGate.test.ts",
-        "line": 37,
-        "text": "  it('no runtime module references ?map=chennai or chennaiMacroMode', async () => {"
-      },
-      {
-        "file": "src/game/__tests__/bootGate.test.ts",
-        "line": 46,
-        "text": "      expect(src).not.toMatch(/chennaiMacroMode/);"
-      },
-      {
-        "file": "src/game/__tests__/bootGate.test.ts",
-        "line": 47,
-        "text": "      expect(src).not.toMatch(/\\?map=chennai/);"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRealGeo.test.ts",
-        "line": 342,
-        "text": "    expect(appSrc).not.toContain('setChennaiMacroMode');"
-      },
-      {
-        "file": "src/game/__tests__/chennaiRealGeo.test.ts",
-        "line": 346,
-        "text": "    expect(rendererSrc).not.toContain('chennaiMacroMode');"
-      }
+  {
+    "id": 8,
+    "question": "facadeAtlas|archetype|storefront|signboard hits?",
+    "answer": "Present across chennaiGeoRenderer, chennaiBuildings, chennaiSignage",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:65: getShopSignboardAtlas,",
+      "src/game/render/chennaiGeoRenderer.ts:77: import { createMacroTextureAtlases, type FacadeAtlasKind } from './facadeAtlas';",
+      "src/game/render/chennaiGeoRenderer.ts:3511: const signboardAtlasTex = getShopSignboardAtlas();",
+      "src/game/render/chennaiGeoRenderer.ts:3675: storefrontName: sb.storefrontName,",
+      "src/game/render/chennaiGeoRenderer.ts:3758: storefrontName: pl.isCornerShop ? 'Corner Tea Stall \u00b7 \u0ba4\u0bc7\u0ba8\u0bc0\u0bb0\u0bcd \u0b95\u0b9f\u0bc8' : null,"
     ]
   },
-  "q17_railLoopsInSrc": {
-    "totalHits": 30,
-    "sample": [
-      {
-        "file": "src/game/__tests__/chennaiRealGeo.test.ts",
-        "line": 320,
-        "text": "    for (const forbidden of ['PAUSE_MAP_COOUM_POINTS', 'RAIL_LOOPS', 'RAIL_STATIONS', 'BAY_EAST_X', 'SEA_START_Y', 'FOUR DISTRICTS OF MARINA', 'MADRAS SUBURBAN RAILWAY']) {"
-      },
-      {
-        "file": "src/game/world/chunkStreamer.ts",
-        "line": 74,
-        "text": "  ELEVATED_DECKS,"
-      },
-      {
-        "file": "src/game/world/chunkStreamer.ts",
-        "line": 482,
-        "text": "    for (const deck of ELEVATED_DECKS) {"
-      },
-      {
-        "file": "src/game/world/madrasRailNetwork.ts",
-        "line": 20,
-        "text": " * The invented dual C1 loops (`RAIL_LOOPS`) and 9 fabricated station literals have been"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 5,
-        "text": "  LEGACY_OFFSET_X,"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 6,
-        "text": "  LEGACY_OFFSET_Y,"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 186,
-        "text": "export const ELEVATED_DECKS: readonly ElevatedDeckSpec[] = ["
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 343,
-        "text": "for (let i = 0; i < ELEVATED_DECKS.length; i++) {"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 344,
-        "text": "  const d = ELEVATED_DECKS[i];"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 360,
-        "text": "  for (let i = 0; i < ELEVATED_DECKS.length; i++) {"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 361,
-        "text": "    const d = ELEVATED_DECKS[i];"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 392,
-        "text": "  for (let i = 0; i < ELEVATED_DECKS.length; i++) {"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 393,
-        "text": "    const d = ELEVATED_DECKS[i];"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 438,
-        "text": "  const eastOfPort = smoothstep(LEGACY_OFFSET_X + 2400, LEGACY_OFFSET_X + 3800, x);"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 464,
-        "text": "    distToSouthShore < 520 && x < LEGACY_OFFSET_X + 2600 && distToEastShore > 620;"
-      },
-      {
-        "file": "src/game/world/terrainHeight.ts",
-        "line": 639,
-        "text": "  if (distToSouth < 420 && x < LEGACY_OFFSET_X + 2600 && distToEast > 560) {"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 190,
-        "text": "export const LEGACY_OFFSET_X = 13100;"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 191,
-        "text": "export const LEGACY_OFFSET_Y = 13960;"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 193,
-        "text": "export const EXPANDED_BAY_EAST_X = LEGACY_BAY_EAST_X + LEGACY_OFFSET_X; // 17,960 wu (~1,330 m)"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 194,
-        "text": "export const EXPANDED_SEA_START_Y = LEGACY_SEA_START_Y + LEGACY_OFFSET_Y; // 17,280 wu (~1,280 m)"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 198,
-        "text": "  minX: LEGACY_OFFSET_X,"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 199,
-        "text": "  minY: LEGACY_OFFSET_Y,"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 200,
-        "text": "  maxX: LEGACY_OFFSET_X + LEGACY_WORLD_WIDTH,"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 201,
-        "text": "  maxY: LEGACY_OFFSET_Y + LEGACY_WORLD_HEIGHT,"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 207,
-        "text": "  return legacyX + LEGACY_OFFSET_X;"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 211,
-        "text": "  return legacyY + LEGACY_OFFSET_Y;"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 215,
-        "text": "  return worldX - LEGACY_OFFSET_X;"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 219,
-        "text": "  return worldY - LEGACY_OFFSET_Y;"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 224,
-        "text": "    x: legacyX + LEGACY_OFFSET_X,"
-      },
-      {
-        "file": "src/game/world/worldCoords.ts",
-        "line": 225,
-        "text": "    y: legacyY + LEGACY_OFFSET_Y,"
-      }
+  {
+    "id": 9,
+    "question": "Metro/CMRL/Blue Line/Green Line hits?",
+    "answer": "Present in chennaiMetroData, chennaiGeoRenderer, chennaiFlyoversAndStations",
+    "evidence": [
+      "src/game/world/chennaiMetroData.ts:8: *  - Blue Line (Corridor 1): Wimco Nagar Depot <-> Chennai International Airport (26 stations)",
+      "src/game/world/chennaiMetroData.ts:9: *  - Green Line (Corridor 2): Chennai Central <-> St. Thomas Mount (17 stations)",
+      "src/game/world/chennaiMetroData.ts:10: *  - Interchanges: Chennai Central & Alandur",
+      "src/game/world/chennaiMetroData.ts:42: export const CHENNAI_METRO_LINES: readonly MetroLineSpec[] = [",
+      "src/game/world/chennaiMetroData.ts:45: name: 'Blue Line (Corridor 1)',"
+    ]
+  },
+  {
+    "id": 10,
+    "question": "TNCDBR/setback/roadWidth/FSI hits?",
+    "answer": "Present in tncdbrRules.ts & chennaiBuildings.ts",
+    "evidence": [
+      "src/game/world/tncdbrRules.ts:39: export function frontSetbackMeters(roadWidthM: number): number {",
+      "src/game/world/tncdbrRules.ts:67: export function fsiForRoadWidth(roadWidthM: number): number {",
+      "src/game/world/chennaiBuildings.ts:5: computeTncdbrEnvelope,",
+      "src/game/world/chennaiBuildings.ts:349: const env1987 = computeTncdbrEnvelope(roadWidthM, '1987');",
+      "src/game/world/chennaiBuildings.ts:356: const env = period === '2026' ? computeTncdbrEnvelope(roadWidthM, '2026') : env1987;"
+    ]
+  },
+  {
+    "id": 11,
+    "question": "PCFSoftShadowMap hits in src/?",
+    "answer": "Checked globally in src/",
+    "evidence": [
+      "src/game/render/threeRenderer.ts:456: // Three.js 0.187+: PCFSoftShadowMap was removed; PCFShadowMap is the active filtered shadow map"
+    ]
+  },
+  {
+    "id": 12,
+    "question": "chennaiBuildings height cap from nearest road width?",
+    "answer": "YES \u2014 getNearestRoadForBuilding passed into buildExtrudedOsmBuildings",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:56: RoadSpatialHash,",
+      "src/game/render/chennaiGeoRenderer.ts:1325: // Build 81 wu O(1) RoadSpatialHash for building yaw, TNCDBR height caps & storefront orientation",
+      "src/game/render/chennaiGeoRenderer.ts:1326: const roadSpatialHash = new RoadSpatialHash(ROAD_HASH_CELL_SIZE_WU);",
+      "src/game/render/chennaiGeoRenderer.ts:3440: // Reusable O(1) RoadSpatialHash (81 wu cells) lookup for building extrusion, TNCDBR height cap, yaw alignment & signage",
+      "src/game/render/chennaiGeoRenderer.ts:3442: | RoadSpatialHash"
+    ]
+  },
+  {
+    "id": 13,
+    "question": "Hero landmarks GLBs or beacons?",
+    "answer": "Both GLBs (temple/civic/stations) + multi-part architectural flyovers/terminals",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:83: CHENNAI_LANDMARK_GLB_MAP,",
+      "src/game/render/chennaiGeoRenderer.ts:102: buildChennaiCentralTerminal,",
+      "src/game/render/chennaiGeoRenderer.ts:106: buildKathiparaCloverleaf,",
+      "src/game/render/chennaiGeoRenderer.ts:109: buildNapierBridgeHero,",
+      "src/game/render/chennaiGeoRenderer.ts:2440: obj = buildKathiparaCloverleaf(trackGeo, trackMat, infraAnim);"
+    ]
+  },
+  {
+    "id": 14,
+    "question": "Lane markings/sidewalks/curbs/crosswalks/medians?",
+    "answer": "YES \u2014 all rendered in chennaiGeoRenderer.ts",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:939: const sidewalkGeo = trackGeo(",
+      "src/game/render/chennaiGeoRenderer.ts:961: rootGroup.add(new THREE.Mesh(sidewalkGeo, sidewalkMat));",
+      "src/game/render/chennaiGeoRenderer.ts:964: if (atlases.medianHedge) {",
+      "src/game/render/chennaiGeoRenderer.ts:965: atlases.medianHedge.repeat.set(1, 14);",
+      "src/game/render/chennaiGeoRenderer.ts:966: atlases.medianHedge.needsUpdate = true;"
+    ]
+  },
+  {
+    "id": 15,
+    "question": "Lamps/signals/bus shelters/signs?",
+    "answer": "YES \u2014 open multi-part MTC shelters, lamps, signals, 5 bilingual direction signs",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:70: buildDirectionSignPlacements,",
+      "src/game/render/chennaiGeoRenderer.ts:917: let streetLampInst: THREE.InstancedMesh | null = null;",
+      "src/game/render/chennaiGeoRenderer.ts:1248: const sigPoleInst = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, intersections.length);",
+      "src/game/render/chennaiGeoRenderer.ts:1263: sigPoleInst.setMatrixAt(i, dummy.matrix);",
+      "src/game/render/chennaiGeoRenderer.ts:1268: sigPoleInst.instanceMatrix.needsUpdate = true;"
+    ]
+  },
+  {
+    "id": 16,
+    "question": "Vehicles & pedestrians spawned on OSM roads?",
+    "answer": "YES \u2014 TrafficGraph.fromOsmRoads + ChennaiPlayableController",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:194: getRoadSpawnSlots: (centerX: number, centerZ: number, count: number, maxDist?: number) => ChennaiRoadSpawnSlot[];",
+      "src/game/render/chennaiGeoRenderer.ts:1214: const graphSample = TrafficGraph.fromOsmRoads(",
+      "src/game/render/chennaiGeoRenderer.ts:4622: const getRoadSpawnSlots = (",
+      "src/game/render/chennaiGeoRenderer.ts:4758: getRoadSpawnSlots,",
+      "src/game/world/chennaiPlayableController.ts:1267: const slots = this.macro.getRoadSpawnSlots(centerX, centerZ, needed, 520);"
+    ]
+  },
+  {
+    "id": 17,
+    "question": "Default world rail: RAIL_LOOPS or rail.bin?",
+    "answer": "OSM rail.bin via decodeRailLayer()",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:6: decodeRailLayer,",
+      "src/game/render/chennaiGeoRenderer.ts:2012: const { tracks, stations } = decodeRailLayer(railRaw);",
+      "src/game/render/chennaiGeoRenderer.ts:2273: const decodedRail = railRaw ? decodeRailLayer(railRaw) : { tracks: [], stations: [] };",
+      "src/game/world/madrasRailNetwork.ts:2: decodeRailLayer,",
+      "src/game/world/madrasRailNetwork.ts:20: * The invented dual C1 loops (`RAIL_LOOPS`) and 9 fabricated station literals have been"
+    ]
+  },
+  {
+    "id": 18,
+    "question": "getGroundHeight/sampleChennaiGroundY called in default boot?",
+    "answer": "YES \u2014 sampleChennaiGroundY in chennaiGeoRenderer.ts getSurfaceInfo()",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:52: sampleChennaiGroundY,",
+      "src/game/render/chennaiGeoRenderer.ts:4556: return { y: sampleChennaiGroundY(x, z, wuPerM), onRoad: false, roadClass: null, roadName: '' };"
+    ]
+  },
+  {
+    "id": 19,
+    "question": "buildExtrudedOsmBuildings groundY?",
+    "answer": "Uses unified CHENNAI_LAYER_Y.buildingSinkBottom (-1.4) when instanced so zero float",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:3843: const sunkH = b.heightWu + 1.8;",
+      "src/game/render/chennaiGeoRenderer.ts:3844: dummy.position.set(b.cx, sunkH * 0.5 - 1.8, b.cz);",
+      "src/game/render/chennaiGeoRenderer.ts:3845: dummy.scale.set(b.w, sunkH, b.d);",
+      "src/game/render/chennaiGeoRenderer.ts:4257: const sunkH = h + 1.8;",
+      "src/game/render/chennaiGeoRenderer.ts:4258: bDummy.position.set(b.cx, sunkH * 0.5 - 1.8, b.cz);"
+    ]
+  },
+  {
+    "id": 20,
+    "question": "RoadSpatialHash / per-building nearest road query?",
+    "answer": "YES \u2014 81 wu RoadSpatialHash + roadGrid lookup",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:55: ROAD_HASH_CELL_SIZE_WU,",
+      "src/game/render/chennaiGeoRenderer.ts:56: RoadSpatialHash,",
+      "src/game/render/chennaiGeoRenderer.ts:1325: // Build 81 wu O(1) RoadSpatialHash for building yaw, TNCDBR height caps & storefront orientation",
+      "src/game/render/chennaiGeoRenderer.ts:1326: const roadSpatialHash = new RoadSpatialHash(ROAD_HASH_CELL_SIZE_WU);",
+      "src/game/render/chennaiGeoRenderer.ts:3440: // Reusable O(1) RoadSpatialHash (81 wu cells) lookup for building extrusion, TNCDBR height cap, yaw alignment & signage"
+    ]
+  },
+  {
+    "id": 21,
+    "question": "NaN / degenerate guard in road/building polygons?",
+    "answer": "YES \u2014 Number.isFinite checks in buildBatchedFlatPolygons",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:438: if (!Number.isFinite(x) || !Number.isFinite(z)) continue;",
+      "src/game/render/chennaiGeoRenderer.ts:2103: minX: Number.isFinite(rMinX) ? rMinX : 0,",
+      "src/game/render/chennaiGeoRenderer.ts:2104: minZ: Number.isFinite(rMinZ) ? rMinZ : 0,",
+      "src/game/render/chennaiGeoRenderer.ts:2105: maxX: Number.isFinite(rMaxX) ? rMaxX : 0,",
+      "src/game/render/chennaiGeoRenderer.ts:2106: maxZ: Number.isFinite(rMaxZ) ? rMaxZ : 0,"
+    ]
+  },
+  {
+    "id": 22,
+    "question": "Floating origin rebase coverage?",
+    "answer": "Shifts macro rootGroup & playable group; radar/missions stay in macro world coords",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:34: rebaseFloatingOrigin,",
+      "src/game/render/chennaiGeoRenderer.ts:4275: if (rebaseFloatingOrigin(floatingOrigin, focusX, focusZ)) {",
+      "src/game/render/chennaiGeoRenderer.ts:4276: rootGroup.position.set(-floatingOrigin.offsetX, 0, -floatingOrigin.offsetZ);",
+      "src/game/render/chennaiGeoRenderer.ts:4485: offsetX: floatingOrigin.offsetX,",
+      "src/game/render/chennaiGeoRenderer.ts:4486: offsetZ: floatingOrigin.offsetZ,"
+    ]
+  },
+  {
+    "id": 23,
+    "question": "Vehicle GLB minY=0 normalization?",
+    "answer": "YES \u2014 oriented.position.y = -rawBox.min.y * sy",
+    "evidence": [
+      "src/game/render/chennaiCustomModels.ts:418: oriented.position.set(-rawCenter.x * sx, -rawBox.min.y * sy, -rawCenter.z * sz);"
     ]
   }
-}
+]

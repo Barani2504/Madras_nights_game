@@ -1,0 +1,68 @@
+{
+  "zoneId": "Z5",
+  "name": "South-West Mixed / Slums (Saidapet / Guindy / Velachery / Adyar)",
+  "activeWindowMeters": 1200,
+  "runtimeCaptureStatus": "BLOCKED_NO_CHROME_IN_SANDBOX",
+  "buildingCount": 4333,
+  "roadCount": 5551,
+  "vehicleCount": null,
+  "pedestrianCount": null,
+  "drawCalls": null,
+  "triangles": null,
+  "synthesisEnabled": "residential_plots_compound_walls",
+  "slumsPresent": true,
+  "slumSettlements": [
+    "Godhamedhu (Saidapet)",
+    "VazhaiThoppu"
+  ],
+  "metroStationsInZoneCount": 13,
+  "railStationsInZoneCount": 20,
+  "visibleLandmarks": [
+    {
+      "id": "kathipara_cloverleaf",
+      "name": "Kathipara Cloverleaf Interchange",
+      "era": "2026",
+      "structure": "cloverleaf"
+    },
+    {
+      "id": "madhya_kailash_flyover",
+      "name": "Madhya Kailash L-Flyover",
+      "era": "2026",
+      "structure": "l_flyover"
+    }
+  ],
+  "elevationAudit": {
+    "sampledMslM": 6.3,
+    "expectedRangeM": [
+      2.2,
+      60
+    ],
+    "groundYWu": -0.006,
+    "arterialRoadYWu": 0.62,
+    "layerStackGapWu": 0.97,
+    "datumPassed": true,
+    "centralMslM": 6.3,
+    "unifiedDatum": {
+      "seaLevel": -18,
+      "riverWater": -2.2,
+      "landBase": -0.35,
+      "landuseResidential": -0.22,
+      "landuseCommercial": -0.18,
+      "landuseIndustrial": -0.14,
+      "landusePark": -0.08,
+      "inlandApron": -0.06,
+      "slumMudPad": 0.02,
+      "localLane": 0.24,
+      "localStreet": 0.32,
+      "collectorRoad": 0.46,
+      "arterialRoad": 0.62,
+      "sidewalkSurface": 0.58,
+      "crosswalkSurface": 0.66,
+      "buildingSinkBottom": -1.4,
+      "treeRootY": -0.18,
+      "propGroundY": 0
+    }
+  },
+  "hasFloatingObjects": "STATIC_PASS_UNIFIED_DATUM_RUNTIME_BLOCKED",
+  "screenshotPath": "reports/audit_shots/zones/Z5.png (NOT_CAPTURED: no Chrome/Playwright in sandbox)"
+}

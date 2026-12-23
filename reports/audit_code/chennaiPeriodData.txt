@@ -1,4 +1,6 @@
 // FILE: src/game/world/chennaiPeriodData.ts
+// LINES: 521
+
 /**
  * chennaiPeriodData.ts — Official Greater Chennai Corporation (GCC), CMDA & TNCDBR 2019 (2026 Norms)
  * Reference Dataset + Period Toggle (`1987` Madras default vs `2026` Modern Chennai).
@@ -478,7 +480,17 @@ export const CHENNAI_TALL_BUILDINGS: readonly DocumentedTallBuilding[] = [
   { id: 'casagrand_mercury_2', name: 'Casagrand Mercury — Galaxy 2', locality: 'Perambur', lat: 13.1110, lon: 80.2440, heightM: 162, floors: 43, use: 'Residential', year: '2026', status: 'under_construction', existedIn1987: false, footprintWM: 30, footprintDM: 28 },
   { id: 'spr_binny_sky', name: 'SPR Binny Sky', locality: 'Perambur', lat: 13.1030, lon: 80.2475, heightM: 161, floors: 45, use: 'Residential', year: '2026', status: 'under_construction', existedIn1987: false, footprintWM: 30, footprintDM: 26 },
   { id: 'highliving_c', name: 'Highliving District Tower-C (Phase 2)', locality: 'Perambur', lat: 13.1045, lon: 80.2435, heightM: 161, floors: 45, use: 'Residential', year: '2026', status: 'under_construction', existedIn1987: false, footprintWM: 28, footprintDM: 26 },
-  { id: 'brigade_altius', name: 'Brigade Altius (3 Towers)', locality: 'Sholinganallur', lat: 12.9005, lon: 80.2275, heightM: 155, floors: 44, use: 'Residential', year: '2026', status: 'under_construction', existedIn1987: false, footprintWM: 34, footprintDM: 26 },
+  { id: 'brigade_altius', name: 'Brigade Altius (3 Towers)', locality: 'Sholinganallur', lat: 12.9005, lon: 80.2275, heightM: 155, floors: 43, use: 'Residential', year: '2026', status: 'under_construction', existedIn1987: false, footprintWM: 34, footprintDM: 26 },
+  // Additional documented 2026 skyline towers across zones Z0/Z2/Z4/Z6/Z7
+  { id: 'bollineni_zion', name: 'Bollineni Zion', locality: 'Semmanchery (Z6)', lat: 12.8685, lon: 80.2265, heightM: 108, floors: 32, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 32, footprintDM: 26 },
+  { id: 'casagrand_aquagrove', name: 'Casagrand Aquagrove', locality: 'Surapet (Z7)', lat: 13.1490, lon: 80.1750, heightM: 108, floors: 30, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 30, footprintDM: 26 },
+  { id: 'ampa_hilife_taj', name: 'Ampa HILIFE Taj', locality: 'Aminjikarai (Z4)', lat: 13.0730, lon: 80.2205, heightM: 101, floors: 28, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 30, footprintDM: 26 },
+  { id: 'brigade_icon', name: 'Brigade Icon', locality: 'Anna Salai (Z0)', lat: 13.0585, lon: 80.2588, heightM: 88, floors: 26, use: 'Office', year: '2026', status: 'under_construction', existedIn1987: false, footprintWM: 32, footprintDM: 24 },
+  { id: 'radiance_eternity', name: 'Radiance Eternity', locality: 'Thoraipakkam (Z6)', lat: 12.9485, lon: 80.2448, heightM: 78.5, floors: 24, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 28, footprintDM: 24 },
+  { id: 'prestige_palm_courts', name: 'Prestige Palm Courts', locality: 'Madhavaram (Z7)', lat: 13.1482, lon: 80.2312, heightM: 76, floors: 22, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 30, footprintDM: 24 },
+  { id: 'casagrand_massimo', name: 'Casagrand Massimo', locality: 'Kundrathur (Z7)', lat: 13.0040, lon: 80.1090, heightM: 72.45, floors: 21, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 28, footprintDM: 24 },
+  { id: 'asv_alwarpet', name: 'ASV Alwarpet', locality: 'Alwarpet (Z2)', lat: 13.0332, lon: 80.2535, heightM: 80, floors: 22, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 26, footprintDM: 22 },
+  { id: 'asta_rk_salai', name: 'Asta RK Salai', locality: 'RK Salai (Z2)', lat: 13.0442, lon: 80.2640, heightM: 91.95, floors: 26, use: 'Residential', year: '2026', status: 'completed', existedIn1987: false, footprintWM: 28, footprintDM: 22 },
 ] as const;
 
 export function getTallBuildingsForPeriod(period: ChennaiPeriod): readonly DocumentedTallBuilding[] {

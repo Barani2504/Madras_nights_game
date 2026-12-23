@@ -1,0 +1,309 @@
+[
+  {
+    "id": "U1",
+    "title": "Real Chennai default world (not ?map=chennai)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/engine.ts:78: loadRealChennaiWorld,",
+      "src/game/engine.ts:313: engine.chennaiWorld = await loadRealChennaiWorld('./geo');",
+      "src/game/engine.ts:1302: * `loadRealChennaiWorld()`, upgrading `this.chennaiWorld`, OSM `TrafficGraph`,",
+      "src/game/engine.ts:1312: loadRealChennaiWorld(baseUrl),",
+      "src/game/render/threeRenderer.ts:309: private chennaiMacroLoadPromise: Promise<boolean> | null = null;",
+      "src/game/render/threeRenderer.ts:668: this.chennaiMacroLoadPromise = this.initChennaiMacroLayer();"
+    ],
+    "notes": "Default boot loads real public/geo/*.bin layers via ThreeRenderer -> initChennaiMacroLayer() with zero URL params."
+  },
+  {
+    "id": "U2",
+    "title": "Urban morphology synthesis (street walls, plots, compound walls)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/world/urbanMorphology.ts:211: export function synthesizeStreetWall(",
+      "src/game/world/urbanMorphology.ts:350: export function synthesizeResidentialPlots(",
+      "src/game/render/chennaiGeoRenderer.ts:59: synthesizeResidentialPlots,",
+      "src/game/render/chennaiGeoRenderer.ts:60: synthesizeStreetWall,",
+      "src/game/render/chennaiGeoRenderer.ts:3639: const synthList = synthesizeStreetWall(rd, rdChar, zone, {",
+      "src/game/render/chennaiGeoRenderer.ts:3707: const compoundWallSegments: Array<{ x: number; z: number; len: number; yaw: number }> = [];"
+    ],
+    "notes": "Z0/Z1/Z3 party-wall shophouses & Z4/Z5 residential plots + 1.8m compound walls wired inside chennaiGeoRenderer.ts."
+  },
+  {
+    "id": "U3",
+    "title": "Slum layer ingestion (slums.bin) + slum rendering",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/world/chennaiSlums.ts:6: * Loads `public/geo/slums.bin` (MNG1) and exposes O(N) point-in-polygon lookups",
+      "src/game/world/chennaiSlums.ts:55: export function decodeSlumsLayer(layer: Mng1BinaryLayer): SlumPolygon[] {",
+      "src/game/world/chennaiSlums.ts:94: export async function loadSlumPolygons(baseUrl = './geo'): Promise<SlumPolygon[]> {",
+      "src/game/world/chennaiSlums.ts:95: const layer = await fetchMng1Layer(`${baseUrl.replace(/\\/$/, '')}/slums.bin`);",
+      "src/game/world/chennaiSlums.ts:100: cachedSlums = decodeSlumsLayer(layer);",
+      "src/game/world/chennaiSlums.ts:162: export function generateSlumClusterHuts("
+    ],
+    "notes": "public/geo/slums.bin (1368 bytes) decoded and instanced as mud pad + tin/asbestos/tarpaulin huts."
+  },
+  {
+    "id": "U4",
+    "title": "Road cross-sections by class (median, sidewalk, curb, markings, drains)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:939: const sidewalkGeo = trackGeo(",
+      "src/game/render/chennaiGeoRenderer.ts:961: rootGroup.add(new THREE.Mesh(sidewalkGeo, sidewalkMat));",
+      "src/game/render/chennaiGeoRenderer.ts:964: if (atlases.medianHedge) {",
+      "src/game/render/chennaiGeoRenderer.ts:965: atlases.medianHedge.repeat.set(1, 14);",
+      "src/game/render/chennaiGeoRenderer.ts:966: atlases.medianHedge.needsUpdate = true;",
+      "src/game/render/chennaiGeoRenderer.ts:983: map: atlases.medianHedge ?? undefined,",
+      "src/game/render/chennaiGeoRenderer.ts:992: const curbL = trackGeo(",
+      "src/game/render/chennaiGeoRenderer.ts:1008: rootGroup.add(new THREE.Mesh(curbL, curbMat), new THREE.Mesh(curbR, curbMat));"
+    ],
+    "notes": "Arterials/collectors render sidewalks, granite curbs, medians, dashed white & double yellow lines, and storm drains aligned to CHENNAI_LAYER_Y."
+  },
+  {
+    "id": "U5",
+    "title": "TNCDBR road-width -> height/setback enforcement",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/world/chennaiBuildings.ts:5: computeTncdbrEnvelope,",
+      "src/game/world/chennaiBuildings.ts:7: import { maxBuildingHeightMeters } from './tncdbrRules';",
+      "src/game/world/chennaiBuildings.ts:138: readonly tncdbrCapApplied: boolean;",
+      "src/game/world/chennaiBuildings.ts:349: const env1987 = computeTncdbrEnvelope(roadWidthM, '1987');",
+      "src/game/world/chennaiBuildings.ts:350: const ruleMaxH1987 = Math.min(54, hasRoadLookup ? maxBuildingHeightMeters(roadWidthM, '1987') : 54);",
+      "src/game/world/chennaiBuildings.ts:353: const ruleMaxH2026 = hasRoadLookup ? maxBuildingHeightMeters(roadWidthM, '2026') : fp.isCore ? 172 : 48;",
+      "src/game/world/chennaiBuildings.ts:356: const env = period === '2026' ? computeTncdbrEnvelope(roadWidthM, '2026') : env1987;",
+      "src/game/world/chennaiBuildings.ts:362: const tncdbrCapApplied = rawHeightM > maxHeightCapM || rawLevels > maxLevelsCap;"
+    ],
+    "notes": "NearestRoadLookup backed by roadGrid/RoadSpatialHash passes real road width & yaw into buildExtrudedOsmBuildings()."
+  },
+  {
+    "id": "U6",
+    "title": "Period toggle 1987 vs 2026 (LIC 54m vs modern towers + metro)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:181: setPeriod: (period: ChennaiPeriod) => void;",
+      "src/game/render/chennaiGeoRenderer.ts:2425: const modernTowersGroup = new THREE.Group();",
+      "src/game/render/chennaiGeoRenderer.ts:2426: modernTowersGroup.name = 'chennai_modern_towers_2026';",
+      "src/game/render/chennaiGeoRenderer.ts:2427: const metro2026Group = new THREE.Group();",
+      "src/game/render/chennaiGeoRenderer.ts:2428: metro2026Group.name = 'chennai_metro_2026';",
+      "src/game/render/chennaiGeoRenderer.ts:2429: const corridors2026Group = new THREE.Group();",
+      "src/game/render/chennaiGeoRenderer.ts:2430: corridors2026Group.name = 'chennai_corridors_2026';",
+      "src/game/render/chennaiGeoRenderer.ts:2431: rootGroup.add(licBuildingGroup, modernTowersGroup, metro2026Group, corridors2026Group);"
+    ],
+    "notes": "Default 1987 hides modern towers, Metro, MRTS & 2026 flyovers while live-rescaling TNCDBR heights."
+  },
+  {
+    "id": "U7",
+    "title": "Chennai Metro Phase 1 (Blue 26, Green 17, Central+Alandur)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/world/chennaiMetroData.ts:27: readonly interchange?: boolean;",
+      "src/game/world/chennaiMetroData.ts:42: export const CHENNAI_METRO_LINES: readonly MetroLineSpec[] = [",
+      "src/game/world/chennaiMetroData.ts:64: { name: 'Chennai Central', lat: 13.0818, lon: 80.2735, underground: true, interchange: true },",
+      "src/game/world/chennaiMetroData.ts:74: { name: 'Arignar Anna Alandur', lat: 13.0040, lon: 80.2012, interchange: true },",
+      "src/game/world/chennaiMetroData.ts:89: { name: 'Chennai Central', lat: 13.0818, lon: 80.2735, underground: true, interchange: true },",
+      "src/game/world/chennaiMetroData.ts:104: { name: 'Alandur', lat: 13.0040, lon: 80.2012, interchange: true },"
+    ],
+    "notes": "Blue/Green operational corridors rendered with viaducts, glass concourses, tensile canopies, LED tickers & 4-car animated trains in 2026 mode."
+  },
+  {
+    "id": "U8",
+    "title": "Chennai Metro Phase 2 (Corridors 3/4/5 under construction)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/world/chennaiMetroData.ts:5: * chennaiMetroData.ts \u2014 Official Chennai Metro Rail Limited (CMRL) Phase 1 & Phase 2 Data",
+      "src/game/world/chennaiMetroData.ts:12: * Phase 2 (Under Construction, 118.9 km, 128 stations \u2014 2026 mode only):",
+      "src/game/world/chennaiMetroData.ts:34: readonly status: 'operational' | 'under_construction';",
+      "src/game/world/chennaiMetroData.ts:110: name: 'Phase 2 Corridor 3 (Madhavaram \u2192 SIPCOT)',",
+      "src/game/world/chennaiMetroData.ts:111: status: 'under_construction',",
+      "src/game/world/chennaiMetroData.ts:142: name: 'Phase 2 Corridor 4 (Light House \u2192 Poonamallee)',"
+    ],
+    "notes": "Phase 2 rendered as dashed viaduct alignments and orange unfinished station shells in 2026 mode."
+  },
+  {
+    "id": "U9",
+    "title": "Hero landmarks placed as GLBs / multi-part landmarks at real coords",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiFlyoversAndStations.ts:29: export const CHENNAI_FLYOVER_SPECS: readonly ChennaiFlyoverSpec[] = [",
+      "src/game/render/chennaiFlyoversAndStations.ts:87: export const CHENNAI_HERITAGE_STATIONS: readonly ChennaiHeritageStationSpec[] = [",
+      "src/game/render/chennaiGeoRenderer.ts:83: CHENNAI_LANDMARK_GLB_MAP,",
+      "src/game/render/chennaiGeoRenderer.ts:100: CHENNAI_FLYOVER_SPECS,",
+      "src/game/render/chennaiGeoRenderer.ts:101: CHENNAI_HERITAGE_STATIONS,",
+      "src/game/render/chennaiGeoRenderer.ts:2436: for (const spec of CHENNAI_FLYOVER_SPECS) {",
+      "src/game/render/chennaiGeoRenderer.ts:2458: for (const hs of CHENNAI_HERITAGE_STATIONS) {",
+      "src/game/render/chennaiGeoRenderer.ts:3060: const targetId = CHENNAI_LANDMARK_GLB_MAP[key];"
+    ],
+    "notes": "Kathipara, Napier Bridge, Gemini Flyover, Koyambedu, Madhya Kailash, Central & Egmore terminals anchored at verified WGS-84 coords; temple/landmarks use GLBs."
+  },
+  {
+    "id": "U10",
+    "title": "Grounding/altitude contract (CHENNAI_LAYER_Y / sampleChennaiGroundY)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/world/chennaiSectorElevation.ts:36: export const CHENNAI_LAYER_Y = {",
+      "src/game/world/chennaiSectorElevation.ts:180: export function sampleChennaiGroundY(x: number, z: number, wuPerM = 1.35): number {",
+      "src/game/world/chennaiSectorElevation.ts:189: export function getChennaiRoadSurfaceY(roadClass: 'arterial' | 'collector' | 'local', widthMeters = 8): number {",
+      "src/game/world/chennaiSectorElevation.ts:190: if (roadClass === 'arterial') return CHENNAI_LAYER_Y.arterialRoad;",
+      "src/game/world/chennaiSectorElevation.ts:191: if (roadClass === 'collector') return CHENNAI_LAYER_Y.collectorRoad;",
+      "src/game/world/chennaiSectorElevation.ts:192: return widthMeters < 6.0 ? CHENNAI_LAYER_Y.localLane : CHENNAI_LAYER_Y.localStreet;",
+      "src/game/world/chennaiSectorElevation.ts:226: const groundYWu = sampleChennaiGroundY(m.x, m.z, wuPerM);",
+      "src/game/world/chennaiSectorElevation.ts:227: const arterialRoadYWu = CHENNAI_LAYER_Y.arterialRoad;"
+    ],
+    "notes": "Unified vertical datum replaces old -3.0 vs 3.1 gap; St. Thomas Mount hillock added in Z5."
+  },
+  {
+    "id": "U11",
+    "title": "Building allocation exclusions (roads/water/rail/landmarks)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:2351: const overlapsRoadOrRail = (x: number, z: number, extraPad = 0): boolean => {",
+      "src/game/render/chennaiGeoRenderer.ts:2981: if (!overlapsRoadOrRail(pos.x, pos.z, 10)) {",
+      "src/game/render/chennaiGeoRenderer.ts:3019: if (overlapsRoadOrRail(px, pz, 12)) continue;",
+      "src/game/render/chennaiGeoRenderer.ts:3400: const isInsideLandmarkCourtyard = (x: number, z: number): boolean => {",
+      "src/game/render/chennaiGeoRenderer.ts:3588: if (b.useReservedCustomLandmark) continue;",
+      "src/game/render/chennaiGeoRenderer.ts:3589: if (isInsideLandmarkCourtyard(b.cx, b.cz)) continue;"
+    ],
+    "notes": "Extruded OSM & synthesized buildings skip roads, rail, courtyards, and reserved landmark zones."
+  },
+  {
+    "id": "U12",
+    "title": "InstancedMesh allocation correctness (count, matrices, boundingSphere)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:1266: cwInst.instanceMatrix.needsUpdate = true;",
+      "src/game/render/chennaiGeoRenderer.ts:1267: cwInst.computeBoundingSphere();",
+      "src/game/render/chennaiGeoRenderer.ts:1268: sigPoleInst.instanceMatrix.needsUpdate = true;",
+      "src/game/render/chennaiGeoRenderer.ts:1269: sigPoleInst.computeBoundingSphere();",
+      "src/game/render/chennaiGeoRenderer.ts:1270: signalInst.instanceMatrix.needsUpdate = true;",
+      "src/game/render/chennaiGeoRenderer.ts:1271: signalInst.computeBoundingSphere();"
+    ],
+    "notes": "Instanced meshes update instanceMatrix and recompute boundingSphere; upgraded Metro stations zero out matching stInst entries."
+  },
+  {
+    "id": "U13",
+    "title": "Vehicle GLB pivot normalization (minY=0)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiCustomModels.ts:418: oriented.position.set(-rawCenter.x * sx, -rawBox.min.y * sy, -rawCenter.z * sz);"
+    ],
+    "notes": "instantiateGroundedGlbDetailed grounds every GLB by shifting -rawBox.min.y * sy flush onto y=0."
+  },
+  {
+    "id": "U14",
+    "title": "Floating origin rebase covers all groups",
+    "verdict": "PARTIAL",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:34: rebaseFloatingOrigin,",
+      "src/game/render/chennaiGeoRenderer.ts:4275: if (rebaseFloatingOrigin(floatingOrigin, focusX, focusZ)) {",
+      "src/game/render/chennaiGeoRenderer.ts:4276: rootGroup.position.set(-floatingOrigin.offsetX, 0, -floatingOrigin.offsetZ);",
+      "src/game/render/chennaiGeoRenderer.ts:4485: offsetX: floatingOrigin.offsetX,",
+      "src/game/render/chennaiGeoRenderer.ts:4486: offsetZ: floatingOrigin.offsetZ,",
+      "src/game/world/chennaiPlayableController.ts:1817: const foX = this.macro ? this.macro.floatingOrigin.offsetX : 0;",
+      "src/game/world/chennaiPlayableController.ts:1818: const foZ = this.macro ? this.macro.floatingOrigin.offsetZ : 0;"
+    ],
+    "notes": "Rebase shifts macro rootGroup & playable group together; radar/missions operate directly in absolute macro world coordinates without offset drift."
+  },
+  {
+    "id": "U15",
+    "title": "Physics/vehicle Y matches road/bridge/terrain surface",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/world/chennaiPlayableController.ts:848: public y: number = CHENNAI_LAYER_Y.arterialRoad;",
+      "src/game/world/chennaiPlayableController.ts:982: const my = sp.id === 'marina_safehouse' ? road.y : this.macro.getSurfaceInfo(sp.x, sp.z).y;",
+      "src/game/world/chennaiPlayableController.ts:1236: const s = this.macro?.getSurfaceInfo(pt.x, pt.z);",
+      "src/game/world/chennaiPlayableController.ts:1436: this.y = this.macro ? this.macro.getSurfaceInfo(this.x, this.z).y : CHENNAI_LAYER_Y.arterialRoad;",
+      "src/game/world/chennaiPlayableController.ts:1484: const groundY = this.macro ? this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z).y : CHENNAI_LAYER_Y.arterialRoad;",
+      "src/game/world/chennaiPlayableController.ts:1523: const surf = this.macro.getSurfaceInfo(activeVeh.x, activeVeh.z);"
+    ],
+    "notes": "Cars, Kai, and aircraft landings query getSurfaceInfo() backed by roadGrid and sampleChennaiGroundY()."
+  },
+  {
+    "id": "U16",
+    "title": "Street furniture (lamps, signals, bus shelters, signs)",
+    "verdict": "PARTIAL",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:69: CHENNAI_DIRECTION_SIGNS,",
+      "src/game/render/chennaiGeoRenderer.ts:917: let streetLampInst: THREE.InstancedMesh | null = null;",
+      "src/game/render/chennaiGeoRenderer.ts:1248: const sigPoleInst = new THREE.InstancedMesh(sigPoleGeo, sigPoleMat, intersections.length);",
+      "src/game/render/chennaiGeoRenderer.ts:1263: sigPoleInst.setMatrixAt(i, dummy.matrix);",
+      "src/game/render/chennaiGeoRenderer.ts:1268: sigPoleInst.instanceMatrix.needsUpdate = true;",
+      "src/game/render/chennaiGeoRenderer.ts:1269: sigPoleInst.computeBoundingSphere();",
+      "src/game/render/chennaiGeoRenderer.ts:1272: rootGroup.add(cwInst, sigPoleInst, signalInst);",
+      "src/game/render/chennaiGeoRenderer.ts:1292: streetLampInst = new THREE.InstancedMesh(headGeo, headMat, lampCount);"
+    ],
+    "notes": "Lamps, signals, open multi-part MTC shelters & 5 bilingual direction signs are instanced; dedicated animated traffic-police pedestal NPCs are not yet separate from patrol officers."
+  },
+  {
+    "id": "U17",
+    "title": "Grounded vegetation (trees rooted below y=0)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:86: buildBroadleafTreeGeos,",
+      "src/game/render/chennaiGeoRenderer.ts:87: buildCoconutPalmGeos,",
+      "src/game/render/chennaiGeoRenderer.ts:1737: const heroPalmGeos = buildCoconutPalmGeos(trackGeo);",
+      "src/game/render/chennaiGeoRenderer.ts:4096: const palmGeos = buildCoconutPalmGeos(trackGeo);",
+      "src/game/render/chennaiGeoRenderer.ts:4097: const banyanGeos = buildBroadleafTreeGeos(trackGeo, 12.5, 25);",
+      "src/game/render/chennaiGeoRenderer.ts:4098: const gulmoharGeos = buildBroadleafTreeGeos(trackGeo, 10.0, 20);"
+    ],
+    "notes": "All 4 species use branching/palm alpha-cutout geometry rooted at CHENNAI_LAYER_Y.treeRootY (-0.18)."
+  },
+  {
+    "id": "U18",
+    "title": "Traffic + pedestrians on OSM roads with LHT & lane offsets",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiGeoRenderer.ts:278: laneOffsetWu: number;",
+      "src/game/render/chennaiGeoRenderer.ts:1214: const graphSample = TrafficGraph.fromOsmRoads(",
+      "src/game/render/chennaiGeoRenderer.ts:1475: laneOffsetWu: -dir * (isArterial ? 7.2 : 3.8), // Indian Left-Hand Traffic (LHT)",
+      "src/game/render/chennaiGeoRenderer.ts:4388: const x = p0x + dx * u + nx * a.laneOffsetWu;",
+      "src/game/render/chennaiGeoRenderer.ts:4389: const z = p0z + dz * u + nz * a.laneOffsetWu;",
+      "src/game/world/chennaiPlayableController.ts:858: private readonly pedGrid = new SpatialHashGrid<{ id: string; x: number; y: number; w: number; h: number; idx: number }>(64);"
+    ],
+    "notes": "Ambient traffic pulses & playable pedestrians ride real OSM polylines with Indian LHT offsets (-dir * laneOffset)."
+  },
+  {
+    "id": "U19",
+    "title": "Offline: no external URLs, precache & offline fallback",
+    "verdict": "PARTIAL",
+    "evidence": [
+      "src/game/world/chennaiGeoLoader.ts:360: export function createOfflineChennaiGeoMetaFallback(): ChennaiGeoMeta {",
+      "src/game/world/chennaiGeoLoader.ts:440: return createOfflineChennaiGeoMetaFallback();",
+      "src/game/world/chennaiGeoLoader.ts:445: return createOfflineChennaiGeoMetaFallback();"
+    ],
+    "notes": "Offline fallback & geo/model precaching implemented; public/fonts/ (offline .woff2 fonts) is NOT PRESENT."
+  },
+  {
+    "id": "U20",
+    "title": "Shadow filter fix (no PCFSoftShadowMap)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/threeRenderer.ts:456: // Three.js 0.187+: PCFSoftShadowMap was removed; PCFShadowMap is the active filtered shadow map",
+      "src/game/render/threeRenderer.ts:457: this.renderer.shadowMap.type = THREE.PCFShadowMap;",
+      "src/game/render/csmShadows.ts:398: // Tuned for THREE.PCFShadowMap (bias ~ -0.0005, normalBias ~ 0.02 on near cascade)."
+    ],
+    "notes": "Actual code uses THREE.PCFShadowMap (threeRenderer.ts:457); only comment line references PCFSoftShadowMap removal."
+  },
+  {
+    "id": "U21",
+    "title": "GLB material fixes (doubleSided / alpha / blend)",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "src/game/render/chennaiCustomModels.ts:273: std.depthWrite = false;",
+      "src/game/render/chennaiCustomModels.ts:275: std.side = THREE.DoubleSide;",
+      "src/game/render/chennaiCustomModels.ts:279: std.depthWrite = true;",
+      "src/game/render/chennaiCustomModels.ts:280: std.side = THREE.DoubleSide;",
+      "src/game/render/chennaiCustomModels.ts:302: depthWrite: false,",
+      "src/game/render/chennaiCustomModels.ts:644: side: THREE.DoubleSide,",
+      "src/game/render/modelRegistry.ts:211: // Glass handling: preserve/upgrade KHR_materials_transmission or marinaGlass tag -> MeshPhysicalMaterial",
+      "src/game/render/modelRegistry.ts:212: const gltfTrans = (std.userData as { gltfExtensions?: { KHR_materials_transmission?: { transmissionFactor?: number } }; marinaGlass?: boolean } | undefined)"
+    ],
+    "notes": "Vehicle/character opaque panels enforce DoubleSide + depthWrite=true; glass clamps opacity & disables depthWrite."
+  },
+  {
+    "id": "U22",
+    "title": "PWA precache manifest contains geo binaries",
+    "verdict": "IMPLEMENTED",
+    "evidence": [
+      "dist/sw.js presence: {'roads.bin': True, 'buildings.bin': True, 'metro.bin': True, 'slums.bin': True}"
+    ],
+    "notes": "Checked compiled dist/sw.js precache manifest for roads.bin, buildings.bin, metro.bin, slums.bin."
+  }
+]

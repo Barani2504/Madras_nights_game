@@ -1,0 +1,60 @@
+{
+  "zoneId": "Z1",
+  "name": "Old City / Bazaar (George Town / Royapuram / Harbour)",
+  "activeWindowMeters": 1200,
+  "runtimeCaptureStatus": "BLOCKED_NO_CHROME_IN_SANDBOX",
+  "buildingCount": 10660,
+  "roadCount": 1527,
+  "vehicleCount": null,
+  "pedestrianCount": null,
+  "drawCalls": null,
+  "triangles": null,
+  "synthesisEnabled": "street_wall_shophouses",
+  "slumsPresent": true,
+  "slumSettlements": [
+    "Kothavalchavadi Slum Board"
+  ],
+  "metroStationsInZoneCount": 5,
+  "railStationsInZoneCount": 8,
+  "visibleLandmarks": [
+    {
+      "id": "chennai_central_terminal",
+      "name": "Chennai Central",
+      "style": "gothic_central"
+    }
+  ],
+  "elevationAudit": {
+    "sampledMslM": 2.7,
+    "expectedRangeM": [
+      3,
+      6
+    ],
+    "groundYWu": -0.059,
+    "arterialRoadYWu": 0.62,
+    "layerStackGapWu": 0.97,
+    "datumPassed": true,
+    "centralMslM": 2.7,
+    "unifiedDatum": {
+      "seaLevel": -18,
+      "riverWater": -2.2,
+      "landBase": -0.35,
+      "landuseResidential": -0.22,
+      "landuseCommercial": -0.18,
+      "landuseIndustrial": -0.14,
+      "landusePark": -0.08,
+      "inlandApron": -0.06,
+      "slumMudPad": 0.02,
+      "localLane": 0.24,
+      "localStreet": 0.32,
+      "collectorRoad": 0.46,
+      "arterialRoad": 0.62,
+      "sidewalkSurface": 0.58,
+      "crosswalkSurface": 0.66,
+      "buildingSinkBottom": -1.4,
+      "treeRootY": -0.18,
+      "propGroundY": 0
+    }
+  },
+  "hasFloatingObjects": "STATIC_PASS_UNIFIED_DATUM_RUNTIME_BLOCKED",
+  "screenshotPath": "reports/audit_shots/zones/Z1.png (NOT_CAPTURED: no Chrome/Playwright in sandbox)"
+}

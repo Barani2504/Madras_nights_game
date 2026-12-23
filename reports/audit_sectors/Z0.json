@@ -1,0 +1,61 @@
+{
+  "zoneId": "Z0",
+  "name": "Central Commercial (T. Nagar / Teynampet / Nungambakkam)",
+  "activeWindowMeters": 1200,
+  "runtimeCaptureStatus": "BLOCKED_NO_CHROME_IN_SANDBOX",
+  "buildingCount": 6473,
+  "roadCount": 1920,
+  "vehicleCount": null,
+  "pedestrianCount": null,
+  "drawCalls": null,
+  "triangles": null,
+  "synthesisEnabled": "street_wall_shophouses",
+  "slumsPresent": true,
+  "slumSettlements": [
+    "Sathya Nagar"
+  ],
+  "metroStationsInZoneCount": 8,
+  "railStationsInZoneCount": 10,
+  "visibleLandmarks": [
+    {
+      "id": "gemini_anna_flyover",
+      "name": "Gemini / Anna Flyover",
+      "era": "both",
+      "structure": "roundabout_flyover"
+    }
+  ],
+  "elevationAudit": {
+    "sampledMslM": 6.6,
+    "expectedRangeM": [
+      8.5,
+      12.5
+    ],
+    "groundYWu": -0.002,
+    "arterialRoadYWu": 0.62,
+    "layerStackGapWu": 0.97,
+    "datumPassed": true,
+    "centralMslM": 6.6,
+    "unifiedDatum": {
+      "seaLevel": -18,
+      "riverWater": -2.2,
+      "landBase": -0.35,
+      "landuseResidential": -0.22,
+      "landuseCommercial": -0.18,
+      "landuseIndustrial": -0.14,
+      "landusePark": -0.08,
+      "inlandApron": -0.06,
+      "slumMudPad": 0.02,
+      "localLane": 0.24,
+      "localStreet": 0.32,
+      "collectorRoad": 0.46,
+      "arterialRoad": 0.62,
+      "sidewalkSurface": 0.58,
+      "crosswalkSurface": 0.66,
+      "buildingSinkBottom": -1.4,
+      "treeRootY": -0.18,
+      "propGroundY": 0
+    }
+  },
+  "hasFloatingObjects": "STATIC_PASS_UNIFIED_DATUM_RUNTIME_BLOCKED",
+  "screenshotPath": "reports/audit_shots/zones/Z0.png (NOT_CAPTURED: no Chrome/Playwright in sandbox)"
+}

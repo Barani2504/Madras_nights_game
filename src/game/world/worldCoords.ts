@@ -70,6 +70,53 @@ export function worldToRenderRel(
   };
 }
 
+/** Inverse of `worldToRenderRel`: converts camera/scene-relative render coords back to macro world coords. */
+export function renderRelToWorld(
+  origin: FloatingOriginState,
+  relX: number,
+  relZ: number
+): { x: number; z: number } {
+  return {
+    x: relX + origin.offsetX,
+    z: relZ + origin.offsetZ,
+  };
+}
+
+/**
+ * Floating-origin-invariant trigger distance check used by mission checkpoints,
+ * safehouses, metro boarding rings, and Radar blips (U14).
+ */
+export function isWithinRebasedRadius(
+  origin: FloatingOriginState,
+  actorWorldX: number,
+  actorWorldZ: number,
+  targetWorldX: number,
+  targetWorldZ: number,
+  radiusWu: number
+): { inside: boolean; distWu: number } {
+  const ax = actorWorldX - origin.offsetX;
+  const az = actorWorldZ - origin.offsetZ;
+  const tx = targetWorldX - origin.offsetX;
+  const tz = targetWorldZ - origin.offsetZ;
+  const distWu = Math.hypot(ax - tx, az - tz);
+  return { inside: distWu <= radiusWu, distWu };
+}
+
+/** Projects a macro world point into rebased Radar delta relative to the active focus origin. */
+export function macroDeltaViaFloatingOrigin(
+  origin: FloatingOriginState,
+  focusWorldX: number,
+  focusWorldZ: number,
+  targetWorldX: number,
+  targetWorldZ: number
+): { dx: number; dz: number } {
+  const fx = focusWorldX - origin.offsetX;
+  const fz = focusWorldZ - origin.offsetZ;
+  const tx = targetWorldX - origin.offsetX;
+  const tz = targetWorldZ - origin.offsetZ;
+  return { dx: tx - fx, dz: tz - fz };
+}
+
 /** Equirectangular projection centered on Chennai (13.08°N, 80.27°E). +X = East, +Z = South. */
 export function latLonToChennaiMeters(lat: number, lon: number): { x: number; z: number } {
   const dLon = ((lon - CHENNAI_REF_LON) * Math.PI) / 180;

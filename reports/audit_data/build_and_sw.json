@@ -1,0 +1,65 @@
+{
+  "distBytes": 58507517,
+  "publicBytes": 55744675,
+  "swExists": true,
+  "swContainsBins": {
+    "roads.bin": true,
+    "buildings.bin": true,
+    "metro.bin": true,
+    "slums.bin": true
+  },
+  "largest20DistAssets": [
+    {
+      "bytes": 877077,
+      "path": "dist/assets/game-geo-BiPUfehu.js"
+    },
+    {
+      "bytes": 762196,
+      "path": "dist/assets/index-CjNW0ufn.js"
+    },
+    {
+      "bytes": 527333,
+      "path": "dist/assets/basis_transcoder-VXdx5NbI.wasm"
+    },
+    {
+      "bytes": 227641,
+      "path": "dist/assets/vendor-react-DDrcwwPu.js"
+    },
+    {
+      "bytes": 141423,
+      "path": "dist/assets/vendor-three-DcntvBxJ.js"
+    },
+    {
+      "bytes": 77200,
+      "path": "dist/assets/index-DFPQKPWp.css"
+    },
+    {
+      "bytes": 57529,
+      "path": "dist/assets/basis_transcoder-o4Hde_L7.js"
+    },
+    {
+      "bytes": 28077,
+      "path": "dist/assets/stage2PostFx-BAwE4IW_.js"
+    },
+    {
+      "bytes": 18198,
+      "path": "dist/assets/stage5FilmicPostFx-DxVuXKBj.js"
+    },
+    {
+      "bytes": 15038,
+      "path": "dist/assets/stage3AtmospherePostFx-C4gtXpoE.js"
+    },
+    {
+      "bytes": 1075,
+      "path": "dist/assets/auditHook-BybnUTv7.js"
+    },
+    {
+      "bytes": 779,
+      "path": "dist/assets/rolldown-runtime-BLXQ4ufn.js"
+    }
+  ],
+  "legacyHitsInTests": [
+    "src/game/__tests__/bootGate.test.ts:16: const old = ['harbour_row', 'old_town', 'film_street', 'marina_hills'];",
+    "src/game/__tests__/chennaiRealGeo.test.ts:320: for (const forbidden of ['PAUSE_MAP_COOUM_POINTS', 'RAIL_LOOPS', 'RAIL_STATIONS', 'BAY_EAST_X', 'SEA_START_Y', 'FOUR DISTRICTS OF MARINA', 'MADRAS SUBURBAN RAIL"
+  ]
+}

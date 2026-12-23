@@ -2294,7 +2294,7 @@
     "layers": {
       "roads": {
         "file": "/geo/roads.bin",
-        "bytes": 1856880,
+        "bytes": 1950096,
         "counts": {
           "arterial": 2331,
           "collector": 4074,
@@ -2308,7 +2308,7 @@
       },
       "buildings": {
         "file": "/geo/buildings.bin",
-        "bytes": 2410664,
+        "bytes": 2554776,
         "count": 36024
       },
       "water": {
@@ -2357,13 +2357,18 @@
         "bytes": 19176,
         "lines": 5,
         "stations": 82
+      },
+      "slums": {
+        "file": "/geo/slums.bin",
+        "bytes": 1368,
+        "count": 6
       }
     }
   },
   "files": [
     {
       "name": "buildings.bin",
-      "bytes": 2410664
+      "bytes": 2554776
     },
     {
       "name": "chennai_boundary.geojson",
@@ -2371,7 +2376,7 @@
     },
     {
       "name": "chennai_geo_meta.json",
-      "bytes": 29896
+      "bytes": 29993
     },
     {
       "name": "footpaths.bin",
@@ -2391,7 +2396,11 @@
     },
     {
       "name": "roads.bin",
-      "bytes": 1856880
+      "bytes": 1950096
+    },
+    {
+      "name": "slums.bin",
+      "bytes": 1368
     },
     {
       "name": "ward_population.json",
@@ -2412,10 +2421,10 @@
     },
     "widthHistogramMeters": {
       "<=5": 19,
-      "5-9": 16843,
+      "5-9": 16842,
       "9-12": 588,
-      "12-18": 3924,
-      "18-30.5": 1447,
+      "12-18": 3887,
+      "18-30.5": 1485,
       ">30.5": 440
     },
     "namedCount": 23261,
@@ -2584,35 +2593,47 @@
     "majorCorridorFound": {
       "ORR": true,
       "Bypass": true,
-      "OMR|Rajiv Gandhi Salai": true,
-      "GST|Grand Southern Trunk": true,
-      "Poonamallee|Grand Western Trunk": true,
-      "GNT|Grand Northern Trunk": true,
+      "OMR": true,
+      "GST": true,
+      "GWT": true,
+      "GNT": true,
       "Mount-Poonamallee": true,
       "Pallavaram-Thoraipakkam": true,
-      "ECR|East Coast Road": true,
+      "ECR": true,
       "Kamarajar Salai": true,
-      "Arcot|NSK Salai": true,
-      "Thiruvottiyur High": true,
-      "Anna Salai|Mount Road": true,
+      "Arcot": true,
+      "Thiruvottiyur": true,
+      "Anna Salai": true,
       "NSC Bose": true,
       "Wall Tax": true,
       "Ranganathan": true,
-      "Usman Road": true,
-      "G.N. Chetty": true,
+      "Usman": true,
+      "GN Chetty": true,
       "North Mada": true,
       "Santhome High": true,
       "Nungambakkam High": true,
-      "Cathedral Road": true,
-      "TTK Road": true,
+      "Cathedral": true,
+      "TTK": true,
       "Lattice Bridge": true,
       "Velachery Main": true,
       "Gandhi-Irwin": true,
-      "Binny Road": true,
+      "Binny": true,
       "Spur Tank": true,
       "Vepery High": true,
       "Jawaharlal Nehru Salai": true,
       "Inner Ring Road": true
+    },
+    "roadCharacterPresent": true,
+    "roadsWithZoneId": 23261,
+    "roadZoneCounts": {
+      "Z0": 1920,
+      "Z1": 1527,
+      "Z2": 1103,
+      "Z3": 1033,
+      "Z4": 3186,
+      "Z5": 5551,
+      "Z6": 5261,
+      "Z7": 3680
     }
   },
   "buildings": {
@@ -2670,36 +2691,6 @@
     ]
   },
   "rail": {
-    "header": {
-      "layer": "rail",
-      "wuPerMeter": 1.35,
-      "originMeters": [
-        -4263.42,
-        1992.04
-      ],
-      "coordsFloatCount": 17172,
-      "metaIntCount": 2541,
-      "counts": {
-        "beach_tambaram": 91,
-        "central_arakkonam": 46,
-        "mrts": 111,
-        "suburban": 599
-      }
-    },
-    "first12MetaInts": [
-      0,
-      8,
-      3,
-      8,
-      36,
-      3,
-      44,
-      5,
-      3,
-      49,
-      11,
-      3
-    ],
     "tracksByRoute": {
       "suburban": 599,
       "central_arakkonam": 46,
@@ -2837,68 +2828,7 @@
       "Villivakkam CTH Road",
       "Anna Nagar KV"
     ],
-    "hasElevatedFlag": false,
-    "metroStationNamesPresent": [
-      "Wimco Nagar (rail.bin)",
-      "Mannadi (rail.bin)",
-      "High Court (rail.bin)",
-      "Government Estate (rail.bin)",
-      "LIC (rail.bin)",
-      "Thousand Lights (rail.bin)",
-      "AG-DMS (rail.bin)",
-      "Teynampet (rail.bin)",
-      "Nandanam (rail.bin)",
-      "Saidapet (rail.bin)",
-      "Little Mount (rail.bin)",
-      "Guindy (rail.bin)",
-      "Alandur (rail.bin)",
-      "Meenambakkam (rail.bin)",
-      "Egmore (rail.bin)",
-      "Nehru Park (rail.bin)",
-      "Kilpauk (rail.bin)",
-      "Pachaiyappa (rail.bin)",
-      "Thirumangalam (rail.bin)",
-      "Koyambedu (rail.bin)",
-      "CMBT (rail.bin)",
-      "Arumbakkam (rail.bin)",
-      "Vadapalani (rail.bin)",
-      "Ashok Nagar (rail.bin)",
-      "Ekkattuthangal (rail.bin)",
-      "St. Thomas Mount (rail.bin)",
-      "Wimco Nagar (metro.bin)",
-      "Washermenpet (metro.bin)",
-      "Mannadi (metro.bin)",
-      "High Court (metro.bin)",
-      "Chennai Central (metro.bin)",
-      "Government Estate (metro.bin)",
-      "LIC (metro.bin)",
-      "Thousand Lights (metro.bin)",
-      "AG-DMS (metro.bin)",
-      "Teynampet (metro.bin)",
-      "Nandanam (metro.bin)",
-      "Saidapet (metro.bin)",
-      "Little Mount (metro.bin)",
-      "Guindy (metro.bin)",
-      "Alandur (metro.bin)",
-      "OTA (metro.bin)",
-      "Meenambakkam (metro.bin)",
-      "Airport (metro.bin)",
-      "Egmore (metro.bin)",
-      "Nehru Park (metro.bin)",
-      "Kilpauk (metro.bin)",
-      "Pachaiyappa (metro.bin)",
-      "Shenoy Nagar (metro.bin)",
-      "Anna Nagar East (metro.bin)",
-      "Anna Nagar Tower (metro.bin)",
-      "Thirumangalam (metro.bin)",
-      "Koyambedu (metro.bin)",
-      "CMBT (metro.bin)",
-      "Arumbakkam (metro.bin)",
-      "Vadapalani (metro.bin)",
-      "Ashok Nagar (metro.bin)",
-      "Ekkattuthangal (metro.bin)",
-      "St. Thomas Mount (metro.bin)"
-    ]
+    "hasElevatedFlag": true
   },
   "footpaths": {
     "segmentCount": 1007
@@ -2925,83 +2855,70 @@
   "metro": {
     "filePresent": true,
     "bytes": 19176,
-    "header": {
-      "layer": "metro",
-      "wuPerMeter": 1.35,
-      "originMeters": [
-        -4263.42,
-        1992.04
-      ],
-      "coordsFloatCount": 164,
-      "metaIntCount": 20,
-      "lines": [
-        {
-          "id": "blue",
-          "name": "Blue Line (Corridor 1)",
-          "status": "operational",
-          "phase": 1,
-          "colorHex": "#3281c4",
-          "lengthKm": 23.085,
-          "totalStationCount": 26,
-          "stationCount": 26
-        },
-        {
-          "id": "green",
-          "name": "Green Line (Corridor 2)",
-          "status": "operational",
-          "phase": 1,
-          "colorHex": "#16a34a",
-          "lengthKm": 22,
-          "totalStationCount": 17,
-          "stationCount": 17
-        },
-        {
-          "id": "phase2_c3",
-          "name": "Phase 2 Corridor 3 (Madhavaram → SIPCOT)",
-          "status": "under_construction",
-          "phase": 2,
-          "colorHex": "#a855f7",
-          "lengthKm": 45.8,
-          "totalStationCount": 49,
-          "stationCount": 23
-        },
-        {
-          "id": "phase2_c4",
-          "name": "Phase 2 Corridor 4 (Light House → Poonamallee)",
-          "status": "under_construction",
-          "phase": 2,
-          "colorHex": "#f97316",
-          "lengthKm": 26.1,
-          "totalStationCount": 28,
-          "stationCount": 8
-        },
-        {
-          "id": "phase2_c5",
-          "name": "Phase 2 Corridor 5 (Madhavaram → Sholinganallur)",
-          "status": "under_construction",
-          "phase": 2,
-          "colorHex": "#ef4444",
-          "lengthKm": 47,
-          "totalStationCount": 51,
-          "stationCount": 8
-        }
-      ]
-    },
-    "decodedLineCount": 5,
-    "decodedStationEntries": 82,
-    "first12MetaInts": [
-      0,
-      26,
-      0,
-      1,
-      26,
-      17,
-      1,
-      1,
-      43,
-      23,
-      2,
-      0
+    "lines": 5,
+    "stations": 82,
+    "lineIds": [
+      {
+        "id": "blue",
+        "name": "Blue Line (Corridor 1)",
+        "status": "operational",
+        "colorHex": "#3281c4"
+      },
+      {
+        "id": "green",
+        "name": "Green Line (Corridor 2)",
+        "status": "operational",
+        "colorHex": "#16a34a"
+      },
+      {
+        "id": "phase2_c3",
+        "name": "Phase 2 Corridor 3 (Madhavaram → SIPCOT)",
+        "status": "under_construction",
+        "colorHex": "#a855f7"
+      },
+      {
+        "id": "phase2_c4",
+        "name": "Phase 2 Corridor 4 (Light House → Poonamallee)",
+        "status": "under_construction",
+        "colorHex": "#f97316"
+      },
+      {
+        "id": "phase2_c5",
+        "name": "Phase 2 Corridor 5 (Madhavaram → Sholinganallur)",
+        "status": "under_construction",
+        "colorHex": "#ef4444"
+      }
     ]
+  },
+  "slums": {
+    "filePresent": true,
+    "bytes": 1368,
+    "polygonCount": 6,
+    "totalPopulation": 22550,
+    "tenementNames": [
+      "Godhamedhu (Saidapet)",
+      "VazhaiThoppu",
+      "Kothavalchavadi Slum Board",
+      "Nochikuppam",
+      "Pulianthope Tenements",
+      "Sathya Nagar"
+    ],
+    "zonesWithSlums": [
+      "Z0",
+      "Z1",
+      "Z2",
+      "Z5",
+      "Z7"
+    ]
+  },
+  "zoneCounts": {
+    "Z0": 6473,
+    "Z1": 10660,
+    "Z2": 5280,
+    "Z3": 2191,
+    "Z4": 1181,
+    "Z5": 4333,
+    "Z6": 5184,
+    "Z7": 722
   }
 }

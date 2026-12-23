@@ -439,6 +439,12 @@ export interface SaveState {
   epilogueChoice?: 'drive_out' | 'stay_rebuild';
   /** Historical world era persisted per save slot (defaults to '1987'). */
   gamePeriod?: '1987' | '2026';
+  /** Unlocked Greater Chennai safehouse IDs (Z0..Z7). */
+  unlockedSafehouses?: string[];
+  /** Best checkpoint street-race times in seconds keyed by race ID. */
+  bestRaceTimesSec?: Record<string, number>;
+  /** Completed Greater Chennai GTA-style story act IDs. */
+  completedStoryActs?: string[];
 }
 
 export interface HudSnapshot {

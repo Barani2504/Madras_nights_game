@@ -1,115 +1,71 @@
 {
-  "id": "veh_porsche_992",
-  "compiledPath": "/models/custom/veh_porsche_992_lod0.glb",
-  "compiledBytes": 1449684,
-  "sourceFile": "2024_porsche_992_gt3_r.glb",
-  "sourceCandidates": [
+  "present": true,
+  "bytes": 1449684,
+  "nodeCount": 9,
+  "meshCount": 8,
+  "primitiveCount": 143,
+  "totalPositionCount": 16415,
+  "totalIndexCount": 51450,
+  "alphaModeMaterials": [
     {
-      "path": "3d models/2024_porsche_992_gt3_r.glb",
-      "bytes": 39967176
+      "name": "EXT_Glass_Emissive_Rear",
+      "alphaMode": "BLEND"
+    },
+    {
+      "name": "EXT_Glass_Emissive_Front",
+      "alphaMode": "BLEND"
+    },
+    {
+      "name": "EXT_Windows",
+      "alphaMode": "BLEND"
+    },
+    {
+      "name": "EXT_Banner",
+      "alphaMode": "MASK"
+    },
+    {
+      "name": "EXT_Windows_0",
+      "alphaMode": "BLEND"
+    },
+    {
+      "name": "INT_Windows",
+      "alphaMode": "BLEND"
+    },
+    {
+      "name": "INT_DECALS",
+      "alphaMode": "MASK"
+    },
+    {
+      "name": "INT_Glass",
+      "alphaMode": "BLEND"
+    },
+    {
+      "name": "INT_Windshield",
+      "alphaMode": "BLEND"
+    },
+    {
+      "name": "INT_BANNER",
+      "alphaMode": "MASK"
     }
   ],
-  "inspection": {
-    "path": "C:\\Users\\baran\\Downloads\\Madras_nights_game\\public\\models\\custom\\veh_porsche_992_lod0.glb",
-    "bytes": 1449684,
-    "mtime": 1797932336.3249817,
-    "gltfVersion": 2,
-    "declaredLength": 1449684,
-    "nodeCount": 9,
-    "meshCount": 8,
-    "primitiveCount": 143,
-    "totalPositionCount": 16415,
-    "totalIndexCount": 51450,
-    "trianglesApprox": 17150,
-    "materialsTotal": 81,
-    "materialsWithAlphaMode": [
-      {
-        "name": "EXT_Glass_Emissive_Rear",
-        "alphaMode": "BLEND",
-        "alphaCutoff": null
-      },
-      {
-        "name": "EXT_Glass_Emissive_Front",
-        "alphaMode": "BLEND",
-        "alphaCutoff": null
-      },
-      {
-        "name": "EXT_Windows",
-        "alphaMode": "BLEND",
-        "alphaCutoff": null
-      },
-      {
-        "name": "EXT_Banner",
-        "alphaMode": "MASK",
-        "alphaCutoff": 0.5
-      },
-      {
-        "name": "EXT_Windows_0",
-        "alphaMode": "BLEND",
-        "alphaCutoff": null
-      },
-      {
-        "name": "INT_Windows",
-        "alphaMode": "BLEND",
-        "alphaCutoff": null
-      },
-      {
-        "name": "INT_DECALS",
-        "alphaMode": "MASK",
-        "alphaCutoff": 0.5
-      },
-      {
-        "name": "INT_Glass",
-        "alphaMode": "BLEND",
-        "alphaCutoff": null
-      },
-      {
-        "name": "INT_Windshield",
-        "alphaMode": "BLEND",
-        "alphaCutoff": null
-      },
-      {
-        "name": "INT_BANNER",
-        "alphaMode": "MASK",
-        "alphaCutoff": 0.5
-      }
-    ],
-    "materialsWithDoubleSided": [
-      "EXT_Glass_Emissive_Rear",
-      "EXT_Glass_Emissive_Front",
-      "EXT_Windows",
-      "EXT_Banner",
-      "EXT_Windows_0",
-      "INT_Windows",
-      "INT_DECALS",
-      "INT_Glass",
-      "INT_Windshield",
-      "INT_BANNER"
-    ],
-    "nodesWithNonIdentityTransform": [],
-    "nodeNames": [
-      "veh_porsche_992_root",
-      "body_chassis",
-      "glass_windshield",
-      "headlight_C",
-      "brakelight_C",
-      "wheel_FL",
-      "wheel_FR",
-      "wheel_RL",
-      "wheel_RR"
-    ],
-    "bbox": {
-      "min": [
-        -0.965,
-        -0.3802563,
-        -2.26
-      ],
-      "max": [
-        0.965,
-        1.33,
-        2.2306015
-      ]
-    },
-    "extensionsUsed": []
-  }
+  "doubleSidedCount": 10,
+  "nonIdentityNodeTransforms": [
+    "wheel_FL",
+    "wheel_FR",
+    "wheel_RL",
+    "wheel_RR"
+  ],
+  "bboxMin": [
+    -0.965,
+    -0.3802563,
+    -2.26
+  ],
+  "bboxMax": [
+    0.965,
+    1.33,
+    2.2306015
+  ],
+  "minY": -0.3802563,
+  "id": "veh_porsche_992",
+  "sourceFile": "2024_porsche_992_gt3_r.glb"
 }

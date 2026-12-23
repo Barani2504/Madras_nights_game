@@ -1,4 +1,6 @@
 // FILE: src/components/Radar.tsx
+// LINES: 481
+
 import React, { useEffect, useRef, useState } from 'react';
 import type { AccessiblePalette } from '../game/accessibility';
 import {

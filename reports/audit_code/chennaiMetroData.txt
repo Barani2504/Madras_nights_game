@@ -1,4 +1,6 @@
 // FILE: src/game/world/chennaiMetroData.ts
+// LINES: 252
+
 import type { ChennaiPeriod } from './chennaiPeriodData';
 import { chennaiLatLonToMacroWorld } from './worldCoords';
 

@@ -1,4 +1,6 @@
 // FILE: src/game/render/lighting.ts
+// LINES: 216
+
 import { getAccessiblePalette } from '../accessibility';
 import { RenderWorldState, lerp, lerpAngle } from '../simTypes';
 import { EnvironmentState } from '../systems/environment';

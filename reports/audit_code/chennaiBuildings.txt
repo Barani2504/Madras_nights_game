@@ -1,5 +1,7 @@
 // FILE: src/game/world/chennaiBuildings.ts
-import type { ChennaiGeoMeta, OsmBuildingFootprint, OsmRoadPolyline } from './chennaiGeoLoader';
+// LINES: 437
+
+import type { ChennaiGeoMeta, OsmBuildingFootprint, OsmRoadClass, OsmRoadPolyline } from './chennaiGeoLoader';
 import {
   type ChennaiPeriod,
   DEFAULT_CHENNAI_PERIOD,
@@ -112,6 +114,11 @@ export const CHENNAI_STOREFRONT_NAMES: readonly string[] = [
   'Bharath Cycles · பாரத் சைக்கிள்',
 ];
 
+export type NearestRoadLookup = (
+  cx: number,
+  cz: number
+) => { widthMeters: number; yawRad: number; roadClass: OsmRoadClass; name: string } | null;
+
 export interface ExtrudedOsmBuilding {
   readonly id: string;
   readonly cx: number;
@@ -120,6 +127,8 @@ export interface ExtrudedOsmBuilding {
   readonly w: number;
   readonly d: number;
   readonly heightWu: number;
+  readonly heightWu1987: number;
+  readonly heightWu2026: number;
   readonly levels: number;
   readonly isCore: boolean;
   readonly useReservedCustomLandmark: boolean;
@@ -127,6 +136,8 @@ export interface ExtrudedOsmBuilding {
   readonly yawRad: number;
   readonly roofVariant: RoofVariantId;
   readonly storefrontName: string | null;
+  readonly storefrontIndex: number;
+  readonly nearestRoadClass: OsmRoadClass | null;
   readonly tncdbrCapApplied: boolean;
 }
 
@@ -207,16 +218,20 @@ export function pickRoofVariant(archetype: BuildingArchetypeId, seed: number): R
   return 'flat_parapet';
 }
 
-export function groundFloorStorefront(archetype: BuildingArchetypeId, seed: number): string | null {
+export function groundFloorStorefrontIndex(archetype: BuildingArchetypeId, seed: number): number {
   if (
     archetype !== 'shophouse_george_town' &&
     archetype !== 'cinema_marquee_hall' &&
     archetype !== 'concrete_apartment_block'
   ) {
-    return null;
+    return -1;
   }
-  const idx = Math.floor(seededHash(seed * 3.13) * CHENNAI_STOREFRONT_NAMES.length);
-  return CHENNAI_STOREFRONT_NAMES[idx] ?? null;
+  return Math.floor(seededHash(seed * 3.13) * CHENNAI_STOREFRONT_NAMES.length);
+}
+
+export function groundFloorStorefront(archetype: BuildingArchetypeId, seed: number): string | null {
+  const idx = groundFloorStorefrontIndex(archetype, seed);
+  return idx >= 0 ? CHENNAI_STOREFRONT_NAMES[idx] ?? null : null;
 }
 
 /**
@@ -295,10 +310,13 @@ function findNearestRoadWidthMeters(
 export function buildExtrudedOsmBuildings(
   footprints: readonly OsmBuildingFootprint[],
   wuPerMeter = 1.35,
-  nearbyRoads?: readonly OsmRoadPolyline[],
+  nearbyRoads?: readonly OsmRoadPolyline[] | NearestRoadLookup,
   period: ChennaiPeriod = DEFAULT_CHENNAI_PERIOD
 ): ExtrudedOsmBuilding[] {
   const out: ExtrudedOsmBuilding[] = [];
+  const lookupFn = typeof nearbyRoads === 'function' ? nearbyRoads : null;
+  const roadList = Array.isArray(nearbyRoads) ? nearbyRoads : undefined;
+
   for (let i = 0; i < footprints.length; i++) {
     const fp = footprints[i];
     if (fp.pointCount < 3) continue;
@@ -317,27 +335,45 @@ export function buildExtrudedOsmBuildings(
     const cz = fp.centroidZ;
     const areaM2 = (w / wuPerMeter) * (d / wuPerMeter);
 
-    // Apply TNCDBR 2019 (2026 norms) road-width -> height / floor envelope.
-    // When nearbyRoads is absent, preserve reasonable urban defaults while enforcing the 1987 LIC 54 m cap.
+    // O(1) spatial lookup when a NearestRoadLookup function is supplied; else array fallback
+    const matchedRoad = lookupFn ? lookupFn(cx, cz) : null;
+    const hasRoadLookup = Boolean(matchedRoad || (roadList && roadList.length > 0));
+    const roadWidthM = matchedRoad
+      ? Math.max(4, matchedRoad.widthMeters)
+      : roadList && roadList.length > 0
+        ? findNearestRoadWidthMeters(cx, cz, roadList, 12)
+        : fp.isCore
+          ? 32
+          : 24;
+
     const rawLevels = Math.max(1, fp.levels || 2);
     const rawHeightM = Math.max(3.2, fp.heightMeters || rawLevels * 3.2);
-    const hasRoadLookup = Boolean(nearbyRoads && nearbyRoads.length > 0);
-    const roadWidthM = hasRoadLookup ? findNearestRoadWidthMeters(cx, cz, nearbyRoads, 12) : fp.isCore ? 32 : 24;
-    const env = computeTncdbrEnvelope(roadWidthM, period);
-    const ruleMaxH = maxBuildingHeightMeters(roadWidthM, period);
+
+    const env1987 = computeTncdbrEnvelope(roadWidthM, '1987');
+    const ruleMaxH1987 = Math.min(54, hasRoadLookup ? maxBuildingHeightMeters(roadWidthM, '1987') : 54);
+    const heightM1987 = Math.min(ruleMaxH1987, Math.max(3.2, rawHeightM));
+
+    const ruleMaxH2026 = hasRoadLookup ? maxBuildingHeightMeters(roadWidthM, '2026') : fp.isCore ? 172 : 48;
+    const heightM2026 = Math.min(ruleMaxH2026, Math.max(3.2, rawHeightM));
+
+    const env = period === '2026' ? computeTncdbrEnvelope(roadWidthM, '2026') : env1987;
     const maxLevelsCap = period === '1987' ? Math.min(15, hasRoadLookup ? env.maxFloors : 15) : hasRoadLookup ? env.maxFloors : fp.isCore ? 47 : 15;
-    const maxHeightCapM = period === '1987' ? Math.min(54, hasRoadLookup ? ruleMaxH : 54) : hasRoadLookup ? ruleMaxH : fp.isCore ? 172 : 48;
+    const maxHeightCapM = period === '1987' ? ruleMaxH1987 : ruleMaxH2026;
 
     const clampedLevels = Math.max(1, Math.min(maxLevelsCap, rawLevels));
-    const heightM = Math.min(maxHeightCapM, Math.max(3.2, rawHeightM));
+    const heightM = period === '2026' ? heightM2026 : heightM1987;
     const tncdbrCapApplied = rawHeightM > maxHeightCapM || rawLevels > maxLevelsCap;
     let archetype = selectBuildingArchetype(cx, cz, clampedLevels, areaM2, i + 1);
     if (period === '1987' && archetype === 'it_glass_tower') {
       archetype = 'concrete_apartment_block';
     }
     const roofVariant = pickRoofVariant(archetype, i + 1);
-    const storefrontName = groundFloorStorefront(archetype, i + 1);
-    const yawRad = nearbyRoads ? orientFacadeTowardRoad(cx, cz, fp, nearbyRoads) : 0;
+    const storefrontIndex = groundFloorStorefrontIndex(archetype, i + 1);
+    const storefrontName = storefrontIndex >= 0 ? CHENNAI_STOREFRONT_NAMES[storefrontIndex] ?? null : null;
+    // Rotate to face abutting road; fallback to longest polygon edge (never hardcoded 0 unless degenerate)
+    const yawRad = matchedRoad
+      ? matchedRoad.yawRad
+      : orientFacadeTowardRoad(cx, cz, fp, roadList);
 
     out.push({
       id: `osm_bld_${i}`,
@@ -349,6 +385,8 @@ export function buildExtrudedOsmBuildings(
       w,
       d,
       heightWu: heightM * wuPerMeter,
+      heightWu1987: heightM1987 * wuPerMeter,
+      heightWu2026: heightM2026 * wuPerMeter,
       levels: clampedLevels,
       isCore: fp.isCore,
       useReservedCustomLandmark: fp.isCore
@@ -358,6 +396,8 @@ export function buildExtrudedOsmBuildings(
       yawRad,
       roofVariant,
       storefrontName,
+      storefrontIndex,
+      nearestRoadClass: matchedRoad ? matchedRoad.roadClass : null,
       tncdbrCapApplied,
     });
   }

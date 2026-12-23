@@ -1,0 +1,174 @@
+{
+  "zones": [
+    {
+      "id": "Z0",
+      "name": "Central Commercial (T. Nagar / Teynampet / Nungambakkam)",
+      "boundsLatLon": {
+        "minLat": 13.035,
+        "maxLat": 13.065,
+        "minLon": 80.225,
+        "maxLon": 80.265
+      },
+      "centralLatLon": {
+        "lat": 13.0418,
+        "lon": 80.2341
+      },
+      "repRoad": "Usman Road / Anna Salai",
+      "expectedMorphology": "Continuous commercial shophouses, showrooms, Tamil+English signboards",
+      "sectorCount": 63,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 6473,
+      "roadsInZone": 1920
+    },
+    {
+      "id": "Z1",
+      "name": "Old City / Bazaar (George Town / Royapuram / Harbour)",
+      "boundsLatLon": {
+        "minLat": 13.075,
+        "maxLat": 13.115,
+        "minLon": 80.27,
+        "maxLon": 80.3
+      },
+      "centralLatLon": {
+        "lat": 13.0955,
+        "lon": 80.2835
+      },
+      "repRoad": "NSC Bose Road / Wall Tax Road",
+      "expectedMorphology": "Dense party-wall bazaar streets, old Madras townhouses, harbour apron",
+      "sectorCount": 63,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 10660,
+      "roadsInZone": 1527
+    },
+    {
+      "id": "Z2",
+      "name": "Coastal / Heritage (Marina / Mylapore / Santhome)",
+      "boundsLatLon": {
+        "minLat": 13.025,
+        "maxLat": 13.06,
+        "minLon": 80.265,
+        "maxLon": 80.295
+      },
+      "centralLatLon": {
+        "lat": 13.0499,
+        "lon": 80.2824
+      },
+      "repRoad": "Kamarajar Salai / Santhome High Road",
+      "expectedMorphology": "Coastal promenade, palm rows, temple/heritage compounds, low-rise residential",
+      "sectorCount": 56,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 5280,
+      "roadsInZone": 1103
+    },
+    {
+      "id": "Z3",
+      "name": "Transit Core (Egmore / Central / Chintadripet)",
+      "boundsLatLon": {
+        "minLat": 13.065,
+        "maxLat": 13.09,
+        "minLon": 80.255,
+        "maxLon": 80.285
+      },
+      "centralLatLon": {
+        "lat": 13.0794,
+        "lon": 80.2567
+      },
+      "repRoad": "Gandhi-Irwin Road / Poonamallee High Road",
+      "expectedMorphology": "Heritage rail terminals (Central, Egmore), institutional compounds, transit arteries",
+      "sectorCount": 42,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 2191,
+      "roadsInZone": 1033
+    },
+    {
+      "id": "Z4",
+      "name": "Planned Residential (Anna Nagar / Kilpauk / Perambur)",
+      "boundsLatLon": {
+        "minLat": 13.065,
+        "maxLat": 13.12,
+        "minLon": 80.195,
+        "maxLon": 80.255
+      },
+      "centralLatLon": {
+        "lat": 13.085,
+        "lon": 80.2101
+      },
+      "repRoad": "2nd Avenue Anna Nagar / Inner Ring Road",
+      "expectedMorphology": "Planned grid residential plots, 1.8m compound walls, neem trees, G+1 to G+4",
+      "sectorCount": 156,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 1181,
+      "roadsInZone": 3186
+    },
+    {
+      "id": "Z5",
+      "name": "South-West Mixed / Slums (Saidapet / Guindy / Velachery / Adyar)",
+      "boundsLatLon": {
+        "minLat": 12.98,
+        "maxLat": 13.035,
+        "minLon": 80.195,
+        "maxLon": 80.275
+      },
+      "centralLatLon": {
+        "lat": 13.0067,
+        "lon": 80.2206
+      },
+      "repRoad": "Mount Road (GST) / Velachery Main Road",
+      "expectedMorphology": "Mixed residential, TNSCB slums (Saidapet), Guindy plateau, St. Thomas Mount hillock",
+      "sectorCount": 204,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 4333,
+      "roadsInZone": 5551
+    },
+    {
+      "id": "Z6",
+      "name": "OMR IT Corridor (Perungudi / Thoraipakkam / Sholinganallur)",
+      "boundsLatLon": {
+        "minLat": 12.8,
+        "maxLat": 12.98,
+        "minLon": 80.2,
+        "maxLon": 80.265
+      },
+      "centralLatLon": {
+        "lat": 12.9611,
+        "lon": 80.2446
+      },
+      "repRoad": "Rajiv Gandhi Salai (OMR)",
+      "expectedMorphology": "2026 IT glass towers, Phase 2 metro corridor, wide divided arterial",
+      "sectorCount": 560,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 5184,
+      "roadsInZone": 5261
+    },
+    {
+      "id": "Z7",
+      "name": "ORR / Fringe (Outer Ring / Bypass / Outer Wards)",
+      "boundsLatLon": {
+        "minLat": 12.8,
+        "maxLat": 13.26,
+        "minLon": 80.05,
+        "maxLon": 80.35
+      },
+      "centralLatLon": {
+        "lat": 13.118,
+        "lon": 80.149
+      },
+      "repRoad": "Outer Ring Road / Chennai Bypass",
+      "expectedMorphology": "Outer suburban fringe, industrial/low-density plots, highway interchanges",
+      "sectorCount": 6400,
+      "activeWindowMeters": 1200,
+      "buildingsFromOsm": 722,
+      "roadsInZone": 3680
+    }
+  ],
+  "sectorGrid": {
+    "cellMeters": 512,
+    "cellsTotal": 7544,
+    "streamingEngine": "WorldQuadtree (quadtreeStreaming.ts)"
+  },
+  "coverage": {
+    "zonesCovered": 8,
+    "missing": []
+  },
+  "codeDeltaNote": "CHENNAI_ZONES uses Z0..Z7 matching canonical model; world uses continuous WorldQuadtree instead of fixed 512m grid."
+}

@@ -28,8 +28,13 @@
     -webkit-touch-callout: none;
     background-color: var(--mn-bg);
     color: var(--mn-text);
-    font-family: 'Outfit', system-ui, -apple-system, sans-serif;
+    font-family: 'Outfit', 'Noto Sans Tamil', 'Nirmala UI', 'Latha', system-ui, -apple-system, sans-serif;
   }
+}
+
+/* Offline-first font stack (zero external CDN calls; drop real .woff2 files in public/fonts/ to override) */
+.font-tamil {
+  font-family: 'Noto Sans Tamil', 'Nirmala UI', 'Latha', 'Tamil Sangam MN', system-ui, sans-serif;
 }
 
 /* Modern AAA condensed display face (seamlessly modernizes all legacy .font-pixel headers) */

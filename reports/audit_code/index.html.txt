@@ -1,4 +1,6 @@
 // FILE: index.html
+// LINES: 34
+
 <!doctype html>
 <html lang="en" class="dark">
   <head>

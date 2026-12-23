@@ -1,4 +1,6 @@
 // FILE: vite.config.ts
+// LINES: 207
+
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
@@ -185,6 +187,12 @@ export default defineConfig(() => {
               id.includes('node_modules/motion/')
             ) {
               return 'vendor-react';
+            }
+            if (
+              id.includes('/src/game/render/chennaiGeoRenderer') ||
+              id.includes('/src/game/world/')
+            ) {
+              return 'game-geo';
             }
             return undefined;
           },

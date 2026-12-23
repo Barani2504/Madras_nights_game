@@ -111,6 +111,7 @@ import {
   buildUpgradedStationKitParts,
   createChennaiInfraAnimationHandles,
 } from './chennaiFlyoversAndStations';
+import { buildChennaiDistrictLandmarks } from './chennaiDistrictLandmarks';
 
 /**
  * chennaiGeoRenderer.ts — Realistic Offline Greater Chennai 3D City Renderer
@@ -2490,6 +2491,11 @@ export async function loadChennaiMacroLayer(
     rootGroup.add(mountGrp);
   }
 
+  // Phase B: Full Z0–Z7 District Landmarks, Living World Halos & U16 Traffic Police Booths
+  const districtWorld = buildChennaiDistrictLandmarks(wuPerM, trackGeo, trackMat);
+  rootGroup.add(districtWorld.allEraGroup, districtWorld.trafficBoothInst);
+  corridors2026Group.add(districtWorld.modern2026Group);
+
   // Authentic 1959 LIC Building on Anna Salai (54 m skyline cap in 1987, heritage landmark in 2026)
   {
     const licSpec = CHENNAI_TALL_BUILDINGS.find((b) => b.id === 'lic_building');
@@ -4364,6 +4370,7 @@ export async function loadChennaiMacroLayer(
       beaconMeshes[i].rotation.y = worldTime * 1.4;
     }
     infraAnim.update(worldTime, clampedNight);
+    districtWorld.anim.update(worldTime);
     if (trafficBodyInst && trafficCabinInst && trafficHeadlightInst && trafficTaillightInst && trafficWheelInst) {
       const hlMat = trafficHeadlightInst.material as THREE.MeshStandardMaterial;
       hlMat.emissiveIntensity = 0.25 + clampedNight * 1.4;

@@ -1,4 +1,6 @@
 // FILE: src/game/world/chennaiStreetInfill.ts
+// LINES: 210
+
 import type { OsmRoadPolyline } from './chennaiGeoLoader';
 import { CHENNAI_MAJOR_CORRIDORS, GCC_ROAD_INVENTORY } from './chennaiPeriodData';
 import { layoutStreetMinWidth } from './tncdbrRules';

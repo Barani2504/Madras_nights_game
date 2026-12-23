@@ -250,6 +250,22 @@ export function migrateSaveState(raw: unknown): SaveState {
     ...(typeof record.playerZ === 'number' && Number.isFinite(record.playerZ) ? { playerZ: record.playerZ } : {}),
     ...(epilogueChoice ? { epilogueChoice } : {}),
     gamePeriod: record.gamePeriod === '2026' ? '2026' : '1987',
+    ...(Array.isArray(record.unlockedSafehouses)
+      ? { unlockedSafehouses: sanitizeStringArray(record.unlockedSafehouses) }
+      : {}),
+    ...(Array.isArray(record.completedStoryActs)
+      ? { completedStoryActs: sanitizeStringArray(record.completedStoryActs) }
+      : {}),
+    ...(record.bestRaceTimesSec && typeof record.bestRaceTimesSec === 'object'
+      ? {
+          bestRaceTimesSec: Object.fromEntries(
+            Object.entries(record.bestRaceTimesSec as Record<string, unknown>).filter(
+              (pair): pair is [string, number] =>
+                typeof pair[1] === 'number' && Number.isFinite(pair[1]) && pair[1] > 0
+            )
+          ),
+        }
+      : {}),
   };
 
   if (

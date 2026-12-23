@@ -1,4 +1,6 @@
 // FILE: src/game/world/tncdbrRules.ts
+// LINES: 112
+
 /**
  * tncdbrRules.ts — Official TNCDBR 2019 (with 2026 norms) Road-Width, Setback, FSI,
  * Special-Use, Layout Street Width & Period-Aware Skyline Rules for Greater Chennai.

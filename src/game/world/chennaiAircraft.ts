@@ -25,6 +25,47 @@ export const AIRCRAFT_CHEAT_CODES: readonly AircraftCheatMatch[] = [
   { code: 'VIMA', kind: 'aeroplane', label: 'Chennai Sky Plane' },
 ] as const;
 
+export interface AircraftSpawnPadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly kind: AircraftKind;
+  readonly zoneId: 2 | 5 | 7;
+  readonly lat: number;
+  readonly lon: number;
+  readonly yawRad: number;
+}
+
+/** Real open aprons & helipads hooked to Z7 Airport Runway 07, Z2 Marina Coast & Z5 Guindy. */
+export const AIRCRAFT_SPAWN_PADS: readonly AircraftSpawnPadSpec[] = [
+  {
+    id: 'airport_runway_07',
+    label: 'Chennai Airport Runway 07',
+    kind: 'aeroplane',
+    zoneId: 7,
+    lat: 12.9941,
+    lon: 80.1709,
+    yawRad: 1.24,
+  },
+  {
+    id: 'marina_coastal_helipad',
+    label: 'Marina Coastal Helipad',
+    kind: 'helicopter',
+    zoneId: 2,
+    lat: 13.0462,
+    lon: 80.2836,
+    yawRad: 0.0,
+  },
+  {
+    id: 'guindy_helipad',
+    label: 'Guindy Estate Helipad',
+    kind: 'helicopter',
+    zoneId: 5,
+    lat: 13.0052,
+    lon: 80.2215,
+    yawRad: 0.5,
+  },
+] as const;
+
 /** Rolling uppercase keyboard buffer implementing classic GTA-style typed cheat codes. */
 export class CheatCodeBuffer {
   private buf = '';
