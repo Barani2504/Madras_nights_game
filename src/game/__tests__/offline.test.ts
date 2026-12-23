@@ -12,8 +12,20 @@ describe('Offline Hygiene & Static Bundle Guards', () => {
     expect(rawOsm).toEqual([]);
   });
 
-  it('has zero external runtime URLs in index.html', () => {
-    const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-    expect(html).not.toMatch(/https?:\/\/|googleapis|gstatic|unpkg|jsdelivr|cdnjs/i);
+  it('has zero external runtime URLs in index.html, src/index.css, and vite.config.ts', () => {
+    for (const rel of ['index.html', 'src/index.css', 'vite.config.ts']) {
+      const content = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+      expect(content, `${rel} must not contain external CDN/font URLs`).not.toMatch(
+        /https?:\/\/|googleapis|gstatic|unpkg|jsdelivr|cdnjs/i
+      );
+    }
+  });
+
+  it('ships offline fonts license docs and fallback textures under public/', () => {
+    expect(fs.existsSync(path.join(ROOT, 'public', 'fonts', 'LICENSES.txt'))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, 'public', 'fonts', 'README.md'))).toBe(true);
+    for (const tex of ['neutral_albedo.png', 'neutral_normal.png', 'neutral_roughness.png']) {
+      expect(fs.existsSync(path.join(ROOT, 'public', 'textures', 'fallback', tex))).toBe(true);
+    }
   });
 });

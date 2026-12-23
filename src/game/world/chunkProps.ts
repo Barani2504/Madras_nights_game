@@ -1,4 +1,4 @@
-import type { RoadSegment } from '../mapLoader';
+import type { RoadSegment } from './roadTypes';
 import { SeededRng } from '../rng';
 import type { BuildingRect } from '../types';
 import { getBaseTerrainHeight, getTerrainSurfaceKind } from './terrainHeight';

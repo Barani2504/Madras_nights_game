@@ -376,8 +376,8 @@ export function buildExtrudedOsmBuildings(
       id: `osm_bld_${i}`,
       cx,
       cz,
-      // Greater Chennai world planes (landMesh, landuse, roads) sit flat at y = -3..+3.1;
-      // never elevate core buildings onto legacy marinaMap terrain hills (causes floating sky-stairways!).
+      // Greater Chennai world planes (landMesh, landuse, roads) sit tightly around datum 0.0;
+      // keep extruded building bases anchored to the unified CHENNAI_LAYER_Y datum.
       groundY: 0,
       w,
       d,

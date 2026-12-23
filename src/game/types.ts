@@ -445,6 +445,12 @@ export interface SaveState {
   bestRaceTimesSec?: Record<string, number>;
   /** Completed Greater Chennai GTA-style story act IDs. */
   completedStoryActs?: string[];
+  /** Unlocked playable Greater Chennai region IDs (Stage 1 progressive unlock). */
+  unlockedRegions?: string[];
+  /** Debug/QA cheat override unlocking all regions regardless of chapter progress. */
+  unlockAllRegionsCheat?: boolean;
+  /** Discovered fast-travel node IDs. */
+  discoveredFastTravelIds?: string[];
 }
 
 export interface HudSnapshot {

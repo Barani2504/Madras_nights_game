@@ -404,6 +404,13 @@ export class MarinaEngine {
         Math.max(240, canvas.clientHeight || window.innerHeight),
         Math.min(window.devicePixelRatio || 1, 2)
       );
+    // AUDIT-ONLY: bind live engine/renderer refs only when `?audit=1` installed the hook
+    if (typeof window !== 'undefined') {
+      const bind = (window as unknown as Record<string, unknown>).__MARINA_AUDIT_BIND__;
+      if (typeof bind === 'function') {
+        (bind as (engine: unknown, renderer: unknown) => void)(this, this.renderer);
+      }
+    }
     this.collision = this.createWorldCollision();
     this.hidingSpots = resolveSafeHidingSpots(this.collision.findSafeSpotNear);
 

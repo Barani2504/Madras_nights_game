@@ -1,6 +1,6 @@
 import { SpatialHashGrid } from '../spatialGrid';
 import { BuildingRect } from '../types';
-import { RoadSegment } from '../mapLoader';
+import type { RoadSegment } from '../world/roadTypes';
 import { isInCooumRiverWater, isOnBridgeOrFlyover } from '../world/terrainHeight';
 
 export interface NavPoint {

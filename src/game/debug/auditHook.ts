@@ -1,7 +1,10 @@
 /**
  * src/game/debug/auditHook.ts — Read-only runtime audit hook for `?audit=1` (AUDIT-ONLY).
- * Does not mutate any engine, renderer, or game state.
+ * Exposes live telemetry & optional deterministic teleport helper exclusively when `?audit=1`
+ * is present in the URL. Does not alter normal gameplay.
  */
+import { chennaiLatLonToMacroWorld, worldToLatLon, CHENNAI_ORIGIN_METERS } from '../world/worldCoords';
+import { getZoneAt } from '../world/chennaiRegions';
 
 export interface MarinaAuditSnapshot {
   period: string | null;
@@ -13,8 +16,11 @@ export interface MarinaAuditSnapshot {
   playerLatLon: { lat: number; lon: number } | null;
   nearestRoadName: string | null;
   nearestDistrict: string | null;
+  zoneId: number | null;
+  zoneCode: string | null;
   loadedLayers: string[];
   buildingCount: number | null;
+  roadCount: number | null;
   vehicleCount: number | null;
   pedestrianCount: number | null;
   drawCalls: number | null;
@@ -35,10 +41,23 @@ const refs: BoundRefs = { engine: null, renderer: null };
 export function installAuditHook(): void {
   if (typeof window === 'undefined') return;
   const w = window as unknown as Record<string, unknown>;
+
   w.__MARINA_AUDIT_BIND__ = (engine: unknown, renderer: unknown) => {
     refs.engine = (engine as Record<string, unknown>) ?? null;
     refs.renderer = (renderer as Record<string, unknown>) ?? null;
   };
+
+  w.__MARINA_AUDIT_TELEPORT__ = (lat: number, lon: number): boolean => {
+    const r = refs.renderer;
+    if (!r || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
+    const pos = chennaiLatLonToMacroWorld(lat, lon, 1.35);
+    if (typeof r.teleportPlayableChennai === 'function') {
+      (r.teleportPlayableChennai as (x: number, z: number, keep?: boolean) => void)(pos.x, pos.z, false);
+      return true;
+    }
+    return false;
+  };
+
   w.__MARINA_AUDIT__ = (): MarinaAuditSnapshot => {
     const geoSources =
       typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
@@ -47,6 +66,24 @@ export function installAuditHook(): void {
             .map((e) => e.name)
             .filter((n) => n.includes('/geo/'))
         : [];
+    const r = refs.renderer;
+    const focus =
+      typeof r?.getChennaiMacroFocus === 'function'
+        ? (r.getChennaiMacroFocus as () => { x: number; z: number } | null)()
+        : null;
+    const px = focus ? focus.x : typeof refs.engine?.playerX === 'number' ? refs.engine.playerX : null;
+    const pz = focus ? focus.z : typeof refs.engine?.playerZ === 'number' ? refs.engine.playerZ : null;
+    const ll = px !== null && pz !== null ? worldToLatLon(px, pz, 1.35, CHENNAI_ORIGIN_METERS) : null;
+    const zone = px !== null && pz !== null ? getZoneAt(px, pz, 1.35) : null;
+    const info =
+      typeof r?.getRenderStats === 'function'
+        ? (r.getRenderStats as () => { drawCalls?: number; triangles?: number; sceneChildren?: number } | null)()
+        : null;
+    const telemetry =
+      typeof r?.getChennaiMacroTelemetry === 'function'
+        ? (r.getChennaiMacroTelemetry as () => { buildingCount?: number; roadCount?: number } | null)()
+        : null;
+
     return {
       period:
         typeof refs.engine?.getChennaiPeriod === 'function'
@@ -56,19 +93,22 @@ export function installAuditHook(): void {
       mode: typeof refs.engine?.getMode === 'function' ? String((refs.engine.getMode as () => unknown)()) : 'unknown',
       isChennaiMacroMode: true,
       worldKind: 'macro',
-      playerPos: null,
-      playerLatLon: null,
+      playerPos: px !== null && pz !== null ? { x: px, z: pz } : null,
+      playerLatLon: ll ? { lat: ll.lat, lon: ll.lon } : null,
       nearestRoadName: null,
-      nearestDistrict: null,
+      nearestDistrict: zone?.name ?? null,
+      zoneId: zone?.id ?? null,
+      zoneCode: zone?.code ?? null,
       loadedLayers: geoSources.map((s) => s.split('/').pop() || s),
-      buildingCount: null,
+      buildingCount: typeof telemetry?.buildingCount === 'number' ? telemetry.buildingCount : null,
+      roadCount: typeof telemetry?.roadCount === 'number' ? telemetry.roadCount : null,
       vehicleCount: null,
       pedestrianCount: null,
-      drawCalls: null,
-      triangles: null,
-      sceneChildren: null,
-      rendererKind: typeof refs.renderer?.kind === 'string' ? refs.renderer.kind : null,
-      isSoftwareGl: typeof refs.renderer?.isSoftwareGl === 'boolean' ? refs.renderer.isSoftwareGl : null,
+      drawCalls: typeof info?.drawCalls === 'number' ? info.drawCalls : null,
+      triangles: typeof info?.triangles === 'number' ? info.triangles : null,
+      sceneChildren: typeof info?.sceneChildren === 'number' ? info.sceneChildren : null,
+      rendererKind: typeof r?.kind === 'string' ? r.kind : null,
+      isSoftwareGl: typeof r?.isSoftwareGl === 'boolean' ? r.isSoftwareGl : null,
       geoSources,
     };
   };

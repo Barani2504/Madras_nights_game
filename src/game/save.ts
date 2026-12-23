@@ -20,7 +20,7 @@ export const SAVE_KEY = 'marina_nights_save_v1';
 export const SAVE_SLOT_PREFIX = 'marina_nights_slot_v3_';
 export const ACTIVE_SLOT_KEY = 'marina_nights_active_slot_v3';
 export const SETTINGS_KEY = 'marina_nights_settings_v1';
-export const CURRENT_SAVE_VERSION = 2;
+export const CURRENT_SAVE_VERSION = 3;
 export const CURRENT_SETTINGS_VERSION = 2;
 
 const LEGACY_DISTRICT_TO_CHENNAI: Record<
@@ -44,12 +44,15 @@ export function migrateLegacySaveToChennai(save: SaveState & { district?: string
   const pt = mapped ? chennaiLatLonToMacroWorld(mapped.lat, mapped.lon) : fallbackPt;
   return {
     ...save,
-    version: 2,
+    version: CURRENT_SAVE_VERSION,
     district: mapped ? mapped.id : 'marina',
     playerX: pt.x,
     playerZ: pt.z,
     completedMissionIds: [],
     currentMissionIndex: 0,
+    unlockedRegions: save.unlockedRegions ?? ['marina_mylapore'],
+    unlockAllRegionsCheat: Boolean(save.unlockAllRegionsCheat),
+    discoveredFastTravelIds: save.discoveredFastTravelIds ?? ['ft_auto_marina', 'ft_auto_mylapore'],
   };
 }
 
@@ -108,6 +111,9 @@ export const DEFAULT_SAVE: SaveState = {
   ownedOutfits: ['kai'],
   equippedOutfit: 'kai',
   gamePeriod: '1987',
+  unlockedRegions: ['marina_mylapore'],
+  unlockAllRegionsCheat: false,
+  discoveredFastTravelIds: ['ft_auto_marina', 'ft_auto_mylapore'],
 };
 
 export const DEFAULT_SETTINGS: GameSettings = {
@@ -256,6 +262,13 @@ export function migrateSaveState(raw: unknown): SaveState {
     ...(Array.isArray(record.completedStoryActs)
       ? { completedStoryActs: sanitizeStringArray(record.completedStoryActs) }
       : {}),
+    unlockedRegions: Array.isArray(record.unlockedRegions)
+      ? Array.from(new Set(['marina_mylapore', ...sanitizeStringArray(record.unlockedRegions)]))
+      : ['marina_mylapore'],
+    unlockAllRegionsCheat: Boolean(record.unlockAllRegionsCheat),
+    discoveredFastTravelIds: Array.isArray(record.discoveredFastTravelIds)
+      ? sanitizeStringArray(record.discoveredFastTravelIds)
+      : ['ft_auto_marina', 'ft_auto_mylapore'],
     ...(record.bestRaceTimesSec && typeof record.bestRaceTimesSec === 'object'
       ? {
           bestRaceTimesSec: Object.fromEntries(

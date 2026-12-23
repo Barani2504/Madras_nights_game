@@ -1,4 +1,4 @@
-import { RoadSegment } from '../mapLoader';
+import type { RoadSegment } from '../world/roadTypes';
 import { SeededRng } from '../rng';
 import type { OsmRoadPolyline } from '../world/chennaiGeoLoader';
 

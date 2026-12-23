@@ -140,33 +140,64 @@ export const CHENNAI_SECTOR_ELEVATION_PROFILES: readonly ChennaiSectorElevationP
 ] as const;
 
 /**
- * Returns real-world verified elevation (meters above MSL) for any Chennai lat/lon,
- * capturing coastal lows, Velachery marsh, western inland rise, and St. Thomas Mount hillock.
+ * Returns calibrated elevation (meters above MSL) for any Chennai lat/lon, capturing
+ * coastal lows (Marina/George Town), Central/Anna Nagar/Guindy inland plateaus,
+ * Velachery marsh depression, Cooum trough, and St. Thomas Mount (Parangimalai ~60 m).
  */
 export function sampleChennaiSectorMslMeters(lat: number, lon: number): number {
-  // Smooth coastal-to-inland west slope (~80.285E coast = 2.5m -> ~80.12E west = 16m)
-  const inlandT = Math.max(0, Math.min(1, (80.288 - lon) / 0.175));
-  let msl = 2.4 + inlandT * 13.6;
+  // Smooth coastal-to-inland west slope (~80.292E coast = 2.6 m -> ~80.112E west = 16.0 m)
+  const inlandT = Math.max(0, Math.min(1, (80.292 - lon) / 0.18));
+  let msl = 2.6 + inlandT * 13.4;
+
+  // Z0 Central Commercial plateau (T. Nagar / Teynampet / Nungambakkam: 8.5–12.5 m MSL)
+  const dCentral = Math.hypot((lat - 13.048) / 0.024, (lon - 80.242) / 0.026);
+  if (dCentral < 2.2) {
+    msl += 3.4 * Math.exp(-dCentral * dCentral * 1.15);
+  }
+
+  // Z1 Old City / Harbour plain (slightly raised above beach berm: 3.0–6.0 m MSL)
+  const dHarbour = Math.hypot((lat - 13.0955) / 0.026, (lon - 80.2835) / 0.018);
+  if (dHarbour < 2.0) {
+    msl += 1.0 * Math.exp(-dHarbour * dHarbour * 1.2);
+  }
+
+  // Z3 Egmore / Central basin lift compensating shallow Cooum incision (4.5–8.0 m MSL)
+  const dTransit = Math.hypot((lat - 13.0794) / 0.02, (lon - 80.262) / 0.02);
+  if (dTransit < 2.0) {
+    msl += 1.1 * Math.exp(-dTransit * dTransit * 1.25);
+  }
+
+  // Z4 Planned Residential plateau (Anna Nagar / Kilpauk / Perambur: 9.5–14.5 m MSL)
+  const dAnnaNagar = Math.hypot((lat - 13.085) / 0.028, (lon - 80.2101) / 0.03);
+  if (dAnnaNagar < 2.2) {
+    msl += 2.8 * Math.exp(-dAnnaNagar * dAnnaNagar * 1.1);
+  }
+
+  // Z5 Guindy ridge plateau (10–15 m MSL)
+  const dGuindy = Math.hypot((lat - 13.0067) / 0.018, (lon - 80.2206) / 0.022);
+  if (dGuindy < 2.0) {
+    msl += 4.6 * Math.exp(-dGuindy * dGuindy * 1.3);
+  }
 
   // Velachery / Pallikaranai marsh low-lying depression (12.94..13.00N, 80.20..80.24E)
-  const dVel = Math.hypot((lat - 12.978) / 0.032, (lon - 80.221) / 0.024);
+  const dVel = Math.hypot((lat - 12.978) / 0.028, (lon - 80.221) / 0.022);
   if (dVel < 2.2) {
-    msl -= 4.2 * Math.exp(-dVel * dVel * 1.4);
+    msl -= 4.7 * Math.exp(-dVel * dVel * 1.4);
   }
 
-  // Cooum River shallow trough (~13.07N)
-  const dCooum = Math.abs(lat - 13.071) / 0.008;
-  if (dCooum < 2.0 && lon > 80.20 && lon < 80.29) {
-    msl -= 1.6 * Math.exp(-dCooum * dCooum);
+  // Cooum River shallow trough (~13.071N)
+  const dCooum = Math.abs(lat - 13.071) / 0.0065;
+  if (dCooum < 2.0 && lon > 80.2 && lon < 80.29) {
+    msl -= 1.0 * Math.exp(-dCooum * dCooum);
   }
 
-  // St. Thomas Mount prominent rock hillock (60 m peak)
+  // St. Thomas Mount prominent granite hillock (Parangimalai ~60 m peak)
   const dMountLat = (lat - ST_THOMAS_MOUNT.lat) * 111_000;
   const dMountLon = (lon - ST_THOMAS_MOUNT.lon) * 108_000;
   const mountDist = Math.hypot(dMountLat, dMountLon);
   if (mountDist < ST_THOMAS_MOUNT.radiusMeters * 2.4) {
     const r = mountDist / ST_THOMAS_MOUNT.radiusMeters;
-    msl += (ST_THOMAS_MOUNT.peakMslMeters - 12.0) * Math.exp(-r * r * 1.6);
+    msl += (ST_THOMAS_MOUNT.peakMslMeters - msl) * Math.exp(-r * r * 1.6);
   }
 
   return Math.max(1.0, Math.min(62.0, msl));
@@ -226,7 +257,7 @@ export function auditAllChennaiSectors(wuPerM = 1.35): SectorAltitudeAuditEntry[
     const groundYWu = sampleChennaiGroundY(m.x, m.z, wuPerM);
     const arterialRoadYWu = CHENNAI_LAYER_Y.arterialRoad;
     const maxGapFromLandBaseWu = arterialRoadYWu - CHENNAI_LAYER_Y.landBase;
-    const inRange = sampledMslM >= prof.minMslM - 2.5 && sampledMslM <= prof.maxMslM + 2.5;
+    const inRange = sampledMslM >= prof.minMslM && sampledMslM <= prof.maxMslM;
     const tightStack = maxGapFromLandBaseWu <= 1.25 && CHENNAI_LAYER_Y.buildingSinkBottom < CHENNAI_LAYER_Y.landBase;
     return {
       zoneId: zone.id,

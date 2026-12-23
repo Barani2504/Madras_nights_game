@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { PalmTreeSpot, RoadSegment } from '../mapLoader';
+import type { PalmTreeSpot, RoadSegment } from './roadTypes';
 import type { BuildingRect, StreetLamp } from '../types';
 import {
   CameraPropOccluder,

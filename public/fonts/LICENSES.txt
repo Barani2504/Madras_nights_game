@@ -1,0 +1,6 @@
+Font License Policy for Marina Nights
+====================================
+No third-party font binaries are bundled in this offline build yet.
+All drop-in `.woff2` fonts placed under `public/fonts/` must be licensed under
+SIL Open Font License 1.1 (OFL-1.1), Apache 2.0, or another redistributable open license.
+Planned OFL-1.1 families: Outfit, Barlow Condensed, Noto Sans Tamil, JetBrains Mono.
