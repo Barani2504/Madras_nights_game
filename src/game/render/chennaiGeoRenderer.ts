@@ -52,6 +52,13 @@ import {
   sampleChennaiGroundY,
 } from '../world/chennaiSectorElevation';
 import {
+  CHENNAI_BUS_SPECS,
+  type ChennaiBusAssetId,
+  type ChennaiBusRouteAgent,
+  buildChennaiBusRoutes,
+  sampleBusPoseAtTime,
+} from '../world/chennaiBusSimulation';
+import {
   ROAD_HASH_CELL_SIZE_WU,
   RoadSpatialHash,
   classifyChennaiRoadClass,
@@ -1544,10 +1551,14 @@ export async function loadChennaiMacroLayer(
       const rd = localPick
         ? localPick.rd
         : restRoads[Math.floor(((i - localCount) * restRoads.length) / Math.max(1, maxAgents - localCount))] ?? eligible[i % eligible.length];
-      const dir: 1 | -1 = i % 2 === 0 ? 1 : -1;
+      const dir: 1 | -1 = rd.oneway ? 1 : i % 2 === 0 ? 1 : -1;
       const isBus = i % 11 === 0;
       const isAuto = !isBus && i % 5 === 0;
       const isArterial = rd.roadClass === 'arterial';
+      const roadHw = getRoadHalfWidthWu(rd, wuPerM);
+      const laneMag = rd.oneway
+        ? roadHw * 0.36
+        : Math.max(2.2 * wuPerM, Math.min(roadHw * 0.52, roadHw - 2.0 * wuPerM));
       trafficAgents.push({
         points: rd.points,
         pointCount: rd.pointCount,
@@ -1555,11 +1566,11 @@ export async function loadChennaiMacroLayer(
         t: localPick ? 0.2 + ((i * 0.37) % 0.6) : seededRand(i * 9.7),
         speedWuPerSec: (isBus ? 11 : 15 + seededRand(i * 3.3) * 16) * wuPerM * 1.9,
         dir,
-        laneOffsetWu: -dir * (isArterial ? 7.2 : 3.8), // Indian Left-Hand Traffic (LHT)
+        laneOffsetWu: -dir * laneMag, // Indian Left-Hand Traffic (LHT) scaled to true road width
         roadY: isArterial ? CHENNAI_LAYER_Y.arterialRoad : CHENNAI_LAYER_Y.collectorRoad,
-        scaleX: isBus ? 1.18 : isAuto ? 0.72 : 1.0,
-        scaleY: isBus ? 1.65 : isAuto ? 1.18 : 1.0,
-        scaleZ: isBus ? 1.85 : isAuto ? 0.62 : 1.0,
+        scaleX: isBus ? 0.96 : isAuto ? 0.72 : 0.95,
+        scaleY: isBus ? 1.38 : isAuto ? 1.15 : 0.98,
+        scaleZ: isBus ? 1.48 : isAuto ? 0.62 : 0.96,
       });
     }
 
@@ -1582,7 +1593,7 @@ export async function loadChennaiMacroLayer(
             x: mx,
             z: mz,
             yaw: Math.atan2(x1 - x0, z1 - z0),
-            halfWidth: Math.max(rd.widthMeters * 0.58, 13) * wuPerM,
+            halfWidth: getRoadHalfWidthWu(rd, wuPerM),
             y: CHENNAI_LAYER_Y.arterialRoad,
           };
         }
@@ -2500,6 +2511,19 @@ export async function loadChennaiMacroLayer(
     isMrts: boolean;
   }
   const liveTrains: LiveChennaiTrain[] = [];
+  const busRoutes: ChennaiBusRouteAgent[] =
+    decodedRoads.length > 0
+      ? buildChennaiBusRoutes(decodedRoads, {
+          wuPerMeter: wuPerM,
+          maxBuses: 30,
+          arterialY: CHENNAI_LAYER_Y.arterialRoad,
+          collectorY: CHENNAI_LAYER_Y.collectorRoad,
+          focusX: marinaSpawn.x,
+          focusZ: marinaSpawn.z,
+        })
+      : [];
+  const placedBusRoutes = new Set<string>();
+  const liveBuses: Array<{ agent: ChennaiBusRouteAgent; mesh: THREE.Group }> = [];
   const liveTrafficPositions = new Float32Array(trafficAgents.length * 3); // x, z, radius
 
   // Era-gated structural groups (default = '1987' Madras; modern layers appear strictly in '2026')
@@ -3491,25 +3515,35 @@ export async function loadChennaiMacroLayer(
       }
     }
 
-    // 7. Zip-archive GLBs mapped to real Greater Chennai WGS-84 coordinates (buses, steamers,
+    // 7. Zip-archive GLBs mapped to real Greater Chennai WGS-84 coordinates (depot buses, steamers,
     // overhead tanks, heritage blocks, apartments, hotels, 2026 towers/metro portals & cameo)
     for (let zi = 0; zi < CHENNAI_ZIP_LANDMARK_SLOTS.length; zi++) {
       const slot = CHENNAI_ZIP_LANDMARK_SLOTS[zi];
       if (placedZipGlbs.has(slot.key)) continue;
       if (filterAssetId && filterAssetId !== slot.assetId) continue;
+      const busSpec = CHENNAI_BUS_SPECS[slot.assetId as ChennaiBusAssetId];
       const res = instantiateGroundedGlbDetailed(modelRegistry, slot.assetId, slot.targetHeightWu, slot.maxFootWu, {
         blendMode: slot.blendMode,
         addPlinth: slot.blendMode === 'landmark' || slot.blendMode === 'building',
         addContactShadow: !slot.onWater,
         castShadow: false,
+        fitToSize: busSpec
+          ? {
+              x: busSpec.widthM * wuPerM,
+              y: busSpec.heightM * wuPerM,
+              z: busSpec.lengthM * wuPerM,
+            }
+          : undefined,
       });
       if (!res) continue;
       const pos = chennaiLatLonToMacroWorld(slot.lat, slot.lon, wuPerM);
       const baseY = slot.onWater
         ? CHENNAI_LAYER_Y.seaLevel + 0.1
-        : slot.assetId.startsWith('veh_') || slot.assetId === 'char_tommy_hero'
-          ? CHENNAI_LAYER_Y.sidewalkSurface
-          : sampleChennaiGroundY(pos.x, pos.z, wuPerM);
+        : busSpec
+          ? CHENNAI_LAYER_Y.arterialRoad
+          : slot.assetId === 'char_tommy_hero'
+            ? CHENNAI_LAYER_Y.sidewalkSurface
+            : sampleChennaiGroundY(pos.x, pos.z, wuPerM);
       res.group.position.set(pos.x, baseY, pos.z);
       res.group.rotation.y = slot.yawRad;
       res.group.userData.cullDist = slot.cullDist;
@@ -3521,6 +3555,35 @@ export async function loadChennaiMacroLayer(
       customModelsGroup.add(res.group);
       customGlbEmissiveMats.push(...res.emissiveMats);
       placedZipGlbs.add(slot.key);
+      customGlbCount++;
+    }
+
+    // 8. Live moving 3D GLB Chennai buses cruising real arterial & BRR corridors (LHT + stops)
+    for (let bi = 0; bi < busRoutes.length; bi++) {
+      const agent = busRoutes[bi];
+      if (placedBusRoutes.has(agent.id)) continue;
+      if (filterAssetId && filterAssetId !== agent.assetId) continue;
+      const spec = CHENNAI_BUS_SPECS[agent.assetId];
+      const res = instantiateGroundedGlbDetailed(modelRegistry, agent.assetId, spec.heightM * wuPerM, spec.lengthM * wuPerM, {
+        blendMode: 'vehicle',
+        addContactShadow: true,
+        castShadow: false,
+        fitToSize: {
+          x: spec.widthM * wuPerM,
+          y: spec.heightM * wuPerM,
+          z: spec.lengthM * wuPerM,
+        },
+      });
+      if (!res) continue;
+      const pose = sampleBusPoseAtTime(agent, 0);
+      res.group.position.set(pose.x, pose.y, pose.z);
+      res.group.rotation.y = pose.yaw;
+      res.group.userData.cullDist = 3400;
+      res.group.userData.busRouteId = agent.id;
+      customModelsGroup.add(res.group);
+      customGlbEmissiveMats.push(...res.emissiveMats);
+      liveBuses.push({ agent, mesh: res.group });
+      placedBusRoutes.add(agent.id);
       customGlbCount++;
     }
   };
@@ -4105,6 +4168,29 @@ export async function loadChennaiMacroLayer(
     busShelterInst.frustumCulled = false;
     rootGroup.add(busShelterInst);
   }
+  // Yellow painted roadside bus-stop bay markings paired with every visible MTC bus shelter (1 draw call)
+  let busStopBayInst: THREE.InstancedMesh | null = null;
+  if (busShelters.length > 0) {
+    const bayGeo = trackGeo(new THREE.PlaneGeometry(13.5 * wuPerM, 3.2 * wuPerM));
+    bayGeo.rotateX(-Math.PI / 2);
+    const bayMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xeab308,
+        transparent: true,
+        opacity: 0.72,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      })
+    );
+    busStopBayInst = new THREE.InstancedMesh(bayGeo, bayMat, Math.min(240, busShelters.length));
+    busStopBayInst.name = 'chennai_bus_stop_bays';
+    busStopBayInst.count = 0;
+    busStopBayInst.frustumCulled = false;
+    rootGroup.add(busStopBayInst);
+  }
   const updateBusSheltersAround = (fx: number, fz: number): void => {
     if (!busShelterInst) return;
     const maxR = 1_500 * wuPerM;
@@ -4118,10 +4204,24 @@ export async function loadChennaiMacroLayer(
       dObj.rotation.set(0, s.yaw, 0);
       dObj.scale.set(1, 1, 1);
       dObj.updateMatrix();
-      busShelterInst.setMatrixAt(placed++, dObj.matrix);
+      busShelterInst.setMatrixAt(placed, dObj.matrix);
+      if (busStopBayInst) {
+        // Offset the painted bay slightly onto the adjacent road lane in front of the shelter (+Z facing)
+        const fbx = Math.sin(s.yaw);
+        const fbz = Math.cos(s.yaw);
+        dObj.position.set(s.x + fbx * (3.6 * wuPerM), CHENNAI_LAYER_Y.arterialRoad + 0.03, s.z + fbz * (3.6 * wuPerM));
+        dObj.rotation.set(0, s.yaw, 0);
+        dObj.updateMatrix();
+        busStopBayInst.setMatrixAt(placed, dObj.matrix);
+      }
+      placed++;
     }
     busShelterInst.count = placed;
     busShelterInst.instanceMatrix.needsUpdate = true;
+    if (busStopBayInst) {
+      busStopBayInst.count = placed;
+      busStopBayInst.instanceMatrix.needsUpdate = true;
+    }
   };
   updateBusSheltersAround(marinaSpawn.x, marinaSpawn.z);
 
@@ -4646,6 +4746,13 @@ export async function loadChennaiMacroLayer(
       if (tx * tx + tz * tz > 0.001) {
         tr.mesh.rotation.y = Math.atan2(tx, tz);
       }
+    }
+    // Live moving 3D GLB Chennai buses (SETC / MTC) cruising real corridors with LHT lanes & stops
+    for (let i = 0; i < liveBuses.length; i++) {
+      const b = liveBuses[i];
+      const pose = sampleBusPoseAtTime(b.agent, worldTime);
+      b.mesh.position.set(pose.x, pose.y, pose.z);
+      b.mesh.rotation.y = pose.yaw;
     }
   };
 
