@@ -1,19 +1,28 @@
-# Phase 0 Render & Runtime Bug Report (`reports/render_bugs.md`)
+# Phase 0 & Phase 1 Render & Runtime Bug Report (`reports/render_bugs.md`)
 
-**Date:** 2026-12-24  
+**Updated:** 2026-12-24 (Phase 1 live re-verification after Bug #2 `?audit=1` async race fix)  
 **Browser:** Local Playwright Chromium 1234 (`C:\Users\baran\AppData\Local\ms-playwright\chromium-1234\chrome-win64\chrome.exe`) via `tools/phase0_cdp_audit.mjs` (Node 24 CDP WebSocket, zero npm installs)  
 **Target:** `http://127.0.0.1:4173/?audit=1` (`./dist` production build)  
 **Raw Log:** `reports/phase0_shots/phase0_summary.json`
 
-## Summary of Live Measurements
-- **Shots captured:** 13 (`1024×576` hardware WebGL2) + 1 initial SwiftShader title-screen shot (`1280×720`)
+## Summary of Live Measurements (Post-Bug #2 Fix)
+- **Shots captured:** 13 (`1024×576` hardware WebGL2) across **all 8 distinct zones (`Z0..Z7`)**, rooftop, overview, Metro 2026, Central train, and heli cheat
 - **Console errors:** `0` | **Page errors:** `0` | **Console warnings:** `1` (multi-line WebGL HLSL shader log)
-- **Measured frame times (hardware WebGL2):**
-  - Steady-ish: `83.8 ms` (Z0, 11.9 FPS), `96.5 ms` (Z1, 10.4 FPS), `87.4 ms` (Z4, 11.4 FPS), `128.8 ms` (Z7), `126.6 ms` (overview), `104.3 ms` (Metro 2026), `122.1 ms` (Central), `116.8 ms` (Heli)
-  - Streaming/compile spikes: **`1,150.1 ms`** (Z2), **`1,663.4 ms`** (Z3), **`1,540.0 ms`** (Z5), **`1,160.5 ms`** (Z0 rooftop), **`539.6 ms`** (Z6)
-- **SwiftShader software WebGL2 (`task-4177` title screen):** **`14,685.6 ms/frame`** (`0.07 FPS`)
-- **JS Heap Memory growth:** `294 MB` → **`390 MB`** (`+96 MB` across 12 captures before dropping to `369 MB`)
-- **Note on `drawCalls` / `triangles`:** reported `null` (`n/a`) in `phase0_summary.json` due to Bug **#2** below (`auditHook` async race).
+- **JS Heap Memory:** `288 MB` – `369 MB` (`308 MB` at Z0 → `366 MB` at heli)
+- **Measured `drawCalls`, `triangles`, and frame times (budget target: `≤ 800 DC`, `≤ 2.0M tris`):**
+  - `Z0_tnagar_street`: `3,793 DC` | `4.85M tris` | `40.7 ms` | `308 MB`
+  - `Z1_georgetown_street`: `5,631 DC` | `4.85M tris` | `70.2 ms` | `288 MB`
+  - `Z2_marina_street`: `4,067 DC` | `4.79M tris` | `1,017.8 ms` spike | `306 MB`
+  - `Z3_egmore_street`: `3,684 DC` | `4.81M tris` | `52.3 ms` | `325 MB`
+  - `Z4_annanagar_street`: `3,813 DC` | `5.05M tris` | `484.4 ms` spike | `323 MB`
+  - `Z5_guindy_street`: `3,433 DC` | `4.79M tris` | `47.3 ms` | `324 MB`
+  - `Z6_omr_street`: `3,688 DC` | `4.73M tris` | `101.0 ms` | `328 MB`
+  - `Z7_orr_street`: `4,061 DC` | `3.61M tris` | `65.1 ms` | `344 MB`
+  - `Z0_tnagar_rooftop`: `4,436 DC` | `4.82M tris` | `99.3 ms` | `369 MB`
+  - `map_overview_1987`: `3,681 DC` | `5.00M tris` | `72.3 ms` | `324 MB`
+  - `mode_metro_omr_2026`: **`7,284 DC`** | `5.06M tris` | `88.8 ms` | `340 MB` (9× DC budget)
+  - `mode_train_central`: **`6,437 DC`** | `5.21M tris` | `72.5 ms` | `349 MB` (8× DC budget)
+  - `mode_fly_heli`: `4,725 DC` | **`5.28M tris`** | `52.3 ms` | `366 MB`
 
 ---
 
@@ -26,10 +35,10 @@
 - **Root Cause:** `src/game/render/chennaiGeoRenderer.ts:3156` + `src/game/render/chennaiCustomModels.ts:104` map `marina_beach_real: 'env_dao_m3tv'` at `targetH: 135`, `offset (160, 0, -60)`.
 - **Fix Phase:** Phase 2 / Phase 7 (remove `env_dao_m3tv` from Marina Beach sand; keep beach open with authentic coastal props).
 
-### 2. [CRITICAL] Async `?audit=1` Hook Race Prevents Teleport & Metrics Binding
-- **Screenshots:** `Z0_tnagar_street.png` .. `Z3_egmore_street.png` all remained at Marina Beach; `phase0_summary.json` reports `screen: "unknown"`, `drawCalls: null`, `triangles: null`.
-- **Root Cause:** `src/main.tsx:6-7` uses `void import('./game/debug/auditHook')` (async). `MarinaEngine`'s constructor (`src/game/engine.ts:407-414`) checks `window.__MARINA_AUDIT_BIND__` synchronously before the dynamic import resolves, so `refs.engine` and `refs.renderer` stay `null`.
-- **Fix Phase:** Phase 0 follow-up / Phase 1 (await hook installation before mounting `<App />` when `?audit=1`, OR store pending bind args on `window.__MARINA_AUDIT_PENDING__`).
+### 2. [FIXED IN PHASE 1] Async `?audit=1` Hook Race Prevents Teleport & Metrics Binding
+- **Previous Symptom:** `Z0..Z3` all remained stuck at Marina Beach with `drawCalls: null`, `triangles: null`.
+- **Fix Applied:** `src/main.tsx` now awaits `import('./game/debug/auditHook').then((m) => m.installAuditHook()).finally(() => mountApp())` before mounting `<App />` when `?audit=1` is present.
+- **Live Verification:** Re-ran `tools/phase0_cdp_audit.mjs` against fresh `./dist`; all 8 distinct zones (`Z0..Z7`) teleported correctly (`buildingCount: 47506`, `roadCount: 23261`), reporting real `drawCalls` (`3,433–7,284`) and `triangles` (`3.61M–5.28M`). (Minor note: `engine.getMode` is not defined, so `screen`/`mode` still log `"unknown"`.)
 
 ### 3. [CRITICAL] Dynamic Traffic `InstancedMesh` Missing `computeBoundingSphere()` / `frustumCulled = false`
 - **Code Evidence:** `src/game/render/chennaiGeoRenderer.ts:2063-2092` (`trafficBodyInst`, `trafficCabinInst`, `trafficHeadlightInst`, `trafficTaillightInst`, `trafficWheelInst`).
@@ -79,6 +88,15 @@
 - **Current Verified State (`src/game/world/chennaiSectorElevation.ts`):** Tolerance tightened to **strict `0.0 m`** (`[minMslM, maxMslM]`). All 8 zones pass strictly: Z0=`9.8 m`, Z1=`4.3 m`, Z2=`3.6 m`, Z3=`6.6 m`, Z4=`11.5 m`, Z5 Guindy=`11.5 m` / Velachery=`3.35 m` / St. Thomas Mount=`60.0 m`, Z6=`5.6 m`, Z7=`13.2 m`.
 - **Remaining Caveat:** St. Thomas Mount is rendered as a visual cone/cylinder hillock mesh (`chennai_z5_st_thomas_mount`), not yet a smoothly drivable heightfield road.
 
-### 12. [MEDIUM] Frame-Time Spikes & JS Heap Growth (`+96 MB`) Across Zone Switches
-- **Evidence:** `phase0_summary.json` shows steady `83–128 ms` (8–12 FPS at `1024×576`) with `1.1–1.6 s` spikes and heap growing from `294 MB` → `390 MB`.
-- **Root Cause Hypothesis:** Heavy post-FX / `MeshPhysicalMaterial` clearcoat shaders + un-disposed or cached streaming meshes/atlases. Requires fixing Bug #2 first so per-frame `drawCalls` and `triangles` are captured directly in the browser.
+### 12. [CRITICAL] Draw Calls & Triangles Far Over Budget (`3,433–7,284 DC`, `3.61M–5.28M tris`)
+- **Evidence:** `phase0_summary.json` (post-Bug #2 fix) proves live GPU draw calls are **4× to 9× over** the `≤ 800 DC` budget and **1.8× to 2.6× over** the `≤ 2.0M tris` budget: `mode_metro_omr_2026` hit **`7,284 DC`**, `mode_train_central` **`6,437 DC`**, `Z1_georgetown_street` **`5,631 DC`**, with `484–1,018 ms` zone-switch spikes and JS heap `288–369 MB`.
+- **Newly Observed Z0–Z7 Live Defects (post-Bug #2 fix):**
+  - `Z0_tnagar_street.png`: Camera spawns flush against a flat beige repeating-window building wall occupying ~65% of frame; broken hollow `veh_porsche_992` follows player across every zone.
+  - `Z1_georgetown_street.png`: Blinding white bloom washout over road & player; right wall clips directly against street edge. (Positive: `Mint Street Gold` Tamil signboard visible.)
+  - `Z3_egmore_street.png`: Untextured flat-green/grey box traffic cars beside player with blown-out headlight bloom.
+  - `Z4_annanagar_street.png`: Vast empty flat grey-green terrain flanking EVR Periyar Salai — almost no nearby residential houses/compound walls/trees.
+  - `Z6_omr_street.png` / `mode_metro_omr_2026.png`: Empty slab between road & repeating horizontal-bar buildings; pink/purple strip & grey pillar cut diagonally across road; tiny blue shelter floats near edge; **HUD button still reads `"1987 · MADRAS"`** even when `"2026 Modern Chennai"` toast is active (UI period state desync).
+  - `Z7_orr_street.png`: Thick grey utility/light pole clips right beside player's shoulder on empty horizon plain.
+  - `mode_train_central.png`: Recognizable Chennai Central clock tower & multi-track yard (preserve!), though a blue/grey strip crosses roof/road foreground and HUD still shows `1987 · MADRAS`.
+  - `mode_fly_heli.png`: Cheat toast confirms chopper spawn, but helicopter is not framed ahead of camera.
+  - **User-uploaded screenshots (earlier build):** Also show invisible player (black oval shadow disc only), pitch-black night sky void, giant thick brown cylinder trees, giant cyan slab blocking bike camera on Kamarajar Salai, `"2026 MODERN"` overlapping `"Autosaved"` in top-left HUD, and high-altitude flooded blue blob near Kathipara.

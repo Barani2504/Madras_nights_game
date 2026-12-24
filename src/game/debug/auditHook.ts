@@ -129,6 +129,7 @@ export function installAuditHook(): void {
             textures?: number;
             estimatedVramMb?: number;
             fps?: number;
+            sceneChildren?: number;
           } | null)()
         : null;
     const macroRef = r?.chennaiMacro as { getTelemetry?: () => { buildingCount?: number; roadCount?: number } } | undefined;
