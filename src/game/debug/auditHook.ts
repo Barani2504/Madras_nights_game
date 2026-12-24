@@ -5,6 +5,7 @@
  */
 import { chennaiLatLonToMacroWorld, worldToLatLon, CHENNAI_ORIGIN_METERS } from '../world/worldCoords';
 import { getZoneAt } from '../world/chennaiRegions';
+import { getGccZoneAtLatLon, loadGccZoneDataset } from '../world/gccZones';
 
 export interface MarinaAuditSnapshot {
   period: string | null;
@@ -18,6 +19,11 @@ export interface MarinaAuditSnapshot {
   nearestDistrict: string | null;
   zoneId: number | null;
   zoneCode: string | null;
+  gccZoneId: number | null;
+  gccZoneName: string | null;
+  gccWard: number | null;
+  neighbourhood: string | null;
+  isFringe: boolean | null;
   loadedLayers: string[];
   buildingCount: number | null;
   roadCount: number | null;
@@ -40,6 +46,7 @@ const refs: BoundRefs = { engine: null, renderer: null };
 
 export function installAuditHook(): void {
   if (typeof window === 'undefined') return;
+  void loadGccZoneDataset('./geo/gcc_zones_15.json');
   const w = window as unknown as Record<string, unknown>;
 
   w.__MARINA_AUDIT_BIND__ = (engine: unknown, renderer: unknown) => {
@@ -120,6 +127,7 @@ export function installAuditHook(): void {
     const pz = focus ? focus.z : typeof refs.engine?.playerZ === 'number' ? refs.engine.playerZ : null;
     const ll = px !== null && pz !== null ? worldToLatLon(px, pz, 1.35, CHENNAI_ORIGIN_METERS) : null;
     const zone = px !== null && pz !== null ? getZoneAt(px, pz, 1.35) : null;
+    const gccZone = ll ? getGccZoneAtLatLon(ll.lat, ll.lon) : null;
     const info =
       typeof r?.getDebugStats === 'function'
         ? (r.getDebugStats as () => {
@@ -150,6 +158,11 @@ export function installAuditHook(): void {
       nearestDistrict: zone?.name ?? null,
       zoneId: zone?.id ?? null,
       zoneCode: zone?.code ?? null,
+      gccZoneId: gccZone?.id ?? null,
+      gccZoneName: gccZone?.name ?? null,
+      gccWard: gccZone?.ward ?? null,
+      neighbourhood: gccZone?.neighbourhood ?? null,
+      isFringe: gccZone?.isFringe ?? null,
       loadedLayers: geoSources.map((s) => s.split('/').pop() || s),
       buildingCount: typeof telemetry?.buildingCount === 'number' ? telemetry.buildingCount : null,
       roadCount: typeof telemetry?.roadCount === 'number' ? telemetry.roadCount : null,

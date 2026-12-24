@@ -182,3 +182,12 @@ export function getZoneCenterMacro(zoneId: ChennaiZoneId, wuPerMeter = 1.35): { 
   const b = CHENNAI_ZONES[zoneId].boundsLatLon;
   return chennaiLatLonToMacroWorld((b.minLat + b.maxLat) * 0.5, (b.minLon + b.maxLon) * 0.5, wuPerMeter);
 }
+
+export {
+  getGccZoneAtLatLon as getOfficialGccZoneForLatLon,
+  getGccZoneAtWorld as getOfficialGccZoneAtWorld,
+  getNearestNeighbourhood,
+  loadGccZoneDataset,
+  GCC_ZONE_PROFILES,
+  GCC_NEIGHBOURHOODS,
+} from './gccZones';
