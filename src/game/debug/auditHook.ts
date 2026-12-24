@@ -47,15 +47,60 @@ export function installAuditHook(): void {
     refs.renderer = (renderer as Record<string, unknown>) ?? null;
   };
 
-  w.__MARINA_AUDIT_TELEPORT__ = (lat: number, lon: number): boolean => {
+  w.__MARINA_AUDIT_TELEPORT__ = (lat: number, lon: number, distWu = 28, overview = false): boolean => {
     const r = refs.renderer;
     if (!r || !Number.isFinite(lat) || !Number.isFinite(lon)) return false;
     const pos = chennaiLatLonToMacroWorld(lat, lon, 1.35);
     if (typeof r.teleportPlayableChennai === 'function') {
-      (r.teleportPlayableChennai as (x: number, z: number, keep?: boolean) => void)(pos.x, pos.z, false);
+      (r.teleportPlayableChennai as (x: number, z: number, ov?: boolean) => void)(pos.x, pos.z, overview);
+    }
+    if (typeof r.setChennaiMacroFocus === 'function') {
+      (r.setChennaiMacroFocus as (x: number, z: number, d?: number) => void)(pos.x, pos.z, distWu);
+    }
+    return true;
+  };
+
+  w.__MARINA_AUDIT_ACTION__ = (action: string, arg?: string): unknown => {
+    const e = refs.engine;
+    const r = refs.renderer;
+    if (action === 'setPeriod' && (arg === '1987' || arg === '2026')) {
+      (e?.setChennaiPeriod as ((p: string) => void) | undefined)?.(arg);
+      return arg;
+    }
+    if (action === 'toggleVehicle') return (e?.toggleChennaiVehicle as (() => unknown) | undefined)?.() ?? null;
+    if (action === 'summonHeli') return (e?.summonChennaiAircraft as ((k: string) => unknown) | undefined)?.('helicopter') ?? null;
+    if (action === 'summonPlane') return (e?.summonChennaiAircraft as ((k: string) => unknown) | undefined)?.('aeroplane') ?? null;
+    if (action === 'enterOverview') {
+      (e?.setChennaiOverview as ((v: boolean) => void) | undefined)?.(true);
       return true;
     }
-    return false;
+    if (action === 'exitOverview') {
+      (e?.setChennaiOverview as ((v: boolean) => void) | undefined)?.(false);
+      return true;
+    }
+    if (action === 'stepWalk') {
+      (e?.stepPlayableChennai as ((dt: number, input: Record<string, number>) => void) | undefined)?.(0.8, {
+        forward: 1,
+        strafe: 0,
+        turn: 0,
+        sprint: 0,
+      });
+      return true;
+    }
+    if (action === 'driveStep') {
+      (e?.stepPlayableChennai as ((dt: number, input: Record<string, number>) => void) | undefined)?.(1.0, {
+        forward: 1,
+        strafe: 0,
+        turn: 0,
+        sprint: 1,
+      });
+      return true;
+    }
+    if (action === 'zoom' && arg) {
+      (r?.zoomChennaiMacro as ((f: number) => void) | undefined)?.(Number(arg) || 1);
+      return true;
+    }
+    return null;
   };
 
   w.__MARINA_AUDIT__ = (): MarinaAuditSnapshot => {
@@ -76,13 +121,18 @@ export function installAuditHook(): void {
     const ll = px !== null && pz !== null ? worldToLatLon(px, pz, 1.35, CHENNAI_ORIGIN_METERS) : null;
     const zone = px !== null && pz !== null ? getZoneAt(px, pz, 1.35) : null;
     const info =
-      typeof r?.getRenderStats === 'function'
-        ? (r.getRenderStats as () => { drawCalls?: number; triangles?: number; sceneChildren?: number } | null)()
+      typeof r?.getDebugStats === 'function'
+        ? (r.getDebugStats as () => {
+            drawCalls?: number;
+            triangles?: number;
+            geometries?: number;
+            textures?: number;
+            estimatedVramMb?: number;
+            fps?: number;
+          } | null)()
         : null;
-    const telemetry =
-      typeof r?.getChennaiMacroTelemetry === 'function'
-        ? (r.getChennaiMacroTelemetry as () => { buildingCount?: number; roadCount?: number } | null)()
-        : null;
+    const macroRef = r?.chennaiMacro as { getTelemetry?: () => { buildingCount?: number; roadCount?: number } } | undefined;
+    const telemetry = typeof macroRef?.getTelemetry === 'function' ? macroRef.getTelemetry() : null;
 
     return {
       period:
