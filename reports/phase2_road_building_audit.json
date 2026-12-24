@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "osmRoads": {
+    "totalUniqueOsmWays": 24204,
+    "provenanceCounts": {
+      "default": 22010,
+      "tagged_lanes": 1681,
+      "measured_from_open_data": 428,
+      "tagged_width": 85
+    },
+    "provenancePct": {
+      "default": 90.94,
+      "tagged_lanes": 6.95,
+      "measured_from_open_data": 1.77,
+      "tagged_width": 0.35
+    },
+    "localRoadCandidateProvenance": {
+      "default": 16746,
+      "tagged": 106,
+      "measured_from_open_data": 4
+    },
+    "highwayTypeCounts": {
+      "residential": 12635,
+      "service": 4184,
+      "tertiary": 2621,
+      "primary": 1917,
+      "secondary": 1807,
+      "primary_link": 401,
+      "trunk": 277,
+      "trunk_link": 118,
+      "secondary_link": 98,
+      "motorway": 87,
+      "unclassified": 37,
+      "motorway_link": 22
+    },
+    "sampleTaggedWidthWays": [
+      {
+        "highway": "tertiary",
+        "name": "Kasturibai Nagar 3rd Cross Street",
+        "width": "10",
+        "lanes": ""
+      },
+      {
+        "highway": "secondary",
+        "name": "Kathivakkam High Road",
+        "width": "23",
+        "lanes": ""
+      },
+      {
+        "highway": "secondary",
+        "name": "Tondiarpet High Road",
+        "width": "15.2",
+        "lanes": ""
+      },
+      {
+        "highway": "primary",
+        "name": "Velachery MRTS Bridge",
+        "width": "9.2",
+        "lanes": "2"
+      },
+      {
+        "highway": "tertiary",
+        "name": "Chakrapani Street",
+        "width": "25 m",
+        "lanes": "1"
+      },
+      {
+        "highway": "primary",
+        "name": "Velachery MRTS Bridge",
+        "width": "9.2",
+        "lanes": "2"
+      },
+      {
+        "highway": "secondary",
+        "name": "Velachery Main Road",
+        "width": "8 m",
+        "lanes": "2"
+      },
+      {
+        "highway": "tertiary",
+        "name": "Cenotaph 2nd Lane",
+        "width": "9",
+        "lanes": ""
+      },
+      {
+        "highway": "tertiary",
+        "name": "Cenotaph Road",
+        "width": "5",
+        "lanes": ""
+      },
+      {
+        "highway": "secondary",
+        "name": "Vivekananda Nagar Main Road",
+        "width": "12",
+        "lanes": "1"
+      },
+      {
+        "highway": "tertiary",
+        "name": "Villivakkam Road",
+        "width": "9.14",
+        "lanes": ""
+      },
+      {
+        "highway": "primary",
+        "name": "Suryanarayana Street",
+        "width": "20",
+        "lanes": ""
+      }
+    ]
+  },
+  "roadsBin": {
+    "totalSegments": 23261,
+    "metaStride": 6,
+    "classCounts": {
+      "arterial": 2331,
+      "collector": 4074,
+      "local": 16856
+    },
+    "roadCharacterCounts": {
+      "BUS_ROUTE_ROAD": 5740,
+      "ARTERIAL_CORRIDOR": 657,
+      "COLLECTOR": 15,
+      "LANE": 16835,
+      "RESIDENTIAL_STREET": 7,
+      "SERVICE_ALLEY": 7
+    },
+    "widthBands": {
+      "18-30.5m": 1485,
+      "12-18m": 3887,
+      ">30.5m": 440,
+      "9-12m": 588,
+      "5-9m": 16849,
+      "<5m": 12
+    },
+    "band5To9mTotal": 16849,
+    "band5To9mPct": 72.43
+  },
+  "buildingsBin": {
+    "totalBuildings": 36024,
+    "metaStride": 6,
+    "coreBuildings": 9264,
+    "levelsByBand": {
+      "2": 16470,
+      "3": 16896,
+      "1": 444,
+      "6-10": 236,
+      "4-5": 1944,
+      "11+": 34
+    },
+    "georgeTownZ1NonConformingGt12m": 2043,
+    "georgeTownZ1NonConformingGt15m": 677,
+    "centroidOverlapsRoadCarriageway": 263,
+    "centroidOverlapsRailTrack4p5m": 15,
+    "approxBuildingBuildingOverlaps": 5254
+  },
+  "zoneCoverageGapReport": [
+    {
+      "zoneId": 0,
+      "name": "Z0 Central Commercial (T. Nagar / Teynampet)",
+      "osmRoads": 1920,
+      "roadsIn5To9mBand": 1337,
+      "roadKm": 253.35,
+      "osmBuildings": 6473,
+      "actualBuildingsPerRoadKm": 25.5,
+      "estimatedTargetBuildingsPerRoadKm": 140,
+      "estimatedExpectedBuildings": 35469,
+      "estimatedGapBuildings": 28996,
+      "coveragePct": 18.2,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    },
+    {
+      "zoneId": 1,
+      "name": "Z1 Old City / Bazaar (George Town / Harbour)",
+      "osmRoads": 1527,
+      "roadsIn5To9mBand": 1215,
+      "roadKm": 249.18,
+      "osmBuildings": 10660,
+      "actualBuildingsPerRoadKm": 42.8,
+      "estimatedTargetBuildingsPerRoadKm": 180,
+      "estimatedExpectedBuildings": 44852,
+      "estimatedGapBuildings": 34192,
+      "coveragePct": 23.8,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    },
+    {
+      "zoneId": 2,
+      "name": "Z2 Coastal / Heritage (Marina / Mylapore)",
+      "osmRoads": 1103,
+      "roadsIn5To9mBand": 918,
+      "roadKm": 148.38,
+      "osmBuildings": 5280,
+      "actualBuildingsPerRoadKm": 35.6,
+      "estimatedTargetBuildingsPerRoadKm": 110,
+      "estimatedExpectedBuildings": 16322,
+      "estimatedGapBuildings": 11042,
+      "coveragePct": 32.3,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    },
+    {
+      "zoneId": 3,
+      "name": "Z3 Transit Core (Egmore / Central)",
+      "osmRoads": 1033,
+      "roadsIn5To9mBand": 755,
+      "roadKm": 133.71,
+      "osmBuildings": 2191,
+      "actualBuildingsPerRoadKm": 16.4,
+      "estimatedTargetBuildingsPerRoadKm": 120,
+      "estimatedExpectedBuildings": 16045,
+      "estimatedGapBuildings": 13854,
+      "coveragePct": 13.7,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    },
+    {
+      "zoneId": 4,
+      "name": "Z4 Planned Residential (Anna Nagar / Perambur)",
+      "osmRoads": 3186,
+      "roadsIn5To9mBand": 2229,
+      "roadKm": 495.92,
+      "osmBuildings": 1181,
+      "actualBuildingsPerRoadKm": 2.4,
+      "estimatedTargetBuildingsPerRoadKm": 120,
+      "estimatedExpectedBuildings": 59510,
+      "estimatedGapBuildings": 58329,
+      "coveragePct": 2.0,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    },
+    {
+      "zoneId": 5,
+      "name": "Z5 South-West Mixed (Saidapet / Guindy / Velachery)",
+      "osmRoads": 5551,
+      "roadsIn5To9mBand": 4496,
+      "roadKm": 780.73,
+      "osmBuildings": 4333,
+      "actualBuildingsPerRoadKm": 5.5,
+      "estimatedTargetBuildingsPerRoadKm": 110,
+      "estimatedExpectedBuildings": 85880,
+      "estimatedGapBuildings": 81547,
+      "coveragePct": 5.0,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    },
+    {
+      "zoneId": 6,
+      "name": "Z6 OMR IT Corridor (Perungudi / Sholinganallur)",
+      "osmRoads": 5261,
+      "roadsIn5To9mBand": 4569,
+      "roadKm": 766.27,
+      "osmBuildings": 5184,
+      "actualBuildingsPerRoadKm": 6.8,
+      "estimatedTargetBuildingsPerRoadKm": 90,
+      "estimatedExpectedBuildings": 68964,
+      "estimatedGapBuildings": 63780,
+      "coveragePct": 7.5,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    },
+    {
+      "zoneId": 7,
+      "name": "Z7 ORR / Fringe",
+      "osmRoads": 3680,
+      "roadsIn5To9mBand": 1330,
+      "roadKm": 998.94,
+      "osmBuildings": 722,
+      "actualBuildingsPerRoadKm": 0.7,
+      "estimatedTargetBuildingsPerRoadKm": 55,
+      "estimatedExpectedBuildings": 54942,
+      "estimatedGapBuildings": 54220,
+      "coveragePct": 1.3,
+      "targetSource": "ESTIMATE: dense South Indian urban plot density (7-12 m frontage)"
+    }
+  ]
+}

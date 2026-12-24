@@ -4,7 +4,7 @@ import {
   DEFAULT_CHENNAI_PERIOD,
   computeTncdbrEnvelope,
 } from './chennaiPeriodData';
-import { maxBuildingHeightMeters } from './tncdbrRules';
+import { isHeritageNonConformingZone, maxBuildingHeightMeters } from './tncdbrRules';
 import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
 
 const HERO_LANDMARK_COORDS = [
@@ -136,6 +136,8 @@ export interface ExtrudedOsmBuilding {
   readonly storefrontIndex: number;
   readonly nearestRoadClass: OsmRoadClass | null;
   readonly tncdbrCapApplied: boolean;
+  readonly source: 'osm' | 'generated';
+  readonly heritageNonConforming: boolean;
 }
 
 export interface RealLandmarkMatch {
@@ -345,21 +347,29 @@ export function buildExtrudedOsmBuildings(
 
     const rawLevels = Math.max(1, fp.levels || 2);
     const rawHeightM = Math.max(3.2, fp.heightMeters || rawLevels * 3.2);
+    const nonConformingZ1 = isHeritageNonConformingZone(fp.zoneId);
 
     const env1987 = computeTncdbrEnvelope(roadWidthM, '1987');
     const ruleMaxH1987 = Math.min(54, hasRoadLookup ? maxBuildingHeightMeters(roadWidthM, '1987') : 54);
-    const heightM1987 = Math.min(ruleMaxH1987, Math.max(3.2, rawHeightM));
+    const heightM1987 = nonConformingZ1
+      ? Math.min(54, Math.max(3.2, rawHeightM))
+      : Math.min(ruleMaxH1987, Math.max(3.2, rawHeightM));
 
     const ruleMaxH2026 = hasRoadLookup ? maxBuildingHeightMeters(roadWidthM, '2026') : fp.isCore ? 172 : 48;
-    const heightM2026 = Math.min(ruleMaxH2026, Math.max(3.2, rawHeightM));
+    const heightM2026 = nonConformingZ1
+      ? Math.min(172, Math.max(3.2, rawHeightM))
+      : Math.min(ruleMaxH2026, Math.max(3.2, rawHeightM));
 
     const env = period === '2026' ? computeTncdbrEnvelope(roadWidthM, '2026') : env1987;
     const maxLevelsCap = period === '1987' ? Math.min(15, hasRoadLookup ? env.maxFloors : 15) : hasRoadLookup ? env.maxFloors : fp.isCore ? 47 : 15;
     const maxHeightCapM = period === '1987' ? ruleMaxH1987 : ruleMaxH2026;
 
-    const clampedLevels = Math.max(1, Math.min(maxLevelsCap, rawLevels));
+    const heritageNonConforming = nonConformingZ1 && (rawHeightM > maxHeightCapM || rawLevels > maxLevelsCap);
+    const clampedLevels = nonConformingZ1
+      ? Math.max(1, Math.min(period === '1987' ? 15 : 47, rawLevels))
+      : Math.max(1, Math.min(maxLevelsCap, rawLevels));
     const heightM = period === '2026' ? heightM2026 : heightM1987;
-    const tncdbrCapApplied = rawHeightM > maxHeightCapM || rawLevels > maxLevelsCap;
+    const tncdbrCapApplied = !nonConformingZ1 && (rawHeightM > maxHeightCapM || rawLevels > maxLevelsCap);
     let archetype = selectBuildingArchetype(cx, cz, clampedLevels, areaM2, i + 1);
     if (period === '1987' && archetype === 'it_glass_tower') {
       archetype = 'concrete_apartment_block';
@@ -396,9 +406,45 @@ export function buildExtrudedOsmBuildings(
       storefrontIndex,
       nearestRoadClass: matchedRoad ? matchedRoad.roadClass : null,
       tncdbrCapApplied,
+      source: 'osm',
+      heritageNonConforming,
     });
   }
   return out;
+}
+
+export interface CorridorOverlapFilterResult<T> {
+  readonly kept: T[];
+  readonly removedRoadOverlap: number;
+  readonly removedRailOverlap: number;
+}
+
+/**
+ * Excludes extruded or generated buildings whose centroid sits inside a road carriageway
+ * half-width or rail corridor clearance zone.
+ */
+export function filterBuildingsAvoidingCorridors<T extends { cx: number; cz: number }>(
+  buildings: readonly T[],
+  nearestRoadDist: (cx: number, cz: number) => { distWu: number; halfWidthWu: number } | null,
+  isRailOverlap?: (cx: number, cz: number) => boolean
+): CorridorOverlapFilterResult<T> {
+  const kept: T[] = [];
+  let removedRoadOverlap = 0;
+  let removedRailOverlap = 0;
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    const rd = nearestRoadDist(b.cx, b.cz);
+    if (rd && rd.distWu < rd.halfWidthWu) {
+      removedRoadOverlap++;
+      continue;
+    }
+    if (isRailOverlap && isRailOverlap(b.cx, b.cz)) {
+      removedRailOverlap++;
+      continue;
+    }
+    kept.push(b);
+  }
+  return { kept, removedRoadOverlap, removedRailOverlap };
 }
 
 const LANDMARK_PLACEMENT_SPECS: Record<

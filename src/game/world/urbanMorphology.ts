@@ -1,7 +1,8 @@
-import type { OsmRoadClass, OsmRoadPolyline } from './chennaiGeoLoader';
+import type { OsmRoadClass, OsmRoadPolyline, RoadWidthProvenance } from './chennaiGeoLoader';
 import { CHENNAI_ZONES, type ChennaiZoneId, type ChennaiZoneSpec } from './chennaiRegions';
 import { CHENNAI_STOREFRONT_NAMES, type BuildingArchetypeId } from './chennaiBuildings';
 import { frontSetbackMeters, maxBuildingHeightMeters, type GamePeriod } from './tncdbrRules';
+import { STREET_REFERENCES } from './units';
 import { worldToLatLon } from './worldCoords';
 
 /**
@@ -118,6 +119,95 @@ export function computeRoadCharacter(params: {
   };
 }
 
+export interface RoadCrossSectionSpec {
+  readonly roadClass: ChennaiRoadClass;
+  readonly widthSource: RoadWidthProvenance;
+  readonly totalWidthM: number;
+  readonly carriagewayWidthM: number;
+  readonly lanes: number;
+  readonly laneWidthM: number;
+  readonly medianWidthM: number;
+  readonly kerbHeightM: number;
+  readonly footpathWidthM: number;
+  readonly hasStormDrain: boolean;
+  readonly drainWidthM: number;
+}
+
+/**
+ * Classifies whether a road's width came from explicit OSM tags, a named open-data
+ * corridor specification (GCC/CMDA/NH), or a highway class fallback default.
+ */
+export function inferRoadWidthProvenance(
+  road: Pick<OsmRoadPolyline, 'name' | 'widthMeters' | 'roadClass' | 'widthSource'>
+): RoadWidthProvenance {
+  if (road.widthSource) return road.widthSource;
+  if (CORRIDOR_RX.test(road.name || '')) return 'measured_from_open_data';
+  const defaultWidths: Record<OsmRoadClass, number> = {
+    arterial: 20.0,
+    collector: 13.0,
+    local: 7.0,
+    pedestrian: 2.5,
+  };
+  const fallback = defaultWidths[road.roadClass];
+  return Math.abs(road.widthMeters - fallback) > 0.05 ? 'tagged' : 'default';
+}
+
+/**
+ * Computes consistent physical cross-section dimensions (carriageway, lanes, median,
+ * kerb, footpath, storm drain) anchored to `units.ts` STREET_REFERENCES.
+ */
+export function buildRoadCrossSectionSpec(
+  roadChar: RoadCharacter,
+  widthSource: RoadWidthProvenance = 'default'
+): RoadCrossSectionSpec {
+  const totalWidthM = Math.max(2.5, roadChar.widthMeters);
+  const kerbHeightM = roadChar.hasSidewalk ? STREET_REFERENCES.kerbHeightM.value : 0;
+  const medianWidthM = roadChar.hasMedian ? (totalWidthM >= 30 ? 1.8 : 1.2) : 0;
+  const hasStormDrain =
+    roadChar.roadClass === 'BUS_ROUTE_ROAD' ||
+    roadChar.roadClass === 'COLLECTOR' ||
+    roadChar.roadClass === 'RESIDENTIAL_STREET';
+  const drainWidthM = hasStormDrain ? 0.45 : 0;
+  let footpathWidthM = 0;
+  if (roadChar.hasSidewalk) {
+    footpathWidthM =
+      roadChar.roadClass === 'ARTERIAL_CORRIDOR'
+        ? Math.max(STREET_REFERENCES.minFootpathWidthM.value, 2.5)
+        : roadChar.roadClass === 'BUS_ROUTE_ROAD'
+          ? STREET_REFERENCES.minFootpathWidthM.value
+          : 1.2;
+    // Clamp footpath so carriageway keeps at least one 3.0 m lane per side/total
+    const maxFootpath = Math.max(0, (totalWidthM - medianWidthM - 2 * drainWidthM - 3.5) * 0.5);
+    footpathWidthM = Math.min(footpathWidthM, maxFootpath);
+  }
+  const carriagewayWidthM = Math.max(
+    roadChar.roadClass === 'PEDESTRIAN_ONLY' ? 2.0 : 3.0,
+    totalWidthM - medianWidthM - footpathWidthM * 2 - drainWidthM * 2
+  );
+  const rawLaneW = carriagewayWidthM / Math.max(1, roadChar.lanes);
+  const laneWidthM =
+    roadChar.roadClass === 'PEDESTRIAN_ONLY'
+      ? carriagewayWidthM
+      : Math.max(
+          STREET_REFERENCES.trafficLaneMinM.value,
+          Math.min(STREET_REFERENCES.trafficLaneMaxM.value, rawLaneW)
+        );
+
+  return {
+    roadClass: roadChar.roadClass,
+    widthSource,
+    totalWidthM,
+    carriagewayWidthM,
+    lanes: roadChar.lanes,
+    laneWidthM,
+    medianWidthM,
+    kerbHeightM,
+    footpathWidthM,
+    hasStormDrain,
+    drainWidthM,
+  };
+}
+
 /** O(1) spatial hash indexing Chennai road segments by 81 wu cells. */
 export class RoadSpatialHash {
   public readonly cellSizeWu: number;
@@ -197,6 +287,7 @@ export interface SynthesizedStreetBuilding {
   readonly storefrontName: string;
   readonly zoneId: ChennaiZoneId;
   readonly roadName: string;
+  readonly source: 'generated';
 }
 
 function hashDet(n: number): number {
@@ -305,6 +396,7 @@ export function synthesizeStreetWall(
           storefrontName: CHENNAI_STOREFRONT_NAMES[storefrontIndex],
           zoneId: zoneProfile.id,
           roadName: roadPolyline.name || 'Chennai High Street',
+          source: 'generated',
         });
 
         cursorM += actualFrontM;
@@ -340,6 +432,7 @@ export interface SynthesizedResidentialPlot {
   readonly parkedVehicle: 'two_wheeler' | 'car';
   readonly zoneId: ChennaiZoneId;
   readonly roadName: string;
+  readonly source: 'generated';
 }
 
 /**
@@ -460,6 +553,7 @@ export function synthesizeResidentialPlots(
           parkedVehicle: r2 > 0.55 ? 'car' : 'two_wheeler',
           zoneId: zoneProfile.id,
           roadName: roadPolyline.name || 'Chennai Residential Street',
+          source: 'generated',
         });
 
         cursorM += actualFrontM;
@@ -522,6 +616,7 @@ export interface CityInfillBuilding {
   readonly roadClass: OsmRoadClass;
   readonly storefrontIndex: number;
   readonly storefrontName: string | null;
+  readonly source: 'generated';
 }
 
 const DEFAULT_INFILL_QUOTAS: Record<ChennaiZoneId, number> = {
@@ -713,6 +808,7 @@ export function synthesizeAllSectorInfill(
               roadClass: rd.roadClass,
               storefrontIndex: sfIdx,
               storefrontName: sfIdx >= 0 ? CHENNAI_STOREFRONT_NAMES[sfIdx] : null,
+              source: 'generated',
             });
             recordPlaced(cx, cz, clearanceWu * 0.85);
             addedByZone[zId]++;

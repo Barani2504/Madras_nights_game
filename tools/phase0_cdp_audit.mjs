@@ -122,6 +122,7 @@ async function main() {
   try {
     await sleep(2200);
     const userDir = path.join(OUT_DIR, '_chrome_profile');
+    fs.rmSync(userDir, { recursive: true, force: true });
     fs.mkdirSync(userDir, { recursive: true });
     chrome = spawn(
       CHROME_PATH,
@@ -134,6 +135,7 @@ async function main() {
         '--ignore-gpu-blocklist',
         '--no-first-run',
         '--no-default-browser-check',
+        '--disable-extensions',
         'about:blank',
       ],
       { stdio: 'ignore' }

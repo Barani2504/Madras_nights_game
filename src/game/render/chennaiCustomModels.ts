@@ -99,7 +99,7 @@ export const CHENNAI_LANDMARK_GLB_MAP: Readonly<Record<string, string>> = {
   egmore: 'env_dao_train_station',
   guindy: 'env_dao_factory',
   george_town: 'env_dao_red',
-  marina_beach_real: 'env_dao_m3tv',
+  // Note: marina_beach_real intentionally omits env_dao_m3tv (Phase 0/2 Bug #1: stretched monolith on open sand).
   // Note: omr_corridor intentionally preserves its tall reflective glass IT towers!
 };
 

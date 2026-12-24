@@ -1,13 +1,27 @@
 /**
- * tncdbrRules.ts — Official TNCDBR 2019 (with 2026 norms) Road-Width, Setback, FSI,
- * Special-Use, Layout Street Width & Period-Aware Skyline Rules for Greater Chennai.
+ * tncdbrRules.ts — TNCDBR 2019 (G.O. Ms. No. 18, Municipal Administration & Water Supply)
+ * Road-Width, Setback, FSI, Special-Use, Layout Street Width & Period-Aware Skyline Rules.
  *
- * Source: "Chennai District: Roads & Tall Buildings Reference" (GCC / CMDA / TNCDBR).
+ * Verified caveats (Phase 2 audit):
+ *  - Original TNCDBR 2019 non-high-rise threshold was 18.3 m (subsequently amended to 19.5 m
+ *    with setbacks for Stilt+5 / G+5 in TN notifications; `19.5 m` kept for 2026 mode).
+ *  - Setbacks, FSI (2.0 / 2.5 / 3.25), and special-use widths match the project reference PDF
+ *    ("Chennai District: Roads & Tall Buildings Reference"); exact sub-clause applicability to
+ *    pre-2019 plots differs — see `isHeritageNonConformingZone()` for older George Town stock.
  */
 
 export type GamePeriod = '1987' | '2026';
 
 export const DEFAULT_GAME_PERIOD: GamePeriod = '1987';
+
+/**
+ * Historic dense bazaar wards (Zone 1: George Town / Sowcarpet / Parry's Corner) contain
+ * pre-TNCDBR non-conforming buildings (> 12 m on narrow lanes). Preserve their real OSM
+ * heights/levels instead of retroactively clamping them down to modern lane caps.
+ */
+export function isHeritageNonConformingZone(zoneId: number | undefined): boolean {
+  return zoneId === 1;
+}
 
 /**
  * Maximum permitted building height (meters) for a given abutting road width and game period.

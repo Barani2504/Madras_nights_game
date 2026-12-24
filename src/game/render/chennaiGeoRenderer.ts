@@ -3868,6 +3868,8 @@ export async function loadChennaiMacroLayer(
           storefrontIndex: sb.storefrontIndex,
           nearestRoadClass: rd.roadClass,
           tncdbrCapApplied: false,
+          source: 'generated',
+          heritageNonConforming: false,
         };
         const atlasKey = archetypeToAtlas(asBld.archetype);
         const list = buckets.get(atlasKey) ?? [];
@@ -3951,6 +3953,8 @@ export async function loadChennaiMacroLayer(
           storefrontIndex: pl.isCornerShop ? 0 : -1,
           nearestRoadClass: rd.roadClass,
           tncdbrCapApplied: true,
+          source: 'generated',
+          heritageNonConforming: false,
         };
         const atlasKey = archetypeToAtlas(asBld.archetype);
         const list = buckets.get(atlasKey) ?? [];
@@ -4010,6 +4014,8 @@ export async function loadChennaiMacroLayer(
         storefrontIndex: inf.storefrontIndex,
         nearestRoadClass: inf.roadClass,
         tncdbrCapApplied: true,
+        source: 'generated',
+        heritageNonConforming: false,
       };
       const atlasKey = archetypeToAtlas(asBld.archetype);
       const list = buckets.get(atlasKey) ?? [];

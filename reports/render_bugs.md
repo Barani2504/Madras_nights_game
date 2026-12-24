@@ -28,12 +28,10 @@
 
 ## Bugs Found (with Live Evidence & Root Causes)
 
-### 1. [CRITICAL] Giant Stretched White `env_dao_m3tv` Monolith Blocking Marina Beach & Clipping Palm Tree
-- **Screenshots:** `reports/phase0_shots/Z1_georgetown_street.png`, `Z2_marina_street.png`, `Z3_egmore_street.png` (absent on `Z0_tnagar_street.png`, popped in suddenly once GLB streamed!)
-- **Steps:** Launch game → `EXPLORE CHENNAI` → stand at default Marina Beach spawn for ~2 s.
-- **Observed:** A colossal white rectangular building (`M3TV` logo visible near top) materializes directly on open beach sand right beside Marina Lighthouse, with visibly stretched vertical wall UVs and a palm tree clipping inside its square doorway.
-- **Root Cause:** `src/game/render/chennaiGeoRenderer.ts:3156` + `src/game/render/chennaiCustomModels.ts:104` map `marina_beach_real: 'env_dao_m3tv'` at `targetH: 135`, `offset (160, 0, -60)`.
-- **Fix Phase:** Phase 2 / Phase 7 (remove `env_dao_m3tv` from Marina Beach sand; keep beach open with authentic coastal props).
+### 1. [FIXED IN PHASE 2] Giant Stretched White `env_dao_m3tv` Monolith Blocking Marina Beach & Clipping Palm Tree
+- **Previous Symptom:** Giant stretched white `M3TV` building popped in on Marina Beach sand beside Marina Lighthouse, clipping palm tree inside its doorway.
+- **Fix Applied:** Removed `marina_beach_real: 'env_dao_m3tv'` from `src/game/render/chennaiCustomModels.ts:102`. Also updated `tools/phase0_cdp_audit.mjs` to wipe `_chrome_profile` and pass `--disable-extensions` so Workbox SW never serves stale cached JS during audits.
+- **Live Verification:** Fresh-profile Chromium capture `reports/phase0_shots/Z2_marina_street.png` (`4,062 DC`, `4.78M tris`, `0` errors) and `mode_fly_heli.png` confirm open beach sand and palm row to the Bay of Bengal with zero `M3TV` monolith.
 
 ### 2. [FIXED IN PHASE 1] Async `?audit=1` Hook Race Prevents Teleport & Metrics Binding
 - **Previous Symptom:** `Z0..Z3` all remained stuck at Marina Beach with `drawCalls: null`, `triangles: null`.

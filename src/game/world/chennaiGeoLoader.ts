@@ -7,6 +7,7 @@
  */
 
 export type OsmRoadClass = 'arterial' | 'collector' | 'local' | 'pedestrian';
+export type RoadWidthProvenance = 'tagged' | 'measured_from_open_data' | 'default';
 export type OsmRailRouteId = 'beach_tambaram' | 'central_arakkonam' | 'mrts' | 'suburban';
 export type OsmWaterKind = 'coastline' | 'river' | 'canal' | 'water_poly';
 export type OsmLanduseKind =
@@ -72,6 +73,7 @@ export interface Mng1Header {
   buildingCount?: number;
   metaStride?: number;
   roadCharacterCounts?: Record<string, number>;
+  roadWidthProvenanceCounts?: Record<string, number>;
 }
 
 export interface Mng1BinaryLayer {
@@ -85,6 +87,7 @@ export interface OsmRoadPolyline {
   pointCount: number;
   roadClass: OsmRoadClass;
   widthMeters: number;
+  widthSource?: RoadWidthProvenance;
   oneway: boolean;
   name: string;
   zoneId?: number;
