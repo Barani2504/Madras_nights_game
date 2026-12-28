@@ -7,6 +7,12 @@ import { chennaiLatLonToMacroWorld, REAL_CHENNAI_POIS } from './worldCoords';
 import { SpatialHashGrid } from '../spatialGrid';
 import { CHENNAI_LAYER_Y } from './chennaiSectorElevation';
 import {
+  getPedestrianWalkSpeedWu,
+  resolveSafeVehicleExitPos,
+  stepHumanVertical,
+} from './humanGameplay';
+import { HUMAN_REFERENCES, MACRO_WU_PER_METER, metersToWu } from './units';
+import {
   AIRCRAFT_GLB_IDS,
   type AircraftKind,
   bindAircraftGlbRotors,
@@ -1406,7 +1412,7 @@ export class ChennaiPlayableController {
       ped.z = slot.z + rz * side * 12;
       ped.y = slot.y + 0.1;
       ped.yaw = slot.yaw + (i % 3 === 0 ? Math.PI : 0);
-      ped.speed = 4.2 + (i % 5) * 0.9;
+      ped.speed = getPedestrianWalkSpeedWu((i % 5) / 4);
       ped.phase = i * 1.1;
       ped.walkTimer = 4 + (i % 6) * 2;
       ped.group.visible = true;
@@ -1455,10 +1461,19 @@ export class ChennaiPlayableController {
       if (v) {
         const isAir = v.spec.kind === 'helicopter' || v.spec.kind === 'aeroplane';
         v.speed = 0;
-        const rx = Math.cos(v.yaw);
-        const rz = -Math.sin(v.yaw);
-        this.x = v.x + rx * (isAir ? 6.8 : 5.2);
-        this.z = v.z + rz * (isAir ? 6.8 : 5.2);
+        const safeExit = resolveSafeVehicleExitPos({
+          vehX: v.x,
+          vehZ: v.z,
+          vehYaw: v.yaw,
+          halfWidthWu: isAir ? 5.2 : Math.max(1.4, v.spec.maxFootprintWu * 0.2),
+          isBlocked: (cx, cz) => {
+            if (!this.macro) return false;
+            const hit = this.macro.resolveBuildingCollision(cx, cz, 1.4);
+            return Math.hypot(hit.x - cx, hit.z - cz) > 0.35;
+          },
+        });
+        this.x = safeExit.x;
+        this.z = safeExit.z;
         if (isAir) {
           v.vy = 0;
           v.bodyPitch = 0;
@@ -1715,7 +1730,10 @@ export class ChennaiPlayableController {
           const rz = Math.sin(camYaw);
           const dirX = fx * nf + rx * nr;
           const dirZ = fz * nf + rz * nr;
-          const moveSpeed = input.sprint ? 26 : 15;
+          const moveSpeed = metersToWu(
+            input.sprint ? HUMAN_REFERENCES.sprintSpeedMps.value : HUMAN_REFERENCES.jogSpeedMps.value,
+            MACRO_WU_PER_METER
+          );
           const nx = this.x + dirX * moveSpeed * dt;
           const nz = this.z + dirZ * moveSpeed * dt;
           if (this.macro) {
@@ -1724,7 +1742,13 @@ export class ChennaiPlayableController {
             this.x = tHit.x;
             this.z = tHit.z;
             const surf = this.macro.getSurfaceInfo(this.x, this.z);
-            this.y = surf.y;
+            const vert = stepHumanVertical(
+              { yM: this.y / MACRO_WU_PER_METER, vyMps: 0, grounded: true },
+              surf.y / MACRO_WU_PER_METER,
+              dt,
+              false
+            );
+            this.y = vert.yM * MACRO_WU_PER_METER;
             if (surf.roadName) this.streetName = surf.roadName;
           } else {
             this.x = nx;
