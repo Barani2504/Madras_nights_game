@@ -1,0 +1,28 @@
+{
+  "railStations": 128,
+  "railPolylines": 847,
+  "metroStations": 82,
+  "metroLines": 5,
+  "graph1987": {
+    "nodes": 4995,
+    "edges": 6641,
+    "components": 10,
+    "sharpKinks": 48,
+    "impossibleGrades": 0,
+    "totalLengthKm": 477.872
+  },
+  "graph2026": {
+    "nodes": 5820,
+    "edges": 7730,
+    "components": 4,
+    "sharpKinks": 61,
+    "impossibleGrades": 0,
+    "totalLengthKm": 692.766
+  },
+  "surfaceLevelCrossingsFound": 187,
+  "phase2LinesGatedOff": [
+    "phase2_c3",
+    "phase2_c4",
+    "phase2_c5"
+  ]
+}
