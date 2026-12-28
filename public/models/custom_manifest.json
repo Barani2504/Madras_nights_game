@@ -24,13 +24,13 @@
         "height": 1.2,
         "length": 4.52
       },
-      "sha256": "8ba4fc382587fd18d3dd75fce4f08e948c95575481ddd5ded0049d044f344dc8",
+      "sha256": "2fe3ca6099f77075dac2410564da8658e8070799707d0bbfc816cc99beceb7cb",
       "available": true,
-      "bytesLod0": 1449684,
-      "sha256Lod0": "8ba4fc382587fd18d3dd75fce4f08e948c95575481ddd5ded0049d044f344dc8",
-      "bytesLod1": 1093132,
-      "sha256Lod1": "a2f6415e20fed8581ef1323703fed3cce7efbfa117ee506a75b601037b85a2bb",
-      "bytes": 1449684
+      "bytesLod0": 1449700,
+      "sha256Lod0": "2fe3ca6099f77075dac2410564da8658e8070799707d0bbfc816cc99beceb7cb",
+      "bytesLod1": 1093172,
+      "sha256Lod1": "03b96a89267123eb03dd498254a2f71ea90e60787bca2b51b37167c4e532117b",
+      "bytes": 1449700
     },
     "veh_alfa_stradale": {
       "id": "veh_alfa_stradale",
@@ -52,12 +52,13 @@
         "height": 0.944,
         "length": 4.1
       },
-      "sha256": "875153aedd023bfed8c6cbad52ee3b933d6e53d53bcd031efeeee0932c5249e0",
+      "sha256": "303df1a86982624cada0675712934afa6735853cd7af21265e8bd451886a17f7",
       "available": true,
-      "bytesLod0": 1663288,
-      "sha256Lod0": "875153aedd023bfed8c6cbad52ee3b933d6e53d53bcd031efeeee0932c5249e0",
-      "bytesLod1": 962016,
-      "sha256Lod1": "08b70598a97c68810121683639f6bb073d1cd9b8a07f636139eb008ccfd195d2"
+      "bytesLod0": 1663308,
+      "sha256Lod0": "303df1a86982624cada0675712934afa6735853cd7af21265e8bd451886a17f7",
+      "bytesLod1": 962036,
+      "sha256Lod1": "6e413ce3824b892737f41c1bc766a84300fb30ab89a9390f942875ce59f07f3a",
+      "bytes": 1663308
     },
     "veh_police_cruiser": {
       "id": "veh_police_cruiser",
@@ -73,12 +74,13 @@
         "height": 1.53,
         "length": 4.89
       },
-      "sha256": "d24324372e4a6176f8841aad9a6a6144347cb675adb0bf71bca109fc19ec7955",
+      "sha256": "f2a498c366511f9ed99d00171c45c2c4d89021121fc68bcdb91185621b274901",
       "available": true,
-      "bytesLod0": 679928,
-      "sha256Lod0": "d24324372e4a6176f8841aad9a6a6144347cb675adb0bf71bca109fc19ec7955",
-      "bytesLod1": 313676,
-      "sha256Lod1": "f90cfd6461d2608c5aa09d793a25deff764ede742d913252676b789d90d89daf"
+      "bytesLod0": 679932,
+      "sha256Lod0": "f2a498c366511f9ed99d00171c45c2c4d89021121fc68bcdb91185621b274901",
+      "bytesLod1": 313680,
+      "sha256Lod1": "eb4e6bf18b0425a30f3ded93da993e3e5ce84967cf3ee5cd9f677fc612cf5077",
+      "bytes": 679932
     },
     "veh_rusty_sedan": {
       "id": "veh_rusty_sedan",
@@ -94,10 +96,11 @@
         "height": 1.46,
         "length": 4.45
       },
-      "sha256": "3467af9cfd3561107b547ca1f1f48b7270ceb4bc6e0ce601cd949328a9504d7f",
+      "sha256": "eb28a4df56e60fbb97c1b728761275bc6a9be1007ce3690e9d1165980f9b06fc",
       "available": true,
-      "bytesLod0": 188096,
-      "sha256Lod0": "3467af9cfd3561107b547ca1f1f48b7270ceb4bc6e0ce601cd949328a9504d7f"
+      "bytesLod0": 188100,
+      "sha256Lod0": "eb28a4df56e60fbb97c1b728761275bc6a9be1007ce3690e9d1165980f9b06fc",
+      "bytes": 188100
     },
     "veh_tuktuk": {
       "id": "veh_tuktuk",
@@ -113,10 +116,11 @@
         "height": 1.836,
         "length": 2.75
       },
-      "sha256": "8582f96c69f941384ee3236d6162ab3e484147efe9623c45d8dd7bab570be126",
+      "sha256": "eff215beda73c80aecbe028882d5b38d7216f77037451af1f554ef9c507b0213",
       "available": true,
-      "bytesLod0": 219892,
-      "sha256Lod0": "8582f96c69f941384ee3236d6162ab3e484147efe9623c45d8dd7bab570be126"
+      "bytesLod0": 219896,
+      "sha256Lod0": "eff215beda73c80aecbe028882d5b38d7216f77037451af1f554ef9c507b0213",
+      "bytes": 219896
     },
     "veh_city_car_1": {
       "id": "veh_city_car_1",
@@ -132,10 +136,11 @@
         "height": 1.48,
         "length": 4.26
       },
-      "sha256": "4826901685f90f4e80a66d3a5d12828dba8e584da13d1aed70ad5e7b764d91be",
+      "sha256": "c27401cd34001ad11bc825380c23b00cb51116b37b85b567c02a3ac8b7441af2",
       "available": true,
       "bytesLod0": 144984,
-      "sha256Lod0": "4826901685f90f4e80a66d3a5d12828dba8e584da13d1aed70ad5e7b764d91be"
+      "sha256Lod0": "c27401cd34001ad11bc825380c23b00cb51116b37b85b567c02a3ac8b7441af2",
+      "bytes": 144984
     },
     "veh_city_car_2": {
       "id": "veh_city_car_2",
@@ -151,10 +156,11 @@
         "height": 1.65,
         "length": 4.49
       },
-      "sha256": "5cef4185fbcc0176bf3dfdb8b3f0e7237b581c242797413cd2ee663caf206288",
+      "sha256": "3996f592036c986c6aed69af619fc4a644784c7f282746721ac7159c29079370",
       "available": true,
-      "bytesLod0": 200264,
-      "sha256Lod0": "5cef4185fbcc0176bf3dfdb8b3f0e7237b581c242797413cd2ee663caf206288"
+      "bytesLod0": 200268,
+      "sha256Lod0": "3996f592036c986c6aed69af619fc4a644784c7f282746721ac7159c29079370",
+      "bytes": 200268
     },
     "veh_city_car_3": {
       "id": "veh_city_car_3",
@@ -170,10 +176,11 @@
         "height": 1.48,
         "length": 4.24
       },
-      "sha256": "3d3ec485cb5df764cf30f0109542e8c39b25fb5f3eef23d4adf265d3d7f2944f",
+      "sha256": "f59f2a376d871d31dd0cc7217f3c3773355ad0e7b88ae84663a57e4e4f54959d",
       "available": true,
       "bytesLod0": 120548,
-      "sha256Lod0": "3d3ec485cb5df764cf30f0109542e8c39b25fb5f3eef23d4adf265d3d7f2944f"
+      "sha256Lod0": "f59f2a376d871d31dd0cc7217f3c3773355ad0e7b88ae84663a57e4e4f54959d",
+      "bytes": 120548
     },
     "veh_city_car_4": {
       "id": "veh_city_car_4",
@@ -189,10 +196,11 @@
         "height": 1.49,
         "length": 4.29
       },
-      "sha256": "51a9e5c0dd15a3a93426472d836866e416936930d7f30c131917ee2bb89307b2",
+      "sha256": "b6a01555dd641787a38554a523500221b2a9206fdf563f8cbf81d75bbb21dbf7",
       "available": true,
-      "bytesLod0": 79888,
-      "sha256Lod0": "51a9e5c0dd15a3a93426472d836866e416936930d7f30c131917ee2bb89307b2"
+      "bytesLod0": 79892,
+      "sha256Lod0": "b6a01555dd641787a38554a523500221b2a9206fdf563f8cbf81d75bbb21dbf7",
+      "bytes": 79892
     },
     "veh_police_harley": {
       "id": "veh_police_harley",
@@ -214,12 +222,12 @@
         "height": 1.408,
         "length": 2.35
       },
-      "sha256": "088f4fbc5fc03864d84f1187436684e8e2b68d204c5574d0b54ec0004d09bbed",
+      "sha256": "83364e62b689a3d21f924fe5581c7062acf4078bb8a41edb8eaa5f1eb914ea94",
       "available": true,
       "bytesLod0": 1333036,
-      "sha256Lod0": "088f4fbc5fc03864d84f1187436684e8e2b68d204c5574d0b54ec0004d09bbed",
+      "sha256Lod0": "83364e62b689a3d21f924fe5581c7062acf4078bb8a41edb8eaa5f1eb914ea94",
       "bytesLod1": 587384,
-      "sha256Lod1": "db9e2afe1e18bc04cbe7a7942ef5bb246d45c9bce95233400e7f2b7849160db8",
+      "sha256Lod1": "26a60b9ff010d9f0e17951f6e61935af9f69b244a0400909e9d0e97401768ae9",
       "bytes": 1333036
     },
     "veh_classic_motorbike": {
@@ -236,12 +244,13 @@
         "height": 1.243,
         "length": 2.15
       },
-      "sha256": "d51efb619b6768f0f964457ab74a766c50cfed01cffcc660ffec0d1e0119515e",
+      "sha256": "f246cff894a2338c2db99d49a2649c228c1ff403e63d35d10e7e387bc95c6840",
       "available": true,
-      "bytesLod0": 770860,
-      "sha256Lod0": "d51efb619b6768f0f964457ab74a766c50cfed01cffcc660ffec0d1e0119515e",
-      "bytesLod1": 500628,
-      "sha256Lod1": "7b8d49bd8cef997093a797234c96c1b1a762df84e136897aac0969ca53565744"
+      "bytesLod0": 770864,
+      "sha256Lod0": "f246cff894a2338c2db99d49a2649c228c1ff403e63d35d10e7e387bc95c6840",
+      "bytesLod1": 500632,
+      "sha256Lod1": "60fb6ca211e367334c09f2cb9e336874e0d291ef70a847d8113e162c3f623561",
+      "bytes": 770864
     },
     "veh_street_motorbike": {
       "id": "veh_street_motorbike",
@@ -257,12 +266,13 @@
         "height": 1.283,
         "length": 2.33
       },
-      "sha256": "343a92922b99b82b4d6becd9e466400c4c85ce079ee61e66dd8b6fa1b83ad5a9",
+      "sha256": "e0b5bbf8ac17427ddedcf6ae3127e7f04839f38063a787d33140204e3f0b90f1",
       "available": true,
-      "bytesLod0": 778460,
-      "sha256Lod0": "343a92922b99b82b4d6becd9e466400c4c85ce079ee61e66dd8b6fa1b83ad5a9",
-      "bytesLod1": 487996,
-      "sha256Lod1": "4193876eccbe65b1d10738f95958812ef289a69d6d8fa24f9ed8234176fe0e78"
+      "bytesLod0": 778468,
+      "sha256Lod0": "e0b5bbf8ac17427ddedcf6ae3127e7f04839f38063a787d33140204e3f0b90f1",
+      "bytesLod1": 488000,
+      "sha256Lod1": "b4b7e0176006d6e624e3b76af48aac68660d11e21bf850c73e702a36d9b704fd",
+      "bytes": 778468
     },
     "veh_nmax_scooter": {
       "id": "veh_nmax_scooter",
@@ -284,12 +294,13 @@
         "height": 1.244,
         "length": 1.95
       },
-      "sha256": "680472e605e564262de3a75abbc48686a7df5623da6d7dd2f5c628cb5d66e62c",
+      "sha256": "3f529f9e56e3eca8a891a2f4603d9e2633be10f47705477de65673173137785d",
       "available": true,
-      "bytesLod0": 812388,
-      "sha256Lod0": "680472e605e564262de3a75abbc48686a7df5623da6d7dd2f5c628cb5d66e62c",
-      "bytesLod1": 554072,
-      "sha256Lod1": "6abe4f3d90ecdcbdf15e1e28b45c6ad689f2838c6536a87c10c72f096869d643"
+      "bytesLod0": 812448,
+      "sha256Lod0": "3f529f9e56e3eca8a891a2f4603d9e2633be10f47705477de65673173137785d",
+      "bytesLod1": 554128,
+      "sha256Lod1": "0a9ae84b1aa9128b97ad2e15b31cb84ac494db43a981eff3d238756f6837ad42",
+      "bytes": 812448
     },
     "veh_raider_moto": {
       "id": "veh_raider_moto",
@@ -305,12 +316,13 @@
         "height": 1.125,
         "length": 2.276
       },
-      "sha256": "3dd7f60a50b61cb6cf0c336c9dfb6ec58a1fd16e345656a83f175516a0ee203a",
+      "sha256": "5a84e519e829f48fc404ef2c07a7cb69e635284cdc0ba4e52df2afeda31b3118",
       "available": true,
-      "bytesLod0": 1437384,
-      "sha256Lod0": "3dd7f60a50b61cb6cf0c336c9dfb6ec58a1fd16e345656a83f175516a0ee203a",
-      "bytesLod1": 1013256,
-      "sha256Lod1": "df57887dce86df435d6c3cae0527e2490aaa67ae21c9cb8ee47f22352f231900"
+      "bytesLod0": 1437404,
+      "sha256Lod0": "5a84e519e829f48fc404ef2c07a7cb69e635284cdc0ba4e52df2afeda31b3118",
+      "bytesLod1": 1013272,
+      "sha256Lod1": "f7736294ae76bff8bdadb8d52ac3e24ddeb793f168c31eba27f8eb32e95a08f3",
+      "bytes": 1437404
     },
     "char_police_fuse": {
       "id": "char_police_fuse",
@@ -1452,12 +1464,13 @@
         "height": 5.639,
         "length": 19.209
       },
-      "bytesLod0": 3145700,
-      "bytesLod1": 3145700,
-      "sha256Lod0": "eb1ceb8633980ad5c2849768ff3635d2bf8dc79005d18e8a2c39f177db0e7433",
-      "sha256Lod1": "eb1ceb8633980ad5c2849768ff3635d2bf8dc79005d18e8a2c39f177db0e7433",
-      "sha256": "eb1ceb8633980ad5c2849768ff3635d2bf8dc79005d18e8a2c39f177db0e7433",
-      "available": true
+      "bytesLod0": 3145704,
+      "bytesLod1": 3145704,
+      "sha256Lod0": "133f11550e483d3ba8291117d65306a76a31bae1033325ffff769c8177dc990b",
+      "sha256Lod1": "133f11550e483d3ba8291117d65306a76a31bae1033325ffff769c8177dc990b",
+      "sha256": "133f11550e483d3ba8291117d65306a76a31bae1033325ffff769c8177dc990b",
+      "available": true,
+      "bytes": 3145704
     },
     "veh_aeroplane": {
       "id": "veh_aeroplane",
@@ -1474,13 +1487,13 @@
         "height": 11.689,
         "length": 49.655
       },
-      "bytesLod0": 1868988,
-      "bytesLod1": 1868988,
-      "sha256Lod0": "dd34644136415d6df3fbb359361180357c2ecfc39ccbb4262fed4a2264cfc4e7",
-      "sha256Lod1": "dd34644136415d6df3fbb359361180357c2ecfc39ccbb4262fed4a2264cfc4e7",
-      "sha256": "dd34644136415d6df3fbb359361180357c2ecfc39ccbb4262fed4a2264cfc4e7",
+      "bytesLod0": 1869000,
+      "bytesLod1": 1869000,
+      "sha256Lod0": "50f0b93bb7adc180dcb0f84ce73bdd77aa0ade7bb61709aa97de46c45060a091",
+      "sha256Lod1": "50f0b93bb7adc180dcb0f84ce73bdd77aa0ade7bb61709aa97de46c45060a091",
+      "sha256": "50f0b93bb7adc180dcb0f84ce73bdd77aa0ade7bb61709aa97de46c45060a091",
       "available": true,
-      "bytes": 1868988
+      "bytes": 1869000
     },
     "veh_tn_setc_bus": {
       "id": "veh_tn_setc_bus",
@@ -1498,10 +1511,10 @@
         "height": 4.787,
         "length": 11.5
       },
-      "bytesLod0": 333440,
-      "bytes": 333440,
-      "sha256Lod0": "bcbf81d9d6d11739f16caa17e542e83874fc15eaf78adc9f7a1ef30b23c3df5c",
-      "sha256": "bcbf81d9d6d11739f16caa17e542e83874fc15eaf78adc9f7a1ef30b23c3df5c",
+      "bytesLod0": 333444,
+      "bytes": 333444,
+      "sha256Lod0": "3b31ea863bcab26b868fd3c03eb4bd75b7a8261dae9e72e2f5cdc678bc0a5906",
+      "sha256": "3b31ea863bcab26b868fd3c03eb4bd75b7a8261dae9e72e2f5cdc678bc0a5906",
       "available": true
     },
     "veh_city_bus": {
@@ -1520,10 +1533,10 @@
         "height": 2.762,
         "length": 11.2
       },
-      "bytesLod0": 1751952,
-      "bytes": 1751952,
-      "sha256Lod0": "d1012c428d603206edca1b4be46116ba08bb6c984d52e505da0934eaccd1a464",
-      "sha256": "d1012c428d603206edca1b4be46116ba08bb6c984d52e505da0934eaccd1a464",
+      "bytesLod0": 1751956,
+      "bytes": 1751956,
+      "sha256Lod0": "8935e547f05b317ab1c301a380714c8fab341b9c6aa8b0de70e25b1ea4edd6ad",
+      "sha256": "8935e547f05b317ab1c301a380714c8fab341b9c6aa8b0de70e25b1ea4edd6ad",
       "available": true
     },
     "veh_mtc_coach_alt": {
@@ -1542,10 +1555,10 @@
         "height": 3.117,
         "length": 10.9
       },
-      "bytesLod0": 275812,
-      "bytes": 275812,
-      "sha256Lod0": "cd81edacb2555cc0a962ab0d07eee4653a6e56b9b724a85b22dac8bc341cec52",
-      "sha256": "cd81edacb2555cc0a962ab0d07eee4653a6e56b9b724a85b22dac8bc341cec52",
+      "bytesLod0": 275816,
+      "bytes": 275816,
+      "sha256Lod0": "c613f93f6f0cf2b789bc5a4277423e82f11180504219452b4c65028e217862d8",
+      "sha256": "c613f93f6f0cf2b789bc5a4277423e82f11180504219452b4c65028e217862d8",
       "available": true
     },
     "env_harbour_steamer": {

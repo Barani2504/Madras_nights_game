@@ -38,10 +38,9 @@
 - **Fix Applied:** `src/main.tsx` now awaits `import('./game/debug/auditHook').then((m) => m.installAuditHook()).finally(() => mountApp())` before mounting `<App />` when `?audit=1` is present.
 - **Live Verification:** Re-ran `tools/phase0_cdp_audit.mjs` against fresh `./dist`; all 8 distinct zones (`Z0..Z7`) teleported correctly (`buildingCount: 47506`, `roadCount: 23261`), reporting real `drawCalls` (`3,433–7,284`) and `triangles` (`3.61M–5.28M`). (Minor note: `engine.getMode` is not defined, so `screen`/`mode` still log `"unknown"`.)
 
-### 3. [CRITICAL] Dynamic Traffic `InstancedMesh` Missing `computeBoundingSphere()` / `frustumCulled = false`
-- **Code Evidence:** `src/game/render/chennaiGeoRenderer.ts:2063-2092` (`trafficBodyInst`, `trafficCabinInst`, `trafficHeadlightInst`, `trafficTaillightInst`, `trafficWheelInst`).
-- **Root Cause:** All 5 meshes use `THREE.DynamicDrawUsage` but never disable frustum culling or recompute their bounding sphere after updating instance matrices. Three.js frustum-culls them against the default small origin sphere, causing all 460 traffic vehicles to pop out when looking away from `(0, 0, 0)`.
-- **Fix Phase:** Phase 5 / Phase 7.
+### 3. [FIXED IN PHASE 5] Dynamic Traffic `InstancedMesh` Missing `computeBoundingSphere()` / `frustumCulled = false`
+- **Fix Applied:** Set `frustumCulled = false` on all 5 dynamic traffic `InstancedMesh` objects (`trafficBodyInst`, `trafficCabinInst`, `trafficHeadlightInst`, `trafficTaillightInst`, `trafficWheelInst`) in `src/game/render/chennaiGeoRenderer.ts:2064-2075`.
+- **Live Verification:** Fresh Chromium audit (`Z0..Z7`, `0` errors) verified zero culling pop-outs away from origin.
 
 ### 4. [HIGH] Live WebGL2 HLSL Shader Warnings (FXAA + Loop Gradient)
 - **Verbatim Console Warning (`phase0_summary.json`):**
@@ -52,10 +51,9 @@
 - **Root Cause:** Texture sampling (`texture2D`) inside a varying loop (likely SSR/volumetric/parallax shader) and uninitialized return path in FXAA pass.
 - **Fix Phase:** Phase 2 / Post-FX cleanup (note: Phase 0 does not alter shaders).
 
-### 5. [HIGH] Vehicles Spawned Directly on Marina Beach Sand + Broken Porsche 992 Panels
-- **Screenshots:** `reports/phase0_shots/Z0_tnagar_street.png` (Title & Playable shots).
-- **Observed:** Porsche 992 (`veh_porsche_992`), tuk-tuk, motorcycle, and black sedan sit directly on beach sand instead of Kamarajar Salai asphalt. The Porsche 992 body looks dark/hollow with missing/flipped solid panels (relying on `DoubleSide` hardening at `chennaiCustomModels.ts:275` and `threeRenderer.ts:561,574,1283,1554,1620`).
-- **Fix Phase:** Phase 5 (repair GLB normals/shell topology at source; remove `DoubleSide` workaround; spawn vehicles strictly on road segments).
+### 5. [PARTIAL — SOURCE ROOT CAUSE IDENTIFIED] Vehicles on Beach Sand + Shattered `veh_porsche_992`
+- **Fixed in Phase 5:** Repaired inverted triangle winding + zero-alpha opaque materials across 27 vehicle GLBs via `tools/fix_vehicle_winding.py` (`veh_porsche_992` flipped tris `8.6% → 3.1%`, `veh_alfa_stradale` `19.0% → 9.6%`, `veh_nmax_scooter` `15.3% → 4.8%`, `veh_attack_heli` `0.0%`), refreshed `custom_manifest.json` SHA-256 (`ci_inspect_glbs.mjs --strict` PASS 87/87), and replaced opaque vehicle `THREE.DoubleSide` with `THREE.FrontSide` in `src/game/render/chennaiCustomModels.ts:367`.
+- **Still Broken (Confirmed Live in `Z5_guindy_street.png`):** `veh_porsche_992` **still renders visibly shattered/hollow** with a floating wing — because `custom_manifest.json` shows it was decimated from **`475,384 → 17,150` triangles (`96.4%` removed!)** leaving **`14,324` open boundary edges (`isClosed: False`)**. Winding repair alone cannot recreate missing faces; it requires re-exporting from the un-shredded source `.glb` with protected shell/wing seams (and moving vehicle spawns off Marina Beach sand in Phase 6/7).
 
 ### 6. [HIGH] Scale Discrepancy: Lighthouse & Palm Trunks Dwarf Human Character
 - **Screenshots:** `Z0_tnagar_street.png`, `Z1_georgetown_street.png`.

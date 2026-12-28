@@ -1,0 +1,788 @@
+{
+  "vehicleCount": 19,
+  "vehicles": [
+    {
+      "file": "veh_aeroplane_lod0.glb",
+      "bytes": 1869000,
+      "dimsXYZ": [
+        41.906,
+        11.642,
+        49.549
+      ],
+      "minY": 0.035,
+      "totalTris": 39570,
+      "degenTris": 0,
+      "flippedVsNormalTris": 1179,
+      "flippedPct": 2.98,
+      "doubleSidedMaterials": 3,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "Body",
+          "tris": 27208,
+          "flippedVsNormal": 441,
+          "degen": 0
+        },
+        {
+          "material": "Engine",
+          "tris": 4034,
+          "flippedVsNormal": 277,
+          "degen": 0
+        },
+        {
+          "material": "tire_metal",
+          "tris": 1202,
+          "flippedVsNormal": 137,
+          "degen": 0
+        },
+        {
+          "material": "blade",
+          "tris": 470,
+          "flippedVsNormal": 106,
+          "degen": 0
+        },
+        {
+          "material": "Tire",
+          "tris": 1082,
+          "flippedVsNormal": 91,
+          "degen": 0
+        },
+        {
+          "material": "blade_silver",
+          "tris": 1454,
+          "flippedVsNormal": 76,
+          "degen": 0
+        },
+        {
+          "material": "Engine_silver",
+          "tris": 326,
+          "flippedVsNormal": 22,
+          "degen": 0
+        }
+      ],
+      "nodes": [
+        "veh_aeroplane_body"
+      ]
+    },
+    {
+      "file": "veh_alfa_stradale_lod0.glb",
+      "bytes": 1663308,
+      "dimsXYZ": [
+        1.755,
+        1.123,
+        4.096
+      ],
+      "minY": -0.183,
+      "totalTris": 33141,
+      "degenTris": 14,
+      "flippedVsNormalTris": 3173,
+      "flippedPct": 9.57,
+      "doubleSidedMaterials": 4,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "forMayaAOlambert15",
+          "tris": 3365,
+          "flippedVsNormal": 554,
+          "degen": 0
+        },
+        {
+          "material": "Chrome",
+          "tris": 1819,
+          "flippedVsNormal": 359,
+          "degen": 0
+        },
+        {
+          "material": "Chrome",
+          "tris": 908,
+          "flippedVsNormal": 201,
+          "degen": 0
+        },
+        {
+          "material": "forMayaAOlambert15",
+          "tris": 881,
+          "flippedVsNormal": 154,
+          "degen": 0
+        },
+        {
+          "material": "forMayaAOmi_car_paint_phen2",
+          "tris": 901,
+          "flippedVsNormal": 148,
+          "degen": 0
+        },
+        {
+          "material": "mafina2hdrilambert9",
+          "tris": 589,
+          "flippedVsNormal": 144,
+          "degen": 0
+        },
+        {
+          "material": "forMayaAOmi_car_paint_phen2",
+          "tris": 710,
+          "flippedVsNormal": 116,
+          "degen": 0
+        },
+        {
+          "material": "forMayaAOblinn9",
+          "tris": 564,
+          "flippedVsNormal": 115,
+          "degen": 6
+        }
+      ],
+      "nodes": [
+        "veh_alfa_stradale_root",
+        "body_chassis",
+        "glass_windshield",
+        "headlight_C",
+        "brakelight_C",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_attack_heli_lod0.glb",
+      "bytes": 3145704,
+      "dimsXYZ": [
+        16.754,
+        6.391,
+        18.682
+      ],
+      "minY": -1.976,
+      "totalTris": 35315,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_attack_heli_root",
+        "veh_attack_heli_body",
+        "main_rotor_pivot",
+        "tail_rotor_pivot"
+      ]
+    },
+    {
+      "file": "veh_city_bus_lod0.glb",
+      "bytes": 1751956,
+      "dimsXYZ": [
+        2.798,
+        2.762,
+        11.2
+      ],
+      "minY": 0.0,
+      "totalTris": 5559,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 2,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_city_bus"
+      ]
+    },
+    {
+      "file": "veh_city_car_1_lod0.glb",
+      "bytes": 144984,
+      "dimsXYZ": [
+        1.77,
+        1.868,
+        4.26
+      ],
+      "minY": -0.388,
+      "totalTris": 1247,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_city_car_1_root",
+        "body_chassis",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_city_car_2_lod0.glb",
+      "bytes": 200268,
+      "dimsXYZ": [
+        1.97,
+        2.024,
+        4.49
+      ],
+      "minY": -0.374,
+      "totalTris": 1810,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_city_car_2_root",
+        "body_chassis",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_city_car_3_lod0.glb",
+      "bytes": 120548,
+      "dimsXYZ": [
+        1.75,
+        1.854,
+        4.24
+      ],
+      "minY": -0.374,
+      "totalTris": 1001,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_city_car_3_root",
+        "body_chassis",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_city_car_4_lod0.glb",
+      "bytes": 79892,
+      "dimsXYZ": [
+        1.76,
+        1.838,
+        4.29
+      ],
+      "minY": -0.348,
+      "totalTris": 578,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_city_car_4_root",
+        "body_chassis",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_classic_motorbike_lod0.glb",
+      "bytes": 770864,
+      "dimsXYZ": [
+        1.236,
+        1.597,
+        2.057
+      ],
+      "minY": -0.354,
+      "totalTris": 17597,
+      "degenTris": 25,
+      "flippedVsNormalTris": 1043,
+      "flippedPct": 5.93,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "Colour_Map",
+          "tris": 2779,
+          "flippedVsNormal": 524,
+          "degen": 0
+        },
+        {
+          "material": "Colour_Map",
+          "tris": 596,
+          "flippedVsNormal": 47,
+          "degen": 0
+        },
+        {
+          "material": "Colour_Map",
+          "tris": 332,
+          "flippedVsNormal": 33,
+          "degen": 0
+        },
+        {
+          "material": "Colour_Map",
+          "tris": 272,
+          "flippedVsNormal": 32,
+          "degen": 0
+        },
+        {
+          "material": "Colour_Map",
+          "tris": 208,
+          "flippedVsNormal": 31,
+          "degen": 0
+        },
+        {
+          "material": "Colour_Map",
+          "tris": 313,
+          "flippedVsNormal": 28,
+          "degen": 0
+        },
+        {
+          "material": "Colour_Map",
+          "tris": 281,
+          "flippedVsNormal": 25,
+          "degen": 0
+        },
+        {
+          "material": "Colour_Map",
+          "tris": 624,
+          "flippedVsNormal": 24,
+          "degen": 0
+        }
+      ],
+      "nodes": [
+        "veh_classic_motorbike_root",
+        "body_chassis",
+        "wheel_FL",
+        "wheel_RL"
+      ]
+    },
+    {
+      "file": "veh_mtc_coach_alt_lod0.glb",
+      "bytes": 275816,
+      "dimsXYZ": [
+        2.909,
+        3.117,
+        10.9
+      ],
+      "minY": 0.0,
+      "totalTris": 4080,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_mtc_coach_alt"
+      ]
+    },
+    {
+      "file": "veh_nmax_scooter_lod0.glb",
+      "bytes": 812448,
+      "dimsXYZ": [
+        0.762,
+        1.232,
+        1.941
+      ],
+      "minY": 0.005,
+      "totalTris": 22305,
+      "degenTris": 0,
+      "flippedVsNormalTris": 1073,
+      "flippedPct": 4.81,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "Mesh_0048.rip",
+          "tris": 2002,
+          "flippedVsNormal": 114,
+          "degen": 0
+        },
+        {
+          "material": "Material.018",
+          "tris": 398,
+          "flippedVsNormal": 81,
+          "degen": 0
+        },
+        {
+          "material": "Material.017",
+          "tris": 635,
+          "flippedVsNormal": 74,
+          "degen": 0
+        },
+        {
+          "material": "Material.006",
+          "tris": 530,
+          "flippedVsNormal": 50,
+          "degen": 0
+        },
+        {
+          "material": "Mesh_0082.rip",
+          "tris": 654,
+          "flippedVsNormal": 48,
+          "degen": 0
+        },
+        {
+          "material": "Mesh_0092.rip.001",
+          "tris": 1445,
+          "flippedVsNormal": 46,
+          "degen": 0
+        },
+        {
+          "material": "Mesh_0102.rip",
+          "tris": 428,
+          "flippedVsNormal": 40,
+          "degen": 0
+        },
+        {
+          "material": "Mesh_0047.rip",
+          "tris": 944,
+          "flippedVsNormal": 37,
+          "degen": 0
+        }
+      ],
+      "nodes": [
+        "veh_nmax_scooter_root",
+        "body_chassis"
+      ]
+    },
+    {
+      "file": "veh_police_cruiser_lod0.glb",
+      "bytes": 679932,
+      "dimsXYZ": [
+        1.85,
+        1.844,
+        4.89
+      ],
+      "minY": -0.314,
+      "totalTris": 17218,
+      "degenTris": 0,
+      "flippedVsNormalTris": 48,
+      "flippedPct": 0.28,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "body",
+          "tris": 9729,
+          "flippedVsNormal": 44,
+          "degen": 0
+        }
+      ],
+      "nodes": [
+        "veh_police_cruiser_root",
+        "body_chassis",
+        "glass_windshield",
+        "siren_red",
+        "siren_blue",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_police_harley_lod0.glb",
+      "bytes": 1333036,
+      "dimsXYZ": [
+        0.824,
+        1.688,
+        2.318
+      ],
+      "minY": -0.293,
+      "totalTris": 46851,
+      "degenTris": 387,
+      "flippedVsNormalTris": 751,
+      "flippedPct": 1.6,
+      "doubleSidedMaterials": 5,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "chrome",
+          "tris": 889,
+          "flippedVsNormal": 114,
+          "degen": 0
+        },
+        {
+          "material": "rubber",
+          "tris": 1045,
+          "flippedVsNormal": 76,
+          "degen": 0
+        },
+        {
+          "material": "frame",
+          "tris": 521,
+          "flippedVsNormal": 75,
+          "degen": 7
+        },
+        {
+          "material": "engive_block",
+          "tris": 318,
+          "flippedVsNormal": 65,
+          "degen": 0
+        },
+        {
+          "material": "chrome",
+          "tris": 609,
+          "flippedVsNormal": 65,
+          "degen": 7
+        },
+        {
+          "material": "chrome",
+          "tris": 516,
+          "flippedVsNormal": 52,
+          "degen": 5
+        },
+        {
+          "material": "chrome",
+          "tris": 502,
+          "flippedVsNormal": 36,
+          "degen": 0
+        },
+        {
+          "material": "chrome",
+          "tris": 243,
+          "flippedVsNormal": 32,
+          "degen": 0
+        }
+      ],
+      "nodes": [
+        "veh_police_harley_root",
+        "body_chassis",
+        "headlight_C",
+        "siren_red",
+        "wheel_FL",
+        "wheel_RL"
+      ]
+    },
+    {
+      "file": "veh_porsche_992_lod0.glb",
+      "bytes": 1449700,
+      "dimsXYZ": [
+        1.93,
+        1.71,
+        4.491
+      ],
+      "minY": -0.38,
+      "totalTris": 17150,
+      "degenTris": 23,
+      "flippedVsNormalTris": 533,
+      "flippedPct": 3.11,
+      "doubleSidedMaterials": 10,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "INT_NET",
+          "tris": 842,
+          "flippedVsNormal": 70,
+          "degen": 0
+        },
+        {
+          "material": "INT_ELECTRONICS_3",
+          "tris": 281,
+          "flippedVsNormal": 49,
+          "degen": 0
+        },
+        {
+          "material": "EXT_Carpaint_Inst",
+          "tris": 762,
+          "flippedVsNormal": 42,
+          "degen": 0
+        },
+        {
+          "material": "BELT_Schroth_2",
+          "tris": 441,
+          "flippedVsNormal": 40,
+          "degen": 0
+        },
+        {
+          "material": "EXT_Emissive_Light_Front",
+          "tris": 191,
+          "flippedVsNormal": 31,
+          "degen": 0
+        },
+        {
+          "material": "EXT_Disc_2",
+          "tris": 190,
+          "flippedVsNormal": 24,
+          "degen": 2
+        },
+        {
+          "material": "INT_Steer",
+          "tris": 183,
+          "flippedVsNormal": 22,
+          "degen": 0
+        }
+      ],
+      "nodes": [
+        "veh_porsche_992_root",
+        "body_chassis",
+        "glass_windshield",
+        "headlight_C",
+        "brakelight_C",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_raider_moto_lod0.glb",
+      "bytes": 1437404,
+      "dimsXYZ": [
+        1.021,
+        1.505,
+        2.078
+      ],
+      "minY": -0.38,
+      "totalTris": 16719,
+      "degenTris": 229,
+      "flippedVsNormalTris": 616,
+      "flippedPct": 3.68,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [
+        {
+          "material": "tloki2",
+          "tris": 2380,
+          "flippedVsNormal": 182,
+          "degen": 206
+        },
+        {
+          "material": "tloki2",
+          "tris": 3654,
+          "flippedVsNormal": 158,
+          "degen": 20
+        },
+        {
+          "material": "opona",
+          "tris": 798,
+          "flippedVsNormal": 39,
+          "degen": 0
+        },
+        {
+          "material": "sruby",
+          "tris": 805,
+          "flippedVsNormal": 36,
+          "degen": 0
+        },
+        {
+          "material": "laserki",
+          "tris": 200,
+          "flippedVsNormal": 27,
+          "degen": 2
+        },
+        {
+          "material": "lufa_kolo",
+          "tris": 452,
+          "flippedVsNormal": 23,
+          "degen": 0
+        },
+        {
+          "material": "opona",
+          "tris": 801,
+          "flippedVsNormal": 22,
+          "degen": 0
+        }
+      ],
+      "nodes": [
+        "veh_raider_moto_root",
+        "body_chassis",
+        "wheel_FL",
+        "wheel_RL"
+      ]
+    },
+    {
+      "file": "veh_rusty_sedan_lod0.glb",
+      "bytes": 188100,
+      "dimsXYZ": [
+        1.78,
+        1.782,
+        4.45
+      ],
+      "minY": -0.322,
+      "totalTris": 2512,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_rusty_sedan_root",
+        "body_chassis",
+        "glass_windshield",
+        "wheel_FL",
+        "wheel_FR",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    },
+    {
+      "file": "veh_street_motorbike_lod0.glb",
+      "bytes": 778468,
+      "dimsXYZ": [
+        0.905,
+        1.283,
+        2.33
+      ],
+      "minY": 0.0,
+      "totalTris": 17364,
+      "degenTris": 0,
+      "flippedVsNormalTris": 32,
+      "flippedPct": 0.18,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_street_motorbike_root",
+        "body_chassis"
+      ]
+    },
+    {
+      "file": "veh_tn_setc_bus_lod0.glb",
+      "bytes": 333444,
+      "dimsXYZ": [
+        3.385,
+        4.787,
+        11.5
+      ],
+      "minY": 0.0,
+      "totalTris": 4060,
+      "degenTris": 0,
+      "flippedVsNormalTris": 0,
+      "flippedPct": 0.0,
+      "doubleSidedMaterials": 0,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_tn_setc_bus"
+      ]
+    },
+    {
+      "file": "veh_tuktuk_lod0.glb",
+      "bytes": 219896,
+      "dimsXYZ": [
+        1.523,
+        2.095,
+        2.695
+      ],
+      "minY": -0.258,
+      "totalTris": 4798,
+      "degenTris": 0,
+      "flippedVsNormalTris": 10,
+      "flippedPct": 0.21,
+      "doubleSidedMaterials": 1,
+      "zeroAlphaOpaqueMaterials": [],
+      "worstMaterials": [],
+      "nodes": [
+        "veh_tuktuk_root",
+        "body_chassis",
+        "glass_windshield",
+        "wheel_FL",
+        "wheel_RL",
+        "wheel_RR"
+      ]
+    }
+  ]
+}

@@ -361,10 +361,10 @@ function harmonizeGlbMaterial(
           std.opacity = Math.max(0.28, Math.min(0.72, std.opacity));
           std.side = THREE.DoubleSide;
         } else {
-          // Ensure opaque vehicle body panels render from both sides so thin/decimated fenders never vanish
+          // Winding repaired at GLB source via tools/fix_vehicle_winding.py; avoid hiding bad normals behind DoubleSide.
           std.transparent = false;
           std.depthWrite = true;
-          std.side = THREE.DoubleSide;
+          std.side = THREE.FrontSide;
         }
       } else if (blendMode === 'train') {
         std.roughness = Math.max(0.32, Number.isFinite(std.roughness) ? std.roughness : 0.46);

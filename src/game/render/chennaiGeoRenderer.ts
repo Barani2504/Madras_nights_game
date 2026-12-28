@@ -2066,6 +2066,12 @@ export async function loadChennaiMacroLayer(
     trafficHeadlightInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     trafficTaillightInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     trafficWheelInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Bug #3 fix: dynamic instances move across all 444 km²; disable culling against default origin sphere.
+    trafficBodyInst.frustumCulled = false;
+    trafficCabinInst.frustumCulled = false;
+    trafficHeadlightInst.frustumCulled = false;
+    trafficTaillightInst.frustumCulled = false;
+    trafficWheelInst.frustumCulled = false;
 
     const chennaiCarColors = [
       0xeef2f6, // white Ambassador/sedan
