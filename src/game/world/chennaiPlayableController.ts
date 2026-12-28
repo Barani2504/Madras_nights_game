@@ -1426,9 +1426,13 @@ export class ChennaiPlayableController {
       const faceYaw = Math.cos(road.yaw) > 0 ? road.yaw + Math.PI : road.yaw;
       const rx = -Math.cos(faceYaw);
       const rz = Math.sin(faceYaw);
-      // Step slightly onto the left asphalt lane instead of standing directly on the center grass median
-      this.x = road.x + rx * 6.5;
-      this.z = road.z + rz * 6.5;
+      // Step slightly onto the left asphalt lane only if clear of adjacent building walls (fixes Z0 wall clip).
+      const candX = road.x + rx * 4.5;
+      const candZ = road.z + rz * 4.5;
+      const hit = this.macro.resolveBuildingCollision(candX, candZ, 2.5);
+      const blockedByWall = Math.hypot(hit.x - candX, hit.z - candZ) > 0.35;
+      this.x = blockedByWall ? road.x : candX;
+      this.z = blockedByWall ? road.z : candZ;
       this.y = road.y;
       this.yaw = faceYaw;
       this.streetName = road.roadName || 'Chennai Road';
