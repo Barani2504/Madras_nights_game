@@ -1,4 +1,4 @@
-# Marina Nights — Godot 4.8 Port (Phases 1–4: HUD, Menus, MNG1 Loader & T. Nagar 3D Slice)
+# Marina Nights — Godot 4.8 Port (Phases 1–5: HUD, Menus, MNG1 Loader, T. Nagar & Vehicles)
 
 Separate Godot 4.8 + typed GDScript project living alongside the web build (`src/`).
 
@@ -15,7 +15,7 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
 - `ui/phase1_main.tscn` — Main runnable Phase 1 + 2 scene.
 - `data/` — Phase 3 `MNG1` binary loader (`mng1_loader.gd`, `chennai_world_data.gd`) reading all 8 `public/geo/*.bin` layers into **1 Godot unit = 1 metre**.
 - `world/` — Phase 4 playable T. Nagar 3D slice (`tnagar_world.tscn`, `1 unit = 1 m`, `CharacterBody3D`, `SpringArm3D`, batched `ArrayMesh`, `MultiMeshInstance3D` streetlamps, 7 hotspots).
-- `tests/test_hud_snapshot.gd`, `tests/test_phase2_menus.gd`, `tests/test_mng1_loader.gd`, `tests/test_phase4_tnagar.gd` — Automated headless tests.
+- `tests/test_hud_snapshot.gd`, `tests/test_phase2_menus.gd`, `tests/test_mng1_loader.gd`, `tests/test_phase4_tnagar.gd`, `tests/test_phase5_vehicles.gd` — Automated headless tests.
 - `assets/fonts/README.md` — Checklist for bundling SIL OFL `.ttf` files (`BarlowCondensed-Bold.ttf`, `Outfit-Regular.ttf`, `NotoSansTamil-Regular.ttf`, `JetBrainsMono-Medium.ttf`) + licences.
 
 ## How to Test (Exact Steps)
@@ -29,6 +29,7 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
    godot --headless --path godot -s res://tests/test_phase2_menus.gd
    godot --headless --path godot -s res://tests/test_mng1_loader.gd
    godot --headless --path godot -s res://tests/test_phase4_tnagar.gd
+   godot --headless --path godot -s res://tests/test_phase5_vehicles.gd
    ```
 4. Open `godot/project.godot` in Godot 4.8 and press **F5** (Play).
 5. Hotkeys: **`F1`** Debug Presets · **`F2`** Phase 2 Menu Preview Bar · **`Esc`** Pause (`Q`/`E` switch tabs, `Esc` resumes) · **`Tab`** Weapon Wheel (`0.25x` slow-mo).

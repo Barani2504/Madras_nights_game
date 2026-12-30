@@ -11,13 +11,16 @@ var _yaw_pivot: Node3D
 var _spring_arm: SpringArm3D
 var _camera: Camera3D
 var _hotspots: Array[Dictionary] = []
+var _vehicles: Array[TNagarVehicle] = []
+var _active_vehicle: TNagarVehicle = null
 var _active_hotspot: Dictionary = {}
 var _street_name: String = "Usman Road"
 
 
-func configure(hotspots: Array[Dictionary], spawn_street: String) -> void:
+func configure(hotspots: Array[Dictionary], spawn_street: String, vehicles: Array[TNagarVehicle] = []) -> void:
 	_hotspots = hotspots
 	_street_name = spawn_street
+	_vehicles = vehicles
 
 
 func _ready() -> void:
@@ -70,11 +73,21 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("fire") and get_viewport().gui_get_focus_owner() == null:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	elif event.is_action_pressed("interact") and not _active_hotspot.is_empty():
-		_interact_hotspot()
+	elif event.is_action_pressed("interact"):
+		if _active_vehicle != null:
+			_exit_vehicle()
+		else:
+			var near_v: TNagarVehicle = _find_nearest_vehicle()
+			if near_v != null:
+				_enter_vehicle(near_v)
+			elif not _active_hotspot.is_empty():
+				_interact_hotspot()
 
 
 func _physics_process(delta: float) -> void:
+	if _active_vehicle != null:
+		global_position = _active_vehicle.global_position
+		return
 	var move_in: Vector2 = Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	var basis_yaw: Basis = global_transform.basis
 	var wish: Vector3 = (basis_yaw.x * move_in.x + basis_yaw.z * move_in.y)
@@ -107,6 +120,42 @@ func _interact_hotspot() -> void:
 	HudState.mark_dirty()
 
 
+func _find_nearest_vehicle() -> TNagarVehicle:
+	var best: TNagarVehicle = null
+	var best_d2: float = 16.0  # 4.0 m enter radius
+	for v: TNagarVehicle in _vehicles:
+		var d2: float = Vector2(global_position.x - v.global_position.x, global_position.z - v.global_position.z).length_squared()
+		if d2 <= best_d2:
+			best_d2 = d2
+			best = v
+	return best
+
+
+func _enter_vehicle(v: TNagarVehicle) -> void:
+	_active_vehicle = v
+	visible = false
+	v.set_occupied(true)
+	HudState.push_toast("Driving %s · Press F to exit" % v.display_name())
+	HudState.mark_dirty()
+
+
+func _exit_vehicle() -> void:
+	if _active_vehicle == null:
+		return
+	var v: TNagarVehicle = _active_vehicle
+	var exit_pos: Vector3 = v.get_exit_position_lht()
+	v.set_occupied(false)
+	_active_vehicle = null
+	global_position = exit_pos
+	velocity = Vector3.ZERO
+	visible = true
+	_camera.current = true
+	HudState.current.in_vehicle = false
+	HudState.current.vehicle_name = ""
+	HudState.current.vehicle_speed_kmh = 0
+	HudState.mark_dirty()
+
+
 func _update_hotspot_and_hud() -> void:
 	_active_hotspot = {}
 	var best_d2: float = 16.0  # 4.0 m trigger radius
@@ -117,15 +166,18 @@ func _update_hotspot_and_hud() -> void:
 			best_d2 = d2
 			_active_hotspot = hs
 
+	var near_v: TNagarVehicle = _find_nearest_vehicle()
 	var snap: HudSnapshot = HudState.current
 	snap.player_x = global_position.x
 	snap.player_y = global_position.z
 	snap.player_angle = rotation.y
+	snap.in_vehicle = false
 	snap.vehicle_speed_kmh = roundi(Vector2(velocity.x, velocity.z).length() * 3.6)
 	snap.district_label = "%s · %s" % [TNagarConstants.DISTRICT_EN, _street_name]
-	snap.nearby_prompt = (
-		"%s · %s" % [str(_active_hotspot.get("label", "")), str(_active_hotspot.get("prompt", ""))]
-		if not _active_hotspot.is_empty()
-		else ""
-	)
+	if near_v != null:
+		snap.nearby_prompt = "Press F · Drive %s" % near_v.display_name()
+	elif not _active_hotspot.is_empty():
+		snap.nearby_prompt = "%s · %s" % [str(_active_hotspot.get("label", "")), str(_active_hotspot.get("prompt", ""))]
+	else:
+		snap.nearby_prompt = ""
 	HudState.mark_dirty()

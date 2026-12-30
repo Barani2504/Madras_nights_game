@@ -53,13 +53,35 @@ func _ready() -> void:
 	_build_hotspots(world_data, origin_m)
 
 	var spawn: Dictionary = TNagarMeshBuilder.find_nearest_road_spawn(roads, buildings, origin_m)
+	var drivables: Array[TNagarVehicle] = _spawn_parked_vehicles(spawn["pos"])
+	var traffic: TNagarTraffic = TNagarTraffic.new()
+	traffic.name = "TNagarTraffic"
+	traffic.build_from_roads(roads, origin_m, 24)
+	add_child(traffic)
+
 	var player: TNagarPlayer = TNagarPlayer.new()
 	player.name = "Player"
 	player.position = spawn["pos"]
-	player.configure(_hotspots_local, str(spawn["street"]))
+	player.configure(_hotspots_local, str(spawn["street"]), drivables)
 	add_child(player)
 
 	_mount_ui(str(spawn["street"]), roads.size(), buildings.size())
+
+
+func _spawn_parked_vehicles(base_pos: Vector3) -> Array[TNagarVehicle]:
+	var out: Array[TNagarVehicle] = []
+	var lineup: Array[Array] = [
+		["auto_rickshaw", Vector3(-3.2, 0.0, -5.5)],
+		["sedan", Vector3(3.4, 0.0, -9.5)],
+		["motorcycle", Vector3(-2.6, 0.0, 5.2)],
+	]
+	for item: Array in lineup:
+		var veh: TNagarVehicle = TNagarVehicle.new()
+		veh.setup(str(item[0]))
+		veh.position = base_pos + (item[1] as Vector3)
+		add_child(veh)
+		out.append(veh)
+	return out
 
 
 func _setup_night_environment() -> void:
