@@ -25,6 +25,7 @@ var slums: Array[Dictionary] = []
 
 var ref_lat: float = DEFAULT_REF_LAT
 var ref_lon: float = DEFAULT_REF_LON
+var origin_meters: Vector2 = Vector2(-4263.42, 1992.04)
 
 
 static func resolve_geo_dir(hint: String = "") -> String:
@@ -55,6 +56,10 @@ static func load_all(geo_dir_hint: String = "", to_meters: bool = true) -> Chenn
 		var proj: Dictionary = data.meta.get("projection", {})
 		data.ref_lat = float(proj.get("refLat", DEFAULT_REF_LAT))
 		data.ref_lon = float(proj.get("refLon", DEFAULT_REF_LON))
+		var bnd: Dictionary = data.meta.get("boundary", {})
+		var cm: Dictionary = bnd.get("centroidMeters", {})
+		if cm.has("x") and cm.has("z"):
+			data.origin_meters = Vector2(float(cm["x"]), float(cm["z"]))
 
 	var gcc_raw: Variant = Mng1Loader.load_json(dir_path.path_join("gcc_zones_15.json"))
 	if typeof(gcc_raw) == TYPE_DICTIONARY:
@@ -83,15 +88,15 @@ static func load_all(geo_dir_hint: String = "", to_meters: bool = true) -> Chenn
 
 func lat_lon_to_meters(lat: float, lon: float) -> Vector2:
 	var cos_ref: float = cos(deg_to_rad(ref_lat))
-	var x_m: float = deg_to_rad(lon - ref_lon) * EARTH_RADIUS_M * cos_ref
-	var z_m: float = -deg_to_rad(lat - ref_lat) * EARTH_RADIUS_M
+	var x_m: float = deg_to_rad(lon - ref_lon) * EARTH_RADIUS_M * cos_ref - origin_meters.x
+	var z_m: float = -deg_to_rad(lat - ref_lat) * EARTH_RADIUS_M - origin_meters.y
 	return Vector2(x_m, z_m)
 
 
 func meters_to_lat_lon(x_m: float, z_m: float) -> Vector2:
 	var cos_ref: float = cos(deg_to_rad(ref_lat))
-	var lon: float = ref_lon + rad_to_deg(x_m / (EARTH_RADIUS_M * cos_ref))
-	var lat: float = ref_lat - rad_to_deg(z_m / EARTH_RADIUS_M)
+	var lon: float = ref_lon + rad_to_deg((x_m + origin_meters.x) / (EARTH_RADIUS_M * cos_ref))
+	var lat: float = ref_lat - rad_to_deg((z_m + origin_meters.y) / EARTH_RADIUS_M)
 	return Vector2(lat, lon)
 
 

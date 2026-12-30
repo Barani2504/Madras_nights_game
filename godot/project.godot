@@ -9,7 +9,7 @@ config_version=5
 
 config/name="Marina Nights"
 config/description="3D open-world game set in 1987 Madras with a 2026 period mode."
-run/main_scene="res://ui/phase1_main.tscn"
+run/main_scene="res://world/tnagar_world.tscn"
 config/features=PackedStringArray("4.8", "GL Compatibility")
 
 [autoload]
