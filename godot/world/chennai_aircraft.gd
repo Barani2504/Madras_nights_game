@@ -83,7 +83,7 @@ func _build_heli_rotors(mat: StandardMaterial3D) -> void:
 	add_child(tail)
 
 	var blade_mat: StandardMaterial3D = StandardMaterial3D.new()
-	blade_mat.albedo_color = MarinaThemeLoader.COLOR_SAND_AMBER
+	blade_mat.albedo_color = MarinaThemeLoader.COLOR_AMBER
 	_rotor_main = Node3D.new()
 	_rotor_main.position = Vector3(0.0, 2.65, 0.0)
 	for ang: float in [0.0, 90.0]:
@@ -117,7 +117,7 @@ func _build_plane_wings_and_prop(mat: StandardMaterial3D) -> void:
 	add_child(wing)
 
 	var pmat: StandardMaterial3D = StandardMaterial3D.new()
-	pmat.albedo_color = MarinaThemeLoader.COLOR_SAND_AMBER
+	pmat.albedo_color = MarinaThemeLoader.COLOR_AMBER
 	_propeller = Node3D.new()
 	_propeller.position = Vector3(0.0, 1.4, -4.7)
 	var pb: MeshInstance3D = MeshInstance3D.new()

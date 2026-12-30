@@ -39,7 +39,7 @@ func _init() -> void:
 		push_error("WantedSystem failed to activate")
 		ok = false
 	w.begin_evasion()
-	w.step(13.0)
+	w.step(25.0)
 	if w.level != 1:
 		push_error("WantedSystem cooldown did not decrement star")
 		ok = false

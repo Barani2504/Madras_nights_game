@@ -203,7 +203,7 @@ func _setup_night_environment() -> void:
 
 	var moon: DirectionalLight3D = DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-42.0, 35.0, 0.0)
-	moon.light_color = MarinaThemeLoader.COLOR_TEXT_MAIN
+	moon.light_color = MarinaThemeLoader.COLOR_TEXT
 	moon.light_energy = 0.85
 	moon.shadow_enabled = false
 	add_child(moon)
@@ -256,7 +256,7 @@ func _build_hotspots(world_data: ChennaiWorldData, origin_m: Vector2) -> void:
 		ring.position = pos
 		var mat: StandardMaterial3D = StandardMaterial3D.new()
 		var kind: String = str(spec["kind"])
-		mat.albedo_color = MarinaThemeLoader.COLOR_SAND_AMBER if kind == "safehouse" or kind == "mission_start" else MarinaThemeLoader.COLOR_SEA_BLUE
+		mat.albedo_color = MarinaThemeLoader.COLOR_AMBER if kind == "safehouse" or kind == "mission_start" else MarinaThemeLoader.COLOR_SEA_BLUE
 		mat.emission_enabled = true
 		mat.emission = mat.albedo_color
 		mat.emission_energy_multiplier = 0.65

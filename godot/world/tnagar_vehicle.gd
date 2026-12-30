@@ -98,7 +98,12 @@ func _add_wheels(wid_m: float, len_m: float, w_rad: float) -> void:
 	wmesh.bottom_radius = w_rad
 	wmesh.height = 0.22
 	var is_two: bool = str(spec["category"]) == "two_wheeler"
-	var xs: Array[float] = [0.0] if is_two else [-wid_m * 0.48, wid_m * 0.48]
+	var xs: Array[float] = []
+	if is_two:
+		xs.append(0.0)
+	else:
+		xs.append(-wid_m * 0.48)
+		xs.append(wid_m * 0.48)
 	var zs: Array[float] = [-len_m * 0.34, len_m * 0.34]
 	for x: float in xs:
 		for z: float in zs:
@@ -112,9 +117,9 @@ func _add_wheels(wid_m: float, len_m: float, w_rad: float) -> void:
 
 func _add_lights(wid_m: float, len_m: float, ly: float) -> void:
 	var head_mat: StandardMaterial3D = StandardMaterial3D.new()
-	head_mat.albedo_color = MarinaThemeLoader.COLOR_SAND_AMBER
+	head_mat.albedo_color = MarinaThemeLoader.COLOR_AMBER
 	head_mat.emission_enabled = true
-	head_mat.emission = MarinaThemeLoader.COLOR_SAND_AMBER
+	head_mat.emission = MarinaThemeLoader.COLOR_AMBER
 	head_mat.emission_energy_multiplier = 1.2
 	var tail_mat: StandardMaterial3D = StandardMaterial3D.new()
 	tail_mat.albedo_color = MarinaThemeLoader.COLOR_CORAL
@@ -144,7 +149,7 @@ func _add_rider(h_m: float) -> void:
 	_rider_mesh.mesh = cap
 	_rider_mesh.position = Vector3(0.0, h_m * 0.72, 0.0)
 	var rmat: StandardMaterial3D = StandardMaterial3D.new()
-	rmat.albedo_color = MarinaThemeLoader.COLOR_SAND_AMBER
+	rmat.albedo_color = MarinaThemeLoader.COLOR_AMBER
 	_rider_mesh.material_override = rmat
 	_rider_mesh.visible = false
 	_visual_root.add_child(_rider_mesh)
@@ -161,7 +166,9 @@ func set_occupied(on: bool) -> void:
 
 func get_exit_position_lht() -> Vector3:
 	var half_w: float = float(spec["width_m"]) * 0.5 + 1.05
-	return global_position + global_transform.basis.x * (-half_w) + Vector3(0.0, 0.25, 0.0)
+	var pos: Vector3 = global_position if is_inside_tree() else position
+	var b: Basis = global_transform.basis if is_inside_tree() else transform.basis
+	return pos + b.x * (-half_w) + Vector3(0.0, 0.25, 0.0)
 
 
 func display_name() -> String:

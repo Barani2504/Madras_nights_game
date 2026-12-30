@@ -13,3 +13,4 @@ tools/__pycache__/
 aeroplane_gltf/
 attack_helicopter_gltp model/
 reports/phase0_shots/_chrome_profile/
+godot/.godot/

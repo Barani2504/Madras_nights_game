@@ -42,7 +42,7 @@ func _ready() -> void:
 	body_mesh.mesh = bm
 	body_mesh.position.y = TNagarConstants.HUMAN_HEIGHT_M * 0.5
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = MarinaThemeLoader.COLOR_SAND_AMBER
+	mat.albedo_color = MarinaThemeLoader.COLOR_AMBER
 	mat.roughness = 0.65
 	body_mesh.material_override = mat
 	add_child(body_mesh)
