@@ -8,6 +8,8 @@ extends Node3D
 
 var _hotspots_local: Array[Dictionary] = []
 var _menu_router: MenuRouter
+var _streamer: ChennaiChunkStreamer
+var _player: TNagarPlayer
 
 
 func _ready() -> void:
@@ -27,45 +29,44 @@ func _ready() -> void:
 
 	_build_ground_slab()
 
-	var roads_mi: MeshInstance3D = MeshInstance3D.new()
-	roads_mi.name = "TNagarRoads"
-	roads_mi.mesh = TNagarMeshBuilder.build_roads_mesh(roads, origin_m)
-	var road_mat: StandardMaterial3D = StandardMaterial3D.new()
-	road_mat.vertex_color_use_as_albedo = true
-	road_mat.roughness = 0.88
-	roads_mi.material_override = road_mat
-	add_child(roads_mi)
+	_streamer = ChennaiChunkStreamer.new()
+	_streamer.name = "ChennaiChunkStreamer"
+	if world_data.roads.is_empty():
+		var fb_world: ChennaiWorldData = ChennaiWorldData.new()
+		fb_world.roads = roads
+		fb_world.buildings = buildings
+		_streamer.initialize(fb_world, origin_m)
+	else:
+		_streamer.initialize(world_data, origin_m)
+	add_child(_streamer)
 
-	var col_root: Node3D = Node3D.new()
-	col_root.name = "BuildingCollisions"
-	add_child(col_root)
-
-	var bld_mi: MeshInstance3D = MeshInstance3D.new()
-	bld_mi.name = "TNagarBuildings"
-	bld_mi.mesh = TNagarMeshBuilder.build_buildings_and_collisions(buildings, origin_m, col_root)
-	var bld_mat: StandardMaterial3D = StandardMaterial3D.new()
-	bld_mat.vertex_color_use_as_albedo = true
-	bld_mat.roughness = 0.82
-	bld_mi.material_override = bld_mat
-	add_child(bld_mi)
-
-	add_child(TNagarMeshBuilder.build_lamp_multimesh(roads, origin_m))
 	_build_hotspots(world_data, origin_m)
 
 	var spawn: Dictionary = TNagarMeshBuilder.find_nearest_road_spawn(roads, buildings, origin_m)
+	_streamer.update_around(spawn["pos"])
 	var drivables: Array[TNagarVehicle] = _spawn_parked_vehicles(spawn["pos"])
 	var traffic: TNagarTraffic = TNagarTraffic.new()
 	traffic.name = "TNagarTraffic"
 	traffic.build_from_roads(roads, origin_m, 24)
 	add_child(traffic)
 
-	var player: TNagarPlayer = TNagarPlayer.new()
-	player.name = "Player"
-	player.position = spawn["pos"]
-	player.configure(_hotspots_local, str(spawn["street"]), drivables)
-	add_child(player)
+	_player = TNagarPlayer.new()
+	_player.name = "Player"
+	_player.position = spawn["pos"]
+	_player.configure(_hotspots_local, str(spawn["street"]), drivables)
+	add_child(_player)
+
+	var peds: TNagarPedestrians = TNagarPedestrians.new()
+	peds.name = "TNagarPedestrians"
+	peds.build_from_roads(roads, origin_m, _player, 40)
+	add_child(peds)
 
 	_mount_ui(str(spawn["street"]), roads.size(), buildings.size())
+
+
+func _process(_delta: float) -> void:
+	if _streamer != null and _player != null:
+		_streamer.update_around(_player.global_position)
 
 
 func _spawn_parked_vehicles(base_pos: Vector3) -> Array[TNagarVehicle]:
