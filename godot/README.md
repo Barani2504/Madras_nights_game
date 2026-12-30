@@ -1,4 +1,4 @@
-# Marina Nights — Godot 4.8 Port (Phases 1–8: Full Core Port)
+# Marina Nights — Godot 4.8 Port (Phases 1–9: Complete Polished Port)
 
 Separate Godot 4.8 + typed GDScript project living alongside the web build (`src/`).
 
@@ -16,7 +16,9 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
 - `data/` — Phase 3 `MNG1` binary loader (`mng1_loader.gd`, `chennai_world_data.gd`) reading all 8 `public/geo/*.bin` layers into **1 Godot unit = 1 metre**.
 - `world/` — Phases 4–7 playable Greater Chennai (`tnagar_world.tscn`, `1 unit = 1 m`, `ChennaiChunkStreamer`, drivable LHT vehicles, LHT traffic, `1.4 m/s` pedestrians, rail/Metro/water layers, **`F3`** `1987 ↔ 2026` toggle).
 - `game/` — `HudSnapshot`, `HudState` (`12.5 Hz`), plus Phase 8 `SaveManager` (`user://`, schema v4), `WantedSystem` (`0–5` stars), and `MissionRunner` (*Silk Lantern Express*, `+₹1,500`).
-- `tests/` — Headless verification scripts (`test_hud_snapshot.gd` .. `test_phase8_systems.gd`).
+- `audio/default_bus_layout.tres` & `game/audio_manager.gd` — `Master`, `Music`, `SFX`, `Ambience` buses + procedural UI/horn/chime synth.
+- `world/chennai_aircraft.gd` — Flyable `helicopter` (**`F6`**) and `aeroplane` (**`F7`**) controllers (`Space` climb / `Shift` descend).
+- `tests/` — Headless verification scripts (`test_hud_snapshot.gd` .. `test_phase9_polish.gd`).
 - `assets/fonts/README.md` — Checklist for bundling SIL OFL `.ttf` files (`BarlowCondensed-Bold.ttf`, `Outfit-Regular.ttf`, `NotoSansTamil-Regular.ttf`, `JetBrainsMono-Medium.ttf`) + licences.
 
 ## How to Test (Exact Steps)
@@ -34,6 +36,7 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
    godot --headless --path godot -s res://tests/test_phase6_streaming.gd
    godot --headless --path godot -s res://tests/test_phase7_period_rail.gd
    godot --headless --path godot -s res://tests/test_phase8_systems.gd
+   godot --headless --path godot -s res://tests/test_phase9_polish.gd
    ```
 4. Open `godot/project.godot` in Godot 4.8 and press **F5** (Play).
 5. Hotkeys: **`F1`** Debug Presets · **`F2`** Phase 2 Menu Preview Bar · **`Esc`** Pause (`Q`/`E` switch tabs, `Esc` resumes) · **`Tab`** Weapon Wheel (`0.25x` slow-mo).

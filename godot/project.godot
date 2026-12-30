@@ -17,6 +17,10 @@ config/features=PackedStringArray("4.8", "GL Compatibility")
 MarinaThemeLoader="*res://ui/theme/marina_theme.gd"
 HudState="*res://game/hud_state.gd"
 
+[audio]
+
+buses/default_bus_layout="res://audio/default_bus_layout.tres"
+
 [display]
 
 window/size/viewport_width=1920

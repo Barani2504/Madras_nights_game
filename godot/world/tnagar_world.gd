@@ -14,6 +14,8 @@ var _rail_metro: ChennaiRailMetroLayer
 var _period: String = ChennaiPeriodRules.DEFAULT_PERIOD
 var _wanted: WantedSystem = WantedSystem.new()
 var _mission: MissionRunner = MissionRunner.new()
+var _audio: MarinaAudioManager
+var _active_aircraft: ChennaiAircraft
 
 
 func _ready() -> void:
@@ -31,6 +33,10 @@ func _ready() -> void:
 		buildings = fb["buildings"]
 		origin_m = Vector2.ZERO
 
+	_audio = MarinaAudioManager.new()
+	_audio.name = "MarinaAudioManager"
+	MarinaAudioManager.ensure_buses_registered()
+	add_child(_audio)
 	_build_ground_slab()
 
 	_rail_metro = ChennaiRailMetroLayer.new()
@@ -101,6 +107,27 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif ke.keycode == KEY_F9:
 			_quick_load()
 			get_viewport().set_input_as_handled()
+		elif ke.keycode == KEY_F6:
+			_summon_aircraft("helicopter")
+			get_viewport().set_input_as_handled()
+		elif ke.keycode == KEY_F7:
+			_summon_aircraft("aeroplane")
+			get_viewport().set_input_as_handled()
+
+
+func _summon_aircraft(kind: String) -> void:
+	if _active_aircraft != null:
+		_active_aircraft.queue_free()
+	var ac: ChennaiAircraft = ChennaiAircraft.new()
+	ac.setup(kind)
+	var base: Vector3 = _player.global_position if _player != null else Vector3.ZERO
+	ac.position = base + Vector3(0.0, 2.0, -10.0)
+	add_child(ac)
+	ac.set_occupied(true)
+	_active_aircraft = ac
+	if _audio != null:
+		_audio.play_toast_chime()
+	HudState.push_toast("%s · Space climb / Shift descend" % ac.display_name())
 
 
 func _setup_starter_mission() -> void:
