@@ -10,6 +10,8 @@ var _hotspots_local: Array[Dictionary] = []
 var _menu_router: MenuRouter
 var _streamer: ChennaiChunkStreamer
 var _player: TNagarPlayer
+var _rail_metro: ChennaiRailMetroLayer
+var _period: String = ChennaiPeriodRules.DEFAULT_PERIOD
 
 
 func _ready() -> void:
@@ -28,6 +30,12 @@ func _ready() -> void:
 		origin_m = Vector2.ZERO
 
 	_build_ground_slab()
+
+	_rail_metro = ChennaiRailMetroLayer.new()
+	_rail_metro.name = "ChennaiRailMetroLayer"
+	_rail_metro.build_layers(world_data, origin_m)
+	_rail_metro.apply_period(_period)
+	add_child(_rail_metro)
 
 	_streamer = ChennaiChunkStreamer.new()
 	_streamer.name = "ChennaiChunkStreamer"
@@ -67,6 +75,18 @@ func _ready() -> void:
 func _process(_delta: float) -> void:
 	if _streamer != null and _player != null:
 		_streamer.update_around(_player.global_position)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var ke: InputEventKey = event as InputEventKey
+		if ke.keycode == KEY_F3:
+			_period = ChennaiPeriodRules.toggle_period(_period)
+			if _rail_metro != null:
+				_rail_metro.apply_period(_period)
+			HudState.push_toast("Era switched: %s" % ("2026 Modern (Metro + MRTS)" if _period == "2026" else "1987 Classic Madras"))
+			HudState.mark_dirty()
+			get_viewport().set_input_as_handled()
 
 
 func _spawn_parked_vehicles(base_pos: Vector3) -> Array[TNagarVehicle]:
