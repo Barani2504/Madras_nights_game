@@ -12,6 +12,8 @@ var _streamer: ChennaiChunkStreamer
 var _player: TNagarPlayer
 var _rail_metro: ChennaiRailMetroLayer
 var _period: String = ChennaiPeriodRules.DEFAULT_PERIOD
+var _wanted: WantedSystem = WantedSystem.new()
+var _mission: MissionRunner = MissionRunner.new()
 
 
 func _ready() -> void:
@@ -49,6 +51,7 @@ func _ready() -> void:
 	add_child(_streamer)
 
 	_build_hotspots(world_data, origin_m)
+	_setup_starter_mission()
 
 	var spawn: Dictionary = TNagarMeshBuilder.find_nearest_road_spawn(roads, buildings, origin_m)
 	_streamer.update_around(spawn["pos"])
@@ -72,9 +75,11 @@ func _ready() -> void:
 	_mount_ui(str(spawn["street"]), roads.size(), buildings.size())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if _streamer != null and _player != null:
 		_streamer.update_around(_player.global_position)
+		_mission.update_player_pos(_player.global_position)
+	_wanted.step(delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -87,6 +92,56 @@ func _unhandled_input(event: InputEvent) -> void:
 			HudState.push_toast("Era switched: %s" % ("2026 Modern (Metro + MRTS)" if _period == "2026" else "1987 Classic Madras"))
 			HudState.mark_dirty()
 			get_viewport().set_input_as_handled()
+		elif ke.keycode == KEY_F4:
+			_mission.start_mission()
+			get_viewport().set_input_as_handled()
+		elif ke.keycode == KEY_F5:
+			_quick_save()
+			get_viewport().set_input_as_handled()
+		elif ke.keycode == KEY_F9:
+			_quick_load()
+			get_viewport().set_input_as_handled()
+
+
+func _setup_starter_mission() -> void:
+	var steps: Array[Dictionary] = []
+	for want_id: String in ["tnagar_enterable_bazaar", "tnagar_tea_stall", "tnagar_garage"]:
+		for hs: Dictionary in _hotspots_local:
+			if str(hs.get("id", "")) == want_id:
+				steps.append({"label": str(hs["label"]), "pos": hs["pos"]})
+	_mission.configure_steps(steps)
+
+
+func _quick_save() -> void:
+	var ok: bool = SaveManager.save_slot("autosave", {
+		"district": TNagarConstants.DISTRICT_EN,
+		"period": _period,
+		"cash": HudState.current.cash,
+		"health": HudState.current.health,
+		"wanted_level": _wanted.level,
+		"player_x": _player.global_position.x if _player != null else 0.0,
+		"player_z": _player.global_position.z if _player != null else 0.0,
+		"completed_missions": _mission.completed_ids,
+	})
+	HudState.push_toast("Autosaved!" if ok else "Save failed")
+
+
+func _quick_load() -> void:
+	var env: Dictionary = SaveManager.load_slot("autosave")
+	if env.is_empty():
+		HudState.push_toast("No autosave found")
+		return
+	var d: Dictionary = env.get("data", {})
+	_period = str(d.get("period", _period))
+	if _rail_metro != null:
+		_rail_metro.apply_period(_period)
+	HudState.current.cash = int(d.get("cash", HudState.current.cash))
+	HudState.current.health = int(d.get("health", HudState.current.health))
+	_wanted.level = int(d.get("wanted_level", 0))
+	_wanted.sync_hud()
+	if _player != null:
+		_player.global_position = Vector3(float(d.get("player_x", 0.0)), 0.3, float(d.get("player_z", 0.0)))
+	HudState.push_toast("Loaded autosave")
 
 
 func _spawn_parked_vehicles(base_pos: Vector3) -> Array[TNagarVehicle]:

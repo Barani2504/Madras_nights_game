@@ -1,4 +1,4 @@
-# Marina Nights — Godot 4.8 Port (Phases 1–7: Complete Core Port)
+# Marina Nights — Godot 4.8 Port (Phases 1–8: Full Core Port)
 
 Separate Godot 4.8 + typed GDScript project living alongside the web build (`src/`).
 
@@ -15,7 +15,8 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
 - `ui/phase1_main.tscn` — Main runnable Phase 1 + 2 scene.
 - `data/` — Phase 3 `MNG1` binary loader (`mng1_loader.gd`, `chennai_world_data.gd`) reading all 8 `public/geo/*.bin` layers into **1 Godot unit = 1 metre**.
 - `world/` — Phases 4–7 playable Greater Chennai (`tnagar_world.tscn`, `1 unit = 1 m`, `ChennaiChunkStreamer`, drivable LHT vehicles, LHT traffic, `1.4 m/s` pedestrians, rail/Metro/water layers, **`F3`** `1987 ↔ 2026` toggle).
-- `tests/` — Headless verification scripts (`test_hud_snapshot.gd`, `test_phase2_menus.gd`, `test_mng1_loader.gd`, `test_phase4_tnagar.gd`, `test_phase5_vehicles.gd`, `test_phase6_streaming.gd`, `test_phase7_period_rail.gd`).
+- `game/` — `HudSnapshot`, `HudState` (`12.5 Hz`), plus Phase 8 `SaveManager` (`user://`, schema v4), `WantedSystem` (`0–5` stars), and `MissionRunner` (*Silk Lantern Express*, `+₹1,500`).
+- `tests/` — Headless verification scripts (`test_hud_snapshot.gd` .. `test_phase8_systems.gd`).
 - `assets/fonts/README.md` — Checklist for bundling SIL OFL `.ttf` files (`BarlowCondensed-Bold.ttf`, `Outfit-Regular.ttf`, `NotoSansTamil-Regular.ttf`, `JetBrainsMono-Medium.ttf`) + licences.
 
 ## How to Test (Exact Steps)
@@ -32,6 +33,7 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
    godot --headless --path godot -s res://tests/test_phase5_vehicles.gd
    godot --headless --path godot -s res://tests/test_phase6_streaming.gd
    godot --headless --path godot -s res://tests/test_phase7_period_rail.gd
+   godot --headless --path godot -s res://tests/test_phase8_systems.gd
    ```
 4. Open `godot/project.godot` in Godot 4.8 and press **F5** (Play).
 5. Hotkeys: **`F1`** Debug Presets · **`F2`** Phase 2 Menu Preview Bar · **`Esc`** Pause (`Q`/`E` switch tabs, `Esc` resumes) · **`Tab`** Weapon Wheel (`0.25x` slow-mo).
