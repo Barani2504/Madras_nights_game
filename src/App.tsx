@@ -220,6 +220,17 @@ export default function App() {
   const settingsRef = useRef<GameSettings>(settings);
   settingsRef.current = settings;
 
+  // Keep top-left Era badge synchronized if engine period changes externally (cheats, audit hook, save load)
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const engPeriod = engineRef.current?.getChennaiPeriod?.();
+      if (engPeriod && engPeriod !== chennaiPeriod) {
+        setChennaiPeriod(engPeriod);
+      }
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [chennaiPeriod]);
+
   const refreshSlots = useCallback(() => {
     setSaveSlots(listSaveSlots());
     setHasSave(hasAnySavedSlot());
@@ -993,7 +1004,7 @@ export default function App() {
             onToggleRealChennai={handleToggleChennaiView}
           />
           {!benchOpen && (
-            <div className="fixed top-[88px] left-3 sm:left-4 z-20 flex flex-col items-start gap-2 max-w-[92vw]">
+            <div className="fixed top-[106px] left-3 sm:left-4 z-20 flex flex-col items-start gap-2 max-w-[92vw]">
               {chennaiDockOpen && (
                 <div className="flex flex-wrap items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#070b12]/92 border border-cyan-400/30 shadow-[0_12px_36px_rgba(0,0,0,0.65)]">
                   {REAL_CHENNAI_STOPS.map((stop) => (

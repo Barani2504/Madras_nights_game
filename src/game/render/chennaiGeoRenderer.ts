@@ -898,7 +898,7 @@ export async function loadChennaiMacroLayer(
     decodedWater = decodeWaterLayer(waterRaw);
     const waterPolys = decodedWater.filter((w) => w.kind === 'water_poly');
     waterPolyCount = waterPolys.length;
-    const waterPolyGeo = buildBatchedFlatPolygons(waterPolys, 0.72);
+    const waterPolyGeo = buildBatchedFlatPolygons(waterPolys, -0.03);
     if (waterPolyGeo) {
       trackGeo(waterPolyGeo);
       rootGroup.add(new THREE.Mesh(waterPolyGeo, lakeShaderMat));
@@ -4632,7 +4632,7 @@ export async function loadChennaiMacroLayer(
     for (let i = 0; i < customGlbEmissiveMats.length; i++) {
       customGlbEmissiveMats[i].emissiveIntensity = 0.08 + clampedNight * 0.58;
     }
-    const lampGlow = 0.22 + clampedNight * 0.72;
+    const lampGlow = 0.18 + clampedNight * 0.56;
     if (streetLampInst) {
       const m = streetLampInst.material as THREE.MeshStandardMaterial;
       m.emissiveIntensity = lampGlow;
@@ -4641,10 +4641,10 @@ export async function loadChennaiMacroLayer(
       marinaBulbMaterials[i].emissiveIntensity = lampGlow;
     }
     for (let i = 0; i < marinaLampPoolMaterials.length; i++) {
-      marinaLampPoolMaterials[i].opacity = 0.08 + clampedNight * 0.24;
+      marinaLampPoolMaterials[i].opacity = 0.06 + clampedNight * 0.18;
     }
     for (let i = 0; i < marinaPointLights.length; i++) {
-      marinaPointLights[i].intensity = clampedNight > 0.1 ? 10 + clampedNight * 12 : 0;
+      marinaPointLights[i].intensity = clampedNight > 0.1 ? 6 + clampedNight * 7 : 0;
     }
     if (signalInst) {
       const m = signalInst.material as THREE.MeshStandardMaterial;
@@ -4657,9 +4657,9 @@ export async function loadChennaiMacroLayer(
     districtWorld.anim.update(worldTime);
     if (trafficBodyInst && trafficCabinInst && trafficHeadlightInst && trafficTaillightInst && trafficWheelInst) {
       const hlMat = trafficHeadlightInst.material as THREE.MeshStandardMaterial;
-      hlMat.emissiveIntensity = 0.25 + clampedNight * 1.4;
+      hlMat.emissiveIntensity = 0.18 + clampedNight * 0.78;
       const tlMat = trafficTaillightInst.material as THREE.MeshStandardMaterial;
-      tlMat.emissiveIntensity = 0.35 + clampedNight * 1.2;
+      tlMat.emissiveIntensity = 0.22 + clampedNight * 0.72;
 
       for (let i = 0; i < trafficAgents.length; i++) {
         const a = trafficAgents[i];

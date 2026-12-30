@@ -443,9 +443,9 @@ export function buildChennaiDistrictLandmarks(
     }
   }
 
-  // GTA: San Andreas–style glowing cylindrical ground halos for Safehouses & Garages across Z0..Z7
-  const haloGeo = trackGeo(new THREE.CylinderGeometry(5.5, 5.5, 3.2, 20, 1, true));
-  haloGeo.translate(0, 1.6, 0);
+  // GTA-style subtle grounded halo rings for Safehouses & Garages across Z0..Z7 (no giant wall blocking cars/radar)
+  const haloGeo = trackGeo(new THREE.RingGeometry(2.6, 3.6, 28));
+  haloGeo.rotateX(-Math.PI / 2);
   for (const spot of CHENNAI_LIVING_SPOTS) {
     const p = chennaiLatLonToMacroWorld(spot.lat, spot.lon, wuPerM);
     const gy = sampleChennaiGroundY(p.x, p.z, wuPerM);
@@ -453,7 +453,7 @@ export function buildChennaiDistrictLandmarks(
       new THREE.MeshBasicMaterial({
         color: spot.colorHex,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.62,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
@@ -461,7 +461,7 @@ export function buildChennaiDistrictLandmarks(
     anim.pulsingHalos.push(mat);
     const halo = new THREE.Mesh(haloGeo, mat);
     halo.name = `living_spot_${spot.id}`;
-    halo.position.set(p.x, gy + 0.15, p.z);
+    halo.position.set(p.x, gy + 0.22, p.z);
     allEraGroup.add(halo);
   }
 

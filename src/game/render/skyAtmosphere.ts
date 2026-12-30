@@ -364,14 +364,14 @@ export class SkyAtmosphere {
       fogColorHex = heavyStorm ? 0x5e707d : overcast ? 0x89a4b5 : 0xa5cde6;
       gu.uGlowDir.value.set(solar.dirX, Math.max(0.08, solar.dirY), solar.dirZ).normalize();
     } else {
-      // Luminous humid Chennai night (GTA San Andreas coastal indigo + warm city horizon glow — NEVER black)
-      zenithHex = heavyStorm ? 0x162642 : 0x1d3869;
-      midHex = heavyStorm ? 0x223b61 : 0x315891;
-      horizonHex = heavyStorm ? 0x334e70 : 0x5678a8;
-      glowHex = 0x8f7766;
-      glowStrength = 0.42;
+      // Luminous humid Chennai night (deep coastal indigo + subtle warm horizon glow — never black, never daylight-blue)
+      zenithHex = heavyStorm ? 0x0a1324 : 0x091429;
+      midHex = heavyStorm ? 0x10203a : 0x132647;
+      horizonHex = heavyStorm ? 0x1d2e48 : 0x243a5e;
+      glowHex = 0x5c4a3e;
+      glowStrength = 0.28;
       sunDiscStrength = 0.0;
-      fogColorHex = heavyStorm ? 0x243752 : 0x334d78;
+      fogColorHex = heavyStorm ? 0x152236 : 0x182944;
       gu.uGlowDir.value.set(lunar.dirX, Math.max(0.14, lunar.dirY), lunar.dirZ).normalize();
     }
 

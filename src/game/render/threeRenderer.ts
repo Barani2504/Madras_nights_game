@@ -1699,12 +1699,11 @@ export class ThreeRenderer implements Renderer {
     }
     if (this.bloomPass) {
       const nightGlow = Math.max(0, (env.nightLightStrength - 0.22) / 0.78);
-      // High daytime threshold prevents sunlit clothing, cars, or wet asphalt from blooming white;
-      // capped night strength keeps sirens & lamps as crisp coloured cores with soft halos.
-      this.bloomPass.threshold = 1.38 - nightGlow * 0.22;
-      this.bloomPass.radius = 0.36;
+      // High threshold prevents wet roads, narrow streets, and headlights from blowing out to white.
+      this.bloomPass.threshold = 1.78 - nightGlow * 0.22;
+      this.bloomPass.radius = 0.30;
       this.bloomPass.strength =
-        (0.04 + nightGlow * 0.18) * this.activeQuality.bloomStrengthScale;
+        (0.02 + nightGlow * 0.10) * this.activeQuality.bloomStrengthScale;
     }
 
     // 2. Sync Realistic 3D Vehicles with Distance LODs, Suspension Pitch/Roll, Damage & RHD Drivers

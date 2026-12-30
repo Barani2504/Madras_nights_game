@@ -3429,9 +3429,15 @@ export class MarinaEngine {
                 : ratio < 0.8
                   ? '4'
                   : '5';
-      const streetLabel = playable.streetName
-        ? `${playable.areaLabel} · ${playable.streetName}`
-        : playable.areaLabel;
+      const streetRaw = playable.streetName?.trim() || '';
+      const areaRaw = playable.areaLabel?.trim() || '';
+      const streetLabel = !streetRaw
+        ? areaRaw
+        : areaRaw.toLowerCase().includes(streetRaw.toLowerCase())
+          ? areaRaw
+          : streetRaw.toLowerCase().includes(areaRaw.toLowerCase())
+            ? streetRaw
+            : `${areaRaw} · ${streetRaw}`;
       const heading2d = Math.PI / 2 - playable.yaw;
       vehicleSpeedKmh = speedKmh;
       vehicleRpmPct = inVeh ? Math.min(0.98, 0.14 + ((ratio * 5) % 1) * 0.72) : 0.12;

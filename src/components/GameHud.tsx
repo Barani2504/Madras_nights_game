@@ -670,7 +670,7 @@ export const GameHud: React.FC<GameHudProps> = ({
           )}
 
           {hud.nearbyPrompt && (
-            <div className="rounded-md bg-[#070b12]/90 border border-amber-400/40 px-4 py-1.5 text-xs font-medium text-amber-200 tracking-wide">
+            <div className="fixed bottom-12 left-1/2 -translate-x-1/2 z-20 rounded-md bg-[#070b12]/92 border border-amber-400/45 px-4 py-1.5 text-xs font-medium text-amber-200 tracking-wide whitespace-normal sm:whitespace-nowrap max-w-[90vw] sm:max-w-[560px] text-center shadow-[0_6px_20px_rgba(0,0,0,0.6)]">
               {hud.nearbyPrompt}
             </div>
           )}
