@@ -19,3 +19,6 @@ func _ready() -> void:
 
 	var debug_panel: HudDebugPanel = HudDebugPanel.new()
 	add_child(debug_panel)
+
+	var menu_router: MenuRouter = MenuRouter.new()
+	add_child(menu_router)

@@ -1,17 +1,20 @@
-# Marina Nights — Godot 4.8 Port (Phase 1: UI Theme & HUD)
+# Marina Nights — Godot 4.8 Port (Phases 1–3: HUD, Menus & MNG1 Loader)
 
-Separate Godot 4.8 + typed GDScript project living alongside the untouched web build (`src/`).
+Separate Godot 4.8 + typed GDScript project living alongside the web build (`src/`).
 
 ## Layout
 - `project.godot` — Compatibility renderer (`gl_compatibility`), `1920×1080` base (`canvas_items` / `expand`), `60 Hz` physics, complete `InputMap` ported from `src/game/types.ts` `ControlAction`.
 - `game/hud_snapshot.gd` — Strictly typed `HudSnapshot` Resource ported from `src/game/types.ts`.
 - `game/hud_state.gd` — Autoload emitting `snapshot_changed` at **`12.5 Hz`** + FIFO toast queue + all 7 Phase 1 fake-data presets.
-- `ui/theme/marina_theme.gd` — Single shared Theme & humid Madras night palette (`#0B1318`, `#12232C @ 88%`, `#EEF3F4`, `#9FB3BC`, `#FFB366`, `#9FC1CC`, `#BB4738`).
+- `ui/theme/marina_theme.gd` — Single shared Theme & humid Madras night palette (`#0B1318`, `#12232C @ 88%`, `#EEF3F4`, `#9FB3BC`, `#FFB366`, `#9FC1CC`, `#BB4738`), plus 4 colour-blind palettes & large subtitle toggle.
 - `ui/hud/radar_control.gd` — Circular radar with Coral health & Sea-blue armour arcs, blips, waypoint, and `N` cardinal pip.
 - `ui/hud/hud.gd` — Full HUD layout built from `Control` nodes, Containers, Anchors, and shared Theme (zero hardcoded colours/font sizes).
 - `ui/debug/hud_debug_panel.gd` — Toggle with `F1` or the `112 px` **DEBUG** button to test all 7 presets and tweak live values.
-- `ui/phase1_main.tscn` — Main runnable Phase 1 scene.
-- `tests/test_hud_snapshot.gd` — Automated headless test checking defaults, theme sizes, margins, touch targets, and `12.5 Hz` emit rate.
+- `ui/menus/` — All Phase 2 standalone screens & router (`menu_router.gd` toggles preview bar with **`F2`**, hidden by default):
+  - `title_screen.tscn`, `pause_menu.tscn` (5 tabs: `tab_map`, `tab_missions`, `tab_controls`, `tab_saves`, `tab_settings`, switchable with **`Q`/`E`**), `shop_screen.tscn` (8 items, exact ₹ prices), `weapon_wheel.tscn` (`0.25x` `Engine.time_scale`), `district_banner.tscn` (English + Tamil), `mission_result.tscn`, `loading_screen.tscn`.
+- `ui/phase1_main.tscn` — Main runnable Phase 1 + 2 scene.
+- `data/` — Phase 3 `MNG1` binary loader (`mng1_loader.gd`, `chennai_world_data.gd`) reading all 8 `public/geo/*.bin` layers into **1 Godot unit = 1 metre**.
+- `tests/test_hud_snapshot.gd`, `tests/test_phase2_menus.gd`, `tests/test_mng1_loader.gd` — Automated headless tests.
 - `assets/fonts/README.md` — Checklist for bundling SIL OFL `.ttf` files (`BarlowCondensed-Bold.ttf`, `Outfit-Regular.ttf`, `NotoSansTamil-Regular.ttf`, `JetBrainsMono-Medium.ttf`) + licences.
 
 ## How to Test (Exact Steps)
@@ -19,16 +22,11 @@ Separate Godot 4.8 + typed GDScript project living alongside the untouched web b
 
 1. Download **Godot 4.8 stable** (standard GDScript build, no .NET needed).
 2. *(Optional for exact typography)* Place the 4 SIL OFL `.ttf` files + `OFL.txt` licences listed in `assets/fonts/README.md` into `godot/assets/fonts/`. (Without them, `marina_theme.gd` falls back cleanly to `SystemFont`.)
-3. Run the headless Phase 1 test:
+3. Run the headless Phase 1 & Phase 2 tests:
    ```powershell
    godot --headless --path godot -s res://tests/test_hud_snapshot.gd
+   godot --headless --path godot -s res://tests/test_phase2_menus.gd
+   godot --headless --path godot -s res://tests/test_mng1_loader.gd
    ```
 4. Open `godot/project.godot` in Godot 4.8 and press **F5** (Play).
-5. Press **F1** (or click the left-edge **DEBUG** button) and check all 7 presets:
-   - `On Foot`, `Driving`, `Wanted Level 5`, `Boss Fight`, `Tamil (தமிழ்)`, `Longest Title`, `UI Scale 150%`
-   - Plus **Queue 2 Toasts (FIFO Test)** — verify only 1 toast appears at a time.
-6. Test all 3 resolutions in Project Settings → Window or `--resolution`:
-   - `1920x1080` (desktop 16:9)
-   - `2400x1080` (phone ultrawide)
-   - `1280x720` (small laptop)
-   Confirm nothing overlaps, gets cut off, or intrudes into the middle 50% play zone.
+5. Hotkeys: **`F1`** Debug Presets · **`F2`** Phase 2 Menu Preview Bar · **`Esc`** Pause (`Q`/`E` switch tabs, `Esc` resumes) · **`Tab`** Weapon Wheel (`0.25x` slow-mo).

@@ -42,6 +42,43 @@ var theme: Theme
 var font_title: Font
 var font_body: Font
 var font_mono: Font
+var colorblind_mode: String = "none"
+
+
+func apply_colorblind_mode(mode: String) -> void:
+	colorblind_mode = mode
+	var accent_amber: Color = COLOR_AMBER
+	var accent_sea: Color = COLOR_SEA_BLUE
+	var accent_coral: Color = COLOR_CORAL
+	match mode:
+		"deuteranopia", "protanopia":
+			# High-contrast blue/gold separation for red-green deficiency
+			accent_amber = Color("#FFD166")
+			accent_sea = Color("#7CC4FA")
+			accent_coral = Color("#E66F51")
+		"tritanopia":
+			# Cyan/vermilion separation for blue-yellow deficiency
+			accent_amber = Color("#FF8A7A")
+			accent_sea = Color("#78D5D7")
+			accent_coral = Color("#D64550")
+		_:
+			pass
+	if theme == null:
+		return
+	theme.set_color("amber", "MarinaPalette", accent_amber)
+	theme.set_color("sea_blue", "MarinaPalette", accent_sea)
+	theme.set_color("coral", "MarinaPalette", accent_coral)
+	theme.set_color("font_color", "AmberLabel", accent_amber)
+	theme.set_color("font_color", "SeaBlueLabel", accent_sea)
+	theme.set_stylebox("fill", "AmberBar", _make_flat_bar(accent_amber, 4))
+	theme.set_stylebox("fill", "SeaBlueBar", _make_flat_bar(accent_sea, 4))
+	theme.set_stylebox("fill", "CoralBar", _make_flat_bar(accent_coral, 4))
+
+
+func set_subtitle_scale(large: bool) -> void:
+	if theme == null:
+		return
+	theme.set_font_size("font_size", "BodyLabel", 30 if large else FONT_SIZE_BODY)
 
 
 func _ready() -> void:
