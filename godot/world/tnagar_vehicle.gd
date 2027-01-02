@@ -44,33 +44,42 @@ func _ready() -> void:
 	_visual_root = Node3D.new()
 	add_child(_visual_root)
 
-	var body_mat: StandardMaterial3D = StandardMaterial3D.new()
-	body_mat.albedo_color = spec["body_color"]
-	body_mat.roughness = 0.42
-	body_mat.metallic = 0.25
+	var glb_id: String = str(GlbModelLoader.VEHICLE_GLBS.get(type_id, ""))
+	var glb_node: Node3D = (
+		GlbModelLoader.load_grounded_glb(glb_id, h_m, len_m * 1.12, 180.0)
+		if not glb_id.is_empty()
+		else null
+	)
+	if glb_node != null:
+		_visual_root.add_child(glb_node)
+	else:
+		var body_mat: StandardMaterial3D = StandardMaterial3D.new()
+		body_mat.albedo_color = spec["body_color"]
+		body_mat.roughness = 0.42
+		body_mat.metallic = 0.25
 
-	var chassis: MeshInstance3D = MeshInstance3D.new()
-	var cm: BoxMesh = BoxMesh.new()
-	cm.size = Vector3(wid_m, h_m * 0.52, len_m)
-	chassis.mesh = cm
-	chassis.position.y = w_rad + h_m * 0.24
-	chassis.material_override = body_mat
-	_visual_root.add_child(chassis)
+		var chassis: MeshInstance3D = MeshInstance3D.new()
+		var cm: BoxMesh = BoxMesh.new()
+		cm.size = Vector3(wid_m, h_m * 0.52, len_m)
+		chassis.mesh = cm
+		chassis.position.y = w_rad + h_m * 0.24
+		chassis.material_override = body_mat
+		_visual_root.add_child(chassis)
 
-	if str(spec["category"]) != "two_wheeler":
-		var cabin: MeshInstance3D = MeshInstance3D.new()
-		var cbm: BoxMesh = BoxMesh.new()
-		cbm.size = Vector3(wid_m * 0.90, h_m * 0.44, len_m * 0.58)
-		cabin.mesh = cbm
-		cabin.position = Vector3(0.0, w_rad + h_m * 0.68, -len_m * 0.06)
-		var rmat: StandardMaterial3D = StandardMaterial3D.new()
-		rmat.albedo_color = spec["roof_color"]
-		rmat.roughness = 0.50
-		cabin.material_override = rmat
-		_visual_root.add_child(cabin)
+		if str(spec["category"]) != "two_wheeler":
+			var cabin: MeshInstance3D = MeshInstance3D.new()
+			var cbm: BoxMesh = BoxMesh.new()
+			cbm.size = Vector3(wid_m * 0.90, h_m * 0.44, len_m * 0.58)
+			cabin.mesh = cbm
+			cabin.position = Vector3(0.0, w_rad + h_m * 0.68, -len_m * 0.06)
+			var rmat: StandardMaterial3D = StandardMaterial3D.new()
+			rmat.albedo_color = spec["roof_color"]
+			rmat.roughness = 0.50
+			cabin.material_override = rmat
+			_visual_root.add_child(cabin)
 
-	_add_wheels(wid_m, len_m, w_rad)
-	_add_lights(wid_m, len_m, w_rad + h_m * 0.28)
+		_add_wheels(wid_m, len_m, w_rad)
+		_add_lights(wid_m, len_m, w_rad + h_m * 0.28)
 	_add_rider(h_m)
 
 	var pivot: Node3D = Node3D.new()

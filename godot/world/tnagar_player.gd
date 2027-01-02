@@ -35,17 +35,26 @@ func _ready() -> void:
 	col.position.y = TNagarConstants.HUMAN_HEIGHT_M * 0.5
 	add_child(col)
 
-	var body_mesh: MeshInstance3D = MeshInstance3D.new()
-	var bm: CapsuleMesh = CapsuleMesh.new()
-	bm.radius = TNagarConstants.HUMAN_RADIUS_M
-	bm.height = TNagarConstants.HUMAN_HEIGHT_M
-	body_mesh.mesh = bm
-	body_mesh.position.y = TNagarConstants.HUMAN_HEIGHT_M * 0.5
-	var mat: StandardMaterial3D = StandardMaterial3D.new()
-	mat.albedo_color = MarinaThemeLoader.COLOR_AMBER
-	mat.roughness = 0.65
-	body_mesh.material_override = mat
-	add_child(body_mesh)
+	var glb_hero: Node3D = GlbModelLoader.load_grounded_glb(
+		GlbModelLoader.PLAYER_GLB,
+		TNagarConstants.HUMAN_HEIGHT_M,
+		1.2,
+		180.0
+	)
+	if glb_hero != null:
+		add_child(glb_hero)
+	else:
+		var body_mesh: MeshInstance3D = MeshInstance3D.new()
+		var bm: CapsuleMesh = CapsuleMesh.new()
+		bm.radius = TNagarConstants.HUMAN_RADIUS_M
+		bm.height = TNagarConstants.HUMAN_HEIGHT_M
+		body_mesh.mesh = bm
+		body_mesh.position.y = TNagarConstants.HUMAN_HEIGHT_M * 0.5
+		var mat: StandardMaterial3D = StandardMaterial3D.new()
+		mat.albedo_color = MarinaThemeLoader.COLOR_AMBER
+		mat.roughness = 0.65
+		body_mesh.material_override = mat
+		add_child(body_mesh)
 
 	_yaw_pivot = Node3D.new()
 	_yaw_pivot.position.y = TNagarConstants.EYE_HEIGHT_M

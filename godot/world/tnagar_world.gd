@@ -61,6 +61,7 @@ func _ready() -> void:
 
 	var spawn: Dictionary = TNagarMeshBuilder.find_nearest_road_spawn(roads, buildings, origin_m)
 	_streamer.update_around(spawn["pos"])
+	TNagarLandmarks.populate_around_spawn(self, spawn["pos"])
 	var drivables: Array[TNagarVehicle] = _spawn_parked_vehicles(spawn["pos"])
 	var traffic: TNagarTraffic = TNagarTraffic.new()
 	traffic.name = "TNagarTraffic"
@@ -177,6 +178,8 @@ func _spawn_parked_vehicles(base_pos: Vector3) -> Array[TNagarVehicle]:
 		["auto_rickshaw", Vector3(-3.2, 0.0, -5.5)],
 		["sedan", Vector3(3.4, 0.0, -9.5)],
 		["motorcycle", Vector3(-2.6, 0.0, 5.2)],
+		["police_cruiser", Vector3(6.2, 0.0, -4.5)],
+		["alfa_stradale", Vector3(-6.8, 0.0, -10.5)],
 	]
 	for item: Array in lineup:
 		var veh: TNagarVehicle = TNagarVehicle.new()

@@ -1,4 +1,4 @@
-# Marina Nights — Godot 4.8 Port (Phases 1–9: Complete Polished Port)
+# Marina Nights — Godot 4.8 Port (Phases 1–10: Real 3D GLBs Verified Live)
 
 Separate Godot 4.8 + typed GDScript project living alongside the web build (`src/`).
 
@@ -18,7 +18,8 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
 - `game/` — `HudSnapshot`, `HudState` (`12.5 Hz`), plus Phase 8 `SaveManager` (`user://`, schema v4), `WantedSystem` (`0–5` stars), and `MissionRunner` (*Silk Lantern Express*, `+₹1,500`).
 - `audio/default_bus_layout.tres` & `game/audio_manager.gd` — `Master`, `Music`, `SFX`, `Ambience` buses + procedural UI/horn/chime synth.
 - `world/chennai_aircraft.gd` — Flyable `helicopter` (**`F6`**) and `aeroplane` (**`F7`**) controllers (`Space` climb / `Shift` descend).
-- `tests/` — Headless verification scripts (`test_hud_snapshot.gd` .. `test_phase9_polish.gd`).
+- `world/glb_model_loader.gd` & `world/tnagar_landmarks.gd` — Runtime `GLTFDocument` loader streaming real `.glb` assets from `../public/models/custom/` (`char_tommy_hero`, `veh_tuktuk`, `veh_rusty_sedan`, `veh_city_car_1`, `veh_nmax_scooter`, `veh_street_motorbike`, `veh_city_bus`, `veh_police_cruiser`, `veh_alfa_stradale`, `veh_attack_heli` with spinning rotors, `veh_aeroplane`, `env_hindu_temple`, `env_dao_garage`, `env_dao_coffeeshop`, `env_old_bazaar_2`, `env_heritage_block_03`).
+- `tests/run_all_tests.tscn` — One-command SceneTree suite verifying **all 10 phases** inside live Godot 4.8.
 - `assets/fonts/README.md` — Checklist for bundling SIL OFL `.ttf` files (`BarlowCondensed-Bold.ttf`, `Outfit-Regular.ttf`, `NotoSansTamil-Regular.ttf`, `JetBrainsMono-Medium.ttf`) + licences.
 
 ## How to Test (Exact Steps)
@@ -26,17 +27,10 @@ Separate Godot 4.8 + typed GDScript project living alongside the web build (`src
 
 1. Download **Godot 4.8 stable** (standard GDScript build, no .NET needed).
 2. *(Optional for exact typography)* Place the 4 SIL OFL `.ttf` files + `OFL.txt` licences listed in `assets/fonts/README.md` into `godot/assets/fonts/`. (Without them, `marina_theme.gd` falls back cleanly to `SystemFont`.)
-3. Run the headless Phase 1 & Phase 2 tests:
+3. Run the **10-phase verified test suite** in Godot 4.8:
    ```powershell
-   godot --headless --path godot -s res://tests/test_hud_snapshot.gd
-   godot --headless --path godot -s res://tests/test_phase2_menus.gd
-   godot --headless --path godot -s res://tests/test_mng1_loader.gd
-   godot --headless --path godot -s res://tests/test_phase4_tnagar.gd
-   godot --headless --path godot -s res://tests/test_phase5_vehicles.gd
-   godot --headless --path godot -s res://tests/test_phase6_streaming.gd
-   godot --headless --path godot -s res://tests/test_phase7_period_rail.gd
-   godot --headless --path godot -s res://tests/test_phase8_systems.gd
-   godot --headless --path godot -s res://tests/test_phase9_polish.gd
+   & "C:\Users\baran\Downloads\Godot_v4.8-stable_win64.exe\Godot_v4.8-stable_win64_console.exe" --headless --path godot res://tests/run_all_tests.tscn
    ```
+   Or open `godot/project.godot` in Godot 4.8 and press **F5** (launches straight into T. Nagar with real 3D `.glb` models, `F6` Chopper, `F7` Aeroplane, `F3` `1987 ↔ 2026` Era Toggle, `F4` Mission, `F5`/`F9` Save/Load).
 4. Open `godot/project.godot` in Godot 4.8 and press **F5** (Play).
 5. Hotkeys: **`F1`** Debug Presets · **`F2`** Phase 2 Menu Preview Bar · **`Esc`** Pause (`Q`/`E` switch tabs, `Esc` resumes) · **`Tab`** Weapon Wheel (`0.25x` slow-mo).

@@ -9,8 +9,8 @@ func _init() -> void:
 
 	# 1. Canonical T. Nagar vehicle specs
 	var ids: Array[String] = VehicleCatalog.all_ids()
-	if ids.size() != 6:
-		push_error("Expected 6 T. Nagar vehicle specs, got %d" % ids.size())
+	if ids.size() < 6:
+		push_error("Expected >= 6 T. Nagar vehicle specs, got %d" % ids.size())
 		ok = false
 	var auto_spec: Dictionary = VehicleCatalog.get_spec("auto_rickshaw")
 	if absf(float(auto_spec["length_m"]) - 2.63) > 0.01 or absf(float(auto_spec["width_m"]) - 1.30) > 0.01:

@@ -18,6 +18,7 @@ var occupied: bool = false
 var _rotor_main: Node3D
 var _rotor_tail: Node3D
 var _propeller: Node3D
+var _glb_spinners: Array[Node3D] = []
 var _camera: Camera3D
 var _spring_arm: SpringArm3D
 var _forward_speed: float = 0.0
@@ -39,23 +40,31 @@ func _ready() -> void:
 	col.position.y = 1.4
 	add_child(col)
 
-	var hull_mat: StandardMaterial3D = StandardMaterial3D.new()
-	hull_mat.albedo_color = MarinaThemeLoader.COLOR_SEA_BLUE if kind == "aeroplane" else Color(0.20, 0.26, 0.30)
-	hull_mat.roughness = 0.42
-	hull_mat.metallic = 0.35
-
-	var fuse: MeshInstance3D = MeshInstance3D.new()
-	var fm: BoxMesh = BoxMesh.new()
-	fm.size = Vector3(2.2, 1.8, 7.6) if kind == "helicopter" else Vector3(2.4, 2.1, 9.0)
-	fuse.mesh = fm
-	fuse.position.y = 1.4
-	fuse.material_override = hull_mat
-	add_child(fuse)
-
-	if kind == "helicopter":
-		_build_heli_rotors(hull_mat)
+	var glb_id: String = str(GlbModelLoader.AIRCRAFT_GLBS.get(kind, ""))
+	var target_h: float = 3.2 if kind == "aeroplane" else 3.0
+	var max_fp: float = 13.0 if kind == "aeroplane" else 11.0
+	var glb_ac: Node3D = GlbModelLoader.load_grounded_glb(glb_id, target_h, max_fp, 180.0)
+	if glb_ac != null:
+		add_child(glb_ac)
+		_glb_spinners = GlbModelLoader.find_spinning_nodes(glb_ac, ["rotor", "blade", "prop", "helice"])
 	else:
-		_build_plane_wings_and_prop(hull_mat)
+		var hull_mat: StandardMaterial3D = StandardMaterial3D.new()
+		hull_mat.albedo_color = MarinaThemeLoader.COLOR_SEA_BLUE if kind == "aeroplane" else Color(0.20, 0.26, 0.30)
+		hull_mat.roughness = 0.42
+		hull_mat.metallic = 0.35
+
+		var fuse: MeshInstance3D = MeshInstance3D.new()
+		var fm: BoxMesh = BoxMesh.new()
+		fm.size = Vector3(2.2, 1.8, 7.6) if kind == "helicopter" else Vector3(2.4, 2.1, 9.0)
+		fuse.mesh = fm
+		fuse.position.y = 1.4
+		fuse.material_override = hull_mat
+		add_child(fuse)
+
+		if kind == "helicopter":
+			_build_heli_rotors(hull_mat)
+		else:
+			_build_plane_wings_and_prop(hull_mat)
 
 	var pivot: Node3D = Node3D.new()
 	pivot.position.y = 3.2
@@ -143,6 +152,11 @@ func _physics_process(delta: float) -> void:
 		_rotor_tail.rotation.x += spin_rate * 1.6 * delta
 	if _propeller != null:
 		_propeller.rotation.z += spin_rate * 1.8 * delta
+	for sp: Node3D in _glb_spinners:
+		if kind == "helicopter":
+			sp.rotation.y += spin_rate * delta
+		else:
+			sp.rotation.z += spin_rate * 1.8 * delta
 
 	if not occupied:
 		if not is_on_floor():
