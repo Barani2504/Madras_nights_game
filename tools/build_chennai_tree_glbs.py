@@ -15,7 +15,7 @@ import struct
 from typing import List, Tuple
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-OUT_DIR = os.path.join(ROOT, "godot", "assets", "models")
+OUT_DIR = os.path.join(ROOT, "public", "models", "trees")
 
 Vec3 = Tuple[float, float, float]
 

@@ -23,6 +23,11 @@ import {
 import { Interior3DManager } from '../world/interiors';
 import { Renderer, ViewportSize } from './renderer';
 import {
+  applyBlueHourFog,
+  loadChennaiGeoJsonCityFromUrl,
+  type ChennaiGeoJsonBuildResult,
+} from './chennaiGeoJsonCityBuilder';
+import {
   detectMobileDevice,
   QualityPresetSpec,
   RenderDebugStats,
@@ -247,6 +252,7 @@ export class ThreeRenderer implements Renderer {
   public readonly isSoftwareGl: boolean;
   private readonly materials: ThreeMaterialLibrary;
   private readonly models: ThreeModelFactory;
+  private chennaiGeoJsonCity: ChennaiGeoJsonBuildResult | null = null;
   private readonly modelRegistry = new ModelRegistry();
   private readonly interiors: Interior3DManager;
   private readonly envRT: THREE.WebGLRenderTarget | null = null;
@@ -3521,6 +3527,28 @@ export class ThreeRenderer implements Renderer {
     return this.chennaiMacroLoadPromise ?? Promise.resolve(false);
   }
 
+  /** Mounts the real OpenStreetMap `data/chennai_slice.geojson` city (`200m × 200m` chunks, 1u = 1m). */
+  public async loadGeoJsonSliceCity(
+    url = './data/chennai_slice.geojson',
+    treeBaseUrl = './models/trees'
+  ): Promise<ChennaiGeoJsonBuildResult | null> {
+    if (this.disposed || typeof fetch !== 'function') return null;
+    if (this.chennaiGeoJsonCity) {
+      this.scene.remove(this.chennaiGeoJsonCity.group);
+      this.chennaiGeoJsonCity.dispose();
+      this.chennaiGeoJsonCity = null;
+    }
+    const built = await loadChennaiGeoJsonCityFromUrl(url, treeBaseUrl);
+    if (this.disposed) {
+      built.dispose();
+      return null;
+    }
+    this.chennaiGeoJsonCity = built;
+    this.scene.add(built.group);
+    applyBlueHourFog(this.scene);
+    return built;
+  }
+
   public setChennaiMacroFocus(x: number, z: number, distance?: number): void {
     this.chennaiMacroTargetX = Math.max(-18_000, Math.min(18_000, x));
     this.chennaiMacroTargetZ = Math.max(-28_000, Math.min(28_000, z));
@@ -3647,6 +3675,11 @@ export class ThreeRenderer implements Renderer {
       this.chennaiPlayable = null;
       this.chennaiMacro?.dispose();
       this.chennaiMacro = null;
+      if (this.chennaiGeoJsonCity) {
+        this.scene.remove(this.chennaiGeoJsonCity.group);
+        this.chennaiGeoJsonCity.dispose();
+        this.chennaiGeoJsonCity = null;
+      }
       this.interiors.dispose();
       this.textureBudget.dispose();
       this.stage2Pass?.dispose();
