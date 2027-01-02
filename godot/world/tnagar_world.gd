@@ -19,19 +19,7 @@ var _active_aircraft: ChennaiAircraft
 
 
 func _ready() -> void:
-	_setup_night_environment()
-
-	var world_data: ChennaiWorldData = ChennaiWorldData.load_all("", true)
-	var origin_m: Vector2 = world_data.lat_lon_to_meters(TNagarConstants.CENTER_LAT, TNagarConstants.CENTER_LON)
-	var slice: Dictionary = TNagarMeshBuilder.filter_slice(world_data, origin_m, TNagarConstants.SLICE_RADIUS_M)
-	var roads: Array[Dictionary] = slice["roads"]
-	var buildings: Array[Dictionary] = slice["buildings"]
-
-	if roads.is_empty():
-		var fb: Dictionary = _build_offline_blockout()
-		roads = fb["roads"]
-		buildings = fb["buildings"]
-		origin_m = Vector2.ZERO
+	ChennaiGeoJsonBuilder.configure_blue_hour_environment(self)
 
 	_audio = MarinaAudioManager.new()
 	_audio.name = "MarinaAudioManager"
@@ -39,47 +27,35 @@ func _ready() -> void:
 	add_child(_audio)
 	_build_ground_slab()
 
-	_rail_metro = ChennaiRailMetroLayer.new()
-	_rail_metro.name = "ChennaiRailMetroLayer"
-	_rail_metro.build_layers(world_data, origin_m)
-	_rail_metro.apply_period(_period)
-	add_child(_rail_metro)
+	var geo_city: ChennaiGeoJsonBuilder = ChennaiGeoJsonBuilder.new()
+	geo_city.name = "ChennaiGeoJsonCity"
+	add_child(geo_city)
+	var geo_stats: Dictionary = geo_city.build_from_geojson()
+	var roads: Array[Dictionary] = geo_city.get_roads()
+	var spawn_pos: Vector3 = geo_city.spawn_pos
+	var spawn_street: String = geo_city.spawn_street
 
-	_streamer = ChennaiChunkStreamer.new()
-	_streamer.name = "ChennaiChunkStreamer"
-	if world_data.roads.is_empty():
-		var fb_world: ChennaiWorldData = ChennaiWorldData.new()
-		fb_world.roads = roads
-		fb_world.buildings = buildings
-		_streamer.initialize(fb_world, origin_m)
-	else:
-		_streamer.initialize(world_data, origin_m)
-	add_child(_streamer)
-
-	_build_hotspots(world_data, origin_m)
+	_build_hotspots(geo_city.proj)
 	_setup_starter_mission()
 
-	var spawn: Dictionary = TNagarMeshBuilder.find_nearest_road_spawn(roads, buildings, origin_m)
-	_streamer.update_around(spawn["pos"])
-	TNagarLandmarks.populate_around_spawn(self, spawn["pos"])
-	var drivables: Array[TNagarVehicle] = _spawn_parked_vehicles(spawn["pos"])
+	var drivables: Array[TNagarVehicle] = _spawn_parked_vehicles(spawn_pos)
 	var traffic: TNagarTraffic = TNagarTraffic.new()
 	traffic.name = "TNagarTraffic"
-	traffic.build_from_roads(roads, origin_m, 24)
+	traffic.build_from_roads(roads, Vector2.ZERO, 24)
 	add_child(traffic)
 
 	_player = TNagarPlayer.new()
 	_player.name = "Player"
-	_player.position = spawn["pos"]
-	_player.configure(_hotspots_local, str(spawn["street"]), drivables)
+	_player.position = spawn_pos
+	_player.configure(_hotspots_local, spawn_street, drivables)
 	add_child(_player)
 
 	var peds: TNagarPedestrians = TNagarPedestrians.new()
 	peds.name = "TNagarPedestrians"
-	peds.build_from_roads(roads, origin_m, _player, 40)
+	peds.build_from_roads(roads, Vector2.ZERO, _player, 40)
 	add_child(peds)
 
-	_mount_ui(str(spawn["street"]), roads.size(), buildings.size())
+	_mount_ui(spawn_street, int(geo_stats.get("road_segments", 0)), int(geo_stats.get("buildings_valid", 0)))
 
 
 func _process(delta: float) -> void:
@@ -217,16 +193,16 @@ func _build_ground_slab() -> void:
 	body.name = "Ground"
 	var col: CollisionShape3D = CollisionShape3D.new()
 	var box: BoxShape3D = BoxShape3D.new()
-	var sz: float = TNagarConstants.GROUND_SIZE_M
-	box.size = Vector3(sz, 1.0, sz)
+	box.size = Vector3(6400.0, 1.0, 3200.0)
 	col.shape = box
-	col.position.y = -0.5
+	col.position = Vector3(-3160.0, -0.5, 0.0)
 	body.add_child(col)
 
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	var pm: PlaneMesh = PlaneMesh.new()
-	pm.size = Vector2(sz, sz)
+	pm.size = Vector2(6400.0, 3200.0)
 	mi.mesh = pm
+	mi.position = Vector3(-3160.0, 0.0, 0.0)
 	var mat: StandardMaterial3D = StandardMaterial3D.new()
 	mat.albedo_color = Color(0.08, 0.11, 0.15)
 	mat.roughness = 0.94
@@ -235,7 +211,7 @@ func _build_ground_slab() -> void:
 	add_child(body)
 
 
-func _build_hotspots(world_data: ChennaiWorldData, origin_m: Vector2) -> void:
+func _build_hotspots(proj: ChennaiGeoJsonProj) -> void:
 	var root: Node3D = Node3D.new()
 	root.name = "TNagarHotspots"
 	add_child(root)
@@ -247,8 +223,7 @@ func _build_hotspots(world_data: ChennaiWorldData, origin_m: Vector2) -> void:
 	ring_mesh.ring_segments = 8
 
 	for spec: Dictionary in TNagarConstants.HOTSPOTS:
-		var wm: Vector2 = world_data.lat_lon_to_meters(float(spec["lat"]), float(spec["lon"]))
-		var local: Vector2 = wm - origin_m
+		var local: Vector2 = proj.project(float(spec["lon"]), float(spec["lat"]))
 		var pos: Vector3 = Vector3(local.x, TNagarConstants.Y_RING_MARKER, local.y)
 		var rec: Dictionary = spec.duplicate()
 		rec["pos"] = pos
